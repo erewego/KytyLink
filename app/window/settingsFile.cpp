@@ -18,7 +18,7 @@ constexpr long   MOST_SIZE  = 16384;
 
 std::string SettingsFile::Text(const Settings& s) {
 	const auto line = [](const char* name, long value) { return std::string(name) + " " + std::to_string(value) + "\n"; };
-	return line("steam-input", s.controllers == Controllers::SteamInput) + line("width", static_cast<long>(s.picture.width)) + line("height", static_cast<long>(s.picture.height)) +
+	return line("steam-input", s.controllers == Controllers::SteamInput) + line("width", static_cast<long>(s.picture.width)) + line("height", static_cast<long>(s.picture.height)) + line("full-screen", s.fullscreen) +
 	       line("frame-rate", static_cast<long>(s.frame_rate)) + line("mbit", static_cast<long>(s.most_mbit)) + line("hdr", s.hdr) + line("brightness", s.brightness) + line("tone", static_cast<long>(s.tone)) + line("eyes", s.eyes);
 }
 
@@ -45,6 +45,8 @@ Settings SettingsFile::Read(const std::string& text) {
 			s.picture.width = static_cast<uint32_t>(value);
 		} else if (name == "height" && value >= 0 && value <= MOST_SIZE) {
 			s.picture.height = static_cast<uint32_t>(value);
+		} else if (name == "full-screen" && flag) {
+			s.fullscreen = value != 0;
 		} else if (name == "frame-rate" && std::ranges::find(FRAME_RATES, static_cast<uint32_t>(value)) != FRAME_RATES.end()) {
 			s.frame_rate = static_cast<uint32_t>(value);
 		} else if (name == "mbit" && std::ranges::find(BITRATES, static_cast<uint32_t>(value)) != BITRATES.end()) {

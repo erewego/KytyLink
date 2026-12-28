@@ -1348,6 +1348,24 @@ void SettingsValues() {
 		CHECK(p.Find(Act::Change, SETTING_FRAME_RATE)->value == "120/s" && p.Find(Act::Change, SETTING_FRAME_RATE)->note == "Now 60/s");
 		p.ChangeBack(p.Find(Act::Change, SETTING_FRAME_RATE)->key);
 		CHECK(p.data.state.settings.frame_rate == 60 && p.Find(Act::Change, SETTING_FRAME_RATE)->note.empty());
+		// On or off, and not there in a headset: how the window opens.
+		for (const auto& [which, name]: {std::pair {SETTING_FULLSCREEN, "Full screen"}}) {
+			const auto value = [&, which = which] { return p.Find(Act::Change, which)->value; };
+			const auto first = value();
+			CHECK(p.Says(name) && p.Find(Act::Change, which)->enabled);
+			p.Press(p.Find(Act::Change, which));
+			CHECK(value() != first && (value() == "On" || value() == "Off"));
+			p.ChangeBack(p.Find(Act::Change, which)->key);
+			CHECK(value() == first);
+			p.data.state.headset = true;
+			p.Settle();
+			CHECK(p.Find(Act::Change, which) == nullptr && !p.Says(name));
+			p.data.state.headset = false;
+			p.Settle();
+		}
+		CHECK(!p.data.state.settings.fullscreen);
+		p.Press(p.Find(Act::Change, SETTING_FULLSCREEN));
+		CHECK(p.data.state.settings.fullscreen);
 		// The most that the pictures may take: round and round.
 		for (const char* next: {"50 Mbit/s", "100 Mbit/s", "200 Mbit/s", "400 Mbit/s", "Automatic", "50 Mbit/s"}) {
 			p.Press(p.Find(Act::Change, SETTING_BITRATE));
@@ -2583,7 +2601,7 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";

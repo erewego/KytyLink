@@ -20,6 +20,7 @@ enum class Text : uint8_t {
 	// Settings
 	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Hdr, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
 	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, NotWritten,
+	FullScreen,
 	// Questions
 	CloseThis, QuitThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
 	// Problems

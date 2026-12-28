@@ -65,6 +65,7 @@ enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
 struct Settings {
 	Controllers controllers = Controllers::Direct;
 	PictureSize picture;
+	bool        fullscreen = false; // how the window opens. Not in a headset
 	SoundAt     sound = SoundAt::Here;
 	bool        eyes  = true; // the title may know where the player looks
 	bool        hdr   = true; // when the title and the screen have it. False: never

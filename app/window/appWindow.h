@@ -58,6 +58,7 @@ public:
 	[[nodiscard]] bool               TitleHasPads() const { return m_to_title; }
 	[[nodiscard]] bool               OnlyVirtualPads() const { return m_pads->IsOnlyVirtual(); }
 	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; }
+	[[nodiscard]] SDL_Window*        TheWindow() const { return m_window; } // null: drawn into memory
 	HeadsetScreen&                   TheHeadset() { return *m_headset; }
 
 private:
@@ -73,11 +74,13 @@ private:
 	void      ReportPlaying(uint64_t now_us);
 	void      Follow(uint64_t now_us);
 	void      FollowSteam(uint64_t now_us);
+	void      FollowFullscreen();
 	template <typename... T>
 	void Say(const char* format, T... values); // into the log and the report
 	static bool Watch(void* self, SDL_Event* event);
 	bool      FindHeadset(Error& error);
 	bool      BeginSdl(Error& error);
+	bool      FindOwnFolder(Error& error);
 	bool      MakeWindow(Error& error);
 	bool      MakeData(Error& error);
 	void      FollowHeadset();
@@ -124,6 +127,7 @@ private:
 	uint64_t m_alone_at = 0;     // since when; 0: not
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
+	bool     m_whole    = false; // Settings::fullscreen, as the window has followed it
 	SettingsFile          m_kept; // and as they are at the next start
 	std::filesystem::path m_own;  // the folder for that; empty: there is none
 

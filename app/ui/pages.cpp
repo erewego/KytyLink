@@ -625,6 +625,7 @@ void Pages::Change(int setting, int by) {
 			settings.controllers = settings.controllers == Controllers::Direct ? Controllers::SteamInput : Controllers::Direct;
 			break;
 		case SETTING_PICTURE: settings.picture = NextSize(settings.picture, by); break;
+		case SETTING_FULLSCREEN: settings.fullscreen = !settings.fullscreen; break;
 		case SETTING_SOUND: settings.sound = static_cast<SoundAt>((static_cast<int>(settings.sound) + 3 + by) % 3); break;
 		case SETTING_EYES: settings.eyes = !settings.eyes; break;
 		case SETTING_HDR: settings.hdr = !settings.hdr; break;

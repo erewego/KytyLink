@@ -156,11 +156,24 @@ bool AppWindow::MakeWindow(Error& error) {
 		PaintWindow();
 		return true;
 	}
-	const SDL_WindowFlags how = m_options.hidden ? SDL_WINDOW_HIDDEN : m_options.fullscreen ? SDL_WINDOW_FULLSCREEN : 0;
+	const SDL_WindowFlags how = (m_options.hidden ? SDL_WINDOW_HIDDEN : 0) | (m_options.fullscreen.value_or(false) ? SDL_WINDOW_FULLSCREEN : 0);
 	m_window = SDL_CreateWindow("KytyLink", static_cast<int>(m_options.width), static_cast<int>(m_options.height),
 	                            SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | how);
 	if (m_window == nullptr) {
 		SetFromSdl(error, "No window");
+		return false;
+	}
+	return true;
+}
+
+// For what is kept: with a secret there is none.
+bool AppWindow::FindOwnFolder(Error& error) {
+	if (!m_options.secret.empty()) {
+		return true;
+	}
+	m_own = !m_options.keys.empty() ? m_options.keys : ThisSystem::OwnFolder();
+	if (m_own.empty()) {
+		SetFromSdl(error, "No folder");
 		return false;
 	}
 	return true;
@@ -171,21 +184,12 @@ bool AppWindow::MakeData(Error& error) {
 		m_data = std::make_unique<PagesData>(*m_session, m_secret);
 		return ReadSecretFile(m_options.secret, m_secret, error);
 	}
-	std::filesystem::path folder = m_options.keys;
-	if (folder.empty()) {
-		folder = ThisSystem::OwnFolder();
-		if (folder.empty()) {
-			SetFromSdl(error, "No folder");
-			return false;
-		}
-	}
-	m_own = folder;
 	FinderSettings finding;
 	const bool     finds = !m_options.hidden || !m_options.asks_at.empty(); // (a test does not call into the network)
 	ReadAddress(m_options.asks_at.c_str(), finding.only);
 	m_systems = std::make_unique<SystemList>(ThisSystem::DeviceName().c_str());
 	m_data    = std::make_unique<PagesData>(*m_session, *m_systems);
-	return m_systems->Begin(folder, finds ? &finding : nullptr, error);
+	return m_systems->Begin(m_own, finds ? &finding : nullptr, error);
 }
 
 // The small one beside the headset: there is nothing on it.
@@ -260,7 +264,14 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		error.Set("Log unwritable");
 		return false;
 	}
-	if (!FindHeadset(error) || !BeginSdl(error) || !MakeWindow(error)) {
+	if (!FindHeadset(error) || !BeginSdl(error) || !FindOwnFolder(error)) {
+		return false;
+	}
+	Settings settings;
+	m_kept.Open(m_own.empty() ? m_own : m_own / "settings", settings);
+	m_whole              = settings.fullscreen;
+	m_options.fullscreen = m_options.fullscreen.value_or(settings.fullscreen); // (at once: a window that grows after it was seen flickers)
+	if (!MakeWindow(error)) {
 		return false;
 	}
 	m_session = std::make_unique<AppSession>(ThisSystem::DeviceName().c_str());
@@ -313,8 +324,6 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	Say("%s, %s, the screen: %ux%u, %.3f Hz", m_headset != nullptr ? "in a headset" : m_window != nullptr ? SDL_GetCurrentVideoDriver() : "into memory",
 	           m_screen->Figures().card, can.width, can.height, can.rate / 1000.0);
 	m_data->Follow(m_session->Status(), can, NowUs());
-	Settings settings;
-	m_kept.Open(m_own.empty() ? m_own : m_own / "settings", settings);
 	if (options.picture_width != 0) { // (what was said at the start counts, and is what the settings page says)
 		settings.picture = {options.picture_width, options.picture_height};
 	}
@@ -384,6 +393,7 @@ void AppWindow::Leave() {
 	m_log        = {};
 	m_fullscreen = {};
 	m_settings   = {};
+	m_whole      = false;
 	m_pads_now   = {};
 	m_headset_name.clear();
 	m_plays = m_over = m_alone = m_to_title = m_focused = false;
@@ -468,6 +478,7 @@ void AppWindow::Follow(uint64_t now_us) {
 		MakeReport();
 	}
 	FollowSteam(now_us);
+	FollowFullscreen();
 	const auto screen = m_screen->Figures();
 	if (m_reports && !screen.looks) {
 		m_reports = false;
@@ -497,6 +508,17 @@ void AppWindow::FollowSteam(uint64_t now_us) {
 	m_data->HasSteam(m_steam->Entry(), m_steam->Step());
 	if (const std::string news = m_steam->TakeNews(); !news.empty()) {
 		Say("Steam: %s", news.c_str());
+	}
+}
+
+// Only when the player changes it on the page. F11 and what was said at the start are for now, and stay until then.
+void AppWindow::FollowFullscreen() {
+	const bool wanted = m_data->State().settings.fullscreen;
+	if (wanted == std::exchange(m_whole, wanted) || m_window == nullptr || m_headset != nullptr) {
+		return;
+	}
+	if (((SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0) != wanted) {
+		SDL_SetWindowFullscreen(m_window, wanted);
 	}
 }
 

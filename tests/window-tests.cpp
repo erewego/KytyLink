@@ -63,11 +63,11 @@ bool Reads(std::initializer_list<const char*> words, Options& options) {
 void TheOptions() {
 	Options o;
 	CHECK(Reads({"--secret", "a b", "--connect", "192.0.2.7", "--fullscreen", "--log", "l", "--size", "1920x1080", "--picture", "2560x1440", "--hidden", "--seconds", "5"}, o));
-	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
+	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen == true && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(o.face == Face::Window && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
-	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280);
-	CHECK(Reads({}, o) && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280);
+	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
 	CHECK(!Reads({"--secret"}, o) && !Reads({"--secret", ""}, o) && !Reads({"--secret", "s", "--keys", "k"}, o));
 	for (const char* bad: {"1920", "1920x", "x1080", "0x5", "5x0", "-5x5", "5x5x5", "99999x5", " 5x5", "5x 5"}) {
@@ -293,6 +293,10 @@ void TheSettings() {
 	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
+	// What is not there in a headset: how the window opens.
+	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true}));
+	const Settings wrong  = SettingsFile::Read("full-screen 2\n");
+	CHECK(window.fullscreen && !wrong.fullscreen);
 	std::filesystem::remove_all(folder);
 }
 
@@ -387,6 +391,27 @@ Options Hidden(const std::string& address, const char* secret) {
 	o.picture_height = 1080;
 	return o;
 }
+
+// A folder for the app that has these settings in it.
+class OwnFolder {
+public:
+	explicit OwnFolder(const Settings& settings): path(std::filesystem::temp_directory_path() / ("kytylink-own-" + std::to_string(NowUs()))) {
+		std::filesystem::create_directories(path);
+		SettingsFile file;
+		Settings     before;
+		file.Open(path / "settings", before);
+		CHECK(file.Keep(settings, SECOND_US));
+		file.Close();
+	}
+	~OwnFolder() {
+		std::error_code ignored;
+		std::filesystem::remove_all(path, ignored);
+	}
+	OwnFolder(const OwnFolder&)            = delete;
+	OwnFolder& operator=(const OwnFolder&) = delete;
+
+	const std::filesystem::path path;
+};
 
 void PushKey(SDL_Scancode key) {
 	for (const bool down: {true, false}) {
@@ -489,6 +514,48 @@ private:
 	uint32_t                   m_frame    = 0;
 	uint64_t                   m_sound_at = 0;
 };
+
+// How the window opens, and what changes it then. A hidden one is not seen in either way, but SDL knows how it would be.
+void FullScreen() {
+	for (const bool set: {false, true}) {
+		for (const auto said: {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
+			const OwnFolder folder({.fullscreen = set});
+			AppWindow       window;
+			Error           error;
+			Options         o = Hidden("", "");
+			o.keys            = folder.path;
+			o.fullscreen      = said;
+			const auto full   = [&] { return (SDL_GetWindowFlags(window.TheWindow()) & SDL_WINDOW_FULLSCREEN) != 0; };
+			const auto steps  = [&] { return window.Step(error) && window.Step(error); };
+			const auto change = [&](bool to) {
+				auto settings       = window.Data().State().settings;
+				settings.fullscreen = to;
+				window.Data().Set(settings);
+				return steps();
+			};
+			CHECK(window.Begin(o, error) && window.Data().State().settings.fullscreen == set);
+			if (window.TheWindow() == nullptr) {
+				std::printf("no window here: how it opens is not tested\n");
+				return;
+			}
+			CHECK(full() == said.value_or(set) && steps() && full() == said.value_or(set)); // and it stays so
+			PushKey(SDL_SCANCODE_F11);
+			CHECK(steps() && full() != said.value_or(set) && window.Data().State().settings.fullscreen == set);
+			CHECK(steps() && full() != said.value_or(set));
+			for (const bool to: {!set, set, !set}) {
+				CHECK(change(to) && full() == to);
+			}
+			window.End();
+			// What was said or pressed is not kept, and what was set is.
+			o.fullscreen.reset();
+			CHECK(window.Begin(o, error) && window.Data().State().settings.fullscreen == !set && full() == !set);
+			PushKey(SDL_SCANCODE_F11);
+			CHECK(steps() && full() == set);
+			window.End();
+			CHECK(window.Begin(o, error) && full() == !set);
+		}
+	}
+}
 
 // The player's wish on the settings page gets to the library, here a folder in place of Steam's own; hidden and without one there is no library.
 void InSteam() {
@@ -923,6 +990,7 @@ int main(int argc, char** argv) {
 		return 77;
 	}
 	InSteam();
+	FullScreen();
 	std::filesystem::remove(SECRET_FILE);
 	Paired();
 	return Result();

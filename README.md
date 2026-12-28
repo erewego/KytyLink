@@ -93,8 +93,8 @@ A code on the TV that you did not ask for: press the PS button and choose **Turn
 
 ## Play
 
-F11 is full screen. Escape, or L1 and R1 held and then Share, opens the app's panel over the game: how the connection is, **Picture** with the settings for it, and **Library**, which leads to the
-other pages. Escape again goes back to the game.
+F11 is full screen and back, until the app ends; how it opens is in the settings. Escape, or L1 and R1 held and then Share, opens the app's panel over the game: how the connection is, **Picture**
+with the settings for it, and **Library**, which leads to the other pages. Escape again goes back to the game.
 
 **To quit**: Settings, Quit, or Escape (Circle) under Systems. The game goes on in Kyty.
 
@@ -114,6 +114,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 |---|---|
 | Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
+| Full screen | how the window opens: Off or On. A change counts at once, too. `--fullscreen` and `--window` go before it. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
 | Bitrate * | the most that pictures may take: Automatic, 50, 100, 200 or 400 Mbit/s |
 | HDR * | Automatic or Off. Grey when the screen has no HDR |
