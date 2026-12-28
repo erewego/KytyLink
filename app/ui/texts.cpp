@@ -59,6 +59,8 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::SoundBoth, "Both"},
 	{Text::Quit, "Quit"},
 	{Text::CloseThis, "Close?"},
+	{Text::SwitchThis, "Switch game?"}, // another one starts, and the one that runs is closed
+	{Text::Switch, "Switch"},
 	{Text::SaveFirst, "Save first"},
 	{Text::UnpairThis, "Unpair?"},
 	{Text::Play, "Play"},

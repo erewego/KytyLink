@@ -171,6 +171,7 @@ const std::vector<Scene> SCENES = {
 	{"code-ready-keys", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Type("482915"); }, By::Keys},
 	{"code-checking", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Type("482915"); p.Press(); }, By::Keys},
 	{"code-wrong", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Wrong(PairingStep::WrongCode); }},
+	{"code-wait", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Wrong(PairingStep::Wait); }},
 	{"code-shut", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Wrong(PairingStep::TooManyTries); }, By::Pad, PadLook::Nintendo},
 	{"address", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 4); p.Press(); p.Type("192.0.2.20"); }, By::Keys},
 	{"address-long", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 4); p.Press(); p.Type("the-machine-under-the-tv.living-room.home.arpa"); }, By::Keys},

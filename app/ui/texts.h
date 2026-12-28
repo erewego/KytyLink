@@ -20,7 +20,7 @@ enum class Text : uint8_t {
 	// Settings
 	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Sound, SoundHere, SoundTv, SoundBoth, Quit,
 	// Questions
-	CloseThis, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
+	CloseThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
 	// Problems
 	NotFound, SystemChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Again, PairAgain, SmallerPicture,
 	// Panel

@@ -1404,7 +1404,18 @@ void WhichGameIsClosed() {
 	g_where = "another is picked";
 	Player q(By::Pad, runs);
 	q.Press(q.FindId("MADE10003"));
-	CHECK(q.pages->Asked() == Question::CloseFirst && q.Says("Harbour Lights", true) && q.Says("Continue", true) && q.Says("Close", true));
+	CHECK(q.pages->Asked() == Question::CloseFirst && q.Says("Switch game?", true) && q.Says("Harbour Lights", true) && !q.Says("Close?", true));
+	CHECK(q.Find(Act::Answer, 0)->text == "Cancel" && q.Find(Act::Answer, 1)->text == "Switch" && q.Find(Act::Answer, 2) == nullptr);
+	q.Press(q.Find(Act::Answer, 0));
+	CHECK(q.pages->Asked() == Question::None && q.data.wishes.empty());
+	q.Press(q.FindId("MADE10003"));
+	q.Press(q.Find(Act::Answer, 1));
+	CHECK(q.data.wishes.size() == 1 && q.data.wishes[0].find("MADE10003") != std::string::npos);
+	q.data.wishes.clear();
+	q.data.Run(TitleStep::Running);
+	q.Settle();
+	q.Press(q.FindId("MADE10004"));
+	CHECK(q.pages->Asked() == Question::CloseFirst);
 	q.data.state.title = "MADE10004";
 	q.Settle();
 	CHECK(q.pages->Asked() == Question::None && q.data.wishes.empty());
@@ -1927,7 +1938,7 @@ void TheFocusStartsWhereAPressCounts() {
 	CHECK(b.Focused()->act == Act::Continue);
 	b.data.state.step = TitleStep::Loading;
 	b.Press(b.Find(Act::PickTitle));
-	CHECK(b.pages->Asked() == Question::CloseFirst && b.Focused()->text == "Cancel"); // not "Close"
+	CHECK(b.pages->Asked() == Question::CloseFirst && b.Focused()->text == "Cancel"); // not "Switch"
 	g_where = "too many tries";
 	Player c(By::Pad, [](MadeUpData& d) { d.Boxes(); d.follows = false; });
 	c.Press(c.FindId("study"));

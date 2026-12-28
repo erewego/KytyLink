@@ -799,9 +799,7 @@ void Pages::BuildQuestion() {
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
 		case Question::CloseGame: Ask(Text::CloseThis, title, {{Text::Cancel}, {Text::Close}}, Tone::Asks, Text::SaveFirst); break;
-		case Question::CloseFirst:
-			Ask(Text::CloseThis, title, {{Text::Continue, s.step == TitleStep::Running}, {Text::Close}, {Text::Cancel}}, Tone::Asks, Text::SaveFirst);
-			break;
+		case Question::CloseFirst: Ask(Text::SwitchThis, title, {{Text::Cancel}, {Text::Switch}}, Tone::Asks, Text::SaveFirst); break;
 		case Question::HowToPlay: {
 			std::vector<Choice> choices = {{Text::OnScreen}, {Text::InVr}, {Text::Cancel}};
 			if (s.headset) {
