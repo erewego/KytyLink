@@ -327,8 +327,8 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	if (options.picture_width != 0) { // (what was said at the start counts, and is what the settings page says)
 		settings.picture = {options.picture_width, options.picture_height};
 	}
-	settings.full_colour = settings.full_colour || options.full_colour;
 	m_data->Set(settings);
+	m_data->FullColour(options.full_colour);
 	if (!options.connect.empty()) {
 		const std::string system = m_data->AddSystem(options.connect);
 		if (system.empty()) {

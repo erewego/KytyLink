@@ -35,7 +35,7 @@ const char USAGE[] = "kytylink [...]\n"
                      "  --headset          in the headset, and waits for it when it is not there yet\n"
                      "  --size WxH         of the window, 1280x720 if not said\n"
                      "  --picture WxH      of the title at most; if not said, what the screen has. Also on the settings page\n"
-                     "  --full-colour      as Full colour, On, on the settings page\n"
+                     "  --full-colour W    on or off, whatever the settings page says, until it is changed there\n"
                      "  --log FILE         writes there what happens, and each second how it goes\n"
                      "  --report FOLDER    for report.txt, which is written at each start; if not said, the app's own. With --hidden there is none\n"
                      "\n"
@@ -66,10 +66,6 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			options.face = Face::Headset;
 			continue;
 		}
-		if (word == "--full-colour") {
-			options.full_colour = true;
-			continue;
-		}
 		if (word == "--hidden") {
 			options.hidden = true;
 			continue;
@@ -97,6 +93,11 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			options.report = PathOf(value);
 		} else if (word == "--steam") {
 			options.steam = PathOf(value);
+		} else if (word == "--full-colour") {
+			options.full_colour = std::string_view(value) == "on";
+			if (!*options.full_colour && std::string_view(value) != "off") {
+				return false;
+			}
 		} else if (word == "--trace") {
 			options.trace = PathOf(value);
 		} else if (word == "--size") {

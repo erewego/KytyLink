@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,6 +53,8 @@ public:
 	// The app cannot be seen for a while, and is perhaps not even given time: the connection ends, and comes back with it.
 	void Rest();
 	void WakeUp();
+	// What was said at the start: it goes before the setting until that is changed, and is not kept.
+	void FullColour(std::optional<bool> on) { m_full_colour = on; }
 	// Whether the title's picture is under the pages, or nothing.
 	[[nodiscard]] bool ShowsTitle() const { return m_state.step == TitleStep::Running && m_show != Show::Pages; }
 	[[nodiscard]] bool IsOver() const { return m_over; }
@@ -75,7 +78,10 @@ public:
 	void Continue() override;
 	void ShowPages() override { m_show = Show::Pages; }
 	void WaitLonger() override {}
-	void Set(const Settings& settings) override { m_state.settings = settings; }
+	void Set(const Settings& settings) override {
+		m_full_colour    = settings.full_colour != m_state.settings.full_colour ? std::nullopt : m_full_colour;
+		m_state.settings = settings;
+	}
 	void MakeReport() override { m_wants_report = true; }
 	void AddToSteam() override { m_wants_steam = true; }
 	void Quit() override { m_over = true; }
@@ -104,6 +110,7 @@ private:
 	Problem              m_refused   = Problem::None; // this connection was, and SystemList has been told
 	uint64_t             m_worked_at = 0;        // when it was last connected; 0: not since the last Connect
 	std::string          m_rested;               // the system that was connected before Rest; empty: none
+	std::optional<bool>  m_full_colour;          // FullColour
 	bool                 m_wants_report = false;
 	bool                 m_wants_steam  = false;
 	bool                 m_over      = false;

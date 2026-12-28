@@ -67,8 +67,8 @@ void TheOptions() {
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen == true && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(o.face == Face::Window && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
-	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour);
-	CHECK(Reads({"--full-colour", "--secret", "s"}, o) && o.full_colour);
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
+	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
 	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
 	CHECK(!Reads({"--secret"}, o) && !Reads({"--secret", ""}, o) && !Reads({"--secret", "s", "--keys", "k"}, o));
@@ -216,6 +216,24 @@ void TheData() {
 	data.Set(settings);
 	session.status = {.connection = 6, .link = LinkStep::Connected, .picture = true};
 	CHECK(!look(can).figures.full_colour && !session.can.full_colour);
+
+	// What was said at the start goes before the setting until that is changed.
+	look(full);
+	data.FullColour(true);
+	look(full);
+	CHECK(session.can.full_colour && !data.State().settings.full_colour);
+	settings.most_mbit = 200; // another one
+	data.Set(settings);
+	look(full);
+	CHECK(session.can.full_colour);
+	settings.most_mbit   = 0;
+	settings.full_colour = true;
+	data.Set(settings);
+	settings.full_colour = false;
+	data.Set(settings);
+	look(full);
+	CHECK(!session.can.full_colour);
+	look(can);
 
 	// Bitrate, brightness and tone mapping go to the host at once, once each time.
 	session.status     = {.connection = 6, .link = LinkStep::Connected, .picture = true};
@@ -562,6 +580,26 @@ private:
 	uint32_t                   m_frame    = 0;
 	uint64_t                   m_sound_at = 0;
 };
+
+// What is said of full colour at the start counts for that start alone.
+void SaidOfFullColour() {
+	for (const bool set: {false, true}) {
+		const OwnFolder folder({.full_colour = set});
+		Error           error;
+		Options         o = Hidden("", "");
+		o.keys            = folder.path;
+		for (const auto said: {std::optional<bool>(!set), std::optional<bool>(set), std::optional<bool>()}) {
+			AppWindow window;
+			o.full_colour = said;
+			CHECK(window.Begin(o, error) && window.Data().State().settings.full_colour == set && window.Step(error));
+			window.End();
+			Settings     kept;
+			SettingsFile file;
+			file.Open(folder.path / "settings", kept);
+			CHECK(kept.full_colour == set);
+		}
+	}
+}
 
 // How the window opens, and what changes it then. A hidden one is not seen in either way, but SDL knows how it would be.
 void FullScreen() {
@@ -1118,6 +1156,7 @@ int main(int argc, char** argv) {
 	}
 	InSteam();
 	FullScreen();
+	SaidOfFullColour();
 	WeakNetwork(secret);
 	std::filesystem::remove(SECRET_FILE);
 	Paired();
