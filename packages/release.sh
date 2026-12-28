@@ -1,0 +1,81 @@
+#!/bin/bash
+# What is published of a version, from a checkout in which nothing was changed: release.sh [--trial] FOLDER PART...
+#
+#   windows   kytylink-V-windows.zip              on Windows, in the shell that comes with git
+#   quest     kytylink-V-quest.apk                on Windows or Linux
+#   linux     kytylink-V-linux-x86_64.AppImage    on Linux
+#   frame     kytylink-V-frame.tar.gz             on Linux
+#   sums      SHA256SUMS, when all four are in FOLDER (what was made elsewhere is copied there first, with FOLDER/commits)
+#
+# What each part needs its own build.sh says (packages/PART/build.sh). CMAKE_WORDS: more words for cmake, for all parts.
+# It refuses a checkout with changes, a notice that is missing, a text in which something is still open (@OPEN...@), a package with a path of this machine in it, and
+# packages that are not from the same commit. --trial lets the open texts and a missing AppImage pass; "sums" without it then refuses those packages.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/.." && pwd)
+fail() { echo "release.sh: $*" >&2; exit 1; }
+trial=; [ "${1:-}" != --trial ] || { trial=trial; shift; }
+[ $# -ge 2 ] || { sed -n '2,8p' "$0"; exit 2; }
+mkdir -p "$1/commits"; folder=$(cd "$1" && pwd); shift
+cd "$repo"
+VERSION=$(sed -n 's/^project(KytyLink VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+NOTICES=(LICENSE THIRD-PARTY.md app/ui/Roboto-LICENSE.txt)
+
+changed=$(git status --porcelain) || fail "this is no checkout"
+[ -z "$changed" ] || fail "the checkout has changes:"$'\n'"$changed"
+commit=$(git rev-parse HEAD)
+for notice in "${NOTICES[@]}"; do [ -s "$notice" ] || fail "$notice is missing"; done
+if open=$(git grep -n '@OPEN[^@]*@' -- '*.md' '*.txt'); then
+	[ -n "$trial" ] || fail "still open:"$'\n'"$open"
+	echo "still open:"$'\n'"$open"
+fi
+
+take() { # PART FILE: into the folder, when nothing in it says where it was built and the notices are there
+	local in=$folder/build/look file place notice where
+	rm -rf "$in"; mkdir -p "$in"; (cd "$in" && cmake -E tar xf "$2")
+	for notice in "${NOTICES[@]}"; do [ -n "$(find "$in" -name "$(basename "$notice")" -size +0 | head -1)" ] || fail "$(basename "$2") is without $(basename "$notice")"; done
+	for place in "$repo" "$folder" "$HOME" ${CMAKE_WORDS:-}; do
+		case $place in -DFETCHCONTENT_SOURCE_DIR_*=*) place=${place#*=} ;; -*) continue ;; esac
+		[ ${#place} -gt 5 ] || continue # (a home that is / or /root says nothing)
+		if command -v cygpath > /dev/null; then place=$(cygpath -m "$place"); place=${place#?:}; fi # (its letter may be small or large)
+		for file in "$place" "${place//\//\\}"; do
+			where=$(LC_ALL=C grep -ralF -- "$file" "$in") || [ $? = 1 ] || fail "grep did not work"
+			[ -z "$where" ] || fail "$(basename "$2") has $file in it: $where"
+		done
+	done
+	rm -rf "$in"; cp "$2" "$folder/"
+	echo "$commit $trial" > "$folder/commits/$(basename "$2")"
+	echo "$1: $(basename "$2")"
+}
+
+make() { # PART: from the beginning
+	rm -rf "$folder/build/$1"; mkdir -p "$folder/build"
+	# shellcheck disable=SC2086
+	OUT=$folder/build/$1 bash "packages/$1/build.sh" ${CMAKE_WORDS:-} > "$folder/build/$1.log" 2>&1 || { tail -30 "$folder/build/$1.log"; fail "$1 failed: $folder/build/$1.log"; }
+}
+
+wanted=("kytylink-$VERSION-windows.zip" "kytylink-$VERSION-linux-x86_64.AppImage" "kytylink-$VERSION-frame.tar.gz" "kytylink-$VERSION-quest.apk")
+for part in "$@"; do
+	case $part in
+		windows) make windows; take windows "$folder/build/windows/${wanted[0]}" ;;
+		linux)
+			[ -n "${APPIMAGE_RUNTIME:-}" ] || [ -n "$trial" ] || fail "APPIMAGE_RUNTIME is not said (packages/linux/build.sh)"
+			make linux; take linux "$folder/build/linux/kytylink-$VERSION-linux-x86_64.tar.gz"
+			if [ -n "${APPIMAGE_RUNTIME:-}" ]; then # the same folder, looked at above
+				cp "$folder/build/linux/${wanted[1]}" "$folder/"; mv "$folder/commits/kytylink-$VERSION-linux-x86_64.tar.gz" "$folder/commits/${wanted[1]}"
+				rm "$folder/kytylink-$VERSION-linux-x86_64.tar.gz"; echo "linux: ${wanted[1]}"
+			fi ;;
+		frame) make frame; take frame "$folder/build/frame/${wanted[2]}" ;;
+		quest) make quest; take quest "$folder/build/quest/${wanted[3]}" ;;
+		sums)
+			[ -z "$trial" ] || [ -f "$folder/${wanted[1]}" ] || wanted[1]=kytylink-$VERSION-linux-x86_64.tar.gz
+			for file in "${wanted[@]}"; do
+				[ -f "$folder/$file" ] && [ -f "$folder/commits/$file" ] || fail "$file is missing"
+				read -r from how < "$folder/commits/$file" || true
+				[ "$from" = "$commit" ] || fail "$file is from ${from:0:12} and not from ${commit:0:12}"
+				[ -z "$how" ] || [ -n "$trial" ] || fail "$file was made with --trial"
+			done
+			(cd "$folder" && sha256sum --text "${wanted[@]}" | tee SHA256SUMS) ;;
+		*) fail "there is no part $part" ;;
+	esac
+	rm -rf "$folder/build/$part" # (the log stays)
+done
