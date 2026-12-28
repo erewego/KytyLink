@@ -61,7 +61,9 @@ host 0 means none in common.
   list. A device that was removed can recognise the host by the time as well: it is hung up on a little later than one that does not know the host's key (125
   and 80 microseconds, measured inside one machine).
 - A device that is removed is refused from its next connection on, also between messages 1 and 3. One that is connected has to be cut off by the program
-  that removes it (`ControlWay::Device` says who it is); `HostSession` does so.
+  that removes it (`ControlWay::Device` says who it is); `HostSession` does so, and says why: `Unpaired`. One that comes later is hung up on like a stranger,
+  so an app that is refused can only suppose that it was unpaired. It keeps its pairing until the player removes it or pairs again.
+- A device can take itself off the host's list, by the same word as the last one of a connection by lasting keys. So nobody else can say it in its place.
 
 **After that**, and already in message 3, each message is: size (2 bytes, in the clear), then encrypted one byte that says what it is (0 a message, 1 the last
 one, 2 keys for datagrams, 3 "I am here") and up to 4,096 bytes. It is always ChaCha20-Poly1305, with one key for each direction. The nonce counts the

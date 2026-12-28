@@ -7,6 +7,7 @@
 #endif
 #include "protocol/bytes.h"
 #include "protocol/control.h"
+#include "protocol/greeting.h"
 #include "protocol/multicastDns.h"
 #include "protocol/pairing.h"
 #include "protocol/text.h"
@@ -18,6 +19,7 @@
 #include "session/finder.h"
 #include "session/hostPairing.h"
 #include "session/hostSession.h"
+#include "session/line.h"
 #include "session/pairingLimits.h"
 #include "tests/cpace-vectors.h"
 #include "tests/some-of-them.h"
@@ -652,6 +654,7 @@ struct Seen final: public PairingScreen {
 		paired.emplace_back(d.name.data());
 		CHECK(pairing == nullptr || pairing->IsKnown(d.key));
 	}
+	void Unpaired(const KnownDevice&) override {}
 };
 
 std::string WrongOne(std::string code) {
@@ -1117,10 +1120,18 @@ public:
 		m_gone = why;
 	}
 	void Paired(const KnownDevice&) override { m_paired++; }
+	void Unpaired(const KnownDevice& device) override {
+		const std::lock_guard lock(m_mutex);
+		m_unpaired = device.name.data();
+	}
 
 	std::string Code() {
 		const std::lock_guard lock(m_mutex);
 		return m_code;
+	}
+	std::string Unpaired() {
+		const std::lock_guard lock(m_mutex);
+		return m_unpaired;
 	}
 	std::string Device() {
 		const std::lock_guard lock(m_mutex);
@@ -1135,7 +1146,7 @@ public:
 
 private:
 	std::mutex              m_mutex;
-	std::string             m_code, m_device;
+	std::string             m_code, m_device, m_unpaired;
 	std::optional<CodeGone> m_gone;
 	std::atomic<uint32_t>   m_paired {0}, m_shown {0};
 };
@@ -1574,7 +1585,56 @@ void TheList() {
 	{
 		SystemList list("App");
 		CHECK(list.Begin(folder.path, nullptr, error) && list.WayTo(id, at, by) && at == machine.At());
-		list.Forget(id);
+		// Unpaired here while it is connected, also by another device: the host is told, its list is empty then, and the connection is cut off.
+		AppSession session("App");
+		session.Connect(at, by, {});
+		CHECK(Connected(session) && machine.pairing.Devices().size() == 1 && machine.screen.Unpaired().empty());
+		list.Unpair(id);
+		CHECK(follow(list).systems.empty() && !list.WayTo(id, at, by));
+		CHECK(Until(2 * SECOND, [&] { return machine.screen.Unpaired() == "App"; }) && machine.pairing.Devices().empty());
+		CHECK(Until(2 * SECOND, [&] { return session.Status().problem == Problem::Unpaired; }));
+
+		// And paired again at once: what is said of the old pairing does not end the new one.
+		const std::string again = list.FindAt(machine.At());
+		const auto        pair  = [&] {
+			const auto codes = machine.screen.Shown();
+			list.AskForCode(again);
+			CHECK(Until(3 * SECOND, [&] { return machine.screen.Shown() == codes + 1 && !machine.screen.Code().empty(); }));
+			list.SendCode(machine.screen.Code());
+			CHECK(Until(3 * SECOND, [&] { return follow(list).systems.size() == 1 && state.systems[0].paired; }) && machine.pairing.Devices().size() == 1);
+		};
+		pair();
+		list.Unpair(again);
+		CHECK(list.FindAt(machine.At()) == again && follow(list).systems.size() == 1);
+		pair();
+		CHECK(list.WayTo(again, at, by));
+		session.Connect(at, by, {});
+		CHECK(Connected(session));
+
+		// The host ends first and is not there: nothing to wait for here, and it has to be removed there.
+		const uint16_t port = machine.At().port;
+		machine.session.End();
+		const uint64_t before = NowUs();
+		list.Unpair(again);
+		CHECK(NowUs() - before < SECOND / 2);
+		list.End();
+		machine.Begin(port);
+		CHECK(machine.pairing.Devices().size() == 1);
+		// When it says so as the last word of a connection it counts as well, but only from the device itself.
+		TcpSocket connection;
+		Line      line;
+		CHECK(connection.Connect(at, NowUs() + SECOND, error) && line.Begin(std::move(connection), by, NowUs() + SECOND, error));
+		std::array<uint8_t, MAX_CONTROL> out;
+		AppCan                           can;
+		can.width    = 1280;
+		can.height   = 720;
+		can.rate     = 60000;
+		can.pieces   = 100;
+		can.pyrowave = true;
+		can.sdr      = true;
+		CHECK(line.Say(std::span<const uint8_t>(out).first(WriteAppGreeting(can, out))));
+		line.Finish(Closing(CloseReason::Unpaired));
+		CHECK(Until(3 * SECOND, [&] { return machine.pairing.Devices().empty(); }));
 	}
 	SystemList list("App");
 	CHECK(list.Begin(folder.path, nullptr, error) && follow(list).systems.empty());

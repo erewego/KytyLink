@@ -44,6 +44,8 @@ public:
 	virtual void TakeAway(CodeGone why) = 0;
 	// After that. It is stored.
 	virtual void Paired(const KnownDevice& device) = 0;
+	// The player has unpaired this host at the device, and it is off the list here as well.
+	virtual void Unpaired(const KnownDevice& device) = 0;
 };
 
 // One line of the list of devices.
@@ -78,7 +80,7 @@ public:
 	void TurnAway() { m_turn_away = true; }
 	// All that are paired, in the order in which they came.
 	[[nodiscard]] std::vector<PairedDevice> Devices() const;
-	// It is not let in any more, and a HostSession ends its connection. False: it was not there; or, with an error, it is still in the file and will be back
+	// It is not let in any more, and a HostSession tells it so and ends its connection. One that is not there finds out when it comes. False: it was not there; or, with an error, it is still in the file and will be back
 	// with the next start.
 	bool                           Remove(const PublicKey& device, Error& error);
 	[[nodiscard]] bool             IsKnown(const PublicKey& device) const;
@@ -87,6 +89,8 @@ public:
 	// HostSession says so of one that came in by its key: its connection stands, and is over. Neither waits for the disk; Save does.
 	void Came(const PublicKey& device) { IsThere(device, true); }
 	void Went(const PublicKey& device) { IsThere(device, false); }
+	// And of one that says that it has unpaired this host.
+	void Left(const PublicKey& device);
 
 	// ---- The thread that has the door
 
@@ -126,8 +130,10 @@ private:
 	mutable std::mutex       m_mutex;      // for these
 	KnownDevices             m_devices;
 	std::optional<PublicKey> m_connected;
+	std::vector<KnownDevice> m_left; // for m_screen
 	std::atomic<uint32_t>    m_changes {0};
 	std::atomic<bool>        m_unsaved {false};
+	std::atomic<bool>        m_has_left {false};
 
 	// The door's thread.
 	KnownDevices                                 m_at_door; // m_devices as of the last Step

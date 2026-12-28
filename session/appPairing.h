@@ -7,6 +7,7 @@
 #include "transport/address.h"
 #include "transport/codeExchange.h"
 #include "transport/devices.h"
+#include "transport/handshake.h"
 #include "transport/tcpSocket.h"
 
 #include <array>
@@ -16,6 +17,7 @@
 #include <cstdint>
 #include <mutex>
 #include <span>
+#include <vector>
 
 namespace KytyLink {
 
@@ -40,7 +42,7 @@ struct AppPairingStatus {
 class AppPairing {
 public:
 	explicit AppPairing(const char* name); // of this device, for the host's screen and list; UTF-8
-	~AppPairing();                         // as Stop, and waits for the thread: two seconds at most
+	~AppPairing();                         // as Stop, and waits for the thread: some two seconds at most
 	AppPairing(const AppPairing&)            = delete;
 	AppPairing& operator=(const AppPairing&) = delete;
 
@@ -49,6 +51,9 @@ public:
 	void             Send(std::span<const char> code); // what is not six digits is a wrong code
 	void             Stop();                           // the host takes its code away
 	AppPairingStatus Status();
+	// Tells a host that this device has unpaired it, so that it takes this device off its list too. It is said before the next Ask: else the host could take it
+	// for a word about the new pairing. Nobody hears how it went: a host that is not there keeps the device on its list, and it can be removed there.
+	void SayUnpaired(const Address& to, const DeviceKey& own, const PublicKey& host);
 
 private:
 	struct Target {
@@ -56,9 +61,16 @@ private:
 		Address   to;
 		PublicKey own;
 	};
+	struct Goodbye {
+		Address      to;
+		Introduction by;
+	};
 	enum class End : uint8_t { Over, AskAgain };
+	static constexpr size_t MOST_GOODBYES = 8;
 
+	bool               Start();
 	void               Run();
+	void               Say(const Goodbye& goodbye);
 	End                Try(const Target& target);
 	End                Swap(const Target& target, TcpSocket& connection, CodeExchange& exchange, const PairingName& host, uint64_t until_us);
 	bool               Hear(const Target& target, TcpSocket& connection, uint64_t until_us, PairingMessage& message);
@@ -77,7 +89,9 @@ private:
 	std::condition_variable m_changed;
 	bool                    m_running = false;
 	bool                    m_wanted  = false;
+	bool                    m_over    = false;
 	Target                  m_target;
+	std::vector<Goodbye>    m_goodbyes;
 	AppPairingStatus        m_status;
 	bool                    m_typed = false; // m_code is what the player typed
 	Code                    m_code;

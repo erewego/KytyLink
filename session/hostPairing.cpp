@@ -76,6 +76,18 @@ bool HostPairing::Remove(const PublicKey& device, Error& error) {
 	return left.Store(m_files.devices, error);
 }
 
+void HostPairing::Left(const PublicKey& device) {
+	{
+		const std::lock_guard lock(m_mutex);
+		if (const KnownDevice* known = m_devices.Find(device); known != nullptr) {
+			m_left.push_back(*known);
+			m_has_left = true;
+		}
+	}
+	Error ignored; // then it is there again after the next start, and has to be removed here
+	Remove(device, ignored);
+}
+
 void HostPairing::IsThere(const PublicKey& device, bool connected) {
 	const std::lock_guard lock(m_mutex);
 	m_connected = connected ? std::optional(device) : std::nullopt;
@@ -169,6 +181,16 @@ void HostPairing::Close() {
 void HostPairing::Step(uint64_t now_us) {
 	Look();
 	Save();
+	if (m_has_left.exchange(false)) {
+		std::vector<KnownDevice> left;
+		{
+			const std::lock_guard lock(m_mutex);
+			left.swap(m_left);
+		}
+		for (const auto& device: left) {
+			m_screen->Unpaired(device);
+		}
+	}
 	const bool turned_away = m_turn_away.exchange(false);
 	if (m_at == At::Nothing) {
 		return;

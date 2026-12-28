@@ -133,8 +133,8 @@ public:
 	virtual void StopPairing()                      = 0;
 	virtual void Connect(const std::string& system) = 0;
 	virtual void Disconnect()                       = 0;
-	// It counts at once and here, whether the system is there or not. One that is connected is told, and then the connection ends, before it is unpaired.
-	// If it was found in the network, it stays in `systems` as a new one.
+	// It counts at once and here, whether the system is there or not; one that is there is told, so that it takes this device off its list as well. A
+	// connection to it ends. If it was found in the network, it stays in `systems` as a new one.
 	virtual void Unpair(const std::string& system)  = 0;
 	virtual void DismissProblem()                   = 0;
 

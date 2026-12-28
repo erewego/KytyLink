@@ -10,6 +10,7 @@
 #include <chrono>
 #include <memory>
 #include <new>
+#include <optional>
 #include <sodium.h>
 #include <utility>
 
@@ -20,6 +21,7 @@ namespace {
 constexpr uint64_t CONNECT_US = 1000000; // a home network answers in much less
 constexpr uint64_t ANSWER_US  = 4000000; // the host may be letting in another app
 constexpr uint64_t SWAP_US    = 2000000; // for the handshake and the two cards
+constexpr uint64_t HELLO_US   = 1000000; // of a host that is only told something
 constexpr uint64_t LISTEN_US  = 20000;   // so late the thread sees what the window wants
 constexpr uint64_t GOODBYE_US = 300000;
 constexpr uint64_t SECOND_US  = 1000000;
@@ -37,6 +39,10 @@ AppPairing::AppPairing(const char* name): m_name(NameOf(name)) {}
 
 AppPairing::~AppPairing() {
 	Stop();
+	{
+		const std::lock_guard lock(m_mutex);
+		m_over = true;
+	}
 	m_thread.Join();
 }
 
@@ -63,12 +69,35 @@ void AppPairing::Ask(const Address& to, const DeviceKey& own) {
 		start    = !std::exchange(m_running, true);
 	}
 	m_changed.notify_all();
-	if (start && !m_thread.Start<&AppPairing::Run>(*this, "link pairing")) { // the one before has left Run already
+	if (start && !Start()) {
 		const std::lock_guard lock(m_mutex);
-		m_running = false;
-		m_wanted  = false;
-		m_status  = {.problem = Problem::NoMemory};
+		m_status = {.problem = Problem::NoMemory};
 	}
+}
+
+void AppPairing::SayUnpaired(const Address& to, const DeviceKey& own, const PublicKey& host) {
+	{
+		const std::lock_guard lock(m_mutex);
+		if (m_goodbyes.size() == MOST_GOODBYES) {
+			return;
+		}
+		m_goodbyes.push_back({.to = to, .by = {own, host}});
+		if (std::exchange(m_running, true)) {
+			return;
+		}
+	}
+	Start();
+}
+
+bool AppPairing::Start() {
+	if (m_thread.Start<&AppPairing::Run>(*this, "link pairing")) { // the one before has left Run already
+		return true;
+	}
+	const std::lock_guard lock(m_mutex);
+	m_running = false;
+	m_wanted  = false;
+	m_goodbyes.clear();
+	return false;
 }
 
 void AppPairing::Send(std::span<const char> code) {
@@ -107,18 +136,36 @@ AppPairingStatus AppPairing::Status() {
 
 void AppPairing::Run() {
 	for (;;) {
-		Target target;
+		Target                 target;
+		std::optional<Goodbye> goodbye;
 		{
 			const std::lock_guard lock(m_mutex);
-			if (!std::exchange(m_wanted, false)) {
+			if (!m_goodbyes.empty() && !m_over) {
+				goodbye = m_goodbyes.front();
+				m_goodbyes.erase(m_goodbyes.begin());
+			} else if (std::exchange(m_wanted, false)) {
+				target = m_target;
+			} else {
 				m_running = false;
 				return;
 			}
-			target = m_target;
+		}
+		if (goodbye) {
+			Say(*goodbye);
+			continue;
 		}
 		m_tries = 0;
 		while (Is(target) && Try(target) == End::AskAgain) {
 		}
+	}
+}
+
+void AppPairing::Say(const Goodbye& goodbye) {
+	TcpSocket                   connection;
+	Error                       ignored;
+	const std::unique_ptr<Line> line(new (std::nothrow) Line);
+	if (line != nullptr && connection.Connect(goodbye.to, NowUs() + CONNECT_US, ignored) && line->Begin(std::move(connection), goodbye.by, NowUs() + HELLO_US, ignored)) {
+		line->Finish(Closing(CloseReason::Unpaired));
 	}
 }
 

@@ -160,7 +160,7 @@ void PagesData::Unpair(const std::string& system) {
 		m_state.system.clear();
 	}
 	if (m_systems != nullptr) {
-		m_systems->Forget(system); // the list follows
+		m_systems->Unpair(system); // the list follows
 		return;
 	}
 	m_addresses.erase(m_addresses.begin() + (at - m_state.systems.begin()));

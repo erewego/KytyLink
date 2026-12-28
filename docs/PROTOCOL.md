@@ -76,6 +76,9 @@ Names are UTF-8 with zeros behind them, one at least.
 
 An app that does not want the code any more ends the connection.
 
+**Unpairing**: who takes the other one off its list says Close with the reason Unpaired, as the last word of a connection by lasting keys; the other one then does the same. An app that
+is not connected may come only for that: Close instead of a Greeting. A host hangs up on a device that is not on its list, like on a stranger.
+
 **CPace** is that of draft-irtf-cfrg-cpace-21, suite CPACE-RISTR255-SHA512, the app being the one who speaks first. PRS: the six digits as ASCII. sid: the random bytes of Ask, then
 those of Shown. CI: `lv_cat("KytyLink pairing", Ask, Shown)`, both whole as they were sent. ADa is `app` and ADb is `host`; they are not sent. **A Proof** is that of the draft's 10.4 with
 HMAC-SHA-512: `mac_key` = SHA-512 of `CPaceMac`, sid, ISK; over `lv_cat(share, AD)` of the end that says it. **The secret** is HKDF-SHA-512 with sid as salt, ISK as key and

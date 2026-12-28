@@ -42,8 +42,8 @@ public:
 	void        AskForCode(const std::string& system);
 	void        SendCode(const std::string& code) { m_pairing.Send(code); }
 	void        StopPairing();
-	// This device does not know it any more. The system still has this device on its list, until it is removed there.
-	void Forget(const std::string& system);
+	// This device does not know it any more. The system is told, if it is there, and takes this device off its list as well.
+	void Unpair(const std::string& system);
 	void AskNow() { m_finder.AskNow(); }
 
 	// Where it is, and how to get in. False: there is no such system, or it is not paired.
@@ -64,7 +64,6 @@ private:
 		std::string              name;
 		std::optional<PublicKey> key;
 		bool                     found = false; // since then. If it never was, the network may not pass on such questions, and it counts as there
-		bool                     shown = true;  // false: forgotten, and here only in case it is to be paired again at once
 	};
 
 	struct Marked { // of m_known

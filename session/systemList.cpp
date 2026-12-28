@@ -126,13 +126,13 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 		                         .unpaired_there = m_known.RefusedAt(k.key).family != Family::None, .last_seen_days = days, .address = place(PlaceOf(id))});
 	}
 	for (const auto& t: m_typed) {
-		if (!t.key && t.shown) {
+		if (!t.key) {
 			state.systems.push_back({.id = t.id, .name = t.name, .paired = false, .here = true, .used_by = {}, .address = place(t.at)});
 		}
 	}
 	for (const auto& f: m_found) {
 		const bool known = std::any_of(m_marks.begin(), m_marks.end(), [&](const Marked& k) { return k.mark == f.mark; });
-		const bool typed = std::any_of(m_typed.begin(), m_typed.end(), [&](const Typed& t) { return !t.key && t.shown && t.at == f.at; });
+		const bool typed = std::any_of(m_typed.begin(), m_typed.end(), [&](const Typed& t) { return !t.key && t.at == f.at; });
 		if (!known && !typed) {
 			PairingName name;
 			StrangersName(f.name, name); // the page on which the code is typed says it
@@ -160,7 +160,6 @@ std::string SystemList::FindAt(const Address& at) {
 		same = FindTyped(id);
 	}
 	if (same != nullptr) {
-		same->shown = true;
 		return id;
 	}
 	if (m_typed.size() == MOST_TYPED) {
@@ -172,9 +171,6 @@ std::string SystemList::FindAt(const Address& at) {
 
 void SystemList::AskForCode(const std::string& system) {
 	const Address at = PlaceOf(system);
-	if (Typed* typed = FindTyped(system); typed != nullptr) {
-		typed->shown = true;
-	}
 	m_pairs = system;
 	m_pairing.Ask(at, m_known.Own());
 }
@@ -184,16 +180,17 @@ void SystemList::StopPairing() {
 	m_pairing.Stop();
 }
 
-void SystemList::Forget(const std::string& system) {
+void SystemList::Unpair(const std::string& system) {
 	const Marked* known = FindKnown(system);
 	if (known == nullptr) {
-		std::erase_if(m_typed, [&](const Typed& t) { return t.id == system; });
 		return;
 	}
 	const PublicKey key = known->key;
-	Typed           last {.id = system, .at = PlaceOf(system), .name = m_known.Find(key)->name.data(), .key = {}, .shown = false};
-	std::erase_if(m_typed, [&](const Typed& t) { return t.id == system || !t.shown; });
-	m_typed.push_back(std::move(last));
+	const Address   at  = PlaceOf(system);
+	if (at.family != Family::None && !(m_known.RefusedAt(key) == at)) { // else it has done so already
+		m_pairing.SayUnpaired(at, m_known.Own(), key);
+	}
+	std::erase_if(m_typed, [&](const Typed& t) { return t.id == system || (t.key && *t.key == key); });
 	m_known.Remove(key);
 	KnowThem();
 }

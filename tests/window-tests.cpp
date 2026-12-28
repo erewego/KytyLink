@@ -474,6 +474,7 @@ public:
 		m_code.clear();
 	}
 	void Paired(const KnownDevice&) override {}
+	void Unpaired(const KnownDevice&) override {}
 
 	std::string Code() {
 		const std::lock_guard lock(m_mutex);

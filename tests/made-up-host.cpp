@@ -70,6 +70,10 @@ public:
 		std::printf("paired with \"%s\"\n", device.name.data());
 		std::fflush(stdout);
 	}
+	void Unpaired(const KnownDevice& device) override {
+		std::printf("unpaired by \"%s\"\n", device.name.data());
+		std::fflush(stdout);
+	}
 };
 
 void Play(HostSession& host) {

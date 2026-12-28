@@ -131,7 +131,15 @@ void HostSession::Inside::LetIn(std::unique_ptr<Line> caller, const Address& fro
 		return; // taken off the list in this moment: hung up on, as the door does it from now on
 	}
 	caller->Begin();
-	if (caller->Hear(until, message) != Line::Got::Message || !ReadAppGreeting(message, can)) {
+	const auto got = caller->Hear(until, message);
+	if (got == Line::Got::Closed && caller->Word().reason == CloseReason::Unpaired) { // it has come only to say this, also when another one is connected
+		if (const auto* device = caller->Way().Device(); device != nullptr) {
+			settings.pairing->Left(*device);
+		}
+		caller->Finish({});
+		return;
+	}
+	if (got != Line::Got::Message || !ReadAppGreeting(message, can)) {
 		caller->Finish(Closing(CloseReason::Broken, "No greeting"));
 		return;
 	}
@@ -329,6 +337,9 @@ void HostSession::Inside::Connection() {
 	}
 	if (device) {
 		settings.pairing->Went(*device);
+		if (line->Word().reason == CloseReason::Unpaired) {
+			settings.pairing->Left(*device);
+		}
 	}
 	media.reset();
 	line.reset();
