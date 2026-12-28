@@ -44,6 +44,7 @@ endif()
 add_library(kytylink_transport STATIC
 	transport/address.h
 	transport/controlWay.cpp transport/controlWay.h
+	transport/cpace.cpp transport/cpace.h
 	transport/datagramBatch.h
 	transport/datagramCipher.cpp transport/datagramCipher.h
 	transport/datagramWay.h

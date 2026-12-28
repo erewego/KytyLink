@@ -19,6 +19,9 @@ the table of pixels that were there before, the small difference in two bits a c
 **The connection's beginning** follows the specification of the [Noise protocol](https://noiseprotocol.org) by Trevor Perrin, which is in the public domain. The values that the
 tests compare with are from [cacophony](https://github.com/haskell-cryptography/cacophony), in the public domain too. They are not in the program.
 
+**Pairing by a code** follows CPace as Michel Abdalla, Björn Haase and Julia Hesse have written it down for the CFRG
+([draft-irtf-cfrg-cpace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/), version 21). The code is ours; the values that the tests compare with are the draft's.
+
 Not in this repository and not in the program: anything of the emulator Kyty, and anything of a game.
 
 ## MIT
