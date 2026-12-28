@@ -69,6 +69,8 @@ public:
 	virtual void Refreshes(uint64_t /*every_us*/) {}
 	// It was handed to the screen then; for the delay that the player is told.
 	virtual void Shown(uint32_t number, uint64_t at_us) = 0;
+	// And the screen began with it then, or never because a newer one took its place: where the graphics card's driver says that, some refreshes after Shown.
+	virtual void Seen(uint32_t /*number*/, uint64_t /*at_us*/, bool /*ever*/) {}
 	// The emulator's own menu and messages, over the picture, as OverlayReceiver::Take: only the part that changed, copied into `room`, which may be memory
 	// of the graphics card. After the end of a connection and at the beginning of one it says once that there is nothing to show.
 	virtual bool TakeOverlay(std::span<uint8_t> room, OverlayChange& change) = 0;

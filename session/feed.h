@@ -9,6 +9,7 @@
 #include "protocol/sound.h"
 #include "protocol/times.h"
 #include "session/bell.h"
+#include "session/evenness.h"
 #include "session/mediaEnd.h"
 
 #include <array>
@@ -27,9 +28,15 @@ public:
 	const PictureToShow*  TakePicture(uint64_t now_us, uint64_t next_us) override;
 	void                  Refreshes(uint64_t every_us) override { m_refresh_us = every_us; }
 	void                  Shown(uint32_t number, uint64_t at_us) override;
+	void                  Seen(uint32_t number, uint64_t at_us, bool ever) override;
 	bool                  TakeOverlay(std::span<uint8_t> room, OverlayChange& change) override;
 	void                  TakeOverlayAgain() override;
 	bool                  TakeSound(uint64_t now_us, SoundToPlay& piece) override;
+
+	// The window's thread: how evenly the pictures of this connection came, or of the last one when there is none (evenness.h).
+	void          Watched(bool is) { m_unwatched = m_unwatched || !is; }
+	bool          TakeUneven(uint64_t now_us, bool over, Evenness::Second& second);
+	Evenness::Sum AllEvenness();
 
 	// The connection's thread.
 
@@ -107,6 +114,8 @@ private:
 	uint32_t                         m_came_whole   = 0; // since that one
 	uint32_t                         m_doubtful     = 0; // were replaced just before it, without a refresh to spare
 	std::array<Asked, 32>            m_asked        = {};
+	Evenness                         m_evenness;
+	bool                             m_unwatched = false; // since the last picture that was taken. The window's thread
 	std::atomic<uint64_t>            m_refresh_us {0};
 	std::atomic<int64_t>             m_apart_us {NOT_KNOWN};
 	std::atomic<bool>                m_broken {false};
