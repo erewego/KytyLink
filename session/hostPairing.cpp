@@ -148,12 +148,15 @@ void HostPairing::Say(TcpSocket& to, const PairingMessage& message) {
 
 void HostPairing::Take(Door::Asker asker, uint64_t now_us) {
 	Look();
-	const auto no = m_limits.MayAsk(asker.from, now_us);
-	if (m_at != At::Nothing || no || !m_asks) {
-		const bool busy = m_at != At::Nothing;
+	if (!m_asks) { // since a moment ago: no answer, as from a door that knows it
+		return;
+	}
+	const bool there = m_at != At::Nothing;
+	if (const auto no = m_limits.Ask(asker.from, there, now_us); no || there) {
+		const bool busy = there && !(no && no->why == NotNow::Shut); // (one that is locked hears that, for no code to come is his)
 		Say(asker.connection, {.kind    = PairingKind::NotNow,
-		                       .seconds = busy ? Seconds(m_until - std::min(now_us, m_until)) : no ? Seconds(no->left_us) : uint16_t {0},
-		                       .why     = static_cast<uint8_t>(busy ? NotNow::Busy : no ? no->why : NotNow::Shut)});
+		                       .seconds = Seconds(busy ? m_until - std::min(now_us, m_until) : no->left_us),
+		                       .why     = static_cast<uint8_t>(busy ? NotNow::Busy : no->why)});
 		return;
 	}
 	PairingMessage shown {.kind = PairingKind::Shown, .name = m_name, .seconds = Seconds(PairingLimits::CODE_US)};
@@ -186,9 +189,7 @@ void HostPairing::End(CodeGone why) {
 }
 
 void HostPairing::Wrong(uint64_t now_us) {
-	m_limits.Wrong(m_from, now_us);
-	m_shut_until = m_limits.ShutUntil();
-	Say(m_connection, {.kind = PairingKind::Wrong, .seconds = Seconds(m_limits.ShutFor(now_us))});
+	Say(m_connection, {.kind = PairingKind::Wrong, .seconds = Seconds(m_limits.Wrong(m_from, now_us))});
 	End(CodeGone::Wrong);
 }
 

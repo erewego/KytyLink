@@ -28,7 +28,8 @@ enum class LinkStep : uint8_t { None, Connecting, Connected };
 
 // Checking: from SendCode on. None after that: the code was right, and the new pairing has taken the place of the old one, if there was any. When something
 // else has ended it (Problem), it stays Checking until AskForCode or StopPairing.
-// Wait: the system shows no code yet, and will by itself after a while. TooManyTries: it shows none, however long one waits here.
+// Wait: the system shows no code yet, and will by itself after a while. TooManyTries: it shows none to this device for AppState::locked_s; then the page asks for one
+// again. When that is 0 it shows none, however long one waits here.
 enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries };
 
 // OtherKey: the system there is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
@@ -107,6 +108,7 @@ struct AppState {
 	std::string             system; // the one of `link`, or the last that was
 	PairingStep            pairing = PairingStep::None;
 	uint32_t               wrong_codes = 0; // since AskForCode: two in a row may come between two frames, and are then one step
+	uint32_t               locked_s    = 0; // with TooManyTries, from when it began
 	Problem                problem = Problem::None;
 	std::string            problem_note; // why, in a word or two, if known
 

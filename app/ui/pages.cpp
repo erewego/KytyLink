@@ -570,12 +570,13 @@ void Pages::PickBox(const std::string& id) {
 }
 
 void Pages::PairWith(const std::string& id) {
-	m_picked_box  = id;
-	m_picked_name = BoxName(id);
-	m_anew        = false;
-	m_gone_at     = 0;
-	m_pairing     = PairingStep::None; // of the one before
-	m_wrong_codes = 0;
+	m_picked_box   = id;
+	m_picked_name  = BoxName(id);
+	m_anew         = false;
+	m_gone_at      = 0;
+	m_pairing      = PairingStep::None; // of the one before
+	m_wrong_codes  = 0;
+	m_locked_until = 0;
 	m_typed.clear();
 	m_address.clear();
 	m_data.AskForCode(id);
@@ -764,8 +765,16 @@ void Pages::FollowPairing() {
 			Settle(SETTLE_US);
 		}
 	}
+	if (s.pairing != PairingStep::TooManyTries) {
+		m_locked_until = 0;
+	} else if (m_pairing != s.pairing && s.locked_s != 0) {
+		m_locked_until = m_now + s.locked_s * uint64_t {1000000};
+	}
 	m_pairing     = s.pairing;
 	m_wrong_codes = s.wrong_codes;
+	if (m_page == Page::Code && m_gone_at == 0 && m_locked_until != 0 && m_now >= m_locked_until) {
+		PairWith(std::string(m_picked_box)); // whoever is still here wants it
+	}
 }
 
 void Pages::Follow() {

@@ -102,6 +102,7 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 	if (!m_broken) { // else None would say that the code was right
 		state.pairing     = pairing.step;
 		state.wrong_codes = pairing.wrong_codes;
+		state.locked_s    = pairing.step == PairingStep::TooManyTries ? pairing.wait_s : 0;
 	}
 	state.searching   = m_finder.Searching();
 	m_found           = m_finder.Found();

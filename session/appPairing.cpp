@@ -197,9 +197,7 @@ AppPairing::End AppPairing::Wait(const Target& target, PairingStep step, uint32_
 	if (!Is(target)) {
 		return End::Over;
 	}
-	m_status.step   = PairingStep::None;
-	m_status.wait_s = 0;
-	return End::AskAgain;
+	return End::AskAgain; // (it stays Wait until the host has another word)
 }
 
 // The next message, and what it was in m_last. False: none until then, or one that cannot be, or the connection is over, or the window wants something else.
@@ -253,7 +251,9 @@ AppPairing::End AppPairing::Try(const Target& target) {
 	}
 	if (message.kind == PairingKind::NotNow) {
 		const auto why = static_cast<NotNow>(message.why);
-		return why == NotNow::Busy ? Fail(target, Problem::Busy) : Wait(target, why == NotNow::Shut ? PairingStep::TooManyTries : PairingStep::Wait, message.seconds);
+		// The other device's code may go long before its time is over, and the host keeps this one's place only if it comes often.
+		const uint32_t seconds = why == NotNow::Busy ? std::min<uint32_t>(message.seconds, PairingLimits::LINE_US / SECOND_US) : message.seconds;
+		return Wait(target, why == NotNow::Shut ? PairingStep::TooManyTries : PairingStep::Wait, seconds);
 	}
 	if (message.kind != PairingKind::Shown) {
 		return Fail(target, Problem::NotStarted, "Other version");
@@ -264,6 +264,10 @@ AppPairing::End AppPairing::Try(const Target& target) {
 	Tell(target, [&](AppPairingStatus& s) {
 		s.code_shown = true;
 		s.name       = host;
+		if (s.step == PairingStep::Wait) {
+			s.step   = PairingStep::None;
+			s.wait_s = 0;
+		}
 	});
 
 	// Until the player has typed it. When the host takes it away before that, whatever he types is a wrong code, and he sees the next one on the screen.

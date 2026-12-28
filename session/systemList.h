@@ -30,7 +30,7 @@ public:
 	bool Begin(const std::filesystem::path& folder, const FinderSettings* finding, Error& error);
 	void End();
 
-	// Before each frame of the pages: fills in systems, searching, pairing, wrong_codes, and looks at link and system. A problem of pairing comes back, once.
+	// Before each frame of the pages: fills in systems, searching, pairing, wrong_codes, locked_s, and looks at link and system. A problem of pairing comes back, once.
 	struct Trouble {
 		Problem     problem = Problem::None;
 		std::string note;

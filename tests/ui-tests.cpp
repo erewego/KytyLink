@@ -721,6 +721,24 @@ void ThePairingBreaks() {
 		q.data.state.pairing = PairingStep::TooManyTries;
 		q.Settle();
 		CHECK(q.Says("Locked") && !q.Says("Wait a minute"));
+
+		g_where = std::string("a device that is locked for two minutes, ") + NameOf(way);
+		q.data.state.pairing = PairingStep::None;
+		q.Settle();
+		q.data.state.locked_s = 120;
+		q.data.state.pairing  = PairingStep::TooManyTries;
+		q.Settle();
+		CHECK(q.Says("Locked \xC2\xB7 2 min") && q.Focused()->act == Act::Leave);
+		q.Frame(61'000'000);
+		CHECK(q.Says("Locked \xC2\xB7 1 min"));
+		q.data.wishes.clear();
+		q.Frame(50'000'000);
+		CHECK(q.Says("Locked \xC2\xB7 1 min") && q.data.wishes.empty());
+		q.Frame(10'000'000); // then it asks for a code by itself
+		q.Settle();
+		CHECK(q.data.wishes == std::vector<std::string> {"ask for code study"} && q.pages->Where() == Page::Code && !q.Says("Locked"));
+		q.Type("1");
+		CHECK(q.Typed() == "1");
 	}
 }
 

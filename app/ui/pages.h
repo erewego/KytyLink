@@ -226,6 +226,7 @@ private:
 	LinkStep                                  m_link    = LinkStep::None;
 	PairingStep                               m_pairing = PairingStep::None;
 	uint32_t                                  m_wrong_codes = 0;
+	uint64_t                                  m_locked_until = 0; // this device gets no code before that; 0: it is not known, or not so
 
 	uint64_t                                  m_focus = 0; // an element's key
 	Rect                                      m_focus_rect;

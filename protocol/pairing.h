@@ -47,8 +47,8 @@ enum class PairingKind : uint8_t {
 
 enum class NotNow : uint8_t {
 	Busy  = 1, // another device's code is on the screen
-	Later = 2, // this device has asked a short while ago, or somebody else just now
-	Shut  = 3  // there were too many wrong codes
+	Later = 2, // this device has asked a short while ago, or somebody else just now, or others wait before it: it is to ask again then, and keeps its place
+	Shut  = 3  // this device has typed too many wrong codes
 };
 
 enum class PairingOver : uint8_t {
@@ -76,7 +76,7 @@ struct PairingMessage {
 	PairingKind   kind    = PairingKind::NotNow;
 	PairingRandom random  = {}; // Shown
 	PairingName   name    = {}; // Shown
-	uint16_t      seconds = 0;  // Shown: so long it is good. NotNow, Wrong: so long there is no other one
+	uint16_t      seconds = 0;  // Shown: so long it is good. NotNow, Wrong: so long there is no other one for this device
 	uint8_t       why     = 0;  // NotNow, Over
 	PairingShare  share   = {};
 	PairingProof  proof   = {};

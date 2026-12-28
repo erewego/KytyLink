@@ -30,6 +30,8 @@ constexpr float BUTTON_PAD  = 28;
 constexpr float BUTTON_LEAST = 132;
 constexpr float BAND_GAP    = 16;
 
+constexpr uint64_t MINUTE_US = 60000000;
+
 using Letters = std::pair<unsigned int, unsigned int>; // the first and the last of some that follow each other
 
 bool IsAmong(unsigned int c, std::span<const Letters> some) {
@@ -419,7 +421,9 @@ void Pages::BuildTyping() {
 	} else if (code && (s.pairing == PairingStep::Checking || s.pairing == PairingStep::Wait)) {
 		Add(Look::Spinner, {left, y, LEFT, 40}, s.pairing == PairingStep::Checking ? Text::Checking : Text::WaitAMinute);
 	} else if (code && s.pairing != PairingStep::None && m_typed.empty()) {
-		Add(Look::Label, {left, y, LEFT, 40}, s.pairing == PairingStep::WrongCode ? Text::WrongCode : Text::TooManyTries).warns = true;
+		const uint64_t left_us = m_locked_until - std::min(m_now, m_locked_until);
+		const auto     minutes = left_us != 0 ? Number(static_cast<uint32_t>((left_us + MINUTE_US - 1) / MINUTE_US), " min") : std::string();
+		Add(Look::Label, {left, y, LEFT, 40}, s.pairing == PairingStep::WrongCode ? Say(Text::WrongCode) : Beside(Say(Text::TooManyTries), minutes)).warns = true;
 	}
 
 	const float keys_x = left + LEFT + BETWEEN;

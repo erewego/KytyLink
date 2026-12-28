@@ -95,27 +95,37 @@ keys are not in it either: they come afterwards, inside the encryption, so that 
 **What limits guessing and noise** (`session/pairingLimits.h`):
 
 - A code is good for one try and two minutes. The try begins with the app's share. Whoever hangs up after that has used it up as well.
-- After five wrong codes, each less than ten minutes after the one before, there is none for a while, for nobody: for a minute, then two, four, eight and ten. A right code, or an hour
-  without a wrong one, and it is a minute again. One who does nothing else all day has 735 tries, one chance in 1,360, with 735 codes on the screen; one who waits for the hour has
-  fewer. With ten minutes from the first time on it would be 720, and a player who mistypes, or whom somebody else has locked out, would wait for ten. This is in memory only: a host that
-  starts anew counts from the beginning. One that did so each minute, all day, would allow 7,200, one chance in 140. No way is known by which a stranger could make it do so.
+- **A device that has typed five wrong codes is locked**, each less than ten minutes after the one before: it gets none for a minute, then for two, four, eight and ten. Everybody else can
+  pair meanwhile. A right code of its own, or an hour without a wrong one, and it is a minute again. Its app says how long it is.
+- **After twenty wrong codes of all together codes come slowly**: one a minute, whoever asks, until an hour has passed without a wrong one. Nobody is shut out by it. It is there because
+  devices are told apart by their address: a stranger has nothing else that he cannot change at will, and he can have many, IPv4 and IPv6. A right code does not end it, for it may be
+  another one's.
+- So one who does nothing but guess all day has 1,460 tries at most, however many addresses he has: one chance in 685. From one address it is about 530.
 - One code at a time. Who asked and did not try his code gets the next one a minute after that one went, then after two, four, eight and ten minutes; anybody else after ten seconds. The
-  player at the host can turn a code away: that device is not heard for ten minutes, and anybody else for ten seconds. Devices are told apart by their address, for a stranger has nothing
-  else that he cannot change at will. One that has several, IPv4 and IPv6 for instance, counts as several.
+  player at the host can turn a code away: that device is not heard for ten minutes, and anybody else for ten seconds.
+- **Who has to wait is in line.** The next code is for the one who has waited longest, and not for the one who asks most often. The host tells the app when to ask again, and it does so by
+  itself. Who comes more than five seconds late loses his place. Who has had a code goes to the end.
+- The host remembers 64 addresses, and 64 places in the line. For a new address the one that goes has the least left to wait. A stranger cannot push out a lock of his before its time: each new
+  address costs him a code, and there are not that many. He can have the host forget how often he was locked, with 64 other addresses; then the slow codes hold him.
+- All this is in memory only: a host that starts anew counts from the beginning. One that did so each minute, all day, would allow 28,800, one chance in 35. No way is known by which a
+  stranger could make it do so.
 - The app asks for no more after five codes that were tried and wrong. A host would have said so itself; it is for somebody in between who shows the player the same code again and again.
 - The host says "wrong" only after the app has shown its proof. The answers do not depend on what is on the host's list.
 - The program can shut it altogether (`HostPairing::Allow`): then asking is a way that is not open, and nobody gets an answer.
 
 **What is left:**
 
-- **A stranger in the network can keep new devices from being paired for as long as he is there**: with five wrong codes each time that it is open, or from half a dozen addresses that take
-  turns. From one, and without wrong codes, he has the screen for a sixth of the time. Those who are paired already do not notice. The program can end it by letting nobody ask
-  (`HostPairing::Allow`). Kyty has a switch for that, "New devices"; it is on when nobody has touched it, because a player who first has to open something at the TV does not know why the app fails.
+- **A stranger in the network can make a player wait for his code.** Each of his addresses that is in line before the player costs 130 seconds at most. In a made-up day beside one with six
+  addresses the player waited 13 minutes at most, beside one with a single address three. **With 64 or more, all of them at it all the time, he can keep the line full, and then new devices
+  may get no code for as long as he is there.** No rule that allows few guesses in all can prevent that while it only sees addresses. Those who are paired already do not notice. The
+  program can keep the codes off its screen by letting nobody ask (`HostPairing::Allow`). Kyty has a switch for that, "New devices"; it is on when nobody has touched it, because a player
+  who first has to open something at the TV does not know why the app fails.
+- Several devices behind one address, as behind a router of their own, count as one: they are locked together. So is a player whose address a stranger has taken.
 - **The name beside a code is the stranger's own words.** He could write another code there, one that he knows, and be in the system's place at the app: who types that one is paired with him. So of
   a name of somebody who is not paired there are 24 characters at most, and three digits (`StrangersName`), at the host and in the app's list. It can still say "The code is ..." and numbers
   in words. Whoever draws it has to give the code a place and a look of its own.
-- The name on the screen proves nothing. If a stranger asks at the same moment with the name of your device, the code on the screen is his, and your app says that another
-  device is being paired. Typing his code there does no harm: your app has no try open.
+- The name on the screen proves nothing. If a stranger asks at the same moment with the name of your device, the code on the screen is his, and your app says "Wait a
+  minute". It takes no digits until the code is its own.
 - A device whose network fails while its code is on the screen keeps the place until the two minutes are over.
 - If the connection breaks after the host has stored the app and before the app has the host's key, the host has a device on its list that does not know it. It cannot connect. Paired again, it is
   the same entry.

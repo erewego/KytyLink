@@ -26,7 +26,7 @@ struct AppPairingStatus {
 	PairingStep step        = PairingStep::None;
 	uint32_t    wrong_codes = 0;             // since Ask
 	bool        code_shown  = false;         // there is one on the host's screen for this device
-	uint32_t    wait_s      = 0;             // with Wait and TooManyTries: as the host has said it. After Wait it is asked again. 0: this end has had enough
+	uint32_t    wait_s      = 0;             // with Wait and TooManyTries: as the host has said it. After Wait it is asked again. TooManyTries, 0: this end has had enough
 	Problem     problem     = Problem::None; // nothing comes of it, and it is over
 	const char* note        = "";            // more about that
 	bool        paired      = false;         // it is over, the good way: the host has this device on its list, and is
