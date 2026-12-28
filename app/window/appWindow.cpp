@@ -397,7 +397,8 @@ void AppWindow::Leave() {
 	m_pads_now   = {};
 	m_headset_name.clear();
 	m_plays = m_over = m_alone = m_to_title = m_focused = false;
-	m_worn = m_worn_now = m_controllers_there = false;
+	m_worn = m_worn_now = m_controllers_there = m_silent = false;
+	m_front                                 = true;
 	m_alone_at                              = 0;
 	m_link                                  = LinkStep::None;
 	m_problem                               = Problem::None;
@@ -659,7 +660,7 @@ void AppWindow::TakeEvents() {
 
 // Whose the pads, keyboard and mouse are, and what the player has set.
 void AppWindow::ShareOut(uint64_t now_us) {
-	const bool front = m_headset != nullptr ? m_focused : m_window == nullptr || m_options.hidden || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+	const bool front = m_headset != nullptr ? m_focused : m_window == nullptr || m_options.hidden ? m_front : (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 	const bool title = m_alone && front;
 	m_alone_at       = !title ? 0 : m_alone_at != 0 ? m_alone_at : now_us;
 	// The pads' thread hears of a press a little after this one: the one that has sent the pages away must not be the title's too.
@@ -690,8 +691,10 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	if (wanted.controllers != m_settings.controllers) {
 		m_pads->Set({.controllers = wanted.controllers});
 	}
-	if (wanted.sound != m_settings.sound) {
-		m_sound->Silent(wanted.sound == SoundAt::Tv);
+	// It goes on all the same, and the host hears nothing of it: so it is there again at once.
+	if (const bool silent = wanted.sound == SoundAt::Tv || (wanted.mute_behind && m_headset == nullptr && !front); silent != m_silent) {
+		m_silent = silent;
+		m_sound->Silent(silent);
 	}
 	m_settings = wanted;
 	if (!m_kept.Keep(wanted, now_us)) {

@@ -100,7 +100,8 @@ private:
 		             .pieces     = m_store->Pieces(),
 		             .missing    = m_store->Missing(),
 		             .dry        = m_store->Dry(),
-		             .cut        = m_store->Cut()};
+		             .cut        = m_store->Cut(),
+		             .loud       = m_store->Loud()};
 	}
 
 	PlayerFeed*               m_feed   = nullptr;

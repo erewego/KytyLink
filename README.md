@@ -120,6 +120,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | HDR * | Automatic or Off. Grey when the screen has no HDR |
 | Brightness *, Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
 | Sound | always here in this version |
+| Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
 | Eye tracking | only in a headset that has it |
 | Add to Steam, Report, Quit | |
 

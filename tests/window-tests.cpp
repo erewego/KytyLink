@@ -293,10 +293,10 @@ void TheSettings() {
 	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
-	// What is not there in a headset: how the window opens.
-	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true}));
-	const Settings wrong  = SettingsFile::Read("full-screen 2\n");
-	CHECK(window.fullscreen && !wrong.fullscreen);
+	// What is not there in a headset: how the window opens, and the sound behind others.
+	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true, .mute_behind = true}));
+	const Settings wrong  = SettingsFile::Read("full-screen 2\nmute-in-background 2\n");
+	CHECK(window.fullscreen && window.mute_behind && !wrong.fullscreen && !wrong.mute_behind);
 	std::filesystem::remove_all(folder);
 }
 
@@ -669,6 +669,37 @@ bool Whole(const SessionSecret& secret) {
 		s.For(400000);
 		tap(SDL_GAMEPAD_BUTTON_SOUTH);
 		CHECK(s.Until([&] { return s.window.TitleHasPads(); }));
+	}
+	// Mute in background. The pieces go on coming and are played on, so that nothing old is heard afterwards, and the host is told nothing.
+	{
+		const auto loud  = [&] { return s.window.Sound().loud; };
+		const auto mutes = [&](bool on) {
+			auto settings        = s.window.Data().State().settings;
+			settings.mute_behind = on;
+			s.window.Data().Set(settings);
+		};
+		const auto before = s.window.Sound();
+		const auto status = s.host.Status();
+		CHECK(before.loud == 1);
+		s.window.PretendFront(false);
+		s.For(200000);
+		CHECK(loud() == 1); // it is off as long as nobody wants it
+		mutes(true);
+		CHECK(s.Until([&] { return loud() == 0; }, SECOND_US / 5));
+		s.For(SECOND_US);
+		CHECK(loud() == 0 && s.window.Sound().pieces > before.pieces + 300 && s.window.Status().link == LinkStep::Connected);
+		for (const bool front: {true, false, true}) { // Alt and Tab
+			s.window.PretendFront(front);
+			CHECK(s.Until([&] { return loud() == (front ? 1 : 0); }, SECOND_US / 5));
+		}
+		s.window.PretendFront(false);
+		CHECK(s.Until([&] { return loud() == 0; }, SECOND_US / 5));
+		mutes(false);
+		CHECK(s.Until([&] { return loud() == 1; }, SECOND_US / 5));
+		s.window.PretendFront(true);
+		s.For(100000);
+		const auto after = s.window.Sound();
+		CHECK(after.waiting_ms < 150 && s.host.Status().connection == status.connection && s.host.Status().app == status.app && s.window.TitleHasPads());
 	}
 	// No pad is there any more: the keyboard is one from its first key on.
 	s.For(300000);

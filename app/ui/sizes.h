@@ -12,6 +12,7 @@ inline constexpr int SETTING_CONTROLLERS = 0;
 inline constexpr int SETTING_PICTURE     = 1;
 inline constexpr int SETTING_FULLSCREEN  = 10; // not in a headset
 inline constexpr int SETTING_SOUND       = 2;
+inline constexpr int SETTING_MUTE_BEHIND = 11; // not in a headset
 inline constexpr int SETTING_EYES        = 3; // only in a headset that follows them
 inline constexpr int SETTING_HDR         = 4;
 inline constexpr int SETTING_BITRATE     = 5;

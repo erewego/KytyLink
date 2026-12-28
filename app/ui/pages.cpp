@@ -627,6 +627,7 @@ void Pages::Change(int setting, int by) {
 		case SETTING_PICTURE: settings.picture = NextSize(settings.picture, by); break;
 		case SETTING_FULLSCREEN: settings.fullscreen = !settings.fullscreen; break;
 		case SETTING_SOUND: settings.sound = static_cast<SoundAt>((static_cast<int>(settings.sound) + 3 + by) % 3); break;
+		case SETTING_MUTE_BEHIND: settings.mute_behind = !settings.mute_behind; break;
 		case SETTING_EYES: settings.eyes = !settings.eyes; break;
 		case SETTING_HDR: settings.hdr = !settings.hdr; break;
 		case SETTING_FRAME_RATE: settings.frame_rate = NextFrameRate(settings.frame_rate, by, State().screen_rate); break;

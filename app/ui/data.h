@@ -67,6 +67,7 @@ struct Settings {
 	PictureSize picture;
 	bool        fullscreen = false; // how the window opens. Not in a headset
 	SoundAt     sound = SoundAt::Here;
+	bool        mute_behind = false; // the title is silent here while the window is not in front. Not in a headset
 	bool        eyes  = true; // the title may know where the player looks
 	bool        hdr   = true; // when the title and the screen have it. False: never
 	uint32_t    frame_rate = 0; // of the title at most, frames a second; 0: as many as the screen shows. In a headset only the headset's own counts

@@ -40,6 +40,7 @@ public:
 	[[nodiscard]] uint64_t Missing() const { return m_missing; }
 	[[nodiscard]] uint32_t Dry() const { return m_dry; }
 	[[nodiscard]] uint32_t Cut() const { return m_cut; }
+	[[nodiscard]] float    Loud() const { return m_loud; }
 
 private:
 	static constexpr size_t   FRAMES = 131072; // of the ring: two thirds of a second at the highest rate

@@ -1112,8 +1112,8 @@ void ShortTexts() {
 	for (size_t i = 1; i < static_cast<size_t>(Text::Count); i++) {
 		const std::string text = Say(static_cast<Text>(i));
 		g_where                = text;
-		CHECK(!text.empty() && text.size() <= 16);
-		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam;
+		CHECK(!text.empty() && text.size() <= 18);
+		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind;
 		CHECK(std::count(text.begin(), text.end(), ' ') <= (three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
@@ -1348,8 +1348,8 @@ void SettingsValues() {
 		CHECK(p.Find(Act::Change, SETTING_FRAME_RATE)->value == "120/s" && p.Find(Act::Change, SETTING_FRAME_RATE)->note == "Now 60/s");
 		p.ChangeBack(p.Find(Act::Change, SETTING_FRAME_RATE)->key);
 		CHECK(p.data.state.settings.frame_rate == 60 && p.Find(Act::Change, SETTING_FRAME_RATE)->note.empty());
-		// On or off, and not there in a headset: how the window opens.
-		for (const auto& [which, name]: {std::pair {SETTING_FULLSCREEN, "Full screen"}}) {
+		// On or off, and not there in a headset: how the window opens, and what is heard while it is not in front.
+		for (const auto& [which, name]: {std::pair {SETTING_FULLSCREEN, "Full screen"}, {SETTING_MUTE_BEHIND, "Mute in background"}}) {
 			const auto value = [&, which = which] { return p.Find(Act::Change, which)->value; };
 			const auto first = value();
 			CHECK(p.Says(name) && p.Find(Act::Change, which)->enabled);
@@ -1363,9 +1363,11 @@ void SettingsValues() {
 			p.data.state.headset = false;
 			p.Settle();
 		}
-		CHECK(!p.data.state.settings.fullscreen);
+		CHECK(!p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind);
 		p.Press(p.Find(Act::Change, SETTING_FULLSCREEN));
-		CHECK(p.data.state.settings.fullscreen);
+		CHECK(p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind);
+		p.Press(p.Find(Act::Change, SETTING_MUTE_BEHIND));
+		CHECK(p.data.state.settings.fullscreen && p.data.state.settings.mute_behind);
 		// The most that the pictures may take: round and round.
 		for (const char* next: {"50 Mbit/s", "100 Mbit/s", "200 Mbit/s", "400 Mbit/s", "Automatic", "50 Mbit/s"}) {
 			p.Press(p.Find(Act::Change, SETTING_BITRATE));
@@ -2601,7 +2603,7 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";

@@ -60,6 +60,7 @@ public:
 	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; }
 	[[nodiscard]] SDL_Window*        TheWindow() const { return m_window; } // null: drawn into memory
 	HeadsetScreen&                   TheHeadset() { return *m_headset; }
+	void                             PretendFront(bool is) { m_front = is; } // the hidden window
 
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
@@ -124,6 +125,8 @@ private:
 	bool     m_rests    = false; // and all of it knows
 	bool     m_reports  = false; // the report is being made anew
 	bool     m_focused  = false; // the headset is worn, and its own menu closed
+	bool     m_front    = true;  // for a window that is hidden or none: as if it were in front
+	bool     m_silent   = false; // the sound is
 	uint64_t m_alone_at = 0;     // since when; 0: not
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
