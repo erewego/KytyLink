@@ -118,6 +118,7 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 11 | Overlay | host |
 | 12 | OverlayPiece | host |
 | 13 | Figures | app: about once a second |
+| 14 | Network | host: about once a second while the title draws |
 | 32 | Card | both, only in pairing |
 
 Up to 47 is kept for pairing. What follows is a list of **entries**: id (16 bits), size of the value (16 bits), value. If an id is there twice, the first
@@ -282,6 +283,16 @@ A pair of times is the one in the middle and the worst, in microseconds; without
 | 7 | 4 | how often a piece of the title's sound was missing |
 | 8 | 4 | of a headset that is worn: pictures it showed, whether the title had new ones or not |
 | 9 | 8 | from asking it where the head is to showing the picture that was drawn for that |
+
+### Network
+
+What the host kept back in the last second, because the network does not carry more: the pictures become smaller and then fewer, and by what comes the app cannot tell it from a title
+that draws little. It is only for the app's own display. A host may leave it out, and an app may skip it. A lack of memory at either end is not in it.
+
+| Id | Size | What |
+|---|---|---|
+| 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100 |
+| 2 | 8 | pictures sent, pictures not sent |
 
 ### Card
 

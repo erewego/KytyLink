@@ -1,5 +1,6 @@
-// What counts as a stutter, and where it is said to come from: titles of made-up pace on made-up screens.
+// What counts as a stutter, and where it is said to come from: titles of made-up pace on made-up screens. And when the player is told that it is the network.
 #include "session/evenness.h"
+#include "session/networkSign.h"
 
 #include "pads-check.h"
 
@@ -274,10 +275,112 @@ void NotWatched() {
 	CHECK(t.seconds.empty() && t.sum.seconds == 0 && t.sum.gaps == 0);
 }
 
+// The sign for a weak network at each of so many seconds. `bad`: those that the connection's figures call so. What Evenness has found of the title comes some time after each second.
+std::vector<bool> Sign(const Told& told, const std::vector<bool>& bad, uint64_t phase_us) {
+	NetworkSign       sign;
+	std::vector<bool> is;
+	size_t            next = 0;
+	for (size_t s = 0; s < bad.size(); s++) {
+		const uint64_t end = BEGIN + phase_us + (s + 1) * SECOND;
+		for (; next < told.seconds.size() && told.seconds[next].from_us + SECOND + 400000 <= end; next++) {
+			sign.Uneven(told.seconds[next]);
+		}
+		sign.Second(end, bad[s]);
+		is.push_back(sign.Is());
+	}
+	return is;
+}
+
+struct Seen {
+	size_t first = 0, seconds = 0, times = 0; // from the second before which it came; how often it came
+};
+
+Seen Count(const std::vector<bool>& is) {
+	Seen seen;
+	for (size_t s = 0; s < is.size(); s++) {
+		if (is[s] && (s == 0 || !is[s - 1])) {
+			seen.first = seen.times++ == 0 ? s : seen.first;
+		}
+		seen.seconds += is[s] ? 1 : 0;
+	}
+	return seen;
+}
+
+void WeakNetwork() {
+	const Told smooth = Play(Title(60, 60 * 40), 120, true);
+	const auto in     = [](std::initializer_list<size_t> which) {
+		std::vector<bool> all(40);
+		for (const size_t s: which) {
+			all[s] = true;
+		}
+		return all;
+	};
+	for (const uint64_t phase: {0, 100000, 350000, 500000, 730000, 999999}) {
+		const auto run = [&](const Told& told, const std::vector<bool>& bad) { return Count(Sign(told, bad, phase)); };
+		// Good, poor for a second or two, and poor for long: it comes with the third and goes after five good ones.
+		CHECK(run(smooth, in({})).times == 0 && run(smooth, in({7})).times == 0 && run(smooth, in({7, 8})).times == 0 && run(smooth, in({7, 9, 14, 20, 21})).times == 0);
+		std::vector<bool> spell(40);
+		std::fill(spell.begin() + 10, spell.begin() + 20, true);
+		auto seen = run(smooth, spell);
+		CHECK(seen.times == 1 && seen.first == 12 && seen.seconds == 8 + 4);
+		// Now poor and now not: it stays, and does not flicker.
+		std::vector<bool> now_and_then(40);
+		for (size_t s = 5; s < 35; s++) {
+			now_and_then[s] = s % 2 == 0 || s % 7 == 0;
+		}
+		CHECK(run(smooth, now_and_then).times == 1);
+		// Pictures that come late, each second one or four of them: only the many are too many. A single one that the player sees standing is.
+		const auto late = [&](size_t from, size_t to, size_t each, uint32_t late_us, uint32_t Made::*where) {
+			auto all = Title(60, 60 * 40);
+			for (size_t s = from; s < to; s++) {
+				for (size_t i = 0; i < each; i++) {
+					all[s * 60 + 20 + i * 8].*where += late_us;
+				}
+			}
+			return Play(all, 120, true);
+		};
+		CHECK(run(late(10, 30, 1, 25000, &Made::way), in({})).times == 0);
+		seen = run(late(10, 30, 5, 25000, &Made::way), in({}));
+		CHECK(seen.times == 1 && seen.first >= 12 && seen.first <= 15 && seen.seconds >= 18);
+		CHECK(run(late(10, 30, 1, 120000, &Made::way), in({})).times == 1);
+		// Two hitches that both speak of are two, and not four; also when the figures' seconds end in the middle of one.
+		const size_t in_it = (10600000 - phase) / SECOND;
+		CHECK(run(late(10, 12, 5, 25000, &Made::way), in({in_it, in_it + 1})).times == 0);
+		CHECK(run(late(10, 11, 5, 25000, &Made::way), in({in_it - 1, in_it})).times == 0 && run(late(10, 11, 5, 25000, &Made::way), in({in_it, in_it + 1})).times == 0);
+		// The app was late with them, or the title itself: that is never the network's.
+		CHECK(run(late(10, 30, 5, 25000, &Made::in_app), in({})).times == 0);
+		auto own = Title(60, 60 * 40);
+		for (size_t i = 0; i < own.size(); i++) {
+			own[i].sent += i % 15 == 0 ? 30000 : i % 15 == 1 ? 15000 : 0;
+		}
+		const Told stutters = Play(own, 120, true);
+		CHECK(stutters.seconds.size() > 30 && run(stutters, in({})).times == 0);
+		// It stands still, and draws a few now and then while it loads. What there was before is over by then.
+		auto loads = Title(60, 600);
+		for (const uint32_t pause: {4000, 700, 300, 900, 250, 400, 1100, 350, 280, 3600, 450, 300, 800, 2500}) {
+			Then(loads, pause * 1000, 60, 1);
+		}
+		Then(loads, 600000, 60, 600);
+		const Told loaded = Play(loads, 120, true);
+		CHECK(run(loaded, in({})).times == 0);
+		seen = run(loaded, in({6, 7, 8, 9}));
+		CHECK(seen.times == 1 && seen.first == 8 && seen.seconds == 2 + 4);
+	}
+	NetworkSign sign;
+	for (uint64_t s = 1; s < 10; s++) {
+		sign.Second(BEGIN + s * SECOND, true);
+	}
+	CHECK(sign.Is());
+	sign.Begin();
+	CHECK(!sign.Is());
+	sign.Uneven({.shown = 10, .too_long = 10, .where = Evenness::Where::Way, .from_us = BEGIN}); // of a second that it has not heard of
+	CHECK(!sign.Is());
+}
+
 void Lines() {
 	std::array<char, 380>  text;
 	constexpr uint32_t     MOST = UINT32_MAX;
-	const Evenness::Second most {MOST, 240, 240, 240, 240, 240, MOST, MOST, MOST, MOST, MOST, MOST, Evenness::Where::Host};
+	const Evenness::Second most {MOST, 240, 240, 240, 240, 240, MOST, MOST, MOST, MOST, MOST, MOST, Evenness::Where::Host, 0};
 	Evenness::Say(most, text);
 	CHECK(std::strlen(text.data()) < text.size() - 1);
 	Evenness::Sum sum {1000000, 1000000, {1000000, 1000000, 1000000}, MOST, MOST, 100000, 9999999, 9999999, 9999999, 9999999, false, {}};
@@ -347,6 +450,7 @@ int main() {
 	OtherPace();
 	StandStill();
 	NotWatched();
+	WeakNetwork();
 	Lines();
 	Cost();
 	return Result();

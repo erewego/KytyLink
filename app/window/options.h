@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace KytyLink {
@@ -21,7 +22,7 @@ struct Options {
 	std::filesystem::path report; // the folder for it; empty: the app's own, or none if hidden
 	std::filesystem::path steam;  // a folder in place of the player's Steam; empty: that one, or none if hidden
 	Face                  face           = Face::Automatic; // a headset when one is there, else the window
-	bool                  fullscreen     = false;
+	std::optional<bool>   fullscreen; // none: as the player has set it
 	bool                  hidden         = false;
 	uint32_t              width          = 1280; // of the window
 	uint32_t              height         = 720;

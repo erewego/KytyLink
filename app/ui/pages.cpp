@@ -122,6 +122,7 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 	}
 	const bool was_alone = m_alone;
 	m_alone              = Alone();
+	m_sign               = {};
 	if (m_alone) {
 		m_events.clear();
 		m_held  = false;
@@ -129,6 +130,9 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 		m_pictures.LetAllGo(); // their memory belongs to the title now
 		m_backdrop.LetAllGo();
 		m_whole = 0;
+		if (State().weak_network) {
+			DrawSign();
+		}
 	} else {
 		if (was_alone) { // what is pressed now was meant for the title
 			Settle(SETTLE_US);
@@ -625,7 +629,10 @@ void Pages::Change(int setting, int by) {
 			settings.controllers = settings.controllers == Controllers::Direct ? Controllers::SteamInput : Controllers::Direct;
 			break;
 		case SETTING_PICTURE: settings.picture = NextSize(settings.picture, by); break;
+		case SETTING_FULLSCREEN: settings.fullscreen = !settings.fullscreen; break;
 		case SETTING_SOUND: settings.sound = static_cast<SoundAt>((static_cast<int>(settings.sound) + 3 + by) % 3); break;
+		case SETTING_MUTE_BEHIND: settings.mute_behind = !settings.mute_behind; break;
+		case SETTING_WARNS: settings.warns = !settings.warns; break;
 		case SETTING_EYES: settings.eyes = !settings.eyes; break;
 		case SETTING_HDR: settings.hdr = !settings.hdr; break;
 		case SETTING_FULL_COLOUR: settings.full_colour = !settings.full_colour; break;

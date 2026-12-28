@@ -53,6 +53,7 @@ struct HostSession::Inside {
 	bool       send_away = false;
 	uint64_t   input_at  = 0; // HostStatus::input
 	uint64_t   said_at   = 0; // and app_says
+	std::optional<NetworkFigures> tells; // for the app, from the datagrams' thread to the connection's
 
 	// One app's. The door's thread fills them in before the connection's thread begins, and looks at them again after it has ended.
 	std::unique_ptr<Line>     line;
@@ -322,6 +323,14 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			last = Closing(CloseReason::Unpaired);
 			return true;
 		}
+		std::optional<NetworkFigures> network;
+		{
+			const std::lock_guard lock(mutex);
+			network = std::exchange(tells, std::nullopt);
+		}
+		if (network) {
+			line->Say(std::span<const uint8_t>(out).first(WriteNetworkFigures(*network, out)));
+		}
 		pads.Send(NowUs(), *line);
 		more = overlay.Send(*line);
 	}
@@ -349,6 +358,7 @@ void HostSession::Inside::Connection() {
 		const uint32_t number = ++connections;
 		{
 			const std::lock_guard lock(mutex);
+			tells.reset(); // of the connection before
 			status.app    = app;
 			status.device = device;
 			status.agreed = agreed;
@@ -430,6 +440,10 @@ void HostSession::Inside::Look() {
 	status.network   = f.network;
 	status.in_all.left_out += f.left_out;
 	status.in_all.spare += f.spare;
+	if (f.begun + f.left_out != 0) { // (what is short here or in the app is no fault of the network's)
+		const bool network = f.why != RateControl::Reason::AppRoom && f.why != RateControl::Reason::HostRoom;
+		tells              = {.share = network && f.quality != 0 ? std::min(f.quality, 100u) : 100, .pictures = f.begun, .left_out = network ? f.left_out : 0};
+	}
 	if (input) {
 		status.input = input;
 		input_at     = now;

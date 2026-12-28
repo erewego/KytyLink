@@ -7,6 +7,7 @@ namespace KytyLink {
 namespace {
 
 enum class Item : uint16_t { Period = 1, Shown = 2, Display = 3, Total = 4, Gap = 5, NotShown = 6, SoundGaps = 7, HeadsetFrames = 8, HeadsetPose = 9 };
+enum class NetworkItem : uint16_t { Share = 1, Pictures = 2 };
 
 constexpr uint32_t MOST_PERIOD_US = 60000000;
 constexpr uint32_t MOST_COUNT     = 1000000; // of anything in that time: so that nobody who adds them up has to think about it
@@ -23,6 +24,10 @@ bool IsRight(const AppFigures& f) {
 	}
 	return f.period_us != 0 && f.period_us <= MOST_PERIOD_US && f.damaged <= f.shown && f.longest_gap_us <= MOST_PERIOD_US && IsRight(f.display) && IsRight(f.total) &&
 	       (!f.headset || IsRight(f.headset->pose));
+}
+
+bool IsRight(const NetworkFigures& f) {
+	return f.share <= 100 && f.pictures <= MOST_COUNT && f.left_out <= MOST_COUNT;
 }
 
 } // namespace
@@ -89,6 +94,35 @@ bool ReadAppFigures(std::span<const uint8_t> message, AppFigures& figures) {
 	}
 	const bool right = ok && IsRight(f);
 	figures          = right ? f : AppFigures {};
+	return right;
+}
+
+size_t WriteNetworkFigures(const NetworkFigures& f, std::span<uint8_t> out) {
+	return !IsRight(f) ? 0 : WriteControl(ControlKind::Network, out, [&](ByteWriter& w) {
+		EntryWriter<NetworkItem> e(w);
+		e.Add(NetworkItem::Share).U32(f.share);
+		e.Add(NetworkItem::Pictures).U32(f.pictures);
+		w.U32(f.left_out);
+		e.End();
+	});
+}
+
+bool ReadNetworkFigures(std::span<const uint8_t> message, NetworkFigures& figures) {
+	std::span<const uint8_t> entries;
+	NetworkFigures           f;
+	const bool               ok = ReadControl(message, ControlKind::Network, entries) && ReadEntries<NetworkItem>(entries, [&](NetworkItem id, ByteReader& v) {
+		switch (id) {
+			case NetworkItem::Share: f.share = v.U32(); break;
+			case NetworkItem::Pictures:
+				f.pictures = v.U32();
+				f.left_out = v.U32();
+				break;
+			default: return false;
+		}
+		return true;
+	});
+	const bool right = ok && IsRight(f);
+	figures          = right ? f : NetworkFigures {};
 	return right;
 }
 

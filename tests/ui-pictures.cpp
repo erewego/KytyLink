@@ -106,7 +106,7 @@ public:
 	bool Save(const std::string& file) {
 		m_now += 16'000;
 		std::vector<uint32_t> picture;
-		const bool            over = m_data.state.show == Show::Panel; // on something bright, as a title may be
+		const bool            over = m_data.state.show != Show::Pages; // on something bright, as a title may be
 		m_raster->Draw(m_pages.Frame(m_width, m_height, m_now), m_width, m_height, over ? 0xFFB0A080 : 0xFF000000, picture);
 		SDL_Surface* surface = SDL_CreateSurfaceFrom(m_width, m_height, SDL_PIXELFORMAT_ABGR8888, picture.data(), m_width * 4);
 		const bool   saved   = surface != nullptr && SDL_SavePNG(surface, file.c_str());
@@ -205,9 +205,9 @@ const std::vector<Scene> SCENES = {
 	{"close", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); }, [](Player& p) { p.Move(Direction::Right); p.Press(); }, By::Pad, PadLook::PlayStation},
 	{"no-answer", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::NoAnswer); }, {}},
 	{"settings", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Tab(); }},
-	{"settings-picture", [](MadeUpData& d) { d.Connected(15); d.state.settings.brightness = -3; d.state.settings.tone = ToneStyle::Contrast; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 6); }},
-	{"settings-steam", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::Missing; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 8); }},
-	{"settings-steam-close", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::Missing; d.state.steam_step = SteamStep::CloseFirst; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 8); }},
+	{"settings-picture", [](MadeUpData& d) { d.Connected(15); d.state.settings.brightness = -3; d.state.settings.tone = ToneStyle::Contrast; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 7); }},
+	{"settings-steam", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::Missing; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 11); }},
+	{"settings-steam-close", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::Missing; d.state.steam_step = SteamStep::CloseFirst; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 11); }},
 	{"settings-steam-in", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::There; }, [](Player& p) { p.Tab(); }},
 	{"settings-steam-input", [](MadeUpData& d) { d.Connected(15); d.state.settings.picture = {3840, 2160}; }, [](Player& p) { p.Tab(); p.Move(Direction::Right); }, By::Keys},
 	{"settings-no-service", [](MadeUpData& d) { d.Connected(1); d.state.sound_moves = false; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 2); }},
@@ -215,6 +215,7 @@ const std::vector<Scene> SCENES = {
 	{"panel-picture", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.screen_hdr = false; d.state.settings.most_mbit = 100; d.state.settings.brightness = 2; d.state.settings.tone = ToneStyle::Highlights; }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Move(Direction::Down, 3); }, By::Pad, PadLook::PlayStation},
 	{"panel-picture-hdr", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.screen_hdr = true; d.state.makes_sdr = false; d.state.figures.hdr = true; d.state.settings.full_colour = true; }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Move(Direction::Down, 3); }, By::Keys},
 	{"panel-full-colour", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.figures.hdr = d.state.figures.full_colour = true; d.state.settings.full_colour = true; }, {}, By::Pad, PadLook::PlayStation},
+	{"title-weak-network", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Nothing; d.state.weak_network = true; }, {}},
 	{"panel-weak", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.figures = {Quality::Weak, {3840, 2160}, {1920, 1080}, 47, 61, 85, 23}; }, {}, By::Keys},
 	{"error-not-found", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NotFound; }, {}},
 	{"error-other-key", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; }, {}},

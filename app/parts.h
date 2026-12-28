@@ -36,7 +36,7 @@ public:
 
 	virtual bool Begin(PlayerFeed& feed, Error& error) = 0;
 	virtual void End()                                 = 0;
-	virtual void Silent(bool silent)                   = 0; // SoundAt::Tv
+	virtual void Silent(bool silent)                   = 0; // it goes on unheard: SoundAt::Tv, Settings::mute_behind
 };
 
 struct PadSettings {

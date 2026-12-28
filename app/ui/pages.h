@@ -49,6 +49,8 @@ public:
 	// Only the title's picture is there, and the events are the title's. False while Show::Nothing is asked for, but no title runs or something must be
 	// said: a problem, a title that does not answer, a connection that is gone.
 	[[nodiscard]] bool Alone() const;
+	// Where the one thing is that may be over it then, the sign for a weak network. It takes no events. Empty: it is not there.
+	[[nodiscard]] Rect Sign() const { return m_sign; }
 
 	// What is there now, for tests.
 	[[nodiscard]] const std::vector<Element>& Elements() const { return m_elements; }
@@ -167,6 +169,7 @@ private:
 	void DrawBand(const Element& e);
 	void Draw(const Element& e, bool focused);
 	void DrawHelp();
+	void DrawSign();
 	void DrawTile(const Element& e, const Rect& r);
 	void DrawPicture(const std::string& title, std::string_view name, const Rect& r, bool enabled);
 
@@ -216,6 +219,7 @@ private:
 	TitleStep                                 m_ran_step = TitleStep::None;
 	std::string                               m_ran_title;
 	bool                                      m_alone    = false;
+	Rect                                      m_sign;
 	std::string                               m_picked_box;
 	std::string                               m_picked_name;
 	bool                                      m_anew     = false; // the box whose code is asked for was seen without a pairing, or its code was right

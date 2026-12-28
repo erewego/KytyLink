@@ -17,6 +17,7 @@
 #include "made-up-title.h"
 #include "made-up-video.h"
 #include "pads-check.h"
+#include "relay.h"
 
 #include <SDL3/SDL.h>
 
@@ -63,12 +64,12 @@ bool Reads(std::initializer_list<const char*> words, Options& options) {
 void TheOptions() {
 	Options o;
 	CHECK(Reads({"--secret", "a b", "--connect", "192.0.2.7", "--fullscreen", "--log", "l", "--size", "1920x1080", "--picture", "2560x1440", "--hidden", "--seconds", "5"}, o));
-	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
+	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen == true && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(o.face == Face::Window && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
-	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour);
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour);
 	CHECK(Reads({"--full-colour", "--secret", "s"}, o) && o.full_colour);
-	CHECK(Reads({}, o) && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
+	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
 	CHECK(!Reads({"--secret"}, o) && !Reads({"--secret", ""}, o) && !Reads({"--secret", "s", "--keys", "k"}, o));
 	for (const char* bad: {"1920", "1920x", "x1080", "0x5", "5x0", "-5x5", "5x5x5", "99999x5", " 5x5", "5x 5"}) {
@@ -286,6 +287,17 @@ void TheData() {
 	quick.rate = 90100;
 	look(quick);
 	CHECK(session.can.rate == 90000 && session.wishes == in_headset);
+	// The sign for a weak network: as the player wants it, and not in a headset.
+	{
+		PagesData  flat(session, secret);
+		const auto signs = [&](PagesData& d, bool weak) {
+			d.HasWeakNetwork(weak);
+			return d.State().weak_network;
+		};
+		CHECK(!flat.State().weak_network && signs(flat, true) && !signs(flat, false) && !signs(data, true));
+		flat.Set({.warns = false});
+		CHECK(!signs(flat, true));
+	}
 	CHECK(!data.IsOver());
 	data.Quit();
 	CHECK(data.IsOver());
@@ -318,6 +330,10 @@ void TheSettings() {
 	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
+	// What is not there in a headset: how the window opens, the sound behind others, and the sign.
+	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true, .mute_behind = true, .warns = false}));
+	const Settings wrong  = SettingsFile::Read("full-screen 2\nmute-in-background 2\nconnection-warning 2\n");
+	CHECK(window.fullscreen && window.mute_behind && !window.warns && !wrong.fullscreen && !wrong.mute_behind && wrong.warns);
 	std::filesystem::remove_all(folder);
 }
 
@@ -413,6 +429,27 @@ Options Hidden(const std::string& address, const char* secret) {
 	return o;
 }
 
+// A folder for the app that has these settings in it.
+class OwnFolder {
+public:
+	explicit OwnFolder(const Settings& settings): path(std::filesystem::temp_directory_path() / ("kytylink-own-" + std::to_string(NowUs()))) {
+		std::filesystem::create_directories(path);
+		SettingsFile file;
+		Settings     before;
+		file.Open(path / "settings", before);
+		CHECK(file.Keep(settings, SECOND_US));
+		file.Close();
+	}
+	~OwnFolder() {
+		std::error_code ignored;
+		std::filesystem::remove_all(path, ignored);
+	}
+	OwnFolder(const OwnFolder&)            = delete;
+	OwnFolder& operator=(const OwnFolder&) = delete;
+
+	const std::filesystem::path path;
+};
+
 void PushKey(SDL_Scancode key) {
 	for (const bool down: {true, false}) {
 		SDL_Event e    = {};
@@ -435,11 +472,19 @@ public:
 
 	static constexpr uint32_t BYTES = 1920 * 1080 / 8; // of a picture
 
-	explicit Stage(const SessionSecret& secret) {
+	// `between`: a network that can be made bad.
+	explicit Stage(const SessionSecret& secret, Relay* between = nullptr): m_between(between) {
 		HostSettings settings;
+		if (between != nullptr) {
+			CHECK(between->Listen(error));
+			settings.datagram_port = between->DatagramPort();
+		}
 		settings.doors[0] = Address::Loopback(Family::V4, 0);
 		settings.secret   = secret;
 		CHECK(host.Begin(settings, {.width = 1920, .height = 1080, .picture_bytes = BYTES, .sound = SoundFormat {.frames = 120}}, error));
+		if (between != nullptr) {
+			between->Begin(host.Door(0));
+		}
 	}
 	// False: there is no graphics card to test with.
 	bool Begin() {
@@ -450,7 +495,7 @@ public:
 			CHECK(m_coder.Make({.width = 1920, .height = 1080}, i, BYTES, m_pictures.emplace_back()));
 			CHECK(std::ranges::any_of(m_pictures.back().packets, [](const auto& p) { return p.size() > PIECE_BYTES; })); // that is so with real ones too
 		}
-		if (!window.Begin(Hidden(AddressText(host.Door(0)).data(), SECRET_FILE), error)) {
+		if (!window.Begin(Hidden(AddressText(m_between != nullptr ? m_between->Door() : host.Door(0)).data(), SECRET_FILE), error)) {
 			std::printf("the window: %s\n", error.Text());
 			return false;
 		}
@@ -509,11 +554,54 @@ public:
 	uint32_t sent  = 0;
 
 private:
+	Relay*                     m_between;
 	MadeUpCoder                m_coder;
 	std::vector<MadeUpPicture> m_pictures;
 	uint32_t                   m_frame    = 0;
 	uint64_t                   m_sound_at = 0;
 };
+
+// How the window opens, and what changes it then. A hidden one is not seen in either way, but SDL knows how it would be.
+void FullScreen() {
+	for (const bool set: {false, true}) {
+		for (const auto said: {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
+			const OwnFolder folder({.fullscreen = set});
+			AppWindow       window;
+			Error           error;
+			Options         o = Hidden("", "");
+			o.keys            = folder.path;
+			o.fullscreen      = said;
+			const auto full   = [&] { return (SDL_GetWindowFlags(window.TheWindow()) & SDL_WINDOW_FULLSCREEN) != 0; };
+			const auto steps  = [&] { return window.Step(error) && window.Step(error); };
+			const auto change = [&](bool to) {
+				auto settings       = window.Data().State().settings;
+				settings.fullscreen = to;
+				window.Data().Set(settings);
+				return steps();
+			};
+			CHECK(window.Begin(o, error) && window.Data().State().settings.fullscreen == set);
+			if (window.TheWindow() == nullptr) {
+				std::printf("no window here: how it opens is not tested\n");
+				return;
+			}
+			CHECK(full() == said.value_or(set) && steps() && full() == said.value_or(set)); // and it stays so
+			PushKey(SDL_SCANCODE_F11);
+			CHECK(steps() && full() != said.value_or(set) && window.Data().State().settings.fullscreen == set);
+			CHECK(steps() && full() != said.value_or(set));
+			for (const bool to: {!set, set, !set}) {
+				CHECK(change(to) && full() == to);
+			}
+			window.End();
+			// What was said or pressed is not kept, and what was set is.
+			o.fullscreen.reset();
+			CHECK(window.Begin(o, error) && window.Data().State().settings.fullscreen == !set && full() == !set);
+			PushKey(SDL_SCANCODE_F11);
+			CHECK(steps() && full() == set);
+			window.End();
+			CHECK(window.Begin(o, error) && full() == !set);
+		}
+	}
+}
 
 // The player's wish on the settings page gets to the library, here a folder in place of Steam's own; hidden and without one there is no library.
 void InSteam() {
@@ -628,6 +716,37 @@ bool Whole(const SessionSecret& secret) {
 		tap(SDL_GAMEPAD_BUTTON_SOUTH);
 		CHECK(s.Until([&] { return s.window.TitleHasPads(); }));
 	}
+	// Mute in background. The pieces go on coming and are played on, so that nothing old is heard afterwards, and the host is told nothing.
+	{
+		const auto loud  = [&] { return s.window.Sound().loud; };
+		const auto mutes = [&](bool on) {
+			auto settings        = s.window.Data().State().settings;
+			settings.mute_behind = on;
+			s.window.Data().Set(settings);
+		};
+		const auto before = s.window.Sound();
+		const auto status = s.host.Status();
+		CHECK(before.loud == 1);
+		s.window.PretendFront(false);
+		s.For(200000);
+		CHECK(loud() == 1); // it is off as long as nobody wants it
+		mutes(true);
+		CHECK(s.Until([&] { return loud() == 0; }, SECOND_US / 5));
+		s.For(SECOND_US);
+		CHECK(loud() == 0 && s.window.Sound().pieces > before.pieces + 300 && s.window.Status().link == LinkStep::Connected);
+		for (const bool front: {true, false, true}) { // Alt and Tab
+			s.window.PretendFront(front);
+			CHECK(s.Until([&] { return loud() == (front ? 1 : 0); }, SECOND_US / 5));
+		}
+		s.window.PretendFront(false);
+		CHECK(s.Until([&] { return loud() == 0; }, SECOND_US / 5));
+		mutes(false);
+		CHECK(s.Until([&] { return loud() == 1; }, SECOND_US / 5));
+		s.window.PretendFront(true);
+		s.For(100000);
+		const auto after = s.window.Sound();
+		CHECK(after.waiting_ms < 150 && s.host.Status().connection == status.connection && s.host.Status().app == status.app && s.window.TitleHasPads());
+	}
 	// No pad is there any more: the keyboard is one from its first key on.
 	s.For(300000);
 	CHECK(s.pad.plugged == 0);
@@ -654,6 +773,49 @@ bool Whole(const SessionSecret& secret) {
 	CHECK(s.window.Begin(Hidden("192.0.2.300", SECRET_FILE), s.error) == false && s.error.Any());
 	s.window.End();
 	return true;
+}
+
+// The sign for a weak network, from the network to the screen: it comes and goes with what is wrong there, the player can turn it off, and the title keeps its pads.
+void WeakNetwork(const SessionSecret& secret) {
+	Relay relay;
+	Stage s(secret, &relay);
+	if (!s.Begin()) {
+		return;
+	}
+	const auto sign = [&] { return s.window.ThePages().Sign().w > 0; };
+	CHECK(s.Until([&] { return s.window.TitleHasPads(); }));
+	s.For(4 * SECOND_US);
+	CHECK(!sign());
+	uint32_t   changes = 0;
+	bool       was     = false;
+	const auto count   = [&] { changes += std::exchange(was, sign()) != was ? 1 : 0; };
+	const auto until   = [&](bool is, uint64_t most_us) {
+		return s.Until([&] {
+			count();
+			return sign() == is;
+		}, most_us);
+	};
+	const uint64_t began = NowUs();
+	relay.lose           = 100;
+	CHECK(until(true, 9 * SECOND_US));
+	const uint64_t came = NowUs();
+	CHECK(s.window.ThePages().Alone() && s.window.TitleHasPads());
+	s.Until([&] { count(); return false; }, 3 * SECOND_US);
+	CHECK(sign() && changes == 1);
+	auto settings  = s.window.Data().State().settings;
+	settings.warns = false;
+	s.window.Data().Set(settings);
+	s.For(50000);
+	CHECK(!sign());
+	settings.warns = true;
+	s.window.Data().Set(settings);
+	s.For(50000);
+	CHECK(sign());
+	const uint64_t ends = NowUs();
+	relay.lose          = 0;
+	CHECK(until(false, 12 * SECOND_US));
+	std::printf("one datagram of ten is lost: the sign comes after %.1f s, and goes %.1f s after that is over\n", static_cast<double>(came - began) / 1e6, static_cast<double>(NowUs() - ends) / 1e6);
+	CHECK(came - began > 2 * SECOND_US && NowUs() - ends > 4 * SECOND_US);
 }
 
 // Where an emulator would show the code.
@@ -844,7 +1006,8 @@ int PairsWith(const char* asks_at, const char* at, const char* log, const char* 
 
 // What is on the screen, as files to look at.
 int Photographs(const SessionSecret& secret, const std::string& folder) {
-	Stage s(secret);
+	Relay relay;
+	Stage s(secret, &relay);
 	s.sends = false;
 	if (!s.Begin()) {
 		return 1;
@@ -865,6 +1028,10 @@ int Photographs(const SessionSecret& secret, const std::string& folder) {
 	s.sends = true;
 	CHECK(s.Until([&] { return s.window.TitleHasPads(); }));
 	save("3-title");
+	relay.lose = 100;
+	CHECK(s.Until([&] { return s.window.ThePages().Sign().w > 0; }));
+	save("3-title-weak-network");
+	relay.lose = 0;
 	s.window.Data().OpenPanel();
 	s.For(SECOND_US);
 	save("4-panel");
@@ -948,6 +1115,8 @@ int main(int argc, char** argv) {
 		return 77;
 	}
 	InSteam();
+	FullScreen();
+	WeakNetwork(secret);
 	std::filesystem::remove(SECRET_FILE);
 	Paired();
 	return Result();
