@@ -18,11 +18,11 @@ enum class Text : uint8_t {
 	// Library
 	NoTitles, WatchOnly, Vr, Running, Starting, Loading, Closing, Continue, Close,
 	// Settings
-	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Sound, SoundHere, SoundTv, SoundBoth, Quit,
+	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
 	// Questions
 	CloseThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
 	// Problems
-	NotFound, SystemChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Again, PairAgain, SmallerPicture,
+	NotFound, SystemChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Crashed, Again, PairAgain, SmallerPicture,
 	// Panel
 	Good, Weak, Lost, Picture, Asked, Frames, Delay, Network, LostData,
 	// Help

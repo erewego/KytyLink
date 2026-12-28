@@ -34,6 +34,7 @@ const char* NameOf(Problem problem) {
 		case Problem::NotStarted: return "it does not start";
 		case Problem::Ended: return "the title has ended";
 		case Problem::Unpaired: return "the host has unpaired this device";
+		case Problem::Crashed: return "it crashed the last time";
 	}
 	return "none";
 }

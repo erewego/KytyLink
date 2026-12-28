@@ -152,6 +152,19 @@ void PagesData::Disconnect() {
 	m_session.Disconnect();
 }
 
+void PagesData::Rest() {
+	if (m_state.link != LinkStep::None) {
+		m_rested = m_state.system;
+		Disconnect();
+	}
+}
+
+void PagesData::WakeUp() {
+	if (const std::string system = std::exchange(m_rested, {}); !system.empty()) {
+		Connect(system);
+	}
+}
+
 void PagesData::Unpair(const std::string& system) {
 	const auto at = std::ranges::find(m_state.systems, system, &SystemInfo::id);
 	if (at == m_state.systems.end()) {

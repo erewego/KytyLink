@@ -40,6 +40,7 @@ enum class Act : uint8_t {
 	Change,      // `which`: the setting; to its next value
 	ChangeBack,
 	AskUnpair,   // `id`
+	MakeReport,
 	Quit,
 	ToPages,
 	Answer,      // `which`: the button of the question

@@ -146,7 +146,7 @@ void Pages::Draw(const Element& e, bool focused) {
 			}
 			const bool  turns = e.act == Act::Change;
 			const float right = turns ? 64.0f : 28.0f;
-			const float width = turns ? 320 - 2 * 48 : r.w / 2;
+			const float width = turns ? 320 - 2 * 48 : e.value.empty() ? 0 : r.w / 2;
 			const Rect  left  = {r.x + 28, r.y, r.w - 28 - 24 - width - (turns ? 112 : 28), r.h};
 			if (e.note.empty()) {
 				p.Write(left, e.text, TEXT, text);

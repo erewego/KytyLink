@@ -11,6 +11,8 @@ class MadeUpData: public KytyLink::AppData {
 public:
 	static constexpr const char* CODE = "482915";
 
+	MadeUpData() { state.report = "Android/data/kytylink.app/files/report.txt"; }
+
 	KytyLink::AppState       state;
 	std::vector<std::string> wishes;             // all that was asked for
 	bool                     pictures   = true;  // there are any
@@ -46,6 +48,7 @@ public:
 	void WaitLonger() override;
 	void EndTitle(const std::string& running) override;
 	void Set(const KytyLink::Settings& settings) override;
+	void MakeReport() override { wishes.emplace_back("report"); }
 	void Quit() override;
 
 private:

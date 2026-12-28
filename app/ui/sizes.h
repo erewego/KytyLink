@@ -11,6 +11,7 @@ namespace KytyLink {
 inline constexpr int SETTING_CONTROLLERS = 0;
 inline constexpr int SETTING_PICTURE     = 1;
 inline constexpr int SETTING_SOUND       = 2;
+inline constexpr int SETTING_EYES        = 3; // only in a headset that follows them
 
 // What the settings offer; the first is automatic.
 inline constexpr std::array<PictureSize, 5> PICTURE_SIZES = {{{0, 0}, {1280, 800}, {1920, 1080}, {2560, 1440}, {3840, 2160}}};

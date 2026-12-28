@@ -420,6 +420,7 @@ const std::vector<std::pair<const char*, Before>> STARTS = {
 	{"unpaired there", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.systems[0].unpaired_there = true; d.state.problem = Problem::Unpaired; }},
 	{"lost", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Lost; }},
 	{"not started", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::NotStarted; }},
+	{"crashed", [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::Crashed; d.state.problem_note = "Android/data/kytylink.app/files/report-before.txt"; }},
 	{"ended", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::Ended; d.state.problem_note = "Out of memory"; }},
 };
 
@@ -1210,6 +1211,29 @@ void SettingsValues() {
 	CHECK(NextSize({123, 45}, 1) == PICTURE_SIZES[0]);
 	CHECK(SmallerThan({0, 0}) == PICTURE_SIZES[1] && SmallerThan({3840, 2160}) == PICTURE_SIZES[3] && SmallerThan({1280, 800}) == PICTURE_SIZES[1]);
 	CHECK(SmallerThan({640, 400}) == (PictureSize {640, 400}));
+	// Whether the title may know where the player looks: only in a headset that knows it.
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		Player p(way, [](MadeUpData& d) { d.Connected(1); });
+		p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
+		CHECK(p.Find(Act::Change, SETTING_EYES) == nullptr);
+		p.data.state.headset = p.data.state.follows_eyes = true;
+		p.Settle();
+		CHECK(p.Says("Eye tracking") && p.Says("On"));
+		p.Press(p.Find(Act::Change, SETTING_EYES));
+		CHECK(!p.data.state.settings.eyes && p.Says("Off"));
+		// Where the report is, and a new one.
+		p.data.state.report.clear();
+		p.Settle();
+		CHECK(p.Find(Act::MakeReport) == nullptr);
+		p.data.state.report = "~/report.txt";
+		p.Settle();
+		CHECK(p.Says("Report") && p.Find(Act::MakeReport)->note == "~/report.txt");
+		p.Press(p.Find(Act::MakeReport));
+		CHECK(!p.data.wishes.empty() && p.data.wishes.back() == "report");
+		p.data.state.reporting = true;
+		p.Settle();
+		CHECK(p.Find(Act::MakeReport)->note == "Checking" && !p.Find(Act::MakeReport)->enabled);
+	}
 }
 
 // ---- Faults that were there once
@@ -2112,7 +2136,7 @@ void FaultsAreAmber() {
 		}
 		return count;
 	};
-	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired}) {
+	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired, Problem::Crashed}) {
 		g_where = "problem " + std::to_string(static_cast<int>(problem));
 		Player p(By::Pad, [&](MadeUpData& d) { d.Boxes(); d.state.problem = problem; });
 		CHECK(amber(p) > 50);

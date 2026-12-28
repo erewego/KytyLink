@@ -348,6 +348,7 @@ void Pages::Do(const Element& e) {
 		case Act::Change: Change(e.which, 1); break;
 		case Act::ChangeBack: Change(e.which, -1); break;
 		case Act::AskUnpair: AskUnpair(e.id); break;
+		case Act::MakeReport: m_data.MakeReport(); break;
 		case Act::Quit: m_data.Quit(); break;
 		case Act::ToPages: m_data.ShowPages(); break;
 		case Act::Answer:
@@ -616,6 +617,7 @@ void Pages::Change(int setting, int by) {
 			break;
 		case SETTING_PICTURE: settings.picture = NextSize(settings.picture, by); break;
 		case SETTING_SOUND: settings.sound = static_cast<SoundAt>((static_cast<int>(settings.sound) + 3 + by) % 3); break;
+		case SETTING_EYES: settings.eyes = !settings.eyes; break;
 		default: return;
 	}
 	m_data.Set(settings);

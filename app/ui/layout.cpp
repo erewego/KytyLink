@@ -134,6 +134,7 @@ Text ProblemText(Problem problem) {
 		case Problem::NotStarted: return Text::NotStarted;
 		case Problem::Ended: return Text::GameEnded;
 		case Problem::Unpaired: return Text::NotPaired;
+		case Problem::Crashed: return Text::Crashed;
 	}
 	return Text::None;
 }
@@ -642,12 +643,23 @@ void Pages::BuildSettings() {
 	AddSetting(y, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
 	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
 	AddSetting(y, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
+	if (s.follows_eyes) {
+		AddSetting(y, SETTING_EYES, Text::EyeTracking, Say(s.settings.eyes ? Text::On : Text::Off), "", false);
+	}
 
 	const Rect column = Column(Style::COLUMN);
-	auto&      quit   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Quit, Act::Quit);
-	quit.scrolls      = true;
-	quit.verb         = Text::Quit;
-	m_content         = y + ROW_HEIGHT + VIEW_TOP - Style::TOP;
+	if (!s.report.empty()) {
+		auto& report   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Report, Act::MakeReport);
+		report.scrolls = true;
+		report.enabled = !s.reporting;
+		report.note    = s.reporting ? std::string(Say(Text::Checking)) : s.report;
+		report.verb    = Text::Make;
+		y += ROW_HEIGHT + GAP;
+	}
+	auto& quit   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Quit, Act::Quit);
+	quit.scrolls = true;
+	quit.verb    = Text::Quit;
+	m_content    = y + ROW_HEIGHT + VIEW_TOP - Style::TOP;
 }
 
 void Pages::BuildPanel() {

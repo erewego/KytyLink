@@ -33,9 +33,10 @@ enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries
 
 // OtherKey: the system there is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
 // Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
+// Crashed: this app, the last time.
 //
-// It is about AppState::system. While that is connected, it is about the one that AskForCode has named, or that was sought.
-enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired };
+// The others are about AppState::system. While that is connected, they are about the one that AskForCode has named, or that was sought.
+enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed };
 
 struct TitleInfo {
 	std::string id;
@@ -61,6 +62,7 @@ struct Settings {
 	Controllers controllers = Controllers::Direct;
 	PictureSize picture;
 	SoundAt     sound = SoundAt::Here;
+	bool        eyes  = true; // the title may know where the player looks
 };
 
 enum class Quality : uint8_t { Good, Weak, Lost };
@@ -83,7 +85,8 @@ enum class Show : uint8_t {
 
 struct AppState {
 	Show                   show    = Show::Pages;
-	bool                   headset = false; // the pages are a plane in one
+	bool                   headset      = false; // the pages are a plane in one
+	bool                   follows_eyes = false; // and it can tell where the player looks
 
 	std::vector<SystemInfo> systems; // the page shows the paired ones first, and keeps to this order otherwise
 	bool                    searching = false;
@@ -104,6 +107,8 @@ struct AppState {
 
 	Settings               settings;
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
+	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
+	bool                   reporting     = false; // it is being made anew
 	Figures                figures;
 };
 
@@ -152,6 +157,7 @@ public:
 	virtual void ShowPages()  = 0; // from there; the title goes on
 	virtual void WaitLonger() = 0; // after TitleStep::NoAnswer
 	virtual void Set(const Settings& settings) = 0;
+	virtual void MakeReport() = 0; // anew
 	virtual void Quit()       = 0;
 };
 

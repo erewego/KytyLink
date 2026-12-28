@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace KytyLink {
@@ -33,6 +34,18 @@ public:
 	void Follow(const SessionStatus& status, const PlayerCan& can, uint64_t now_us);
 	// The player asks for it while the title has the screen.
 	void OpenPanel() { m_show = Show::Panel; }
+	void InHeadset(bool follows_eyes) {
+		m_state.headset      = true;
+		m_state.follows_eyes = follows_eyes;
+	}
+	// Where the report is, and whether it is being made. `crashed`: the start before this one, and then `before` is what that has left.
+	void HasReport(const std::string& at) { m_state.report = at; }
+	void Reporting(bool now) { m_state.reporting = now; }
+	void HasCrashed(const std::string& before) { m_trouble = {Problem::Crashed, before}; }
+	bool TakeWantsReport() { return std::exchange(m_wants_report, false); }
+	// The app cannot be seen for a while, and is perhaps not even given time: the connection ends, and comes back with it.
+	void Rest();
+	void WakeUp();
 	// Whether the title's picture is under the pages, or nothing.
 	[[nodiscard]] bool ShowsTitle() const { return m_state.step == TitleStep::Running && m_show != Show::Pages; }
 	[[nodiscard]] bool IsOver() const { return m_over; }
@@ -55,6 +68,7 @@ public:
 	void ShowPages() override { m_show = Show::Pages; }
 	void WaitLonger() override {}
 	void Set(const Settings& settings) override { m_state.settings = settings; }
+	void MakeReport() override { m_wants_report = true; }
 	void Quit() override { m_over = true; }
 
 private:
@@ -77,6 +91,8 @@ private:
 	bool                 m_kept      = false;    // this connection's address is
 	Problem              m_refused   = Problem::None; // this connection was, and SystemList has been told
 	uint64_t             m_worked_at = 0;        // when it was last connected; 0: not since the last Connect
+	std::string          m_rested;               // the system that was connected before Rest; empty: none
+	bool                 m_wants_report = false;
 	bool                 m_over      = false;
 };
 
