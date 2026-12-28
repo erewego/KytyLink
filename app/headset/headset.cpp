@@ -12,6 +12,7 @@ namespace KytyLink {
 namespace {
 
 constexpr float  LEAST_VIEW    = 0.1f; // tangents: less is no lens
+constexpr float  MOST_VIEW     = 4;    // and more, 76 degrees to one side, nobody can draw flat
 constexpr float  MOST_RATE_HZ  = 121;  // more costs more than it shows
 constexpr float  RIGHT_ANGLE   = 1.5707963f;
 
@@ -250,19 +251,30 @@ bool Headset::Eyes(std::array<XrView, 2>& eyes) const {
 	       (state.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) != 0;
 }
 
-// One field of view for both eyes, the larger one on each side: titles draw both alike, one the mirror of the other.
+// One field of view for both eyes, the larger one on each side: titles draw both alike, one the mirror of the other, and both straight ahead. Where the displays
+// are turned outwards, what they show is wider than that straight ahead: it is measured at the four corners.
 void Headset::MeasureLenses() {
 	std::array<XrView, 2> eyes;
 	if (!Eyes(eyes)) {
 		return;
 	}
-	const auto& l = eyes[0].fov;
-	const auto& r = eyes[1].fov;
-	const auto& a = eyes[0].pose.position;
-	const auto& b = eyes[1].pose.position;
-	const Lenses lenses {std::max(std::tan(-l.angleLeft), std::tan(r.angleRight)), std::max(std::tan(l.angleRight), std::tan(-r.angleLeft)),
-	                     std::max(std::tan(l.angleUp), std::tan(r.angleUp)), std::max(std::tan(-l.angleDown), std::tan(-r.angleDown)),
-	                     std::hypot(a.x - b.x, a.y - b.y, a.z - b.z) / 2};
+	const auto& a = eyes[LEFT].pose.position;
+	const auto& b = eyes[RIGHT].pose.position;
+	Lenses      lenses {0, 0, 0, 0, std::hypot(a.x - b.x, a.y - b.y, a.z - b.z) / 2};
+	for (const size_t eye: {LEFT, RIGHT}) {
+		const auto& fov = eyes[eye].fov;
+		for (const float across: {fov.angleLeft, fov.angleRight}) {
+			for (const float up: {fov.angleUp, fov.angleDown}) {
+				const Vector3 to    = Turned(FromXr(eyes[eye].pose).orientation, {std::tan(across), std::tan(up), -1});
+				const auto    ahead = [&](float side) { return std::clamp(side / std::max(-to[2], 1e-3f), 0.0f, MOST_VIEW); };
+				const float   outer = eye == LEFT ? -to[0] : to[0];
+				lenses.out          = std::max(lenses.out, ahead(outer));
+				lenses.in           = std::max(lenses.in, ahead(-outer));
+				lenses.top          = std::max(lenses.top, ahead(to[1]));
+				lenses.bottom       = std::max(lenses.bottom, ahead(-to[1]));
+			}
+		}
+	}
 	if (KytyLink::IsRight(lenses)) {
 		m_lenses = lenses;
 	}
@@ -363,7 +375,9 @@ XrSpace Headset::PlaceEyes(uint64_t state, const std::optional<Pose>& head, cons
 	std::array<XrView, 2> eyes;
 	const bool            known = Eyes(eyes);
 	for (size_t i = 0; i < 2; i++) {
-		const Pose eye = known ? FromXr(eyes[i].pose) : Pose {{0, 0, 0, 1}, {i == LEFT ? -lenses.eye_offset_m : lenses.eye_offset_m, 0, 0}};
+		// Its place alone: a title draws both eyes straight ahead, also for displays that are turned outwards.
+		const float   side = i == LEFT ? -lenses.eye_offset_m : lenses.eye_offset_m;
+		const Pose    eye  = {{0, 0, 0, 1}, known ? FromXr(eyes[i].pose).position : Vector3 {side, 0, 0}};
 		poses[i]       = ToXr(head ? Joined(*head, eye) : eye);
 		views[i]       = {std::atan(i == LEFT ? -lenses.out : -lenses.in), std::atan(i == LEFT ? lenses.in : lenses.out), std::atan(lenses.top), std::atan(-lenses.bottom)};
 	}

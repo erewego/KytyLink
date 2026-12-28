@@ -470,6 +470,32 @@ void Seats(MadeUpCoder& coder) {
 	CHECK(s.look.recentred && Aside(s) < 0.01f);
 }
 
+// Displays that are turned to their sides: a title draws straight ahead with both eyes, and there it is to be seen.
+void TurnedOut(MadeUpCoder& coder) {
+	constexpr float TURNED = 0.0873f; // 5 degrees
+	Stage           s(coder, {.turned_out = TURNED});
+	s.headset.Head(Upright(0.3f, {0, 1.6f, 0}));
+	s.Steps(3);
+	const auto lenses = s.look.state.lenses.value_or(Lenses {});
+	CHECK(Near(lenses.out, std::tan(0.94f + TURNED)) && lenses.in > std::tan(0.70f - TURNED) - 1e-3f && lenses.in < std::tan(0.70f) && lenses.top >= std::tan(0.78f));
+	const MadeUpVideo video {.width = 1024, .height = 1024, .eyes = true, .marks = false};
+	s.feed.Put(s.Coded(video, 30, s.look.state.head, lenses));
+	s.Step();
+	for (size_t eye = 0; eye < 2; eye++) {
+		const float  turned   = eye == 0 ? TURNED : -TURNED;
+		const float  out      = eye == 0 ? 0.94f : 0.70f, in = eye == 0 ? 0.70f : 0.94f; // to the left and to the right
+		const double likeness = Near(s.headset.See(eye, 700, 700), [&](float x, float y) -> std::optional<Colour3> {
+			const Vector3 look  = Turned(Upright(turned, {}).orientation, {-std::tan(out) + (std::tan(out) + std::tan(in)) * x, std::tan(0.78f) * (1 - 2 * y), -1});
+			const float   left  = eye == 0 ? lenses.out : lenses.in;
+			const float   u     = (look[0] / -look[2] + left) / (lenses.out + lenses.in);
+			const float   v     = (lenses.top - look[1] / -look[2]) / (lenses.top + lenses.bottom);
+			return u > 0.01f && u < 0.99f && v > 0.01f && v < 0.99f ? std::optional(MadeUpColour(video, 30, static_cast<int>(eye), u, v)) : std::nullopt;
+		});
+		std::printf("a display that is turned to its side, eye %zu: %.1f dB\n", eye, likeness);
+		CHECK(likeness > 36);
+	}
+}
+
 void BothEyes(MadeUpCoder& coder) {
 	Stage s(coder);
 	s.headset.Head(Upright(0.1f, {0, 1.6f, 0}));
@@ -1429,6 +1455,7 @@ int main(int argc, char** argv) {
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();
 		Seats(coder);
+		TurnedOut(coder);
 		Troubles(coder);
 		Lacks(coder);
 		Hands(coder);

@@ -220,7 +220,7 @@ struct MadeUpHeadset::Parts {
 		const float len = std::sqrt(g[1] * g[1] + g[0] * g[0] + w * w);
 		return Joined(head, {{g[1] / len, -g[0] / len, 0, w / len}, {}});
 	}
-	[[nodiscard]] Pose EyeInRoom(size_t eye) const { return Joined(head, {{0, 0, 0, 1}, {(eye == 0 ? -0.5f : 0.5f) * wish.eyes_apart, 0, 0}}); }
+	[[nodiscard]] Pose EyeInRoom(size_t eye) const { return Joined(head, Upright(eye == 0 ? wish.turned_out : -wish.turned_out, {(eye == 0 ? -0.5f : 0.5f) * wish.eyes_apart, 0, 0})); }
 	[[nodiscard]] XrFovf Fov(size_t eye) const {
 		return eye == 0 ? wish.left : XrFovf {-wish.left.angleRight, -wish.left.angleLeft, wish.left.angleUp, wish.left.angleDown};
 	}
