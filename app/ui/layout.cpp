@@ -641,6 +641,7 @@ void Pages::BuildSettings() {
 	AddSetting(y, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), steam ? Say(Text::AsXboxPad) : "", true);
 	const bool other = s.link == LinkStep::Connected && s.figures.shown.width != 0 && s.figures.shown != s.settings.picture;
 	AddSetting(y, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
+	AddSetting(y, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), "", false, s.screen_hdr);
 	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
 	AddSetting(y, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
 	if (s.follows_eyes) {
@@ -690,7 +691,7 @@ void Pages::BuildPanel() {
 	};
 	char lost[32];
 	std::snprintf(lost, sizeof(lost), "%u.%u %%", f.lost_per_mille / 10, f.lost_per_mille % 10);
-	figure(Text::Picture, SizeText(f.shown), other);
+	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()), other);
 	if (other) {
 		figure(Text::Asked, SizeText(f.asked));
 	}

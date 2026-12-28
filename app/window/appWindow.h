@@ -131,6 +131,9 @@ private:
 	bool        m_worn              = false;
 	bool        m_worn_now          = false; // as the headset says
 	bool        m_controllers_there = false;
+	uint32_t    m_hdr_nits          = 0; // white of SDR on the screen, which shows HDR; 0: it does not
+	bool        m_hdr_runs          = false;
+	std::string m_hdr_why;
 	uint32_t    m_lost              = 0;
 	uint64_t    m_frames            = 0;
 	uint64_t    m_report_at         = 0;

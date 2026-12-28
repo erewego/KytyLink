@@ -63,6 +63,7 @@ struct Settings {
 	PictureSize picture;
 	SoundAt     sound = SoundAt::Here;
 	bool        eyes  = true; // the title may know where the player looks
+	bool        hdr   = true; // when the title and the screen have it. False: never
 };
 
 enum class Quality : uint8_t { Good, Weak, Lost };
@@ -75,6 +76,7 @@ struct Figures {
 	uint32_t    delay_ms          = 0;
 	uint32_t    mbit_per_second   = 0;
 	uint32_t    lost_per_mille    = 0;
+	bool        hdr               = false; // the title's picture is, and is shown so
 };
 
 enum class Show : uint8_t {
@@ -106,6 +108,7 @@ struct AppState {
 	std::string            title; // the one of `step`
 
 	Settings               settings;
+	bool                   screen_hdr    = false; // it can show HDR now; false: that setting is grey
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew

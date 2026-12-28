@@ -87,6 +87,7 @@ private:
 	AppState             m_state;
 	PlayerCan            m_can;
 	PictureSize          m_asked;                // with the last Connect
+	bool                 m_hdr  = false;         // so the session knows it
 	Show                 m_show = Show::Nothing; // what the player wants; the pages come by themselves when something must be said
 	SystemList::Trouble  m_trouble;              // with an address that was typed, or with pairing: the session knows nothing of it
 	bool                 m_kept      = false;    // this connection's address is

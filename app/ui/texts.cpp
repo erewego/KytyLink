@@ -53,6 +53,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::PictureSize, "Picture size"},
 	{Text::Automatic, "Automatic"},
 	{Text::Now, "Now"},
+	{Text::Hdr, "HDR"},
 	{Text::Sound, "Sound"},
 	{Text::SoundHere, "Here"},
 	{Text::SoundTv, "TV"},

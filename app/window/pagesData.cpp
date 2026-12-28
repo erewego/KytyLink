@@ -51,7 +51,12 @@ std::string PagesData::AddSystem(const std::string& address) {
 }
 
 void PagesData::Follow(const SessionStatus& status, const PlayerCan& can, uint64_t now_us) {
-	m_can           = can;
+	m_can              = can;
+	m_state.screen_hdr = can.hdr;
+	if (const bool hdr = can.hdr && m_state.settings.hdr; hdr != m_hdr && status.link != LinkStep::None) { // another screen, or another wish of the player's
+		m_hdr = hdr;
+		m_session.Hdr(hdr);
+	}
 	const bool now  = status.link == LinkStep::Connected;
 	m_worked_at     = now ? now_us : status.link == LinkStep::None ? 0 : m_worked_at;
 	const bool link = now || (m_worked_at != 0 && now_us < m_worked_at + PATIENCE_US);
@@ -134,6 +139,7 @@ void PagesData::Connect(const std::string& system, bool again) {
 
 void PagesData::Connect(const std::string& system, const Address& at, const Introduction& by, bool again) {
 	PlayerCan can = m_can;
+	can.hdr = m_hdr = m_can.hdr && m_state.settings.hdr;
 	m_asked       = m_state.settings.picture;
 	if (m_asked.width != 0) {
 		can.width  = m_asked.width;

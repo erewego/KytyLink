@@ -20,6 +20,7 @@ This is the first version. Much of it was only tried with a made-up game and wit
 |---|---|---|
 | Windows PC, window | made-up game, hidden, by its tests: picture, sound, menu, pairing, up to 3840x2160 with 60 pictures a second. @OPEN: a real game in the window on a PC: yes or no@ | two machines, Wi-Fi, a PC without Visual Studio, cards that are not from NVIDIA |
 | Linux PC, window | made-up game, hidden, by its tests; the package starts on Debian 12, Ubuntu 24.04 and Arch as far as it goes without a graphics card | on a desktop |
+| A screen with HDR | the tests, on a Windows PC whose screen was not in HDR: the numbers that go to the screen | looking at one; Linux, a Steam Deck OLED |
 | Steam Deck | - | all of it |
 | SteamVR, on Windows or Linux | with a made-up headset | a real headset |
 | Steam Frame | only how fast it unpacks pictures: fast enough for both eyes at 60 a second | the app in it |
@@ -32,7 +33,7 @@ This is the first version. Much of it was only tried with a made-up game and wit
 - Controllers were tried as virtual ones, not yet with one in the hand.
 
 **What it does not do**
-- HDR: such games are shown in SDR.
+- HDR in a headset: such games are shown in SDR there.
 - Two apps at a time: one is connected, and others see "Busy".
 - Play over the internet: it is for the network at home.
 - Start games: start one in Kyty first. The app's library shows only the one that runs.
@@ -90,7 +91,7 @@ pressed is the PS button, with the right stick pressed Share. A game that is not
 - **Ports** at the machine with Kyty: TCP 47800 for the connection, UDP 5353 for being found, and a UDP port for the pictures that is open only while an app is connected. If that machine has a
   firewall, let in the first two.
 - **Cable, or Wi-Fi 6** with the machine with Kyty on the cable. If both are on Wi-Fi, everything goes through the air twice.
-- **The rate** is about one bit for each pixel. When the network carries less, pictures get coarser by themselves; when it carries less than about 30 Mbit/s at 60 pictures a second, some are
+- **The rate** is about one bit for each pixel, in HDR a quarter more. When the network carries less, pictures get coarser by themselves; when it carries less than about 30 Mbit/s at 60 pictures a second, some are
   left out.
 
 | Picture, 60 a second | Mbit/s, reckoned |

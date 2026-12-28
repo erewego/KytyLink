@@ -1221,6 +1221,17 @@ void SettingsValues() {
 		CHECK(p.Says("Eye tracking") && p.Says("On"));
 		p.Press(p.Find(Act::Change, SETTING_EYES));
 		CHECK(!p.data.state.settings.eyes && p.Says("Off"));
+		// HDR: grey as long as the screen has none, and then nothing changes it.
+		CHECK(!p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->value == "Automatic");
+		p.Press(p.Find(Act::Change, SETTING_HDR)->key);
+		CHECK(p.data.state.settings.hdr);
+		p.data.state.screen_hdr = true;
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_HDR)->enabled);
+		p.Press(p.Find(Act::Change, SETTING_HDR));
+		CHECK(!p.data.state.settings.hdr && p.Find(Act::Change, SETTING_HDR)->value == "Off");
+		p.Press(p.Find(Act::Change, SETTING_HDR));
+		CHECK(p.data.state.settings.hdr);
 		// Where the report is, and a new one.
 		p.data.state.report.clear();
 		p.Settle();
@@ -2407,11 +2418,11 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_SOUND}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_HDR, SETTING_SOUND}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";
-				Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); });
+				Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); d.state.screen_hdr = true; });
 				p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
 				const auto arrow = [&]() {
 					for (const auto& e: p.pages->Elements()) {

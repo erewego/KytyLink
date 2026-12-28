@@ -166,6 +166,26 @@ void TheData() {
 	CHECK(data.State().systems.size() == 16 && data.State().systems[0].id == first); // the one that is used stays
 	data.Connect(data.State().systems[15].id);
 	CHECK(session.to.bytes[3] == 39);
+	// HDR: what the screen has and the player wants, said at each connection and when it changes in one.
+	PlayerCan bright = can;
+	bright.hdr       = true;
+	const auto look  = [&](const PlayerCan& now_can) -> const AppState& {
+		data.Follow(session.status, now_can, now);
+		return data.State();
+	};
+	CHECK(!session.can.hdr && !look(can).screen_hdr);
+	session.status = {.connection = 5, .link = LinkStep::Connected, .picture = true};
+	CHECK(look(bright).screen_hdr && session.can.hdr && session.status.connection == 5); // the window went to another screen
+	settings     = data.State().settings;
+	settings.hdr = false;
+	data.Set(settings);
+	CHECK(look(bright).screen_hdr && !session.can.hdr && session.status.connection == 5);
+	data.Connect(first);
+	CHECK(!session.can.hdr);
+	settings.hdr = true;
+	data.Set(settings);
+	data.Connect(first);
+	CHECK(session.can.hdr && !look(can).screen_hdr && !session.can.hdr);
 	CHECK(!data.IsOver());
 	data.Quit();
 	CHECK(data.IsOver());

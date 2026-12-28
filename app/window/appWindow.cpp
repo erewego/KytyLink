@@ -382,6 +382,9 @@ void AppWindow::Leave() {
 	m_problem                               = Problem::None;
 	m_pairing                               = PairingStep::None;
 	m_there = m_paired                      = 0;
+	m_hdr_nits                              = 0;
+	m_hdr_runs                              = false;
+	m_hdr_why.clear();
 	m_lost                                  = 0;
 	m_frames                                = 0;
 }
@@ -400,7 +403,9 @@ bool AppWindow::Step(Error& error) {
 	if (((m_controllers != nullptr && m_controllers->TakeChord()) || chord) && m_alone) {
 		m_data->OpenPanel();
 	}
-	m_data->Follow(m_session->Status(), Can(), now);
+	auto status        = m_session->Status();
+	status.figures.hdr = m_screen->Figures().hdr;
+	m_data->Follow(status, Can(), now);
 	int width  = static_cast<int>(m_options.width);
 	int height = static_cast<int>(m_options.height);
 	if (m_headset != nullptr) {
@@ -660,6 +665,16 @@ void AppWindow::Report(uint64_t now_us) {
 		return;
 	}
 	m_report_at = std::max(m_report_at + SECOND_US, now_us);
+	if (const auto nits = static_cast<uint32_t>(screen.sdr_nits + 0.5f); m_headset == nullptr && (nits != m_hdr_nits || screen.hdr != m_hdr_runs || screen.hdr_why != m_hdr_why)) {
+		m_hdr_nits = nits;
+		m_hdr_runs = screen.hdr;
+		m_hdr_why  = screen.hdr_why;
+		if (nits != 0) {
+			Say("HDR: %s, SDR's white has %u nits there; the title's picture is %s", screen.hdr_why, nits, screen.hdr ? "HDR" : "SDR");
+		} else {
+			Say("HDR: %s", screen.hdr_why);
+		}
+	}
 	if (const uint64_t frames = screen.frames - std::exchange(m_frames, screen.frames); m_headset != nullptr && m_worn_now) {
 		m_log.Line("the headset got %llu pictures, at %.0f Hz", static_cast<unsigned long long>(frames), Can().rate / 1000.0);
 	}
