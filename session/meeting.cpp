@@ -40,6 +40,10 @@ size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
 	w.List(Capability::Colours, std::span(COLOURS).subspan(can.hdr ? 0 : 1, (can.hdr ? 1 : 0) + (can.sdr ? 1 : 0)));
 	w.Number(Capability::PictureWidth, can.width);
 	w.Number(Capability::PictureHeight, can.height);
+	if (can.eyes_width != 0 && can.eyes_height != 0) {
+		w.Number(Capability::EyesWidth, can.eyes_width);
+		w.Number(Capability::EyesHeight, can.eyes_height);
+	}
 	w.Number(Capability::PictureRate, can.rate);
 	w.Number(Capability::PicturePieces, can.pieces);
 	w.Number(Capability::PictureBytes, can.picture_bytes);
@@ -66,6 +70,8 @@ bool ReadAppGreeting(std::span<const uint8_t> message, AppCan& can) {
 	}
 	can.width         = Number(r, Capability::PictureWidth, 0);
 	can.height        = Number(r, Capability::PictureHeight, 0);
+	can.eyes_width    = Number(r, Capability::EyesWidth, 0);
+	can.eyes_height   = Number(r, Capability::EyesHeight, 0);
 	can.rate          = Number(r, Capability::PictureRate, can.rate);
 	can.pieces        = Number(r, Capability::PicturePieces, 0);
 	can.picture_bytes = Number(r, Capability::PictureBytes, 0);
@@ -88,8 +94,11 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 	if (!can.pyrowave || (!hdr && !can.sdr) || full_width < LEAST_SIZE || full_height < LEAST_SIZE || can.pieces == 0) {
 		return false;
 	}
-	const uint64_t most_width  = std::min<uint64_t>(can.width != 0 ? can.width : full_width, MAX_PICTURE_SIZE);
-	const uint64_t most_height = std::min<uint64_t>(can.height != 0 ? can.height : full_height, MAX_PICTURE_SIZE);
+	const bool     apart       = eyes && can.eyes_width != 0 && can.eyes_height != 0;
+	const uint32_t can_width   = apart ? can.eyes_width : can.width;
+	const uint32_t can_height  = apart ? can.eyes_height : can.height;
+	const uint64_t most_width  = std::min<uint64_t>(can_width != 0 ? can_width : full_width, MAX_PICTURE_SIZE);
+	const uint64_t most_height = std::min<uint64_t>(can_height != 0 ? can_height : full_height, MAX_PICTURE_SIZE);
 	uint64_t       width       = std::min(full_width, most_width);
 	uint64_t       height      = full_height * width / full_width;
 	if (height > most_height) {

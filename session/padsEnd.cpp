@@ -4,8 +4,18 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
 namespace KytyLink {
+
+namespace {
+
+// Strength and frequency, or the motors of a classic pad: the heavy one is on the left.
+std::array<float, 2> StrengthOf(const PadEffects& e) {
+	return {std::max(e.haptics[0].strength, static_cast<float>(e.low_motor) / 65535.0f), std::max(e.haptics[1].strength, static_cast<float>(e.high_motor) / 65535.0f)};
+}
+
+} // namespace
 
 void PadsEnd::Begin(MediaEnd& media, uint32_t connection) {
 	const std::lock_guard lock(m_mutex);
@@ -46,6 +56,7 @@ void PadsEnd::Describe(const PadDescription& about) {
 		pad->there       = true;
 		pad->state_bytes = 0;
 		pad->wanted      = {};
+		pad->strongest   = {};
 		pad->waveform    = PadSoundReceiver(PadSound::Waveform, about.pad, PAD_WAVEFORM_WAITS);
 		pad->speaker     = PadSoundReceiver(PadSound::Speaker, about.pad, PAD_SPEAKER_WAITS);
 		if (m_best) {
@@ -135,6 +146,20 @@ bool PadsEnd::TakeSound(uint8_t number, PadSound what, uint64_t now_us, PadSound
 	return true;
 }
 
+std::array<float, 2> PadsEnd::Strongest(uint8_t number) {
+	const std::lock_guard lock(m_mutex);
+	Pad*                  pad = Find(number);
+	if (pad == nullptr) {
+		return {};
+	}
+	const auto most = std::exchange(pad->strongest, {});
+	if (pad->effects.Age(NowUs()) >= Repeats::GONE_US) {
+		return {};
+	}
+	const auto now = StrengthOf(pad->wanted);
+	return {std::max(most[0], now[0]), std::max(most[1], now[1])};
+}
+
 void PadsEnd::Headset(const HeadsetState& state) {
 	const std::lock_guard    lock(m_mutex);
 	std::array<uint8_t, 1024> bytes;
@@ -209,7 +234,9 @@ void PadsEnd::Receive(uint64_t now_us, const Opened& message) {
 		if (message.header.channel == Channel::Effects) {
 			PadEffects effects;
 			if (pad->effects.Receive(now_us, message, bytes) && ReadPadEffects(bytes, effects)) {
-				pad->wanted = effects;
+				pad->wanted      = effects;
+				const auto shake = StrengthOf(effects);
+				pad->strongest   = {std::max(pad->strongest[0], shake[0]), std::max(pad->strongest[1], shake[1])};
 			}
 		} else {
 			pad->waveform.Receive(now_us, message);

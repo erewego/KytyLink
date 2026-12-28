@@ -30,6 +30,8 @@ struct AppCan {
 	AppInstance          instance      = {};
 	uint32_t             width         = 0; // of the picture, at most; 0: whatever the title has. With two eyes both side by side
 	uint32_t             height        = 0;
+	uint32_t             eyes_width    = 0;     // the same for both eyes, if it said so; 0: `width`
+	uint32_t             eyes_height   = 0;
 	uint32_t             rate          = 60000; // refreshes in 1000 s
 	uint32_t             pieces        = 0;     // of the largest picture
 	uint32_t             picture_bytes = 0;     // 0: it has no wish

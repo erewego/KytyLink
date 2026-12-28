@@ -320,6 +320,16 @@ void Settling() {
 	CHECK(Settle(vr, any, 7, a) && !a.eyes && a.width == 1280 && a.colour == Colour::Sdr709);
 	any.two_eyes = any.hdr = true;
 	CHECK(Settle(vr, any, 7, a) && a.eyes && a.width == 4800 && a.height == 2040 && a.colour == Colour::Hdr10);
+	AppCan headset     = any; // which wants a flat picture smaller than its eyes
+	headset.width      = 1920;
+	headset.height     = 1080;
+	headset.eyes_width = 4000;
+	CHECK(Settle(vr, headset, 7, a) && a.eyes && a.width == 1920); // half of it said is nothing said
+	headset.eyes_height = 4000;
+	CHECK(Settle(vr, headset, 7, a) && a.eyes && a.width == 4000 && a.height == 1698);
+	vr.eyes_width = 0;
+	CHECK(Settle(vr, headset, 7, a) && !a.eyes && a.width == 1280 && a.height == 720);
+	vr.eyes_width = 4801;
 	vr.width = vr.height = 0;
 	any.two_eyes         = false;
 	CHECK(!Settle(vr, any, 7, a)); // only eyes, and the app has one picture
@@ -335,12 +345,14 @@ void Settling() {
 	std::array<uint8_t, 4096>  out;
 	for (int i = 0; i < 20000; i++) {
 		const auto some = [&]() -> uint32_t { return random() % 4 == 0 ? static_cast<uint32_t>(random()) * 2 : static_cast<uint32_t>(random() % 5000); };
-		AppCan    c {.width = some(), .height = some(), .rate = some(), .pieces = some(), .picture_bytes = some(),
+		AppCan    c {.width = some(), .height = some(), .eyes_width = some(), .eyes_height = some(), .rate = some(), .pieces = some(), .picture_bytes = some(),
 		              .pyrowave = true, .sdr = true, .two_eyes = random() % 2 == 0};
 		HostOffer o {.width = some() % 17000, .height = some() % 17000,
 		             .eyes_width = some() % 17000, .eyes_height = some() % 17000, .rate = some(), .picture_bytes = some()};
 		if (Settle(o, c, 1, a)) {
-			CHECK(WriteAgreement(a, out) != 0 && (c.width == 0 || a.width <= c.width) && (c.height == 0 || a.height <= c.height));
+			const bool     apart = a.eyes && c.eyes_width != 0 && c.eyes_height != 0;
+			const uint32_t width = apart ? c.eyes_width : c.width, height = apart ? c.eyes_height : c.height;
+			CHECK(WriteAgreement(a, out) != 0 && (width == 0 || a.width <= width) && (height == 0 || a.height <= height));
 			CHECK(a.width <= (a.eyes ? o.eyes_width : o.width) && a.height <= (a.eyes ? o.eyes_height : o.height) && a.width % (a.eyes ? 4 : 2) == 0);
 		}
 	}
@@ -350,6 +362,8 @@ void Settling() {
 	full.instance = NewInstance();
 	full.hdr = full.head = full.eyes = full.two_eyes = true;
 	full.pads                                        = 16;
+	full.eyes_width                                  = 7008;
+	full.eyes_height                                 = 3504;
 	size_t size                                      = WriteAppGreeting(full, out);
 	CHECK(size != 0 && ReadAppGreeting(std::span(out).first(size), read) && read == full);
 	CHECK(NewInstance() != NewInstance());
@@ -439,6 +453,13 @@ void Pads(HostSession& host, AppSession& app) {
 	CHECK(Until(SECOND, [&] { return link.TakeEffects(3, got); }) && got == effects);
 	Pause(1500000); // longer than what the app waits for a word of the host
 	CHECK(!link.TakeEffects(3, got));
+	// A knock that is over before anybody looks is still told once.
+	app.Strongest(3);
+	CHECK(host.Pads().SetEffects(NowUs(), 3, {.high_motor = 65535, .haptics = {{{0.75f, 60}, {}}}}) && host.Pads().SetEffects(NowUs(), 3, effects));
+	Pause(100000);
+	const auto most_wanted = app.Strongest(3);
+	const auto wanted      = app.Strongest(3);
+	CHECK(most_wanted[0] == 0.75f && most_wanted[1] == 1 && wanted[0] > 0.6f && wanted[0] < 0.62f && wanted[1] == 0 && app.Strongest(4)[0] == 0);
 	CHECK(host.Pads().SetEffects(NowUs(), 3, {}) && Until(SECOND, [&] { return link.TakeEffects(3, got); }) && got == PadEffects {});
 
 	// Sound for the pad, and its microphone.

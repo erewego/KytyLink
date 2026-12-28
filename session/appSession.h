@@ -38,6 +38,8 @@ public:
 	void HasHeadset(bool eyes);
 	void Headset(const HeadsetState& state) { m_pads.Headset(state); }
 	void Recentre() { m_pads.Recentre(); }
+	// As PadsEnd::Strongest.
+	std::array<float, 2> Strongest(uint8_t pad) { return m_pads.Strongest(pad); }
 
 	// The last thing that went wrong, for a log: more than the player is told. The window's thread.
 	Error LastError();

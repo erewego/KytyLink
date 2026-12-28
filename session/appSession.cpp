@@ -224,6 +224,8 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 	can.instance = m_instance;
 	can.width    = target.can.width;
 	can.height   = target.can.height;
+	can.eyes_width  = target.can.eyes_width;
+	can.eyes_height = target.can.eyes_height;
 	can.rate     = target.can.rate;
 	can.pieces   = m_feed.Prepare(target.can.most_packets);
 	can.pyrowave = true;

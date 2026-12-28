@@ -142,6 +142,8 @@ so that its size says nothing; any other size is understood too. The stars are f
 | 12 | Eyes | not 0: and where they look |
 | 13 | TwoEyes | not 0: it can show a picture for each eye |
 | 14 | Instance | 16 random bytes, new each time the app starts |
+| 15 | EyesWidth | as PictureWidth, for both eyes side by side; not there: PictureWidth counts |
+| 16 | EyesHeight | |
 
 ### Agreement
 

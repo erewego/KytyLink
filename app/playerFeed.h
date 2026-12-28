@@ -16,6 +16,8 @@ namespace KytyLink {
 struct PlayerCan {
 	uint32_t width        = 0;     // of the picture; 0: whatever the title has
 	uint32_t height       = 0;
+	uint32_t eyes_width   = 0;     // of both eyes side by side, where that is another matter; 0: as `width`
+	uint32_t eyes_height  = 0;
 	uint32_t rate         = 60000; // of the screen, refreshes in 1000 s
 	uint32_t most_packets = 2048;  // of one picture
 	bool     hdr          = false;

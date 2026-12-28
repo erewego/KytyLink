@@ -28,6 +28,9 @@ public:
 	bool     TakeEffects(uint8_t pad, PadEffects& effects) override;
 	bool     TakeSound(uint8_t pad, PadSound what, uint64_t now_us, PadSoundPiece& piece) override;
 
+	// How strong each side of a pad was to shake at most since the last call, 0 to 1: for one that is looked after only once a picture, when a knock may be
+	// over already. Any thread.
+	std::array<float, 2> Strongest(uint8_t pad);
 	// Of a headset, for each picture it shows. Any thread.
 	void Headset(const HeadsetState& state);
 	void Recentre() { m_recentre = true; }
@@ -60,6 +63,7 @@ private:
 		Repeats                  again;
 		StateReceiver            effects;
 		PadEffects               wanted; // by the host
+		std::array<float, 2>     strongest = {}; // since Strongest was called
 		PadSoundReceiver         waveform;
 		PadSoundReceiver         speaker;
 		PadMicrophone            microphone;

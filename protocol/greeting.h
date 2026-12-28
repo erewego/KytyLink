@@ -29,7 +29,9 @@ enum class Capability : uint16_t {
 	Head           = 11, // not 0: it has a head pose
 	Eyes           = 12, // not 0: it follows the eyes
 	TwoEyes        = 13, // not 0: it shows a picture for each eye
-	Instance       = 14  // 16 bytes, random and new each time the app starts: the same one again is an app that is back before the host noticed that it was gone
+	Instance       = 14, // 16 bytes, random and new each time the app starts: the same one again is an app that is back before the host noticed that it was gone
+	EyesWidth      = 15, // as PictureWidth, of both eyes side by side: a flat picture that hangs in the room needs far fewer pixels. Not there: PictureWidth counts
+	EyesHeight     = 16
 };
 
 // Every greeting is as long as this, or twice or three times that: whoever listens would else see by its size how long the device's name is.
