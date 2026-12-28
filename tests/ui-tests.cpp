@@ -1672,23 +1672,42 @@ void Unpairing() {
 	d.Settle();
 	CHECK(d.pages->Asked() == Question::None && d.data.wishes.empty());
 
-	g_where = "the cross under a pointer";
-	Player m(By::Pointer, [](MadeUpData& x) { x.Boxes(); });
-	const auto brightest = [&](const char* id) {
-		const auto* cross = m.Find(m.FindId(id)->key, true);
-		const Rect  r     = m.pages->Shown(*cross);
-		const auto  drawn = m.Drawn();
+	const auto brightest = [](Player& in, const char* id) { // in the middle of its cross
+		const auto* cross = in.Find(in.FindId(id)->key, true);
+		const Rect  r     = in.pages->Shown(*cross);
+		const auto  drawn = in.Drawn();
 		int         most  = 0;
 		for (float at = -4; at <= 4; at += 1) {
-			most = std::max(most, static_cast<int>(m.At(drawn, r.CentreX() + at, r.CentreY() + at) & 0xFF));
+			most = std::max(most, static_cast<int>(in.At(drawn, r.CentreX() + at, r.CentreY() + at) & 0xFF));
 		}
 		return most;
 	};
-	const int  before = brightest("living");
+	Player    h(By::Pad, [](MadeUpData& x) { x.Boxes(); });
+	PageEvent digit; // (it does nothing here)
+	digit.kind      = Kind::Digit;
+	digit.character = '1';
+	for (const auto look: {PadLook::PlayStation, PadLook::Xbox, PadLook::Nintendo, PadLook::Steam}) {
+		g_where   = "the cross is no button of the pad " + std::to_string(static_cast<int>(look));
+		digit.pad = look;
+		h.Send(digit);
+		for (const char* id: {"living", "kids"}) { // with the focus and without
+			CHECK((brightest(h, id) >= 150) == (look != PadLook::PlayStation));
+		}
+	}
+	g_where   = "a hand takes over from the pad";
+	digit.pad = PadLook::PlayStation;
+	h.Send(digit);
+	h.At(Kind::Point, 300, 300);
+	h.At(Kind::Point, 340, 300);
+	CHECK(brightest(h, "living") >= 150);
+
+	g_where = "the cross under a pointer";
+	Player m(By::Pointer, [](MadeUpData& x) { x.Boxes(); });
+	const int  before = brightest(m, "living");
 	const Rect cross  = m.pages->Shown(*m.Find(m.FindId("living")->key, true));
 	m.At(Kind::Point, cross.CentreX() - 90, cross.CentreY());
 	m.At(Kind::Point, cross.CentreX(), cross.CentreY());
-	CHECK(before >= 150 && brightest("living") >= 230 && brightest("kids") <= before + 5);
+	CHECK(before >= 150 && brightest(m, "living") >= 230 && brightest(m, "kids") <= before + 5);
 	g_where = "beside the cross";
 	m.At(Kind::PointerPress, cross.x - 10, cross.CentreY());
 	CHECK(m.pages->Asked() == Question::Connecting && m.data.wishes.back() == "connect living");

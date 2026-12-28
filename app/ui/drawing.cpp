@@ -158,6 +158,9 @@ void Pages::Draw(const Element& e, bool focused) {
 			break;
 		}
 		case Look::Cross: {
+			if (m_by == By::Pad && m_pad == PadLook::PlayStation) { // there it is the name of a button, and of another one than unpairs
+				break;
+			}
 			const bool  under = m_pointer && m_by == By::Pointer && r.Holds(m_px, m_py);
 			const float x     = r.CentreX();
 			const float y     = r.CentreY();
