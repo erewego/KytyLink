@@ -146,7 +146,8 @@ says "Now 4:2:0":
 - The network is too slow for it. Kyty tries it again after a minute, then ever more rarely, up to every ten minutes, and at once when you change Full colour or Bitrate. 3840x2160 with 60 a second needs
   more than a cable of 1 Gbit/s.
 - Bitrate is set too low for the picture's size: 1920x1080 with 60 a second needs 200 Mbit/s.
-- The machine with Kyty or this one has no memory for it, this graphics card unpacks it wrongly, or the game is in VR.
+- The machine with Kyty or this one has no memory for it, this graphics card unpacks it wrongly, or the game is in VR. At the first start the app looks for some seconds whether it does, while no
+  game is shown.
 
 ### How well it runs
 

@@ -24,7 +24,7 @@ public:
 	void End();           // it goes. No frame may be out
 
 	[[nodiscard]] DecoderWay Way() const { return m_way; }
-	[[nodiscard]] bool       MayFullColour() const { return m_found[FULL].state == State::Unknown || m_found[FULL].state == State::Right; } // it is not known to go wrong
+	[[nodiscard]] bool       MayFullColour() const { return m_found[FULL].state == State::Right; } // not before it was looked at: 4:2:0 is always there in its place
 	[[nodiscard]] bool       Looks() const { return m_step != Step::Rests; } // something is still to be found out
 	void                     LookAgain();                                    // from the beginning, also at what the program did not survive
 	// The next piece of it, some milliseconds. No frame may be out, and none is after it, unless the card is lost. Way() may be another then.
