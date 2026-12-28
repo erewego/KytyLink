@@ -212,7 +212,7 @@ void HostSession::Inside::TryFullColour() {
 	bool tries = false;
 	{
 		const std::lock_guard lock(mutex);
-		tries = may_be_full && full_colour.Tries();
+		tries = may_be_full && !full_colour.Rests();
 	}
 	pictures.TryFullColour(tries);
 }
@@ -472,8 +472,7 @@ void HostSession::Inside::LookAtColour(uint64_t now_us, const HostPictures::Figu
 		                          .left_out = f.IsTheNetworks() ? f.left_out : 0,
 		                          .share    = f.NetworksShare(),
 		                          .tried    = f.tried.pictures,
-		                          .waited   = f.tried.waited,
-		                          .large    = f.bytes * 2 > uint64_t {f.begun} * status.agreed.picture_bytes});
+		                          .waited   = f.tried.waited});
 		offered = offered || full_colour.May() != ran || full_colour.TooSlow() != slow; // the connection's thread settles it anew
 	}
 	TryFullColour();

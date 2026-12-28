@@ -39,6 +39,7 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 	m_packet_bytes = PACKET_BYTES;
 	m_agreed       = agreed;
 	m_look         = look;
+	m_tries        = false;
 	m_media        = &media;
 	m_next_at      = 0;
 	m_begun_at     = 0;
@@ -59,6 +60,7 @@ void HostPictures::Change(const Agreement& agreed) {
 		const bool carried = IsFullColour(agreed.codec) && !IsFullColour(m_agreed.codec); // (it comes only after a try)
 		m_agreed           = agreed;
 		m_rate->Change(Rate(agreed), carried);
+		Try();
 	}
 }
 
@@ -69,8 +71,13 @@ void HostPictures::Change(const SdrLook& look) {
 
 void HostPictures::TryFullColour(bool on) {
 	const std::lock_guard lock(m_mutex);
+	m_tries = on;
+	Try();
+}
+
+void HostPictures::Try() {
 	if (m_rate) {
-		m_rate->Try(on ? static_cast<uint32_t>(FullColourBytes(100)) : 100);
+		m_rate->Try(!m_tries ? 0 : IsFullColour(m_agreed.codec) ? m_agreed.picture_bytes : static_cast<uint32_t>(FullColourBytes(m_agreed.picture_bytes)));
 	}
 }
 

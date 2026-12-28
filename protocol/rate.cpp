@@ -71,6 +71,13 @@ void RateControl::Change(const RateSettings& settings, bool carried) {
 	m_reason        = Reason::Rising;
 }
 
+bool RateControl::TriesNow() const {
+	if (m_try_bytes == 0 || m_room.bytes < m_bytes) {
+		return false;
+	}
+	return m_try_bytes > m_asked.most_bytes ? m_bytes >= m_asked.most_bytes : uint64_t {m_bytes} * 6 < uint64_t {m_try_bytes} * 5;
+}
+
 RateControl::Reason RateControl::Why() const {
 	if (m_room.bytes < m_bytes) {
 		return m_room.of == PictureRoom::Of::App ? Reason::AppRoom : Reason::HostRoom;
@@ -245,7 +252,9 @@ void RateControl::Reported(uint64_t now_us, const PictureReport& report) {
 		m_tried.pictures++;
 		m_tried.waited += !report.whole || grew > m_asked.waiting_us ? 1 : 0;
 	}
-	const bool slowly   = !after_silence && measured && (much || long_way || m_waited >= 2);
+	// One that went out faster than it had to, and would have come without waiting in its usual time, is no reason to go down.
+	const bool fast     = sent.number == report.picture && sent.tried && uint64_t {report.arrived_bytes} * FirstUs() >= uint64_t {sent.coded_bytes} * report.arrived_us;
+	const bool slowly   = !after_silence && measured && !fast && (much || long_way || m_waited >= 2);
 	const bool empties  = stands && measured && m_emptied == 0;
 	if (slowly || empties) {
 		m_through_kbit = static_cast<uint32_t>(std::clamp<uint64_t>(uint64_t {report.arrived_bytes} * 8000 / report.arrived_us, 1, UINT32_MAX));

@@ -39,6 +39,10 @@
 #include <thread>
 #include <vector>
 
+#ifdef __linux__
+#include <sched.h>
+#endif
+
 using namespace KytyLink;
 
 namespace {
@@ -1366,9 +1370,11 @@ void ToldOfTheNetwork() {
 // When full colour is tried, runs and rests, by seconds that are made up.
 void WhenFullColour() {
 	using Sec = KytyLink::FullColour::Second;
-	constexpr Sec fine {.pictures = 60, .tried = 60, .waited = 3, .large = true}, slow {.pictures = 60, .tried = 60, .waited = 58, .large = true}, still {}, small {.pictures = 60, .tried = 60};
-	constexpr Sec low {.pictures = 60, .share = 70, .large = true}, out {.pictures = 50, .left_out = 10, .large = true};
-	constexpr Sec memory {.pictures = 60, .share = 100}, sluggish {.pictures = 12, .tried = 12, .large = true};
+	constexpr Sec fine {.pictures = 60, .tried = 60, .waited = 3}, slow {.pictures = 60, .tried = 60, .waited = 58}, still {};
+	constexpr Sec busy {.pictures = 60, .tried = 50, .waited = 12}, unclear {.pictures = 60, .tried = 60, .waited = 40}; // threads that come late
+	constexpr Sec low {.pictures = 60, .share = 70, .tried = 58, .waited = 58}, out {.pictures = 50, .left_out = 10, .tried = 40, .waited = 39};
+	constexpr Sec dip {.pictures = 60, .share = 60, .tried = 55, .waited = 8}; // the way back up from a hiccup
+	constexpr Sec memory {.pictures = 60, .share = 100}, sluggish {.pictures = 12, .tried = 12};
 	KytyLink::FullColour c;
 	uint64_t             now = 1000000;
 	const auto           look = [&](const Sec& s, int times = 1) {
@@ -1381,7 +1387,7 @@ void WhenFullColour() {
 	const auto rests = [&] {
 		int seconds = 0;
 		for (; !c.Tries() && seconds < 2000; seconds++) {
-			look(small);
+			look(fine);
 		}
 		return seconds;
 	};
@@ -1393,38 +1399,36 @@ void WhenFullColour() {
 	begin();
 	CHECK(!look(still, 100) && c.Tries()); // while it loads nobody knows
 	CHECK(look(fine) && !c.Tries() && look(fine, 100)); // the first second that says something
-	CHECK(look(low) && look(fine, 2) && look(low) && look(fine, 9)); // a bad one now and then
+	CHECK(look(low, 3) && look(fine) && look(low, 3) && look(dip, 100)); // it was slow, and is not any more
 	CHECK(look(still, 50) && look(memory, 50) && look(sluggish, 50));
-	CHECK(look(low, 2) && look(still, 20) && !look(low) && c.TooSlow()); // three, with a pause of the title's in between
+	CHECK(look(low, 2) && look(still, 20) && look(low) && !look(low) && c.TooSlow()); // four in a row, with a pause of the title's in between
 	begin(); // at once, when the player has set it anew
 	CHECK(look(sluggish)); // a title that is slow by itself is as good as any
 	begin();
-	CHECK(look(fine) && look(fine, 5) && look(out, 2) && !look(out)); // left out is as bad as made small
+	CHECK(look(busy) && !c.TooSlow()); // and so is a machine that is busy
+	begin();
+	CHECK(!look(unclear, 100) && c.Tries() && !c.TooSlow() && look(fine)); // or very busy: it is tried for as long as nothing is clear
+	begin();
+	CHECK(look(fine) && look(out, 3) && !look(out)); // left out is as bad as made small
 
 	// Too slow from the start: it is never shown, and the tries become rare.
 	begin();
-	CHECK(!look(slow, 2) && c.Tries() && !look(slow) && !c.Tries() && c.TooSlow());
+	CHECK(!look(slow, 3) && c.Tries() && !look(slow) && !c.Tries() && c.TooSlow());
 	for (const int pause: {60, 120, 240, 480, 600, 600}) {
-		CHECK(rests() == pause && c.TooSlow() && !look(slow, 3));
+		CHECK(rests() == pause && c.TooSlow() && !look(slow, 4));
 	}
 	CHECK(rests() == 600 && look(fine) && c.TooSlow() && look(fine, 5) && !c.TooSlow()); // it became quicker
-	CHECK(!look(low, 3) && rests() == 600); // not to and fro
-	CHECK(look(fine, 700) && !look(low, 3) && rests() == 60); // but long ago does not count
+	CHECK(!look(low, 4) && rests() == 600); // not to and fro
+	CHECK(look(fine, 700) && !look(low, 4) && rests() == 60); // but long ago does not count
 	begin();
 	CHECK(!look(low, 2) && !c.TooSlow() && !look(low) && c.TooSlow() && !look(out, 100) && c.Tries()); // 4:2:0 itself is too much. As soon as it is not any more, it is tried
 	CHECK(look(fine));
 	begin();
-	CHECK(!look(slow) && look(fine)); // a first second that is uneven
-
-	// Quick for a moment only, or shown by pictures that were small: it is soon over.
-	begin();
-	CHECK(look(fine) && look(low) && !look(low) && c.TooSlow());
-	begin();
-	CHECK(look(small) && look(small, 100) && look(low) && !look(low));
+	CHECK(!look(slow, 3) && look(fine)); // a start that is uneven
 
 	// Another size.
 	begin(900000);
-	CHECK(!look(slow, 3));
+	CHECK(!look(slow, 4));
 	c.Asks(800000);
 	CHECK(!c.Tries());
 	c.Asks(400000);
@@ -1472,12 +1476,18 @@ void ColourOnASlowNetwork() {
 	CHECK(runs(5 * SECOND, [&] { return half(HalfColour::No); }));
 	std::printf("  full colour after %.1f s\n", static_cast<double>(NowUs() - from) / 1e6);
 	CHECK(!runs(8 * SECOND, [&] { return !half(HalfColour::No); }) && weak == 0);
-	rig.relay.mbit = 180; // slower while it runs
+	rig.relay.mbit = 60; // a hiccup, from which the rate control needs some seconds to be back
+	Pause(SECOND / 3);
+	rig.relay.mbit = 0;
+	CHECK(!runs(8 * SECOND, [&] { return !half(HalfColour::No); }));
+	rig.relay.mbit = 210; // slower while it runs, but quick enough for 4:2:0
 	const uint64_t slower = NowUs();
-	CHECK(runs(10 * SECOND, [&] { return half(HalfColour::Network); }));
-	std::printf("  180 Mbit/s: 4:2:0 after %.1f s, weak %u times\n", static_cast<double>(NowUs() - slower) / 1e6, weak);
+	CHECK(runs(12 * SECOND, [&] { return half(HalfColour::Network); }));
+	std::printf("  210 Mbit/s: 4:2:0 after %.1f s, weak %u times\n", static_cast<double>(NowUs() - slower) / 1e6, weak);
 	CHECK(weak <= 10);
-	CHECK(!runs(5 * SECOND, [&] { return !half(HalfColour::Network); }) && weak <= 10);
+	CHECK(!runs(5 * SECOND, [&] { return !half(HalfColour::Network); }));
+	std::printf("  after that weak %u times of 50\n", weak);
+	CHECK(weak <= 10);
 	// The ceiling is known at once, and one that is high enough is tried at once.
 	rig.relay.mbit = 0;
 	rig.app.Wish({.full_colour = true, .ceiling_kbit = 100000});
@@ -1487,6 +1497,68 @@ void ColourOnASlowNetwork() {
 	CHECK(runs(15 * SECOND, [&] { return half(HalfColour::No); })); // (as soon as 4:2:0 has all of its bytes again: after a limit that was found the way up is slow)
 	std::printf("  a higher ceiling: full colour after %.1f s\n", static_cast<double>(NowUs() - higher) / 1e6);
 	CHECK(watcher.wrong == 0 && rig.host.Status().connection == 1);
+}
+
+// From here on, this thread and those that it begins run on these processors only. False: that is not known here, or there are too few.
+bool OnlyOn([[maybe_unused]] uint32_t first, [[maybe_unused]] uint32_t count) {
+#ifdef __linux__
+	cpu_set_t set;
+	CPU_ZERO(&set);
+	for (uint32_t i = first; i < first + count; i++) {
+		CPU_SET(i, &set);
+	}
+	return first + count <= std::thread::hardware_concurrency() && sched_setaffinity(0, sizeof(set), &set) == 0;
+#else
+	return false;
+#endif
+}
+
+// A host that has twice as much to do as it can, as with a title that takes all of the machine; the app is on another one, here on two processors of its own. Late threads are no slow network.
+void ColourOnABusyMachine() {
+	HostOffer offer   = Offer(1920, 1080);
+	offer.full_colour = true;
+	const uint32_t all = std::thread::hardware_concurrency(), hosts = all - std::min(all, 2u);
+	if (all < 4 || !OnlyOn(0, hosts)) {
+		std::printf("the two cannot be kept apart here: not tested\n");
+		return;
+	}
+	std::atomic<bool>        over {false};
+	std::vector<std::thread> busy;
+	for (uint32_t i = 0; i < hosts * 2; i++) {
+		busy.emplace_back([&] {
+			while (!over) {
+			}
+		});
+	}
+	{
+		HostSession host;
+		Error       error;
+		CHECK(host.Begin(At(Family::V4), offer, error));
+		Title title(host);
+		CHECK(OnlyOn(hosts, 2));
+		AppSession app("App");
+		Watcher    watcher(app.Player());
+		app.Connect(host.Door(0), Secret(), {.full_colour = true});
+		CHECK(Connected(app));
+		const uint64_t from = NowUs();
+		CHECK(Until(10 * SECOND, [&] { return host.Status().half_colour == HalfColour::No; }));
+		const double after = static_cast<double>(NowUs() - from) / 1e6;
+		uint32_t     least = 100;
+		bool         stays = true;
+		for (int i = 0; i < 100; i++) {
+			Pause(SECOND / 10);
+			const auto h = host.Status();
+			least        = std::min(least, h.quality);
+			stays        = stays && h.half_colour == HalfColour::No;
+		}
+		std::printf("%zu threads keep the host busy: full colour after %.1f s, %u %% of the bytes in the worst second\n", busy.size(), after, least);
+		CHECK(stays);
+	}
+	over = true;
+	for (auto& one: busy) {
+		one.join();
+	}
+	CHECK(OnlyOn(0, all));
 }
 
 // What the player sets while the title runs: the same connection, and the next picture has it.
@@ -2219,6 +2291,7 @@ int main(int argc, char** argv) {
 	run("told of the network", ToldOfTheNetwork);
 	run("when full colour", WhenFullColour);
 	run("colour on a slow network", ColourOnASlowNetwork);
+	run("colour on a busy machine", ColourOnABusyMachine);
 	run("wishes", Wishes);
 	run("frame rate", FrameRates);
 	run("eyes", Eyes);

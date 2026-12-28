@@ -58,9 +58,9 @@ public:
 	// Before each picture is coded: this one had better not be sent, the network is still busy with those before.
 	bool LeaveOut(uint64_t now_us);
 
-	// Whether the network would carry more than is asked for: the next pictures go out in 100 / `percent` of their time, as fast as if they had so many per cent of their bytes. Not while
-	// they have less than was asked for already. 100: no more of that.
-	void Try(uint32_t percent) { m_try_percent = std::max(percent, 100u); }
+	// Whether the network would carry pictures of so many bytes: those that go out are as fast on their way as such a one would be, in a smaller part of their time. More than what is asked
+	// for: only while they have all of that. Not more: only while they have clearly less, for then nothing else shows whether the network is still that slow. 0: no more of that.
+	void Try(uint32_t bytes) { m_try_bytes = bytes; }
 	struct Tried {
 		uint32_t pictures = 0;
 		uint32_t waited   = 0; // of these, that waited in the network, or never became whole
@@ -68,7 +68,7 @@ public:
 	Tried TakeTried() { return std::exchange(m_tried, {}); }
 
 	// How the next picture goes out, for PictureSender::Begin.
-	[[nodiscard]] Pace NextPace() const { return {.period_us = m_period_us, .first_percent = TriesNow() ? m_first_percent * 100 / m_try_percent : m_first_percent}; }
+	[[nodiscard]] Pace NextPace() const { return {.period_us = m_period_us, .first_percent = TriesNow() ? std::max(static_cast<uint32_t>(uint64_t {m_first_percent} * m_bytes / m_try_bytes), 1u) : m_first_percent}; }
 
 	// Directly after each picture was begun; one that replaced a waiting one has the same number. Notices when the reports stop.
 	void Sent(uint64_t now_us, uint32_t picture, uint32_t coded_bytes, uint32_t facts_bytes);
@@ -91,7 +91,7 @@ private:
 		bool     tried       = false; // Try
 	};
 
-	[[nodiscard]] bool     TriesNow() const { return m_try_percent > 100 && Why() == Reason::AsAsked; }
+	[[nodiscard]] bool     TriesNow() const;
 	[[nodiscard]] uint32_t FirstUs() const { return static_cast<uint32_t>(uint64_t {m_period_us} * m_first_percent / 100); }
 	[[nodiscard]] uint64_t NextAt() const { return m_pictures[m_sent % m_pictures.size()].at + m_period_us; }
 	void                   Scale(uint64_t to, uint64_t from);
@@ -108,7 +108,7 @@ private:
 	uint32_t     m_period_us;     // as told, or as it really is when that is shorter
 	uint32_t     m_scaled_for_us; // the period that m_bytes was found with
 	uint32_t     m_first_percent;
-	uint32_t     m_try_percent = 100;
+	uint32_t     m_try_bytes = 0;
 	Tried        m_tried;
 	uint32_t     m_bytes;         // what the network carries as far as is known, whatever there is room for
 	Reason       m_reason       = Reason::AsAsked;

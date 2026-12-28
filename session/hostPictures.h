@@ -56,7 +56,7 @@ public:
 	// Another size or speed for the same app.
 	void Change(const Agreement& agreed);
 	void Change(const SdrLook& look);
-	// Whether the network would carry them in full colour as well (RateControl::Try).
+	// Whether the network carries them in full colour, before it runs and while it has too few bytes (RateControl::Try).
 	void TryFullColour(bool on);
 	void End();
 
@@ -96,6 +96,7 @@ public:
 private:
 	static constexpr uint32_t MOST_PACKET = 65536; // no coder makes such a large one
 
+	void                              Try();
 	[[nodiscard]] static RateSettings Rate(const Agreement& agreed);
 	bool                              Cut(uint32_t most, size_t pieces, CoderOutput& coded);
 	[[nodiscard]] uint32_t            MostPiece() const; // bytes that get through in one datagram
@@ -106,6 +107,7 @@ private:
 	MediaEnd*                    m_media      = nullptr;
 	Agreement                    m_agreed;
 	SdrLook                      m_look;
+	bool                         m_tries = false; // TryFullColour
 	std::optional<PictureSender> m_sender;
 	std::optional<RateControl>   m_rate;
 	Room<uint8_t>                m_facts;
