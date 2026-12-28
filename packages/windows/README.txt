@@ -1,0 +1,37 @@
+KytyLink @VERSION@ for Windows
+
+Shows a PS5 game that runs in the emulator Kyty on another machine in your home
+network, in a window or in a VR headset, and plays it from here.
+
+It needs
+- Windows 10 or 11, 64 bits, and a graphics card with Vulkan 1.3
+- Kyty on the other machine, with KytyLink switched on there
+
+Start
+1. Unpack the whole folder. The two files kytylink.exe and
+   libpyrowave-shared-1.dll have to stay together.
+2. On the other machine, in Kyty's menu: Settings, Console, KytyLink,
+   Pair device.
+3. Start kytylink.exe. Windows may ask whether you trust it, because it is not
+   signed. If it asks about the network, allow private networks.
+4. Systems lists what was found. Pick yours and type the six digits that are on
+   the TV. That is needed once. If yours is not in the list, choose Address.
+
+Keys
+F11                       full screen
+Escape                    the app's own panel
+L1 + R1 held, then Share  the same, on a controller
+
+VR: start SteamVR first, then kytylink.exe. "kytylink.exe --window" stays in the
+window, "kytylink.exe --help" says what else there is.
+
+If something is wrong
+Send report.txt, and report-before.txt if it is there. Settings, Report shows
+where they are: %APPDATA%\kytylink. There are no names, addresses or titles in
+them, and you can read them before you send them. Give nobody the other files
+there: they are this PC's key and its pairing.
+
+To remove it, delete this folder and %APPDATA%\kytylink.
+
+Licence: LICENSE (MIT), and THIRD-PARTY.md for what it has from others.
+Source, and where faults are reported: https://github.com/erewego/KytyLink
