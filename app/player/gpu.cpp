@@ -12,6 +12,7 @@ namespace KytyLink {
 
 namespace {
 
+constexpr std::array TIMES {VK_KHR_PRESENT_ID_2_EXTENSION_NAME, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, VK_EXT_PRESENT_TIMING_EXTENSION_NAME};
 constexpr uint64_t HANGS_NS = 5000000000; // no frame takes so long: the card does not answer any more
 
 bool Has(const std::vector<VkExtensionProperties>& all, const char* name) {
@@ -85,6 +86,11 @@ bool Gpu::MakeInstance(Error& error) {
 		there.resize(count);
 		if (Has(there, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) {
 			m_instance_extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+		}
+		const bool asked = std::any_of(m_instance_extensions.begin(), m_instance_extensions.end(),
+		                               [](const char* name) { return std::strcmp(name, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) == 0; });
+		if (!asked && Has(there, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) { // else none says when a picture was seen
+			m_instance_extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
 		}
 	}
 	m_app                                   = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
@@ -191,8 +197,17 @@ void Gpu::Describe() {
 	}
 }
 
+// The last of the structures in the chain, and the last of the extensions: nothing else is changed when they go.
+void Gpu::NoTimes() {
+	if (std::exchange(m_says_when_seen, false)) {
+		(m_knows_when_shown ? m_present_wait.pNext : m_features_13.pNext) = nullptr;
+		m_device_extensions.resize(m_device_extensions.size() - TIMES.size());
+	}
+}
+
 // Only what PyroWave's shaders and Granite are built on, and what is used here.
 void Gpu::AskForLittle() {
+	NoTimes();
 	const auto only = [](auto& features, auto... wanted) {
 		auto few  = std::remove_reference_t<decltype(features)> {};
 		few.sType = features.sType;
@@ -225,6 +240,13 @@ bool Gpu::MakeDevice(Error& error) {
 	if (may_know) {
 		m_features_13.pNext = &m_present_id;
 	}
+	m_present_id_2       = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR, &m_present_timing};
+	m_present_timing     = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT};
+	const bool may_say   = m_surface != VK_NULL_HANDLE && vkGetPhysicalDeviceSurfaceCapabilities2KHR != nullptr &&
+	                       std::all_of(TIMES.begin(), TIMES.end(), [&](const char* name) { return Has(there, name); });
+	if (may_say) {
+		(may_know ? m_present_wait.pNext : m_features_13.pNext) = &m_present_id_2;
+	}
 	vkGetPhysicalDeviceFeatures2(m_physical, &m_features); // all that it has: PyroWave takes from them what it can use. Without what only costs:
 	m_features.features.robustBufferAccess = VK_FALSE;
 	m_features_11.protectedMemory          = VK_FALSE;
@@ -248,6 +270,12 @@ bool Gpu::MakeDevice(Error& error) {
 	}
 	for (const auto& name: m_wish.device) {
 		m_device_extensions.push_back(name.c_str());
+	}
+	m_says_when_seen = may_say && m_present_id_2.presentId2 == VK_TRUE && m_present_timing.presentTiming == VK_TRUE;
+	(m_knows_when_shown ? m_present_wait.pNext : m_features_13.pNext) = m_says_when_seen ? &m_present_id_2 : nullptr;
+	if (m_says_when_seen) {
+		m_present_timing.presentAtAbsoluteTime = m_present_timing.presentAtRelativeTime = VK_FALSE;
+		m_device_extensions.insert(m_device_extensions.end(), TIMES.begin(), TIMES.end());
 	}
 	m_queue_info                          = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
 	m_queue_info.queueFamilyIndex         = m_family;
@@ -334,6 +362,7 @@ void Gpu::End() {
 	m_marked           = 0;
 	m_out              = false;
 	m_knows_when_shown = false;
+	m_says_when_seen   = false;
 	m_tells_light      = false;
 	m_pretend_lost     = false;
 	m_wish             = {};
