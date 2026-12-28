@@ -242,10 +242,11 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	if (!IsGreeting(message) || !ReadAppGreeting(message, now) || !now.sdr) { // (one without SDR would end with no picture at all)
 		return false;
 	}
-	const bool other = now.hdr != app.hdr || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look;
+	const bool other = now.hdr != app.hdr || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light;
 	app.hdr          = now.hdr;
 	app.ceiling_kbit = now.ceiling_kbit;
 	app.look         = now.look;
+	app.light        = now.light;
 	return other;
 }
 
@@ -290,6 +291,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			status.app.hdr          = app.hdr;
 			status.app.ceiling_kbit = app.ceiling_kbit;
 			status.app.look         = app.look;
+			status.app.light        = app.light;
 		}
 		if (wants_other) {
 			pictures.Change(app.look);

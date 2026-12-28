@@ -20,6 +20,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -389,6 +390,18 @@ void Settling() {
 	CHECK(greets(100000, 143, 2).ceiling_kbit == 100000 && greets(1, 143, 2).look == (SdrLook {143, ToneMapping::Highlights}));
 	CHECK(greets(1, 0, 0).ceiling_kbit == LEAST_CEILING && greets(UINT32_MAX, 0, 0).ceiling_kbit == MOST_CEILING);
 	CHECK(greets(0, 0, 0).look == (SdrLook {100, ToneMapping::Natural}) && greets(0, UINT32_MAX, 65535).look == (SdrLook {300, ToneMapping::Natural}));
+	const auto lights = [&](ScreenLight light) {
+		AppCan c = deck, back;
+		c.light  = light;
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), back));
+		return back.light;
+	};
+	const ScreenLight right {.peak = 6500000, .frame = 3000000, .least = 50};
+	CHECK(lights(right) == right && lights({1000000, 1000000, 10000}) && lights({100000000, 100000000, 0}));
+	for (const ScreenLight wrong: {ScreenLight {}, {999999, 999999, 0}, {100000001, 5000000, 0}, {5000000, 5000001, 0}, {5000000, 999999, 0}, {5000000, 5000000, 10001}, {UINT32_MAX, UINT32_MAX, UINT32_MAX}}) {
+		CHECK(!lights(wrong));
+	}
+	CHECK(LightOfNits(650, 300, 0.005f) == right && !LightOfNits(650, 700, 0) && !LightOfNits(NAN, 300, 0) && !LightOfNits(650, 300, NAN) && !LightOfNits(INFINITY, 300, 0) && !LightOfNits(650, 300, -1));
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
@@ -396,6 +409,7 @@ void Settling() {
 	full.pads                                        = 16;
 	full.ceiling_kbit                                = 200000;
 	full.look                                        = {257, ToneMapping::Contrast};
+	full.light                                       = right;
 	full.eyes_width                                  = 7008;
 	full.eyes_height                                 = 3504;
 	size_t size                                      = WriteAppGreeting(full, out);
@@ -1153,6 +1167,18 @@ void Wishes() {
 	offer.title_hdr = false;
 	rig.host.Offer(offer);
 	CHECK(Until(SECOND, [&] { return rig.app.Status().agreed.title_hdr == false; }));
+	// How bright the app's screen goes, with HDR alone; and what the title was told.
+	const auto light = LightOfNits(1015, 460, 0.0005f), another = LightOfNits(400, 400, 0.05f);
+	CHECK(!rig.host.Status().app.light && !rig.app.Status().agreed.title_light);
+	rig.app.Wish({.hdr = true, .ceiling_kbit = 50000, .look = other, .light = light});
+	CHECK(Until(SECOND, [&] { return rig.host.Status().app.light == light; }) && rig.host.Status().app.hdr);
+	rig.app.Wish({.hdr = true, .ceiling_kbit = 50000, .look = other, .light = another});
+	CHECK(Until(SECOND, [&] { return rig.host.Status().app.light == another; }));
+	offer.title_light = another;
+	rig.host.Offer(offer);
+	CHECK(Until(SECOND, [&] { return rig.app.Status().agreed.title_light == another; }));
+	rig.app.Wish({.ceiling_kbit = 50000, .look = other, .light = another});
+	CHECK(Until(SECOND, [&] { return !rig.host.Status().app.hdr; }) && !rig.host.Status().app.light);
 	// All that is sent for the pictures stays under it, with heads and seals and what goes out twice.
 	{
 		Title   title(rig.host);

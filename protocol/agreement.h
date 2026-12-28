@@ -4,6 +4,7 @@
 #include "protocol/control.h"
 #include "protocol/pictureFacts.h"
 #include "protocol/pictureMessages.h"
+#include "protocol/screenLight.h"
 
 #include <array>
 #include <cstddef>
@@ -44,6 +45,8 @@ struct Agreement {
 	std::optional<SoundFormat> sound = {}; // none: there is no sound
 	// Whether the title's own picture is HDR, whatever `colour` it goes out in. Not there: the host does not say it, and does not know SdrLook either.
 	std::optional<bool> title_hdr = {};
+	// What the title was told last of the screen that it is seen on: its picture keeps to that. Not there: it has not asked.
+	std::optional<ScreenLight> title_light = {};
 
 	bool operator==(const Agreement&) const = default;
 };

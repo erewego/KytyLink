@@ -3,6 +3,7 @@
 
 #include "protocol/agreement.h"
 #include "protocol/greeting.h"
+#include "protocol/screenLight.h"
 #include "protocol/wishes.h"
 #include "transport/address.h"
 #include "transport/keys.h"
@@ -46,12 +47,13 @@ struct AppCan {
 	uint8_t              pads          = 0;     // so many at once
 	uint32_t             ceiling_kbit  = 0;     // for the pictures; 0: none
 	SdrLook              look          = {};
+	std::optional<ScreenLight> light   = {}; // of its screen, if that shows HDR and says it
 
 	bool operator==(const AppCan&) const = default;
 };
 size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out);
 bool   ReadAppGreeting(std::span<const uint8_t> message, AppCan& can);
-// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, ceiling and look count.
+// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, ceiling, look and light count.
 bool   IsGreeting(std::span<const uint8_t> message);
 
 // What the title gives. The host may change it at any time (HostSession::Offer), but for the sound.
@@ -62,6 +64,7 @@ struct HostOffer {
 	uint32_t eyes_height   = 0;
 	Colour   colour        = Colour::Sdr709; // may change with the title. An app that cannot show it gets Sdr709, and the emulator has to be able to make that
 	bool     title_hdr     = false;          // the title's own picture is, also when the emulator gives only SDR of it
+	std::optional<ScreenLight> title_light = {}; // what it was told of the screen last
 	uint32_t rate          = 60000;          // pictures in 1000 s
 	uint32_t picture_bytes = 0;              // of one coded picture at its full size; 0: as many as its colour needs, UsualBytes
 	std::optional<SoundFormat> sound = SoundFormat {.frames = 120}; // the pieces that go out: 2.5 ms

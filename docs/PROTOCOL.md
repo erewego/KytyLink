@@ -126,7 +126,7 @@ counts. In the tables below a star means that it has to be there, and "each" so 
 A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
 so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9 and 10, and nothing in it has to be there.
 
-Of an app's later greeting **only Colours, Ceiling, SdrWhite and Tone count**, and it has to name Sdr709: so the app says that its window has come to a screen with HDR or left one,
+Of an app's later greeting **only Colours, Ceiling, SdrWhite, Tone and Light count**, and it has to name Sdr709: so the app says that its window has come to a screen with HDR or left one,
 or what the player has just set. It is whole all the same. A host that does not know this skips it. Pictures that were on their way then are still as before, and the app takes them.
 
 | Id | Name | What |
@@ -151,6 +151,7 @@ or what the player has just set. It is whole all the same. A host that does not 
 | 17 | Ceiling | the most that the pictures may take of the network, in kbit/s with all that is sent around them; 0: as much as they need. The host takes 5,000 to 10,000,000. What was lost and is sent again comes on top |
 | 18 | SdrWhite | for SDR that is made of an HDR picture: so many nits of it become the screen's white, 100 to 300; not there: 203 |
 | 19 | Tone | the same: a ToneMapping |
+| 20 | Light | of a screen that shows HDR, 12 bytes: its brightest in a small place, in all of it at once, and its darkest, in ten-thousandths of a nit. Only right with 100 to 10,000 nits, the second no more than the first, and at most 1 nit; else it is as if it were not there |
 
 ### Agreement
 
@@ -165,6 +166,7 @@ or what the player has just set. It is whole all the same. A host that does not 
 | 7* | 4 | pieces of a picture at most |
 | 8 | 9 | the title's sound: coding (2), samples a second (4), channels (1), frames in a piece (2). Not there: silent |
 | 9 | 1 | 1: the title's own picture is HDR, whatever goes out; 0: it is not. Not there: the host does not say it, and SdrWhite and Tone do nothing there |
+| 10 | 12 | what the title was told last of its screen, as Light: its HDR picture keeps to that, and the app's screen can be told so (HDR metadata). Not there: it has not asked |
 
 ### Pad
 

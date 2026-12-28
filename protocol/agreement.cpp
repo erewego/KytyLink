@@ -8,7 +8,7 @@ namespace KytyLink {
 
 namespace {
 
-enum class Item : uint16_t { Session = 1, Coding = 2, Size = 3, Eyes = 4, Rate = 5, PictureBytes = 6, PicturePieces = 7, Sound = 8, TitleHdr = 9 };
+enum class Item : uint16_t { Session = 1, Coding = 2, Size = 3, Eyes = 4, Rate = 5, PictureBytes = 6, PicturePieces = 7, Sound = 8, TitleHdr = 9, TitleLight = 10 };
 enum class WayItem : uint16_t { Session = 1, Port = 2, Addresses = 3 };
 
 constexpr uint32_t LEAST_RATE = 1000; // one picture a second
@@ -62,6 +62,11 @@ size_t WriteAgreement(const Agreement& a, std::span<uint8_t> out) {
 		if (a.title_hdr) {
 			e.Add(Item::TitleHdr).U8(*a.title_hdr ? 1 : 0);
 		}
+		if (a.title_light && IsRight(*a.title_light)) {
+			e.Add(Item::TitleLight).U32(a.title_light->peak);
+			w.U32(a.title_light->frame);
+			w.U32(a.title_light->least);
+		}
 		e.End();
 	});
 }
@@ -93,6 +98,14 @@ bool ReadAgreement(std::span<const uint8_t> message, Agreement& agreement) {
 				break;
 			}
 			case Item::TitleHdr: a.title_hdr = v.Flag(); break;
+			case Item::TitleLight: {
+				ScreenLight light;
+				light.peak  = v.U32();
+				light.frame = v.U32();
+				light.least = v.U32();
+				a.title_light = IsRight(light) ? std::optional(light) : std::nullopt; // what cannot be is as if it were not said
+				break;
+			}
 			default: return false;
 		}
 		return true;

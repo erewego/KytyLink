@@ -89,7 +89,7 @@ private:
 	bool                    m_running = false;
 	bool                    m_wanted  = false;
 	Target                  m_target;
-	PlayerCan               m_wish; // as it is now: hdr, ceiling_kbit and look
+	PlayerCan               m_wish; // as it is now: hdr, ceiling_kbit, look and light
 	SessionStatus           m_status;
 	Error                   m_error;
 	std::optional<AppFigures> m_says; // for the host, from the datagrams' thread to the connection's

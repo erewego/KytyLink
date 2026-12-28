@@ -4,10 +4,12 @@
 #include "protocol/agreement.h"
 #include "protocol/overlay.h"
 #include "protocol/pictureFacts.h"
+#include "protocol/screenLight.h"
 #include "protocol/wishes.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 // What the session gives to those who show and play. All times are NowUs() (transport/sleeper.h).
@@ -26,6 +28,7 @@ struct PlayerCan {
 	bool     sound        = true;
 	uint32_t ceiling_kbit = 0; // for the pictures; 0: none
 	SdrLook  look         = {};
+	std::optional<ScreenLight> light = {}; // of the screen, with `hdr`: titles keep to it. None: the system does not say it
 };
 
 // One coded picture. What it points to stays until TakePicture gives the next one.

@@ -89,6 +89,7 @@ void AppSession::TakeWish(AppCan& can) {
 	can.hdr          = m_wish.hdr;
 	can.ceiling_kbit = CheckedCeiling(m_wish.ceiling_kbit);
 	can.look         = Checked(m_wish.look);
+	can.light        = m_wish.hdr && m_wish.light && IsRight(*m_wish.light) ? m_wish.light : std::nullopt;
 }
 
 void AppSession::Disconnect() {

@@ -42,8 +42,8 @@ public:
 	// have to wake up as well.
 	virtual void          Connect(const Address& to, const Introduction& by, const PlayerCan& can, bool again = false) = 0;
 	virtual void          Disconnect()                                                                                 = 0;
-	// What Connect said is another now: the window is on another screen, or the player wants it otherwise. Of `can` only `hdr`, `ceiling_kbit` and `look` count: all else
-	// is for the next Connect. The connection stays; what is on its way may still have the former colour.
+	// What Connect said is another now: the window is on another screen, or the player wants it otherwise. Of `can` only `hdr`, `ceiling_kbit`, `look` and `light` count: all
+	// else is for the next Connect. The connection stays; what is on its way may still have the former colour.
 	virtual void          Wish(const PlayerCan& can)                                                                   = 0;
 	virtual SessionStatus Status()                                                                                     = 0;
 

@@ -35,6 +35,7 @@ add_library(kytylink_protocol STATIC
 	protocol/pose.cpp protocol/pose.h
 	protocol/rate.cpp protocol/rate.h
 	protocol/room.h
+	protocol/screenLight.h
 	protocol/sound.cpp protocol/sound.h
 	protocol/state.cpp protocol/state.h
 	protocol/text.cpp protocol/text.h

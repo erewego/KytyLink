@@ -285,6 +285,7 @@ public:
 		can.hdr          = wish.hdr;
 		can.ceiling_kbit = wish.ceiling_kbit;
 		can.look         = wish.look;
+		can.light        = wish.light;
 		wishes++;
 	}
 	KytyLink::SessionStatus Status() override { return status; }

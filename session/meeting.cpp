@@ -61,6 +61,14 @@ size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
 	w.Number(Capability::Ceiling, can.ceiling_kbit);
 	w.Number(Capability::SdrWhite, can.look.white_nits);
 	w.Number(Capability::Tone, static_cast<uint16_t>(can.look.tone));
+	if (can.light) {
+		std::array<uint8_t, SCREEN_LIGHT_BYTES> bytes = {};
+		ByteWriter                              l(bytes);
+		l.U32(can.light->peak);
+		l.U32(can.light->frame);
+		l.U32(can.light->least);
+		w.Bytes(Capability::Light, bytes);
+	}
 	return w.Finish();
 }
 
@@ -93,6 +101,14 @@ bool ReadAppGreeting(std::span<const uint8_t> message, AppCan& can) {
 	can.ceiling_kbit  = CheckedCeiling(r.Number(Capability::Ceiling, 0));
 	const SdrLook usual;
 	can.look = Checked({Number(r, Capability::SdrWhite, usual.white_nits), static_cast<ToneMapping>(std::min<uint32_t>(Number(r, Capability::Tone, 0), UINT16_MAX))});
+	if (std::span<const uint8_t> bytes; r.Find(Capability::Light, bytes) && bytes.size() == SCREEN_LIGHT_BYTES) {
+		ByteReader  l(bytes);
+		ScreenLight light;
+		light.peak  = l.U32();
+		light.frame = l.U32();
+		light.least = l.U32();
+		can.light   = IsRight(light) ? std::optional(light) : std::nullopt;
+	}
 	return true;
 }
 
@@ -156,6 +172,7 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 	agreement.picture_pieces = std::min(can.pieces, MAX_FACTS_PIECES + MAX_PACKETS);
 	agreement.sound          = can.sound ? offer.sound : std::nullopt;
 	agreement.title_hdr      = offer.title_hdr;
+	agreement.title_light    = offer.title_light;
 	return true;
 }
 
