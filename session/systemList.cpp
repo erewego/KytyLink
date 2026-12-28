@@ -90,7 +90,7 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 			m_typed.push_back({.id = m_pairs, .at = pairing.at, .name = pairing.name.data(), .key = pairing.host});
 			KnowThem();
 		} else {
-			trouble = {Problem::NotStarted, error.Text()};
+			trouble = {Problem::NotStarted, "Not stored"};
 		}
 		m_pairs.clear();
 		m_pairing.Stop();
@@ -98,8 +98,11 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 		trouble = {pairing.problem, pairing.note};
 		m_pairing.Stop();
 	}
-	state.pairing     = pairing.step;
-	state.wrong_codes = pairing.wrong_codes;
+	m_broken = m_broken || trouble.problem != Problem::None;
+	if (!m_broken) { // else None would say that the code was right
+		state.pairing     = pairing.step;
+		state.wrong_codes = pairing.wrong_codes;
+	}
 	state.searching   = m_finder.Searching();
 	m_found           = m_finder.Found();
 
@@ -170,13 +173,14 @@ std::string SystemList::FindAt(const Address& at) {
 }
 
 void SystemList::AskForCode(const std::string& system) {
-	const Address at = PlaceOf(system);
-	m_pairs = system;
-	m_pairing.Ask(at, m_known.Own());
+	m_pairs  = system;
+	m_broken = false;
+	m_pairing.Ask(PlaceOf(system), m_known.Own());
 }
 
 void SystemList::StopPairing() {
 	m_pairs.clear();
+	m_broken = false;
 	m_pairing.Stop();
 }
 

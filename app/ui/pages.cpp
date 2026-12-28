@@ -360,8 +360,9 @@ void Pages::Do(const Element& e) {
 
 void Pages::Answer(Text answer) {
 	// Copies: the data may change with the first call.
-	const std::string box      = State().system;
+	const std::string box      = m_question == Question::Problem ? ProblemBox() : State().system;
 	const std::string address  = IsSought() ? m_address : std::string();
+	const bool        pairing  = IsPairing();
 	const Question    question = m_question;
 	m_ask                      = Question::None;
 	switch (question) {
@@ -380,10 +381,15 @@ void Pages::Answer(Text answer) {
 				settings.picture  = SmallerThan(settings.picture);
 				m_data.Set(settings);
 			}
+			if (answer == Text::PairAgain || (answer == Text::Again && pairing)) {
+				PairWith(box);
+				break;
+			}
+			if (pairing) { // no code is waited for any more
+				GoTo(Page::Systems);
+			}
 			if (answer == Text::Again || answer == Text::SmallerPicture) {
 				m_data.Connect(box);
-			} else if (answer == Text::PairAgain) {
-				PairWith(box);
 			} else if (answer == Text::Unpair) {
 				AskUnpair(box);
 			}
@@ -499,7 +505,7 @@ void Pages::Type(char c) {
 		}
 		return;
 	}
-	if (code && (State().pairing == PairingStep::Checking || State().pairing == PairingStep::TooManyTries)) {
+	if (code && (State().pairing == PairingStep::Checking || State().pairing == PairingStep::Wait || State().pairing == PairingStep::TooManyTries)) {
 		return;
 	}
 	const bool digit = c >= '0' && c <= '9';
@@ -562,6 +568,9 @@ void Pages::PairWith(const std::string& id) {
 	m_picked_name = BoxName(id);
 	m_anew        = false;
 	m_gone_at     = 0;
+	m_pairing     = PairingStep::None; // of the one before
+	m_wrong_codes = 0;
+	m_typed.clear();
 	m_address.clear();
 	m_data.AskForCode(id);
 	GoTo(Page::Code);
@@ -651,6 +660,16 @@ bool Pages::IsSought() const {
 	return State().problem == Problem::NotFound && !m_address.empty();
 }
 
+// Which one the problem is about (data.h).
+std::string Pages::ProblemBox() const {
+	return m_page == Page::Code && State().link == LinkStep::Connected ? m_picked_box : State().system;
+}
+
+// The problem has ended the pairing on this page.
+bool Pages::IsPairing() const {
+	return m_page == Page::Code && State().problem != Problem::None && ProblemBox() == m_picked_box;
+}
+
 bool Pages::Alone() const {
 	const auto& s = State();
 	return s.show == Show::Nothing && Runs() && s.problem == Problem::None && s.link == LinkStep::Connected && !(s.may_start && s.step == TitleStep::NoAnswer);
@@ -709,7 +728,7 @@ void Pages::FollowPairing() {
 		} else if (m_gone_at == 0) {
 			m_gone_at = std::max<uint64_t>(m_now, 1);
 		}
-		const bool answered = s.pairing != m_pairing && (s.pairing == PairingStep::WrongCode || s.pairing == PairingStep::TooManyTries);
+		const bool answered = s.pairing != m_pairing && (s.pairing == PairingStep::WrongCode || s.pairing == PairingStep::Wait || s.pairing == PairingStep::TooManyTries);
 		if (box != nullptr && IsPaired(*box) && m_anew) {
 			GoTo(Page::Systems);
 		} else if (m_gone_at != 0 && m_now - m_gone_at > GONE_US) {

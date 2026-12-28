@@ -33,6 +33,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::CodeOnTv, "TV code"},
 	{Text::Checking, "Checking"},
 	{Text::WrongCode, "Wrong code"},
+	{Text::WaitAMinute, "Wait a minute"}, // it goes on by itself
 	{Text::TooManyTries, "Locked"},
 	{Text::Ok, "OK"},
 	{Text::Erase, "Erase"},

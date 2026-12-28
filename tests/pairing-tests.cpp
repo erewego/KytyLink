@@ -1306,9 +1306,9 @@ void Unhappy() {
 	one.Stop();
 	CHECK(Until(SECOND, [&] { return machine.screen.Code().empty(); }) && machine.screen.Gone() == CodeGone::Left);
 	one.Ask(machine.At(), own);
-	CHECK(ends(one) && one.Status().step == PairingStep::TooManyTries && one.Status().wait_s > 50 && one.Status().wait_s <= 60);
+	CHECK(Until(3 * SECOND, [&] { return one.Status().step == PairingStep::Wait; }) && one.Status().wait_s > 50 && one.Status().wait_s <= 60);
 	one.Send(std::string_view("123456"));
-	CHECK(one.Status().step == PairingStep::TooManyTries);
+	CHECK(one.Status().step == PairingStep::Wait && one.Status().problem == Problem::None);
 	one.Stop();
 	CHECK(one.Status().step == PairingStep::None);
 	// Turned away, and the host ends meanwhile: another machine each time, for that one now makes everybody wait.
@@ -1526,6 +1526,26 @@ void TheList() {
 		trouble = {};
 		follow(list);
 		CHECK(trouble.problem == Problem::None && state.pairing == PairingStep::None);
+
+		// It goes away while a code is looked at: that must not look as if the code had been right.
+		TcpSocket listening, to_app;
+		Address   from;
+		CHECK(listening.Listen(Address::Loopback(Family::V4, 0), error));
+		list.AskForCode(list.FindAt(listening.Local()));
+		CHECK(listening.Accept(NowUs() + SECOND, to_app, from, error));
+		std::array<uint8_t, MOST_PAIRING_BYTES> out;
+		CHECK(to_app.Send(std::span<const uint8_t>(out).first(WritePairing(Side::Host, {.kind = PairingKind::Shown, .seconds = 120}, out)), NowUs() + SECOND, error));
+		list.SendCode("123456");
+		CHECK(follow(list).pairing == PairingStep::Checking);
+		uint8_t one = 0;
+		while (to_app.Receive(std::span(&one, 1), NowUs() + SECOND, error) != 0) { // its share came, and nothing more
+		}
+		to_app.Close();
+		CHECK(Until(3 * SECOND, [&] { return follow(list), trouble.problem == Problem::NotFound; }) && state.pairing == PairingStep::Checking);
+		CHECK(follow(list).pairing == PairingStep::Checking);
+		list.StopPairing();
+		CHECK(follow(list).pairing == PairingStep::None);
+		trouble = {};
 	}
 	{ // The next start. The connection stands by the keys; then the address changes.
 		SystemList list("App");

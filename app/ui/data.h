@@ -26,11 +26,15 @@ struct SystemInfo {
 
 enum class LinkStep : uint8_t { None, Connecting, Connected };
 
-// Checking: from SendCode on. None after that: the code was right, and the new pairing has taken the place of the old one, if there was any.
-enum class PairingStep : uint8_t { None, Checking, WrongCode, TooManyTries };
+// Checking: from SendCode on. None after that: the code was right, and the new pairing has taken the place of the old one, if there was any. When something
+// else has ended it (Problem), it stays Checking until AskForCode or StopPairing.
+// Wait: the system shows no code yet, and will by itself after a while. TooManyTries: it shows none, however long one waits here.
+enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries };
 
 // OtherKey: the system there is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
 // Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
+//
+// It is about AppState::system. While that is connected, it is about the one that AskForCode has named, or that was sought.
 enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired };
 
 struct TitleInfo {

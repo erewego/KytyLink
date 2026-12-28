@@ -14,7 +14,7 @@ enum class Text : uint8_t {
 	// Systems
 	New, Ready, Connected, Busy, Away, NotPaired, Today, Yesterday, DaysAgo, NoSystems, Searching, Address,
 	// Code
-	CodeOnTv, Checking, WrongCode, TooManyTries, Ok, Erase,
+	CodeOnTv, Checking, WrongCode, WaitAMinute, TooManyTries, Ok, Erase,
 	// Library
 	NoTitles, WatchOnly, Vr, Running, Starting, Loading, Closing, Continue, Close,
 	// Settings

@@ -89,7 +89,9 @@ void PagesData::AskForCode(const std::string& system) {
 	if (m_systems == nullptr) {
 		return;
 	}
-	m_trouble = {};
+	m_trouble           = {};
+	m_state.pairing     = PairingStep::None; // (the pages may look before the next Follow)
+	m_state.wrong_codes = 0;
 	m_systems->AskForCode(system);
 	if (m_state.link == LinkStep::None) {
 		m_state.system = system; // what may be said now is about this one
@@ -99,7 +101,7 @@ void PagesData::AskForCode(const std::string& system) {
 void PagesData::SendCode(const std::string& code) {
 	if (m_systems != nullptr) {
 		m_systems->SendCode(code);
-		m_state.pairing = PairingStep::Checking; // (the pages may look before the next Follow)
+		m_state.pairing = PairingStep::Checking;
 	}
 }
 

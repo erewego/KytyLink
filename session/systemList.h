@@ -85,7 +85,8 @@ private:
 	std::vector<Typed>     m_typed;
 	std::vector<FoundHost> m_found; // as of the last Follow
 	std::string            m_pairs; // the system whose code is asked for
-	bool                   m_finds = false;
+	bool                   m_broken = false; // that has ended with a problem
+	bool                   m_finds  = false;
 };
 
 } // namespace KytyLink

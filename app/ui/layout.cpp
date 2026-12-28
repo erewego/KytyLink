@@ -393,7 +393,7 @@ void Pages::BuildTyping() {
 	const float left   = (m_width - LEFT - BETWEEN - keys_w) / 2;
 	const float top    = m_view.y + (m_view.h - keys_h) / 2;
 	const bool  full   = m_typed.size() >= (code ? CODE_DIGITS : MOST_ADDRESS);
-	const bool  shut   = code && (s.pairing == PairingStep::Checking || s.pairing == PairingStep::TooManyTries);
+	const bool  shut   = code && (s.pairing == PairingStep::Checking || s.pairing == PairingStep::Wait || s.pairing == PairingStep::TooManyTries);
 
 	float y = top + 40;
 	Add(Look::Head, {left, y, LEFT, 44}, code ? Text::CodeOnTv : Text::Address);
@@ -414,8 +414,8 @@ void Pages::BuildTyping() {
 	y += CELL_H + 20;
 	if (code && m_gone_at != 0) {
 		Add(Look::Spinner, {left, y, LEFT, 40}, Text::Searching);
-	} else if (code && s.pairing == PairingStep::Checking) {
-		Add(Look::Spinner, {left, y, LEFT, 40}, Text::Checking);
+	} else if (code && (s.pairing == PairingStep::Checking || s.pairing == PairingStep::Wait)) {
+		Add(Look::Spinner, {left, y, LEFT, 40}, s.pairing == PairingStep::Checking ? Text::Checking : Text::WaitAMinute);
 	} else if (code && s.pairing != PairingStep::None && m_typed.empty()) {
 		Add(Look::Label, {left, y, LEFT, 40}, s.pairing == PairingStep::WrongCode ? Text::WrongCode : Text::TooManyTries).warns = true;
 	}
@@ -764,7 +764,8 @@ void Pages::BuildStarting() {
 
 void Pages::BuildQuestion() {
 	const auto&       s     = State();
-	const auto*       box   = FindBox(s.system);
+	const std::string about = ProblemBox();
+	const auto*       box   = FindBox(about);
 	const std::string title = TitleName(s.title);
 	switch (m_question) {
 		case Question::None: break;
@@ -789,8 +790,9 @@ void Pages::BuildQuestion() {
 				const bool smaller = SmallerThan(s.settings.picture) != s.settings.picture;
 				choices            = {{Text::SmallerPicture, smaller}, {Text::Back}};
 			}
-			const bool of_title = s.problem == Problem::NotStarted || s.problem == Problem::Ended;
-			Ask(ProblemText(s.problem), !s.problem_note.empty() ? s.problem_note : of_title ? title : BoxName(s.system), std::move(choices), Tone::Fault);
+			const bool paired   = s.problem != Problem::NotStarted || !IsPairing(); // else it is the pairing that has not started, and no title
+			const bool of_title = paired && (s.problem == Problem::NotStarted || s.problem == Problem::Ended);
+			Ask(paired ? ProblemText(s.problem) : Text::NotPaired, !s.problem_note.empty() ? s.problem_note : of_title ? title : BoxName(about), std::move(choices), Tone::Fault);
 			break;
 		}
 		case Question::NoAnswer: Ask(Text::NoAnswer, title, {{Text::Wait}, {Text::EndGame}}, Tone::Fault); break;

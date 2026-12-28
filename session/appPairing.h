@@ -26,8 +26,7 @@ struct AppPairingStatus {
 	PairingStep step        = PairingStep::None;
 	uint32_t    wrong_codes = 0;             // since Ask
 	bool        code_shown  = false;         // there is one on the host's screen for this device
-	uint32_t    wait_s      = 0;             // with TooManyTries: the host said so when it was asked. A short time is waited here, and then it is asked again. 0: this
-	                                         // end has had enough
+	uint32_t    wait_s      = 0;             // with Wait and TooManyTries: as the host has said it. After Wait it is asked again. 0: this end has had enough
 	Problem     problem     = Problem::None; // nothing comes of it, and it is over
 	const char* note        = "";            // more about that
 	bool        paired      = false;         // it is over, the good way: the host has this device on its list, and is
@@ -77,7 +76,7 @@ private:
 	bool               Take(const Target& target, Code& code, uint64_t until_us);
 	End                Fail(const Target& target, Problem problem, const char* note = "");
 	End                WrongCode(const Target& target, uint32_t shut_s);
-	End                Wait(const Target& target, uint32_t seconds);
+	End                Wait(const Target& target, PairingStep step, uint32_t seconds);
 	[[nodiscard]] bool Is(const Target& target) const { return m_number == target.number; }
 	template <typename Change>
 	bool Tell(const Target& target, Change change); // false: the window wants something else by now

@@ -644,6 +644,57 @@ void TheCode() {
 	}
 }
 
+// Something else than a wrong code ends the pairing.
+void ThePairingBreaks() {
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		const auto breaks = [](Player& p, Problem problem, const char* note) { // as PagesData has it: still Checking
+			p.data.state.pairing      = PairingStep::Checking;
+			p.data.state.problem      = problem;
+			p.data.state.problem_note = note;
+			p.Settle();
+		};
+		g_where = std::string("a system that is paired and to be paired again, ") + NameOf(way);
+		Player p(way, [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; });
+		p.Press(p.Find(Act::Answer, 1));
+		CHECK(p.pages->Where() == Page::Code);
+		breaks(p, Problem::NotFound, "");
+		CHECK(p.pages->Asked() == Question::Problem && p.Says("Not found", true) && p.Says("Living room", true) && p.Find(Act::Answer, 0)->text == "Try again");
+		p.Press(p.Find(Act::Answer, 0)); // a new code, and not a connection by the old keys
+		CHECK(p.data.wishes.back() == "ask for code living" && p.pages->Where() == Page::Code && p.pages->Asked() == Question::None);
+		p.Settle();
+		CHECK(p.pages->Where() == Page::Code && p.Typed().empty());
+		breaks(p, Problem::NotStarted, "Turned away");
+		CHECK(p.Says("Not paired", true) && p.Says("Turned away", true) && !p.Says("Not started", true) && p.Find(Act::Answer, 1) == nullptr);
+		p.Send(Kind::Back);
+		CHECK(p.pages->Where() == Page::Systems && p.pages->Asked() == Question::None && p.data.wishes.back() == "stop pairing" && p.data.state.systems[0].paired);
+
+		g_where = std::string("one while another is connected, ") + NameOf(way);
+		Player q(way, [](MadeUpData& d) { d.Connected(3); });
+		q.Send(Kind::Tab, false);
+		q.Press(q.FindId("study"));
+		CHECK(q.pages->Where() == Page::Code);
+		breaks(q, Problem::Busy, "");
+		CHECK(q.Says("Busy", true) && q.Says("Study", true) && !q.Says("Living room", true));
+		q.Press(q.Find(Act::Answer, 0));
+		CHECK(q.data.wishes.back() == "ask for code study" && q.data.state.link == LinkStep::Connected);
+
+		g_where = std::string("a code that comes later, ") + NameOf(way);
+		q.data.state.pairing = PairingStep::Wait;
+		q.Settle();
+		CHECK(q.Says("Wait a minute") && !q.Says("Locked") && q.Focused()->act == Act::Leave);
+		q.Type("1");
+		CHECK(q.Typed().empty());
+		q.data.state.pairing = PairingStep::None;
+		q.Settle();
+		CHECK(!q.Says("Wait a minute") && q.pages->Where() == Page::Code);
+		q.Type("1");
+		CHECK(q.Typed() == "1");
+		q.data.state.pairing = PairingStep::TooManyTries;
+		q.Settle();
+		CHECK(q.Says("Locked") && !q.Says("Wait a minute"));
+	}
+}
+
 void TheCodeByTwoHands() {
 	g_where = "the last digit with a pointer, and then a pad";
 	Player p(By::Pointer, [](MadeUpData& d) { d.Boxes(); });
@@ -1003,7 +1054,7 @@ void ShortTexts() {
 		const std::string text = Say(static_cast<Text>(i));
 		g_where                = text;
 		CHECK(!text.empty() && text.size() <= 16);
-		CHECK(std::count(text.begin(), text.end(), ' ') <= 1); // a word or two
+		CHECK(std::count(text.begin(), text.end(), ' ') <= (static_cast<Text>(i) == Text::WaitAMinute ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
 	const std::vector<const char*> some = {"", nullptr, "Bibliothek"};
@@ -3364,7 +3415,7 @@ void AnythingGoes(uint32_t seed, int count) {
 		if (upto(12) == 0) {
 			switch (upto(20)) {
 				case 0: s.link = static_cast<LinkStep>(upto(3)); break;
-				case 1: s.pairing = static_cast<PairingStep>(upto(4)); break;
+				case 1: s.pairing = static_cast<PairingStep>(upto(5)); break;
 				case 2: s.problem = static_cast<Problem>(upto(9)); break;
 				case 3: s.step = static_cast<TitleStep>(upto(6)); break;
 				case 4: s.show = static_cast<Show>(upto(3)); break;
@@ -3536,6 +3587,7 @@ int main(int argc, char** argv) {
 		{"paired ones first", PairedOnesFirst},
 		{"two of one name", TwoOfOneName},
 		{"unpairing", Unpairing},
+		{"the pairing breaks", ThePairingBreaks},
 		{"unpaired by the other end", UnpairedByTheOtherEnd},
 		{"where the focus starts", TheFocusStartsWhereAPressCounts},
 		{"questions are in front", QuestionsAreInFront},

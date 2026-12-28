@@ -173,6 +173,8 @@ private:
 	[[nodiscard]] std::string       Running() const; // empty: none
 	[[nodiscard]] std::string       FirstTitle() const;
 	[[nodiscard]] bool              IsSought() const;
+	[[nodiscard]] std::string       ProblemBox() const;
+	[[nodiscard]] bool              IsPairing() const;
 
 	AppData&                                  m_data;
 	std::unique_ptr<ImGuiContext, EndContext> m_context;

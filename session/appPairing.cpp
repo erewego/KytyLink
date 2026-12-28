@@ -25,7 +25,6 @@ constexpr uint64_t HELLO_US   = 1000000; // of a host that is only told somethin
 constexpr uint64_t LISTEN_US  = 20000;   // so late the thread sees what the window wants
 constexpr uint64_t GOODBYE_US = 300000;
 constexpr uint64_t SECOND_US  = 1000000;
-constexpr uint32_t SHORT_S    = 60; // so long it waits by itself. After a longer time nobody would expect a code to come up on the screen
 
 PairingName NameOf(const char* text) {
 	PairingName name = {};
@@ -104,7 +103,7 @@ void AppPairing::Send(std::span<const char> code) {
 	{
 		const std::lock_guard lock(m_mutex);
 		if ((!m_wanted && !m_running) || m_status.paired || m_status.problem != Problem::None || m_status.step == PairingStep::Checking ||
-		    m_status.step == PairingStep::TooManyTries) {
+		    m_status.step == PairingStep::Wait || m_status.step == PairingStep::TooManyTries) {
 			return;
 		}
 		m_typed       = ReadCode(code, m_code);
@@ -183,14 +182,14 @@ AppPairing::End AppPairing::WrongCode(const Target& target, uint32_t shut_s) {
 	return enough ? End::Over : End::AskAgain;
 }
 
-// The host has said that it is not the time yet.
-AppPairing::End AppPairing::Wait(const Target& target, uint32_t seconds) {
+// The host has said that it is not the time yet. As long as the player waits for it, it is asked again; but not when it was too many tries.
+AppPairing::End AppPairing::Wait(const Target& target, PairingStep step, uint32_t seconds) {
 	if (!Tell(target, [&](AppPairingStatus& s) {
-		    s.step   = PairingStep::TooManyTries;
+		    s.step   = step;
 		    s.wait_s = seconds;
 		    m_typed  = false;
 	    }) ||
-	    seconds > SHORT_S) {
+	    step == PairingStep::TooManyTries) {
 		return End::Over;
 	}
 	std::unique_lock lock(m_mutex);
@@ -250,10 +249,11 @@ AppPairing::End AppPairing::Try(const Target& target) {
 	WritePairingAsk(ask, Handshake::VERSION, static_cast<uint8_t>(Handshake::Way::Asks), asked);
 	if (!connection.Send(asked, NowUs() + ANSWER_US, error) || !Hear(target, connection, NowUs() + ANSWER_US, message)) {
 		// Who does not know this way hangs up without a word.
-		return Fail(target, connection.WasCut() ? Problem::Busy : Problem::NotStarted, connection.WasCut() ? "" : "It pairs with nobody now");
+		return Fail(target, connection.WasCut() ? Problem::Busy : Problem::NotStarted, connection.WasCut() ? "" : "Pairing off");
 	}
 	if (message.kind == PairingKind::NotNow) {
-		return static_cast<NotNow>(message.why) == NotNow::Busy ? Fail(target, Problem::Busy, "Another device is being paired") : Wait(target, message.seconds);
+		const auto why = static_cast<NotNow>(message.why);
+		return why == NotNow::Busy ? Fail(target, Problem::Busy) : Wait(target, why == NotNow::Shut ? PairingStep::TooManyTries : PairingStep::Wait, message.seconds);
 	}
 	if (message.kind != PairingKind::Shown) {
 		return Fail(target, Problem::NotStarted, "Other version");
@@ -279,7 +279,7 @@ AppPairing::End AppPairing::Try(const Target& target) {
 		if (NowUs() >= good || connection.HasMore()) {
 			const bool said = NowUs() < good && Hear(target, connection, NowUs() + ANSWER_US, message);
 			if (said && message.kind == PairingKind::Over && static_cast<PairingOver>(message.why) != PairingOver::TooLate) {
-				return Fail(target, Problem::NotStarted, static_cast<PairingOver>(message.why) == PairingOver::TurnedAway ? "Turned away" : "It pairs with nobody now");
+				return Fail(target, Problem::NotStarted, static_cast<PairingOver>(message.why) == PairingOver::TurnedAway ? "Turned away" : "Pairing off");
 			}
 			if (!said && NowUs() < good) {
 				return Fail(target, Problem::NotFound);
@@ -331,7 +331,7 @@ AppPairing::End AppPairing::Swap(const Target& target, TcpSocket& connection, Co
 	if (!exchange.Secret(secret) || !way->Begin(std::move(connection), secret, CiphersHere(), until_us, error) ||
 	    !way->Send(std::span<const uint8_t>(out).first(size), error) || way->Receive(until_us, message, error) != ControlWay::Got::Message ||
 	    !ReadCard(message, theirs) || theirs.name != host) {
-		return Fail(target, Problem::NotStarted, "It could not be stored there");
+		return Fail(target, Problem::NotStarted, "Not stored");
 	}
 	way->End(NowUs() + GOODBYE_US);
 	Tell(target, [&](AppPairingStatus& s) { s = {.wrong_codes = s.wrong_codes, .paired = true, .host = {theirs.key}, .name = theirs.name, .at = target.to}; });
