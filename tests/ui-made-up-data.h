@@ -24,7 +24,7 @@ public:
 	uint64_t                 now_us     = 0;
 	bool                     follows    = true;  // it does what is asked; false: it only notes it
 
-	void Boxes();                 // one of each kind
+	void Boxes();                 // one of each kind, the new one between the paired ones
 	void Connected(size_t titles); // to the paired one
 	void Run(KytyLink::TitleStep step);
 	void Go(); // a step on: connecting is connected, starting is loading, loading runs, closing is closed
@@ -37,7 +37,7 @@ public:
 	void StopPairing() override;
 	void Connect(const std::string& box) override;
 	void Disconnect() override;
-	void Forget(const std::string& box) override;
+	void Unpair(const std::string& box) override;
 	void DismissProblem() override;
 	void Start(const std::string& title, bool in_vr, const std::string& running) override;
 	void Continue() override;
@@ -49,8 +49,8 @@ public:
 	void Quit() override;
 
 private:
-	KytyLink::BoxInfo* Box(const std::string& id);
-	[[nodiscard]] int  Kind(const std::string& title) const;
+	KytyLink::SystemInfo* Box(const std::string& id);
+	[[nodiscard]] int     Kind(const std::string& title) const;
 
 	struct Asked {
 		std::string   title;

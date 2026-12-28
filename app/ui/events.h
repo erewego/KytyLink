@@ -6,6 +6,8 @@
 // What the pages take, whatever it came from: sdlEvents.h makes it for a window, ray.h for a headset.
 namespace KytyLink {
 
+inline constexpr char DELETE_KEY = '\x7f'; // as a PageEvent's `character`
+
 enum class By : uint8_t { Keys, Pad, Pointer };
 
 // How its buttons are named.
@@ -25,7 +27,7 @@ struct PageEvent {
 		PointerPress, // at x, y
 		PointerGone,  // it points past the page
 		Digit,        // `character`
-		Text,         // `character`; '\b' erases one
+		Text,         // `character`; '\b' erases one, and so does DELETE_KEY, which also unpairs
 		LetGo,        // nothing is held any more: the window lost the keyboard, or a pad went
 	};
 

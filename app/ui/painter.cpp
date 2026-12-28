@@ -27,6 +27,7 @@ Name NameOf(Control control, By by, PadLook pad) {
 		switch (control) {
 			case Control::Press: return {Say(Text::KeyEnter)};
 			case Control::Back: return {Say(Text::KeyEscape)};
+			case Control::Erase: return {Say(Text::KeyDelete)};
 			case Control::TabNext: return {Say(Text::KeyTab)};
 			default: return {};
 		}

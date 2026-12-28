@@ -126,7 +126,8 @@ void Pages::Draw(const Element& e, bool focused) {
 				p.Outline(r, ACCENT, FOCUS_LINE, ROUND);
 			}
 			const float value = p.Width(e.value, TEXT) + 1;
-			const Rect  left  = {r.x + 28, r.y, r.w - 56 - value - 24, r.h};
+			const float right = r.Right() - Style::CROSS - 20;
+			const Rect  left  = {r.x + 28, r.y, right - value - 24 - r.x - 28, r.h};
 			if (e.note.empty()) {
 				p.Write(left, e.text, TEXT_NAME, text);
 			} else {
@@ -134,7 +135,7 @@ void Pages::Draw(const Element& e, bool focused) {
 				p.Write({left.x, r.y + 48, left.w, 24}, e.note, TEXT_SMALL, GREY);
 			}
 			const ImU32 colour = e.warns ? AMBER : !e.enabled ? DIM : e.marked ? ACCENT : e.faint ? GREY : VALUE;
-			p.Write({r.Right() - 28 - value, r.y, value, r.h}, e.value, TEXT, colour, Align::Right);
+			p.Write({right - value, r.y, value, r.h}, e.value, TEXT, colour, Align::Right);
 			break;
 		}
 		case Look::Row: {
@@ -154,6 +155,17 @@ void Pages::Draw(const Element& e, bool focused) {
 				p.Write({left.x, r.y + 42, left.w, 24}, e.note, TEXT_SMALL, e.warns ? AMBER : GREY);
 			}
 			p.Write({r.Right() - right - width, r.y, width, r.h}, e.value, TEXT, !e.enabled ? DIM : turns ? VALUE : GREY, turns ? Align::Middle : Align::Right);
+			break;
+		}
+		case Look::Cross: {
+			const bool  under = m_pointer && m_by == By::Pointer && r.Holds(m_px, m_py);
+			const float x     = r.CentreX();
+			const float y     = r.CentreY();
+			if (under) {
+				p.Disc(x, y, 22, RAISED);
+			}
+			p.Line(x - 7, y - 7, x + 7, y + 7, under ? WHITE : GREY, 2.4f);
+			p.Line(x - 7, y + 7, x + 7, y - 7, under ? WHITE : GREY, 2.4f);
 			break;
 		}
 		case Look::Arrow: {
@@ -338,7 +350,7 @@ void Pages::DrawHelp() {
 	const int   f     = Focus();
 	const auto* e     = f >= 0 ? &m_elements[static_cast<size_t>(f)] : nullptr;
 	const bool  panel = m_page == Page::Panel;
-	const bool  tabs  = m_page == Page::Boxes || m_page == Page::Library || m_page == Page::Settings;
+	const bool  tabs  = m_page == Page::Systems || m_page == Page::Library || m_page == Page::Settings;
 	const bool  asked = m_question != Question::None;
 	const float y     = panel && !asked ? m_view.Bottom() - 32 : m_height - BOTTOM / 2;
 	float       x     = panel && !asked ? m_view.x + 24 : MARGIN;
@@ -359,7 +371,10 @@ void Pages::DrawHelp() {
 		if (e != nullptr && e->enabled && e->act != Act::Leave) { // (which "Back" says already)
 			hints.push_back(e->act == Act::Change ? Hint {Control::Sideways, Text::Change} : Hint {Control::Press, e->verb});
 		}
-		if (m_page != Page::Boxes || asked) {
+		if (e != nullptr && e->unpairs) {
+			hints.push_back({Control::Erase, Text::Unpair});
+		}
+		if (m_page != Page::Systems || asked) {
 			hints.push_back({Control::Back, Text::Back});
 		}
 		if (m_by == By::Pad && !m_typed.empty() && !asked) {

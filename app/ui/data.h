@@ -8,20 +8,26 @@
 // What the pages show and what they ask for. The app fills it from the service, the tests with made-up data. All of it in the thread that draws.
 namespace KytyLink {
 
-struct BoxInfo {
+// A machine that Kyty runs on: paired with this device, or found in the network.
+struct SystemInfo {
 	std::string id; // stays when its name or address changes
 	std::string name;
 	bool        paired = false;
 	bool        here   = true; // false: known from before, not found now; if paired, it is tried at its last address
 	std::string used_by;       // the other device that is connected to it; empty: free
+	// It says that it has unpaired this device. `paired` stays, because anybody could say so in its place: until the two are paired again, or it is
+	// unpaired here as well.
+	bool        unpaired_there = false;
+	int         last_seen_days = -1; // so many midnights ago; 0: today, below that: not known
 };
 
 enum class LinkStep : uint8_t { None, Connecting, Connected };
 
 enum class PairingStep : uint8_t { None, Checking, WrongCode, TooManyTries };
 
-// OtherKey: the box is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
-enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended };
+// OtherKey: the system is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
+// Unpaired: it has just said `unpaired_there`, as the end of the connection or as the answer to Connect.
+enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired };
 
 struct TitleInfo {
 	std::string id;
@@ -71,10 +77,10 @@ struct AppState {
 	Show                   show    = Show::Pages;
 	bool                   headset = false; // the pages are a plane in one
 
-	std::vector<BoxInfo>   boxes;
-	bool                   searching = false;
-	LinkStep               link      = LinkStep::None;
-	std::string            box; // the one of `link`, or the last that was
+	std::vector<SystemInfo> systems; // the page shows the paired ones first, and keeps to this order otherwise
+	bool                    searching = false;
+	LinkStep                link      = LinkStep::None;
+	std::string             system; // the one of `link`, or the last that was
 	PairingStep            pairing = PairingStep::None;
 	uint32_t               wrong_codes = 0; // since AskForCode: two in a row may come between two frames, and are then one step
 	Problem                problem = Problem::None;
@@ -82,8 +88,8 @@ struct AppState {
 
 	std::vector<TitleInfo> titles;
 	bool                   titles_known  = false; // false: the list is still on its way
-	bool                   may_start     = true;  // what the box lets this device do: start and close titles
-	bool                   has_service   = true;  // false: nobody at the box starts and closes titles for anyone, so that this device is not the one that may not
+	bool                   may_start     = true;  // what the system lets this device do: start and close titles
+	bool                   has_service   = true;  // false: nobody at the system starts and closes titles for anyone, so that this device is not the one that may not
 	TitleStep              step          = TitleStep::None;
 	std::string            title; // the one of `step`
 
@@ -116,13 +122,15 @@ public:
 	// before, it is asked for once more.
 	virtual bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) = 0;
 
-	virtual void FindAt(const std::string& address) = 0; // the box there joins `boxes`, or Problem::NotFound; `box` is as before
-	virtual void AskForCode(const std::string& box) = 0; // the box shows one
+	virtual void FindAt(const std::string& address) = 0; // the system there joins `systems`, or Problem::NotFound; `system` is as before
+	virtual void AskForCode(const std::string& system) = 0; // it shows one
 	virtual void SendCode(const std::string& code)  = 0;
 	virtual void StopPairing()                      = 0;
-	virtual void Connect(const std::string& box)    = 0;
+	virtual void Connect(const std::string& system) = 0;
 	virtual void Disconnect()                       = 0;
-	virtual void Forget(const std::string& box)     = 0;
+	// It counts at once and here, whether the system is there or not. One that is connected is told, and then the connection ends, before it is unpaired.
+	// If it was found in the network, it stays in `systems` as a new one.
+	virtual void Unpair(const std::string& system)  = 0;
 	virtual void DismissProblem()                   = 0;
 
 	// `running`: the title that the player saw running and agreed to end; empty: none ran. When another one runs by now, none of these three may do

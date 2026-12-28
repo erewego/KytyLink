@@ -90,7 +90,7 @@ public:
 		Wait();
 	}
 	void Lose() {
-		m_data.state.boxes.erase(m_data.state.boxes.begin() + 1);
+		m_data.state.systems.erase(m_data.state.systems.begin() + 1);
 		Wait(400);
 	}
 	void Point(float x, float y) {
@@ -146,16 +146,23 @@ const auto START_VR = [](Player& p) {
 };
 
 const std::vector<Scene> SCENES = {
-	{"boxes", [](MadeUpData& d) { d.Boxes(); }, {}},
-	{"boxes-none", [](MadeUpData&) {}, {}, By::Keys},
-	{"boxes-searching", [](MadeUpData& d) { d.state.searching = true; }, {}},
-	{"boxes-connected", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Kind(PageEvent::Kind::Back); }, By::Pad, PadLook::PlayStation},
+	{"systems", [](MadeUpData& d) { d.Boxes(); }, {}},
+	{"systems-none", [](MadeUpData&) {}, {}, By::Keys},
+	{"systems-searching", [](MadeUpData& d) { d.state.searching = true; }, {}},
+	{"systems-connected", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Kind(PageEvent::Kind::Back); }, By::Pad, PadLook::PlayStation},
+	{"systems-busy", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down); }, By::Keys},
+	{"systems-not-found", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 2); }, By::Pad, PadLook::PlayStation},
+	{"systems-new", [](MadeUpData& d) { d.Boxes(); d.state.systems.erase(d.state.systems.begin()); d.state.systems.resize(1); }, {}},
+	{"systems-not-paired", [](MadeUpData& d) { d.Boxes(); d.state.systems[0].unpaired_there = true; }, {}},
+	{"systems-pointer", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Point(0.5f + 0.31f, 0.27f); }, By::Pointer},
+	{"unpair", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Kind(PageEvent::Kind::Back); p.Type("\b"); }, By::Pad, PadLook::PlayStation},
+	{"unpaired", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Type("\x7f"); p.Move(Direction::Right); p.Press(); }, By::Keys},
 	{"connecting", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Press(); }},
-	{"code", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Press(); p.Move(Direction::Up); p.Press(); }, By::Pad, PadLook::PlayStation},
-	{"code-ready-keys", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Type("482915"); }, By::Keys},
-	{"code-checking", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Type("482915"); p.Press(); }, By::Keys},
-	{"code-wrong", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Wrong(PairingStep::WrongCode); }},
-	{"code-shut", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Wrong(PairingStep::TooManyTries); }, By::Pad, PadLook::Nintendo},
+	{"code", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Press(); p.Move(Direction::Up); p.Press(); }, By::Pad, PadLook::PlayStation},
+	{"code-ready-keys", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Type("482915"); }, By::Keys},
+	{"code-checking", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Type("482915"); p.Press(); }, By::Keys},
+	{"code-wrong", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Wrong(PairingStep::WrongCode); }},
+	{"code-shut", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Wrong(PairingStep::TooManyTries); }, By::Pad, PadLook::Nintendo},
 	{"address", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 4); p.Press(); p.Type("192.0.2.20"); }, By::Keys},
 	{"address-long", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 4); p.Press(); p.Type("the-machine-under-the-tv.living-room.home.arpa"); }, By::Keys},
 	{"library", [](MadeUpData& d) { d.Connected(15); }, {}},
@@ -189,16 +196,15 @@ const std::vector<Scene> SCENES = {
 	{"settings", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Tab(); }},
 	{"settings-steam-input", [](MadeUpData& d) { d.Connected(15); d.state.settings.picture = {3840, 2160}; }, [](Player& p) { p.Tab(); p.Move(Direction::Right); }, By::Keys},
 	{"settings-no-service", [](MadeUpData& d) { d.Connected(1); d.state.sound_moves = false; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 2); }},
-	{"settings-no-box", [](MadeUpData&) {}, [](Player& p) { p.Tab(); p.Move(Direction::Down, 3); }},
-	{"forget", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 3); p.Press(); }},
 	{"panel", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; }, {}, By::Pad, PadLook::PlayStation},
 	{"panel-weak", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.figures = {Quality::Weak, {3840, 2160}, {1920, 1080}, 47, 61, 85, 23}; }, {}, By::Keys},
-	{"error-not-found", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::NotFound; }, {}},
-	{"error-other-key", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::OtherKey; }, {}},
-	{"error-busy", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::Busy; }, {}},
-	{"error-no-memory", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {2560, 1440}; }, {}},
-	{"error-box-gone", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Lose(); }},
-	{"error-lost", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::Lost; }, {}},
+	{"error-not-found", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NotFound; }, {}},
+	{"error-other-key", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; }, {}},
+	{"error-busy", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Busy; }, {}},
+	{"error-no-memory", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {2560, 1440}; }, {}},
+	{"error-not-paired", [](MadeUpData& d) { d.Boxes(); d.state.systems[0].unpaired_there = true; d.state.system = "living"; d.state.problem = Problem::Unpaired; }, {}},
+	{"error-system-gone", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Lose(); }},
+	{"error-lost", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Lost; }, {}},
 	{"error-ended", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::Ended; d.state.problem_note = "Out of memory"; }, {}},
 };
 } // namespace

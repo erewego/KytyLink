@@ -24,13 +24,13 @@ std::string PagesData::AddBox(const std::string& address) {
 		return {};
 	}
 	const std::string id = AddressText(at).data();
-	if (std::ranges::find(m_state.boxes, id, &BoxInfo::id) == m_state.boxes.end()) {
-		if (m_state.boxes.size() == MOST_BOXES) {
-			const auto oldest = m_state.boxes.front().id == m_state.box ? 1 : 0;
-			m_state.boxes.erase(m_state.boxes.begin() + oldest);
+	if (std::ranges::find(m_state.systems, id, &SystemInfo::id) == m_state.systems.end()) {
+		if (m_state.systems.size() == MOST_BOXES) {
+			const auto oldest = m_state.systems.front().id == m_state.system ? 1 : 0;
+			m_state.systems.erase(m_state.systems.begin() + oldest);
 			m_addresses.erase(m_addresses.begin() + oldest);
 		}
-		m_state.boxes.push_back({.id = id, .name = id, .paired = true, .here = true, .used_by = {}});
+		m_state.systems.push_back({.id = id, .name = id, .paired = true, .here = true, .used_by = {}});
 		m_addresses.push_back(at);
 	}
 	return id;
@@ -58,8 +58,8 @@ void PagesData::FindAt(const std::string& address) {
 }
 
 void PagesData::Connect(const std::string& box) {
-	const auto at = std::ranges::find(m_state.boxes, box, &BoxInfo::id);
-	if (at == m_state.boxes.end()) {
+	const auto at = std::ranges::find(m_state.systems, box, &SystemInfo::id);
+	if (at == m_state.systems.end()) {
 		return;
 	}
 	PlayerCan can = m_can;
@@ -68,13 +68,13 @@ void PagesData::Connect(const std::string& box) {
 		can.width  = m_asked.width;
 		can.height = m_asked.height;
 	}
-	m_state.box     = box;
+	m_state.system  = box;
 	m_state.link    = LinkStep::Connecting; // (the pages may look before the next Follow)
 	m_state.problem = Problem::None;
 	m_not_found     = Problem::None;
 	m_worked_at     = 0;
 	m_show          = Show::Nothing;
-	m_session.Connect(m_addresses[static_cast<size_t>(at - m_state.boxes.begin())], m_secret, can);
+	m_session.Connect(m_addresses[static_cast<size_t>(at - m_state.systems.begin())], m_secret, can);
 }
 
 void PagesData::Disconnect() {
@@ -82,17 +82,17 @@ void PagesData::Disconnect() {
 	m_session.Disconnect();
 }
 
-void PagesData::Forget(const std::string& box) {
-	const auto at = std::ranges::find(m_state.boxes, box, &BoxInfo::id);
-	if (at == m_state.boxes.end()) {
+void PagesData::Unpair(const std::string& box) {
+	const auto at = std::ranges::find(m_state.systems, box, &SystemInfo::id);
+	if (at == m_state.systems.end()) {
 		return;
 	}
-	if (box == m_state.box) {
+	if (box == m_state.system) {
 		Disconnect();
-		m_state.box.clear();
+		m_state.system.clear();
 	}
-	m_addresses.erase(m_addresses.begin() + (at - m_state.boxes.begin()));
-	m_state.boxes.erase(at);
+	m_addresses.erase(m_addresses.begin() + (at - m_state.systems.begin()));
+	m_state.systems.erase(at);
 }
 
 void PagesData::DismissProblem() {
@@ -105,7 +105,7 @@ void PagesData::Continue() {
 	m_show = Show::Nothing;
 	// Another size counts from the next connection on, so that is made anew. Here and not at once: the player goes through several sizes to get to one.
 	if (m_state.link != LinkStep::None && m_state.settings.picture != m_asked) {
-		Connect(std::string(m_state.box));
+		Connect(std::string(m_state.system));
 	}
 }
 

@@ -165,27 +165,27 @@ bool DrawLogo(const std::string& title, int width, TitlePicture& picture) {
 }
 } // namespace
 
-BoxInfo* MadeUpData::Box(const std::string& id) {
-	const auto at = std::find_if(state.boxes.begin(), state.boxes.end(), [&](const BoxInfo& b) { return b.id == id; });
-	return at != state.boxes.end() ? &*at : nullptr;
+SystemInfo* MadeUpData::Box(const std::string& id) {
+	const auto at = std::find_if(state.systems.begin(), state.systems.end(), [&](const SystemInfo& b) { return b.id == id; });
+	return at != state.systems.end() ? &*at : nullptr;
 }
 
 void MadeUpData::Boxes() {
-	state.boxes = {
+	state.systems = {
 		{"living", "Living room", true, true, ""},
 		{"study", "Study", false, true, ""},
 		{"kids", "Children's room", true, true, "Steam Deck"},
-		{"cabin", "The old machine in the cabin by the lake, second shelf from the top", true, false, ""},
+		{"cabin", "The old machine in the cabin by the lake, second shelf from the top", true, false, "", false, 12},
 	};
 	state.searching = true;
 }
 
 void MadeUpData::Connected(size_t titles) {
-	if (state.boxes.empty()) {
+	if (state.systems.empty()) {
 		Boxes();
 	}
 	state.searching    = false;
-	state.box          = "living";
+	state.system       = "living";
 	state.link         = LinkStep::Connected;
 	state.titles_known = true;
 	state.titles.clear();
@@ -213,19 +213,20 @@ void MadeUpData::Go() {
 		state.pairing = m_code == CODE ? PairingStep::None : PairingStep::WrongCode;
 		state.wrong_codes += m_code == CODE ? 0 : 1;
 		if (auto* box = Box(m_pairs_with); box != nullptr && m_code == CODE) {
-			box->paired = true;
-			state.box   = box->id;
-			state.link  = LinkStep::Connecting;
+			box->paired         = true;
+			box->unpaired_there = false;
+			state.system        = box->id;
+			state.link          = LinkStep::Connecting;
 		}
 	} else if (state.link == LinkStep::Connecting) {
-		const auto box = state.box;
+		const auto box = state.system;
 		if (const auto* b = Box(box); b == nullptr || !b->here) {
 			state.link    = LinkStep::None;
 			state.problem = Problem::NotFound;
 			return;
 		}
 		Connected(state.titles.empty() ? 15 : state.titles.size());
-		state.box = box;
+		state.system = box;
 	} else if (state.step == TitleStep::Starting) {
 		state.step = TitleStep::Loading;
 	} else if (state.step == TitleStep::Loading) {
@@ -265,7 +266,7 @@ bool MadeUpData::Picture(const std::string& title, Art kind, int width, int, Tit
 void MadeUpData::FindAt(const std::string& address) {
 	wishes.push_back("find " + address);
 	if (follows && address == "192.0.2.20") {
-		state.boxes.push_back({"attic", "Attic", false, true, ""});
+		state.systems.push_back({"attic", "Attic", false, true, ""});
 	} else if (follows) {
 		state.problem = Problem::NotFound;
 	}
@@ -292,8 +293,8 @@ void MadeUpData::StopPairing() {
 void MadeUpData::Connect(const std::string& box) {
 	wishes.push_back("connect " + box);
 	if (follows) {
-		state.box  = box;
-		state.link = LinkStep::Connecting;
+		state.system = box;
+		state.link   = LinkStep::Connecting;
 	}
 }
 
@@ -302,13 +303,18 @@ void MadeUpData::Disconnect() {
 	state.link = follows ? LinkStep::None : state.link;
 }
 
-void MadeUpData::Forget(const std::string& box) {
-	wishes.push_back("forget " + box);
+void MadeUpData::Unpair(const std::string& box) {
+	wishes.push_back("unpair " + box);
 	if (follows) {
-		if (auto* b = Box(box); b != nullptr) {
-			b->paired = false;
+		if (state.system == box && state.link != LinkStep::None) {
+			state.link = LinkStep::None;
+			state.step = TitleStep::None;
+			state.title.clear();
 		}
-		state.link = state.box == box ? LinkStep::None : state.link;
+		if (auto* b = Box(box); b != nullptr) {
+			b->paired = b->unpaired_there = false;
+		}
+		std::erase_if(state.systems, [](const SystemInfo& b) { return !b.paired && !b.here; });
 	}
 }
 

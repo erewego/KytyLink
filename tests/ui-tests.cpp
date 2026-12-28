@@ -152,9 +152,9 @@ public:
 		return f >= 0 ? &pages->Elements()[static_cast<size_t>(f)] : nullptr;
 	}
 	uint64_t       FocusKey() const { return Focused() != nullptr ? Focused()->key : 0; }
-	const Element* Find(uint64_t key, bool arrow = false) const {
+	const Element* Find(uint64_t key, bool arrow = false) const { // `arrow`: what only a pointer needs, the one back or the cross
 		for (const auto& e: pages->Elements()) {
-			if (e.key == key && e.top && e.by_pointer == arrow && (!arrow || e.act == Act::ChangeBack)) {
+			if (e.key == key && e.top && e.by_pointer == arrow && (!arrow || e.act != Act::Change)) {
 				return &e;
 			}
 		}
@@ -202,6 +202,21 @@ public:
 	void Press(const Element* e) {
 		CHECK(e != nullptr);
 		Press(e->key);
+	}
+	// Has the question asked whether to unpair it: with the cross, with the button that erases, or with "Delete".
+	void AskUnpair(uint64_t key) {
+		CHECK(Reach(key));
+		if (m_way == By::Pointer) {
+			const auto* cross = Find(key, true);
+			CHECK(cross != nullptr);
+			const Rect r = pages->Shown(*cross);
+			At(Kind::PointerPress, r.CentreX(), r.CentreY());
+		} else {
+			PageEvent e;
+			e.kind      = Kind::Text;
+			e.character = m_way == By::Pad ? '\b' : DELETE_KEY;
+			Send(e);
+		}
 	}
 	// The value before, of a setting.
 	void ChangeBack(uint64_t key) {
@@ -255,7 +270,7 @@ public:
 		std::string text;
 		for (const int part: {static_cast<int>(pages->Where()), static_cast<int>(pages->Asked()), static_cast<int>(s.show), static_cast<int>(s.link), static_cast<int>(s.pairing),
 				static_cast<int>(s.problem), static_cast<int>(s.step), static_cast<int>(typed),
-				static_cast<int>(s.boxes.empty()) + 2 * static_cast<int>(s.titles.empty()) + 4 * static_cast<int>(s.headset) + 8 * static_cast<int>(s.may_start) +
+				static_cast<int>(s.systems.empty()) + 2 * static_cast<int>(s.titles.empty()) + 4 * static_cast<int>(s.headset) + 8 * static_cast<int>(s.may_start) +
 					16 * static_cast<int>(s.has_service)}) {
 			text += std::to_string(part) + "/";
 		}
@@ -386,8 +401,8 @@ private:
 using Before = std::function<void(MadeUpData&)>;
 
 const std::vector<std::pair<const char*, Before>> STARTS = {
-	{"boxes", [](MadeUpData& d) { d.Boxes(); }},
-	{"no boxes", [](MadeUpData&) {}},
+	{"systems", [](MadeUpData& d) { d.Boxes(); }},
+	{"no systems", [](MadeUpData&) {}},
 	{"library", [](MadeUpData& d) { d.Connected(9); }},
 	{"headset", [](MadeUpData& d) { d.Connected(3); d.state.headset = true; }},
 	{"nothing in it", [](MadeUpData& d) { d.Connected(0); }},
@@ -397,18 +412,19 @@ const std::vector<std::pair<const char*, Before>> STARTS = {
 	{"no answer", [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::NoAnswer); }},
 	{"panel", [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); d.state.show = Show::Panel; }},
 	{"panel, weak", [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.figures = {Quality::Lost, {3840, 2160}, {1920, 1080}, 4, 1234, 85, 999}; }},
-	{"not found", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::NotFound; }},
-	{"other key", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::OtherKey; }},
-	{"busy", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::Busy; }},
-	{"no memory", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {2560, 1440}; }},
-	{"no memory, smallest", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {1280, 800}; }},
-	{"lost", [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::Lost; }},
+	{"not found", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NotFound; }},
+	{"other key", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; }},
+	{"busy", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Busy; }},
+	{"no memory", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {2560, 1440}; }},
+	{"no memory, smallest", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {1280, 800}; }},
+	{"unpaired there", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.systems[0].unpaired_there = true; d.state.problem = Problem::Unpaired; }},
+	{"lost", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Lost; }},
 	{"not started", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::NotStarted; }},
 	{"ended", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::Ended; d.state.problem_note = "Out of memory"; }},
 };
 
 struct Step {
-	enum class What : uint8_t { Press, ChangeBack, Go } what = What::Press;
+	enum class What : uint8_t { Press, ChangeBack, Unpair, Go } what = What::Press;
 	uint64_t key                                            = 0;
 
 	auto operator<=>(const Step&) const = default;
@@ -418,6 +434,7 @@ void Play(Player& player, const Step& step) {
 	switch (step.what) {
 		case Step::What::Press: player.Press(step.key); break;
 		case Step::What::ChangeBack: player.ChangeBack(step.key); break;
+		case Step::What::Unpair: player.AskUnpair(step.key); break;
 		case Step::What::Go:
 			player.data.Go();
 			player.Settle();
@@ -461,6 +478,10 @@ Crawled Crawl(By way, const char* name, const Before& before, std::set<std::stri
 			const size_t typed  = player.Typed().size();
 			int          titles = 0;
 			for (const auto& e: player.pages->Elements()) {
+				if (TakesFocus(e) && e.unpairs) { // also one that is busy
+					steps.push_back({Step::What::Unpair, e.key});
+					all.acts.insert(Act::AskUnpair);
+				}
 				if (!TakesFocus(e) || !e.enabled) {
 					continue;
 				}
@@ -528,7 +549,7 @@ void EverythingWithEachAlone() {
 	}
 	g_where = "all of it was seen";
 	CHECK(pages.size() == static_cast<size_t>(Page::Count));
-	CHECK(questions.size() == static_cast<size_t>(Question::Forget)); // all but BoxGone, which takes a box that goes
+	CHECK(questions.size() == static_cast<size_t>(Question::Unpair)); // all but SystemGone, which takes one that goes
 	CHECK(acts.size() == static_cast<size_t>(Act::Answer) - 1); // all but None and ChangeBack, which is the arrow's
 	std::printf("  %zu actions in all states, the same with each way of input\n", results);
 }
@@ -541,15 +562,15 @@ void TheButtonsOfPadAndKeys() {
 		p.Send(Kind::Tab, true);
 		CHECK(p.pages->Where() == Page::Settings);
 		p.Send(Kind::Tab, true);
-		CHECK(p.pages->Where() == Page::Boxes);
+		CHECK(p.pages->Where() == Page::Systems);
 		p.Send(Kind::Tab, false);
 		CHECK(p.pages->Where() == Page::Settings);
 		p.Send(Kind::Back);
 		CHECK(p.pages->Where() == Page::Library);
 		p.Send(Kind::Back);
-		CHECK(p.pages->Where() == Page::Boxes);
+		CHECK(p.pages->Where() == Page::Systems);
 		p.Send(Kind::Back);
-		CHECK(p.pages->Where() == Page::Boxes);
+		CHECK(p.pages->Where() == Page::Systems);
 		p.data.state.link = LinkStep::None; // no library without a box
 		p.Settle();
 		p.Send(Kind::Tab, true);
@@ -612,14 +633,14 @@ void TheCode() {
 		CHECK(p.pages->Asked() == Question::Connecting);
 		p.data.Go();
 		p.Settle();
-		CHECK(p.pages->Where() == Page::Library && p.data.state.box == "study");
+		CHECK(p.pages->Where() == Page::Library && p.data.state.system == "study");
 		CHECK(std::find(p.data.wishes.begin(), p.data.wishes.end(), "stop pairing") == p.data.wishes.end());
 
 		// Whoever leaves the page has the box stop.
-		Player q(way, [](MadeUpData& d) { d.Boxes(); d.state.boxes.resize(2); });
+		Player q(way, [](MadeUpData& d) { d.Boxes(); d.state.systems.resize(2); });
 		q.Press(q.FindId("study"));
 		q.Press(q.Find(Act::Leave));
-		CHECK(q.pages->Where() == Page::Boxes && q.data.wishes.back() == "stop pairing");
+		CHECK(q.pages->Where() == Page::Systems && q.data.wishes.back() == "stop pairing");
 	}
 }
 
@@ -649,7 +670,7 @@ void TheAddress() {
 	p.Type("192.0.2.2/ 0"); // (what no address has is not taken)
 	p.Send(Kind::Press);
 	CHECK(p.data.wishes.back() == "find 192.0.2.20");
-	CHECK(p.pages->Where() == Page::Boxes && p.data.state.boxes.size() == 5);
+	CHECK(p.pages->Where() == Page::Systems && p.data.state.systems.size() == 5);
 	p.Press(p.Find(Act::TypeAddress));
 	p.Type("10.0.0.1");
 	p.Send(Kind::Press);
@@ -784,7 +805,7 @@ void WhatComesInBetween() {
 	q.data.state.link    = LinkStep::None;
 	q.data.state.problem = Problem::Lost;
 	q.Settle();
-	CHECK(q.pages->Asked() == Question::Problem && q.pages->Where() == Page::Boxes);
+	CHECK(q.pages->Asked() == Question::Problem && q.pages->Where() == Page::Systems);
 
 	g_where = "a start that is watched";
 	Player s(By::Pad, [](MadeUpData& d) { d.Connected(1); });
@@ -932,7 +953,7 @@ void NothingIsCutOff() {
 					for (const auto& t: p.data.state.titles) {
 						names.insert(t.name);
 					}
-					for (const auto& b: p.data.state.boxes) {
+					for (const auto& b: p.data.state.systems) {
 						names.insert(b.name);
 					}
 					const auto& all = p.pages->Elements();
@@ -983,10 +1004,11 @@ void ShortTexts() {
 		g_where                = text;
 		CHECK(!text.empty() && text.size() <= 26);
 		CHECK(std::count(text.begin(), text.end(), ' ') <= 3);
+		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
 	const std::vector<const char*> some = {"", nullptr, "Bibliothek"};
 	SetTexts(some);
-	CHECK(std::string(Say(Text::Boxes)) == "Boxes" && std::string(Say(Text::Library)) == "Bibliothek" && std::string(Say(Text::Settings)) == "Settings");
+	CHECK(std::string(Say(Text::Systems)) == "Systems" && std::string(Say(Text::Library)) == "Bibliothek" && std::string(Say(Text::Settings)) == "Settings");
 	SetTexts({});
 	CHECK(std::string(Say(static_cast<Text>(250))).empty());
 }
@@ -1119,6 +1141,10 @@ void TheRay() {
 			p.Settle();
 		}
 	};
+	press_on(p.Find(p.FindId("cabin")->key, true));
+	CHECK(p.pages->Asked() == Question::Unpair);
+	press_on(p.Find(Act::Answer, 1));
+	CHECK(p.data.wishes.back() == "unpair cabin" && p.FindId("cabin") == nullptr);
 	press_on(p.Find(Act::PickBox));
 	CHECK(p.pages->Asked() == Question::Connecting);
 	p.data.Go();
@@ -1210,10 +1236,10 @@ void WithoutAService() {
 			CHECK(p.data.state.settings.sound == SoundAt::Here && p.data.wishes.size() == wishes);
 		}
 		g_where = std::string("another key without a service, ") + NameOf(way);
-		Player q(way, [&](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::OtherKey; without(d); });
-		CHECK(q.Says("Box changed", true) && !q.Says("Pair again", true) && q.Find(Act::Answer, 1) == nullptr && q.Focused()->text == "Back");
+		Player q(way, [&](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; without(d); });
+		CHECK(q.Says("System changed", true) && !q.Says("Pair again", true) && q.Find(Act::Answer, 1) == nullptr && q.Focused()->text == "Back");
 		q.Press(q.Find(Act::Answer, 0));
-		CHECK(q.data.wishes.size() == 1 && q.data.wishes[0] == "dismiss" && q.pages->Where() == Page::Boxes && q.data.state.boxes.size() > 1);
+		CHECK(q.data.wishes.size() == 1 && q.data.wishes[0] == "dismiss" && q.pages->Where() == Page::Systems && q.data.state.systems.size() > 1);
 	}
 }
 
@@ -1256,7 +1282,7 @@ void ThePressThatComesLate() {
 	f.data.Boxes();
 	f.pages->Take(press);
 	f.Frame();
-	CHECK(f.data.wishes.empty() && f.pages->Where() == Page::Boxes && f.Focused()->id == "living");
+	CHECK(f.data.wishes.empty() && f.pages->Where() == Page::Systems && f.Focused()->id == "living");
 
 	g_where = "a title that was closed";
 	Player c(By::Pad, [](MadeUpData& m) { m.Connected(15); m.state.step = TitleStep::Running; m.state.title = "MADE10006"; });
@@ -1379,8 +1405,10 @@ void WrongCodesInARow() {
 		raster->Textures(pages.Frame(1280, 800, now));
 	};
 	raster->Textures(pages.Frame(1280, 800, now));
-	send(Kind::Move, 0, Direction::Down);
-	send(Kind::LetGo, 0, Direction::Down);
+	for (int i = 0; i < 3; i++) {
+		send(Kind::Move, 0, Direction::Down);
+		send(Kind::LetGo, 0, Direction::Down);
+	}
 	send(Kind::Press, 0, Direction::Down);
 	CHECK(pages.Where() == Page::Code);
 	for (int i = 0; i < 2; i++) {
@@ -1410,7 +1438,7 @@ void ProblemsOverTheTitle() {
 	p.Settle();
 	CHECK(!p.pages->Alone() && p.Frame()->TotalVtxCount > 0 && p.pages->Asked() == Question::Problem && p.Says("Connection lost", true));
 	p.Send(Kind::Back);
-	CHECK(p.pages->Asked() == Question::None && p.pages->Where() == Page::Boxes && p.Frame()->TotalVtxCount > 0);
+	CHECK(p.pages->Asked() == Question::None && p.pages->Where() == Page::Systems && p.Frame()->TotalVtxCount > 0);
 	g_where = "it does not answer";
 	Player q(By::Pad, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::NoAnswer); d.state.show = Show::Nothing; });
 	CHECK(!q.pages->Alone() && q.pages->Asked() == Question::NoAnswer);
@@ -1422,14 +1450,14 @@ void ProblemsOverTheTitle() {
 	CHECK(r.pages->Where() == Page::Panel);
 	r.data.state.link = LinkStep::None;
 	r.Settle();
-	CHECK(r.pages->Where() == Page::Boxes);
+	CHECK(r.pages->Where() == Page::Systems);
 }
 
 void BoxesThatAreNotThere() {
 	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
 		g_where = std::string("a known one that was not found, ") + NameOf(way);
-		Player p(way, [](MadeUpData& d) { d.Boxes(); d.state.boxes.push_back({"new", "New one", false, false, ""}); });
-		CHECK(!p.FindId("new")->enabled && !p.FindId("kids")->enabled);
+		Player p(way, [](MadeUpData& d) { d.Boxes(); d.state.systems.push_back({"new", "New one", false, false, ""}); });
+		CHECK(p.FindId("new") == nullptr && !p.FindId("kids")->enabled);
 		CHECK(p.FindId("cabin")->faint && !p.FindId("living")->faint);
 		p.Press(p.FindId("cabin"));
 		CHECK(!p.data.wishes.empty() && p.data.wishes.back() == "connect cabin" && p.pages->Asked() == Question::Connecting);
@@ -1437,53 +1465,53 @@ void BoxesThatAreNotThere() {
 		p.Settle();
 		CHECK(p.pages->Asked() == Question::Problem && p.Says("Not found", true));
 		p.Press(p.Find(Act::Answer, 2));
-		CHECK(p.pages->Asked() == Question::Forget && p.data.wishes.back() == "dismiss");
+		CHECK(p.pages->Asked() == Question::Unpair && p.data.wishes.back() == "dismiss");
 		p.Press(p.Find(Act::Answer, 1));
-		CHECK(p.data.wishes.back() == "forget cabin");
+		CHECK(p.data.wishes.back() == "unpair cabin");
 
 		g_where = std::string("one that was set up anew, ") + NameOf(way);
-		Player q(way, [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::OtherKey; });
-		CHECK(q.Says("Box changed", true) && q.Focused()->text == "Back");
+		Player q(way, [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; });
+		CHECK(q.Says("System changed", true) && q.Focused()->text == "Back");
 		q.Press(q.Find(Act::Answer, 1));
 		const auto& w = q.data.wishes;
-		CHECK(w.size() == 3 && w[0] == "dismiss" && w[1] == "forget living" && w[2] == "ask for code living");
+		CHECK(w.size() == 3 && w[0] == "dismiss" && w[1] == "unpair living" && w[2] == "ask for code living");
 		CHECK(q.pages->Where() == Page::Code && q.Says("Living room"));
 	}
 	g_where = "its pairing goes a moment later";
-	Player s(By::Pad, [](MadeUpData& d) { d.Boxes(); d.follows = false; d.state.box = "living"; d.state.problem = Problem::OtherKey; });
+	Player s(By::Pad, [](MadeUpData& d) { d.Boxes(); d.follows = false; d.state.system = "living"; d.state.problem = Problem::OtherKey; });
 	s.Press(s.Find(Act::Answer, 1));
-	CHECK(s.data.state.boxes[0].paired && s.pages->Where() == Page::Code);
-	s.data.state.boxes[0].paired = false;
+	CHECK(s.data.state.systems[0].paired && s.pages->Where() == Page::Code);
+	s.data.state.systems[0].paired = false;
 	s.Settle();
 	CHECK(s.pages->Where() == Page::Code);
-	s.data.state.boxes[0].paired = true; // the code was right
+	s.data.state.systems[0].paired = true; // the code was right
 	s.Settle();
-	CHECK(s.pages->Where() == Page::Boxes);
+	CHECK(s.pages->Where() == Page::Systems);
 
 	for (const bool listed: {false, true}) {
 		g_where = std::string("it is gone while its code is typed, ") + (listed ? "listed" : "off the list");
 		Player p(By::Keys, [](MadeUpData& d) { d.Boxes(); });
 		p.Press(p.FindId("study"));
 		p.Type("482");
-		const auto boxes = p.data.state.boxes;
+		const auto boxes = p.data.state.systems;
 		if (listed) {
-			p.data.state.boxes[1].here = false;
+			p.data.state.systems[1].here = false;
 		} else {
-			p.data.state.boxes.erase(p.data.state.boxes.begin() + 1);
+			p.data.state.systems.erase(p.data.state.systems.begin() + 1);
 		}
 		p.Frame();
 		CHECK(p.pages->Where() == Page::Code && p.Says("Searching") && p.Says("Study"));
 		for (int i = 0; i < 4; i++) {
 			p.Frame(1'000'000);
 		}
-		p.data.state.boxes = boxes;
+		p.data.state.systems = boxes;
 		p.Settle();
 		CHECK(p.pages->Where() == Page::Code && p.Typed() == "482" && !p.Says("Searching"));
-		p.data.state.boxes[1].here = false;
+		p.data.state.systems[1].here = false;
 		for (int i = 0; i < 7; i++) {
 			p.Frame(1'000'000);
 		}
-		CHECK(p.pages->Where() == Page::Boxes && p.pages->Asked() == Question::BoxGone && p.Says("Not found", true) && p.Says("Study", true));
+		CHECK(p.pages->Where() == Page::Systems && p.pages->Asked() == Question::SystemGone && p.Says("Not found", true) && p.Says("Study", true));
 		CHECK(p.data.wishes.back() == "stop pairing");
 		p.Settle();
 		p.Send(Kind::Press);
@@ -1491,9 +1519,222 @@ void BoxesThatAreNotThere() {
 	}
 }
 
+void PairedOnesFirst() {
+	g_where = "the list";
+	Player p(By::Pad, [](MadeUpData& d) { d.Boxes(); });
+	const auto cards = [&]() {
+		std::vector<Element> all;
+		for (const auto& e: p.pages->Elements()) {
+			if (e.look == Look::Card) {
+				all.push_back(e);
+			}
+		}
+		return all;
+	};
+	const auto        all    = cards();
+	const char*       ids[]  = {"living", "kids", "cabin", "study"};
+	const char*       says[] = {"Ready", "Busy", "Not found", "New"};
+	const char*       note[] = {"", "Steam Deck", "12 days ago", ""};
+	CHECK(all.size() == 4);
+	for (size_t i = 0; i < all.size(); i++) {
+		g_where = ids[i];
+		CHECK(all[i].id == ids[i] && all[i].value == says[i] && all[i].note == note[i] && all[i].unpairs == (i < 3));
+	}
+	g_where = "the two kinds are apart";
+	const auto gap = [&](size_t i) { return all[i + 1].rect.y - all[i].rect.Bottom(); };
+	CHECK(Near(gap(0), gap(1)) && gap(2) > 2 * gap(1));
+	g_where = "only paired ones have a cross";
+	CHECK(std::count_if(p.pages->Elements().begin(), p.pages->Elements().end(), [](const Element& e) { return e.look == Look::Cross; }) == 3);
+	g_where = "when it was seen";
+	for (const auto& [days, text]: {std::pair {-1, ""}, {0, "Today"}, {1, "Yesterday"}, {2, "2 days ago"}, {100'000, "100000 days ago"}}) {
+		p.data.state.systems[3].last_seen_days = days;
+		p.Settle();
+		CHECK(p.FindId("cabin")->note == text);
+	}
+	g_where = "only new ones, or none";
+	p.data.state.systems = {{"study", "Study", false, true, ""}};
+	p.Settle();
+	CHECK(cards().size() == 1 && Near(cards()[0].rect.y, all[0].rect.y));
+	p.data.state.systems[0].here = false;
+	p.Settle();
+	CHECK(cards().empty() && p.Says("No systems") == !p.data.state.searching && p.Says("Searching") == p.data.state.searching && Near(p.Find(Act::TypeAddress)->rect.CentreX(), 640));
+	g_where = "connected";
+	Player q(By::Pad, [](MadeUpData& d) { d.Connected(9); });
+	q.Send(Kind::Back);
+	CHECK(q.FindId("living")->value == "Connected" && q.FindId("living")->unpairs);
+}
+
+void Unpairing() {
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		for (const char* id: {"living", "kids", "cabin"}) { // ready, busy, not found
+			g_where = std::string(id) + ", " + NameOf(way);
+			Player         p(way, [](MadeUpData& d) { d.Boxes(); });
+			const uint64_t key  = p.FindId(id)->key;
+			const float    y    = p.FindId(id)->rect.y;
+			const std::string name = p.FindId(id)->text;
+			p.AskUnpair(key);
+			CHECK(p.pages->Asked() == Question::Unpair && p.data.wishes.empty() && p.Says("Unpair?", true) && p.Says(name, true));
+			CHECK(p.Find(Act::Answer, 0)->text == "Cancel" && p.Find(Act::Answer, 1)->text == "Unpair" && p.Find(Act::Answer, 2) == nullptr);
+			CHECK(way == By::Pointer || p.Focused()->text == "Cancel");
+			p.Press(p.Find(Act::Answer, 0));
+			CHECK(p.pages->Asked() == Question::None && p.data.wishes.empty() && (way == By::Pointer || p.FocusKey() == key));
+			p.AskUnpair(key);
+			p.Send(Kind::Back);
+			CHECK(p.pages->Asked() == Question::None && p.data.wishes.empty());
+			p.AskUnpair(key);
+			p.Press(p.Find(Act::Answer, 1));
+			CHECK(p.pages->Asked() == Question::None && p.data.wishes.size() == 1 && p.data.wishes[0] == std::string("unpair ") + id);
+			const auto* row = p.FindId(id);
+			if (std::string(id) == "cabin") {
+				CHECK(row == nullptr);
+				CHECK(way == By::Pointer || (p.Focused()->act == Act::PickBox && std::abs(p.Focused()->rect.y - y) < 120)); // what lies in its place
+			} else {
+				CHECK(row != nullptr && !row->unpairs && row->rect.y > p.FindId("cabin")->rect.y && (way == By::Pointer || p.FocusKey() == key));
+			}
+			CHECK(p.Reachable() == p.Focusable());
+		}
+		g_where = std::string("the one that is connected, ") + NameOf(way);
+		Player c(way, [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); });
+		c.Press(c.Find(Act::GoTo, static_cast<int>(Page::Systems)));
+		c.AskUnpair(c.FindId("living")->key);
+		CHECK(c.pages->Asked() == Question::Unpair);
+		c.Press(c.Find(Act::Answer, 1));
+		CHECK(c.data.wishes.size() == 1 && c.data.wishes[0] == "unpair living" && c.pages->Asked() == Question::None);
+		CHECK(c.pages->Where() == Page::Systems && c.FindId("living")->value == "New" && !c.Find(Act::GoTo, static_cast<int>(Page::Library))->enabled);
+
+		g_where = std::string("one that is not paired, ") + NameOf(way);
+		Player n(way, [](MadeUpData& d) { d.Boxes(); });
+		CHECK(n.Reach(n.FindId("study")->key) && n.Find(n.FindId("study")->key, true) == nullptr);
+		n.Type("\b\x7f");
+		CHECK(n.pages->Asked() == Question::None && n.pages->Where() == Page::Systems && n.data.wishes.empty());
+	}
+	g_where = "the next one lies in its place";
+	for (const size_t row: {0, 2, 6}) {
+		Player l(By::Pad, [](MadeUpData& d) {
+			for (int i = 0; i < 8; i++) {
+				d.state.systems.push_back({std::to_string(i), "System " + std::to_string(i), true, false, ""});
+			}
+		});
+		for (size_t i = 0; i < row; i++) {
+			l.Move(Direction::Down);
+		}
+		CHECK(l.Focused()->id == std::to_string(row));
+		l.AskUnpair(l.FocusKey());
+		l.Press(l.Find(Act::Answer, 1));
+		CHECK(l.data.state.systems.size() == 7 && l.Focused()->id == std::to_string(row + 1));
+	}
+	g_where = "other buttons and keys";
+	for (const By way: {By::Pad, By::Keys}) {
+		Player o(way, [](MadeUpData& d) { d.Boxes(); });
+		o.Type("4a.");
+		CHECK(o.pages->Asked() == Question::None && o.data.wishes.empty());
+	}
+	g_where = "the key that goes back";
+	Player b(By::Keys, [](MadeUpData& d) { d.Connected(9); });
+	b.Type("\b\b");
+	CHECK(b.pages->Where() == Page::Systems && b.pages->Asked() == Question::None);
+	g_where = "a key that is held";
+	b.Type("\x7f\x7f\x7f");
+	CHECK(b.pages->Asked() == Question::Unpair && b.data.wishes.empty());
+
+	g_where = "a press that comes twice";
+	Player    d(By::Pad, [](MadeUpData& m) { m.Boxes(); });
+	PageEvent e;
+	e.by        = By::Pad;
+	e.kind      = Kind::Text;
+	e.character = '\b';
+	d.pages->Take(e);
+	e.kind      = Kind::Press;
+	d.pages->Take(e);
+	d.Frame();
+	CHECK(d.pages->Asked() == Question::Unpair && d.data.wishes.empty());
+
+	g_where = "it is unpaired elsewhere while the question is there";
+	d.data.state.systems[0].paired = false;
+	d.Settle();
+	CHECK(d.pages->Asked() == Question::None && d.data.wishes.empty());
+
+	g_where = "the cross under a pointer";
+	Player m(By::Pointer, [](MadeUpData& x) { x.Boxes(); });
+	const auto brightest = [&](const char* id) {
+		const auto* cross = m.Find(m.FindId(id)->key, true);
+		const Rect  r     = m.pages->Shown(*cross);
+		const auto  drawn = m.Drawn();
+		int         most  = 0;
+		for (float at = -4; at <= 4; at += 1) {
+			most = std::max(most, static_cast<int>(m.At(drawn, r.CentreX() + at, r.CentreY() + at) & 0xFF));
+		}
+		return most;
+	};
+	const int  before = brightest("living");
+	const Rect cross  = m.pages->Shown(*m.Find(m.FindId("living")->key, true));
+	m.At(Kind::Point, cross.CentreX() - 90, cross.CentreY());
+	m.At(Kind::Point, cross.CentreX(), cross.CentreY());
+	CHECK(before >= 150 && brightest("living") >= 230 && brightest("kids") <= before + 5);
+	g_where = "beside the cross";
+	m.At(Kind::PointerPress, cross.x - 10, cross.CentreY());
+	CHECK(m.pages->Asked() == Question::Connecting && m.data.wishes.back() == "connect living");
+}
+
+void UnpairedByTheOtherEnd() {
+	const auto end = [](MadeUpData& d) {
+		d.state.link                      = LinkStep::None;
+		d.state.step                      = TitleStep::None;
+		d.state.problem                   = Problem::Unpaired;
+		d.state.systems[0].unpaired_there = true;
+	};
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		g_where = std::string("while a title is shown, ") + NameOf(way);
+		Player p(way, [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); d.state.show = Show::Nothing; });
+		CHECK(p.pages->Alone());
+		end(p.data);
+		p.data.state.show = Show::Pages;
+		p.Settle();
+		CHECK(p.pages->Asked() == Question::Problem && p.Says("Not paired any more", true) && p.Says("Living room", true));
+		CHECK(p.Find(Act::Answer, 0)->text == "Pair again" && p.Find(Act::Answer, 1)->text == "Back" && p.Find(Act::Answer, 2) == nullptr);
+		p.Frame(3'000'000);
+		p.Press(p.Find(Act::Answer, 0));
+		CHECK(p.data.wishes.size() == 2 && p.data.wishes[0] == "dismiss" && p.data.wishes[1] == "ask for code living"); // the old pairing stays for now
+		CHECK(p.pages->Where() == Page::Code && p.Says("Living room"));
+		for (const char* c = MadeUpData::CODE; *c != 0; c++) {
+			p.Press(p.Find(Act::Type, *c));
+		}
+		p.Press(p.Find(Act::Enter));
+		p.data.Go();
+		p.Settle();
+		CHECK(p.pages->Where() != Page::Code && p.pages->Asked() == Question::Connecting && p.data.wishes.back() == std::string("code ") + MadeUpData::CODE);
+		p.data.Go();
+		p.Settle();
+		CHECK(p.pages->Where() == Page::Library);
+
+		g_where = std::string("later, ") + NameOf(way);
+		Player q(way, [&](MadeUpData& d) { d.Connected(9); end(d); });
+		q.Press(q.Find(Act::Answer, 1));
+		CHECK(q.pages->Asked() == Question::None && q.pages->Where() == Page::Systems && q.data.wishes.size() == 1);
+		CHECK(q.FindId("living")->value == "Not paired" && q.FindId("living")->warns && q.FindId("living")->unpairs);
+		q.Press(q.FindId("living"));
+		CHECK(q.pages->Where() == Page::Code && q.data.wishes.back() == "ask for code living");
+		q.Press(q.Find(Act::Leave));
+		CHECK(q.data.wishes.back() == "stop pairing" && q.FindId("living")->value == "Not paired");
+		q.AskUnpair(q.FindId("living")->key);
+		q.Press(q.Find(Act::Answer, 1));
+		CHECK(q.data.wishes.back() == "unpair living" && q.FindId("living")->value == "New");
+
+		g_where = std::string("and it is not there, ") + NameOf(way);
+		Player r(way, [](MadeUpData& d) { d.Boxes(); d.state.systems[3].unpaired_there = true; });
+		CHECK(!r.FindId("cabin")->enabled && r.FindId("cabin")->value == "Not found");
+		r.AskUnpair(r.FindId("cabin")->key);
+		r.Press(r.Find(Act::Answer, 1));
+		CHECK(r.data.wishes.back() == "unpair cabin" && r.FindId("cabin") == nullptr);
+	}
+	g_where = "one that is off the list";
+	Player o(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.system = "gone"; d.state.problem = Problem::Unpaired; });
+	CHECK(o.Find(Act::Answer, 0)->text == "Back" && o.Find(Act::Answer, 1) == nullptr);
+}
+
 void TheFocusStartsWhereAPressCounts() {
 	g_where = "no smaller picture";
-	Player a(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {1280, 800}; });
+	Player a(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {1280, 800}; });
 	CHECK(a.Focused()->enabled && a.Focused()->text == "Back");
 	g_where = "a title that loads";
 	Player b(By::Pad, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Loading); });
@@ -1547,7 +1788,7 @@ void TheSameTwice() {
 	}
 	CHECK(row.size() == 7);
 	g_where = "two boxes with one id";
-	Player q(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.boxes[1].id = "living"; });
+	Player q(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.systems[1].id = "living"; });
 	size_t cards = 0;
 	for (const auto& e: q.pages->Elements()) {
 		cards += e.look == Look::Card ? 1 : 0;
@@ -1560,7 +1801,7 @@ void NamesThatSayNothing() {
 	const std::string japanese = "\xE3\x83\x95\xE3\x82\xA1\xE3\x82\xA4\xE3\x83\x8A\xE3\x83\xAB";
 	Player p(By::Pad, [&](MadeUpData& d) {
 		d.Connected(9);
-		d.state.boxes[0].name  = "";
+		d.state.systems[0].name = "";
 		d.state.titles[1].name = "";
 		d.state.titles[2].name = " \n ";
 		d.state.titles[3].name = japanese;
@@ -1581,7 +1822,7 @@ void NamesThatSayNothing() {
 
 	g_where = "a long box name beside the tabs";
 	for (const auto [width, height]: SIZES) {
-		Player q(By::Pad, [](MadeUpData& d) { d.Connected(1); d.state.boxes[0].name = std::string(200, 'W'); }, width, height);
+		Player q(By::Pad, [](MadeUpData& d) { d.Connected(1); d.state.systems[0].name = std::string(200, 'W'); }, width, height);
 		float tabs = 0;
 		float dot  = 0;
 		for (const auto& e: q.pages->Elements()) {
@@ -1661,7 +1902,7 @@ void FaultsAreAmber() {
 		}
 		return count;
 	};
-	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended}) {
+	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired}) {
 		g_where = "problem " + std::to_string(static_cast<int>(problem));
 		Player p(By::Pad, [&](MadeUpData& d) { d.Boxes(); d.state.problem = problem; });
 		CHECK(amber(p) > 50);
@@ -2144,14 +2385,14 @@ void TapsWhileTheListMoves() {
 
 	g_where = "a tap on a box as another one goes";
 	Player c(By::Pointer, [](MadeUpData& d) { d.Boxes(); });
-	c.Press(c.Find(Act::GoTo, static_cast<int>(Page::Boxes)));
+	c.Press(c.Find(Act::GoTo, static_cast<int>(Page::Systems)));
 	c.Send(gone);
-	on(c, c.FindId("study"));
-	c.data.state.boxes.erase(c.data.state.boxes.begin());
-	c.data.state.boxes[1].used_by.clear(); // the one that comes to lie there
+	on(c, c.FindId("living"));
+	c.data.state.systems.erase(c.data.state.systems.begin());
+	c.data.state.systems[1].used_by.clear(); // the one that comes to lie there
 	c.pages->Take(tap);
 	c.Frame();
-	CHECK(c.data.wishes.empty() && c.pages->Where() == Page::Boxes);
+	CHECK(c.data.wishes.empty() && c.pages->Where() == Page::Systems);
 }
 
 void WhichOneTheySawRunning() {
@@ -2203,7 +2444,7 @@ void TheTitleEndsAndNobodySays() {
 void AnAddressWithoutABox() {
 	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
 		g_where = std::string("an address, ") + NameOf(way);
-		Player p(way, [](MadeUpData& d) { d.Boxes(); d.state.box = "living"; });
+		Player p(way, [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; });
 		p.Press(p.Find(Act::TypeAddress));
 		p.Press(p.Find(Act::Type, '4'));
 		p.Press(p.Find(Act::Enter));
@@ -2216,7 +2457,7 @@ void AnAddressWithoutABox() {
 		p.Press(p.FindId("cabin"));
 		p.data.Go();
 		p.Settle();
-		CHECK(p.pages->Asked() == Question::Problem && p.data.state.box == "cabin" && !p.Says("4", true));
+		CHECK(p.pages->Asked() == Question::Problem && p.data.state.system == "cabin" && !p.Says("4", true));
 		p.Press(p.Find(Act::Answer, 0));
 		CHECK(p.data.wishes.back() == "connect cabin");
 
@@ -2224,11 +2465,11 @@ void AnAddressWithoutABox() {
 		Player q(way, [](MadeUpData& d) { d.Boxes(); });
 		q.Press(q.Find(Act::TypeAddress));
 		q.Press(q.Find(Act::Type, '4'));
-		q.data.state.boxes.push_back({"attic", "Attic", true, true, ""});
+		q.data.state.systems.push_back({"attic", "Attic", true, true, ""});
 		q.data.follows = false;
 		q.Press(q.Find(Act::Enter));
 		q.Press(q.FindId("attic"));
-		q.data.state.box     = "attic";
+		q.data.state.system  = "attic";
 		q.data.state.problem = Problem::NotFound;
 		q.Settle();
 		CHECK(q.data.wishes.back() == "connect attic" && q.Says("Attic", true) && !q.Says("4", true));
@@ -2242,7 +2483,7 @@ void BrokenNames() {
 		d.state.titles[1].name  = "Copper\xFF Sky \xC3";
 		d.state.titles[2].name  = "Sal\xEF\xBF\xBDt & Cedar";
 		d.state.titles[3].name  = "Rook and more \xE6\x97\xA5";
-		d.state.boxes[0].name   = "Living\x80 room";
+		d.state.systems[0].name = "Living\x80 room";
 	});
 	CHECK(p.FindId("MADE10001")->text == "Copper Sky " && p.FindId("MADE10002")->text == "Salt & Cedar" && p.FindId("MADE10003")->text == "Rook and more ");
 	CHECK(p.Says("Living room"));
@@ -2938,12 +3179,12 @@ void AnythingGoes(uint32_t seed, int count) {
 			switch (upto(20)) {
 				case 0: s.link = static_cast<LinkStep>(upto(3)); break;
 				case 1: s.pairing = static_cast<PairingStep>(upto(4)); break;
-				case 2: s.problem = static_cast<Problem>(upto(8)); break;
+				case 2: s.problem = static_cast<Problem>(upto(9)); break;
 				case 3: s.step = static_cast<TitleStep>(upto(6)); break;
 				case 4: s.show = static_cast<Show>(upto(3)); break;
 				case 5: s.title = s.titles.empty() ? "gone" : s.titles[upto(static_cast<uint32_t>(s.titles.size()))].id; break;
 				case 6: s.titles.resize(upto(static_cast<uint32_t>(s.titles.size()) + 1)); break;
-				case 7: s.boxes.resize(upto(static_cast<uint32_t>(s.boxes.size()) + 1)); break;
+				case 7: s.systems.resize(upto(static_cast<uint32_t>(s.systems.size()) + 1)); break;
 				case 8: data.Boxes(); break;
 				case 9:
 				case 10: data.Connected(upto(60)); break;
@@ -2957,15 +3198,15 @@ void AnythingGoes(uint32_t seed, int count) {
 					height = static_cast<int>(1 + upto(2000));
 					break;
 				case 13: s.settings.picture = {upto(3) * 1000, 5}; break;
-				case 14: s.box = upto(2) == 0 || s.boxes.empty() ? "nowhere" : s.boxes[0].id; break;
+				case 14: s.system = upto(2) == 0 || s.systems.empty() ? "nowhere" : s.systems[0].id; break;
 				case 15:
 					s.may_start   = upto(4) != 0;
 					s.has_service = upto(4) != 0;
 					s.sound_moves = upto(4) != 0;
 					break;
 				case 16:
-					if (!s.boxes.empty()) {
-						s.boxes[0] = {names[upto(6)], names[upto(6)], upto(2) == 0, upto(2) == 0, names[upto(6)]};
+					if (!s.systems.empty()) {
+						s.systems[0] = {names[upto(6)], names[upto(6)], upto(2) == 0, upto(2) == 0, names[upto(6)], upto(2) == 0, static_cast<int>(upto(5)) - 1};
 					}
 					break;
 				case 17:
@@ -3106,6 +3347,9 @@ int main(int argc, char** argv) {
 		{"wrong codes in a row", WrongCodesInARow},
 		{"problems over the title", ProblemsOverTheTitle},
 		{"boxes that are not there", BoxesThatAreNotThere},
+		{"paired ones first", PairedOnesFirst},
+		{"unpairing", Unpairing},
+		{"unpaired by the other end", UnpairedByTheOtherEnd},
 		{"where the focus starts", TheFocusStartsWhereAPressCounts},
 		{"questions are in front", QuestionsAreInFront},
 		{"the same twice", TheSameTwice},

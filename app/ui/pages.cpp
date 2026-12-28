@@ -30,7 +30,12 @@ constexpr uint64_t GONE_US         = 5'000'000; // a box may be missing for so l
 constexpr size_t   MOST_EVENTS     = 512;
 
 bool IsTab(Page page) {
-	return page == Page::Boxes || page == Page::Library || page == Page::Settings;
+	return page == Page::Systems || page == Page::Library || page == Page::Settings;
+}
+
+// And lets this device in, as far as is known here.
+bool IsPaired(const SystemInfo& box) {
+	return box.paired && !box.unpaired_there;
 }
 
 bool Overlaps(const Rect& a, const Rect& b) {
@@ -333,10 +338,7 @@ void Pages::Do(const Element& e) {
 			break;
 		case Act::Change: Change(e.which, 1); break;
 		case Act::ChangeBack: Change(e.which, -1); break;
-		case Act::AskForget:
-			m_picked_box = State().box;
-			m_ask        = Question::Forget;
-			break;
+		case Act::AskUnpair: AskUnpair(e.id); break;
 		case Act::Quit: m_data.Quit(); break;
 		case Act::ToPages: m_data.ShowPages(); break;
 		case Act::Answer:
@@ -349,9 +351,10 @@ void Pages::Do(const Element& e) {
 
 void Pages::Answer(Text answer) {
 	// Copies: the data may change with the first call.
-	const std::string box      = State().box;
+	const std::string box      = State().system;
 	const std::string address  = IsSought() ? m_address : std::string();
 	const Question    question = m_question;
+	const Problem     problem  = State().problem;
 	m_ask                      = Question::None;
 	switch (question) {
 		case Question::None: break;
@@ -373,11 +376,12 @@ void Pages::Answer(Text answer) {
 				m_data.Connect(box);
 			} else if (answer == Text::PairAgain) {
 				m_picked_name = BoxName(box);
-				m_data.Forget(box);
+				if (problem == Problem::OtherKey) { // (else the old pairing stays until there is a new one: `unpaired_there` in data.h)
+					m_data.Unpair(box);
+				}
 				PairWith(box);
-			} else if (answer == Text::Forget) {
-				m_picked_box = box;
-				m_ask        = Question::Forget;
+			} else if (answer == Text::Unpair) {
+				AskUnpair(box);
 			}
 			break;
 		case Question::NoAnswer:
@@ -406,28 +410,28 @@ void Pages::Answer(Text answer) {
 				Start(answer == Text::InVr);
 			}
 			break;
-		case Question::Forget:
-			if (answer == Text::Forget) {
-				m_data.Forget(m_picked_box);
+		case Question::Unpair:
+			if (answer == Text::Unpair) {
+				m_data.Unpair(m_picked_box);
 			}
 			break;
-		case Question::BoxGone: break;
+		case Question::SystemGone: break;
 	}
 }
 
 void Pages::GoBack() {
 	if (m_question != Question::None) {
 		// What changes nothing.
-		Answer(m_question == Question::NoAnswer ? Text::Wait : m_question == Question::Problem || m_question == Question::Starting || m_question == Question::BoxGone ? Text::Back : Text::Cancel);
+		Answer(m_question == Question::NoAnswer ? Text::Wait : m_question == Question::Problem || m_question == Question::Starting || m_question == Question::SystemGone ? Text::Back : Text::Cancel);
 		return;
 	}
 	switch (m_page) {
-		case Page::Library: GoTo(Page::Boxes); break;
-		case Page::Settings: GoTo(TabOpen(Page::Library) ? Page::Library : Page::Boxes); break;
+		case Page::Library: GoTo(Page::Systems); break;
+		case Page::Settings: GoTo(TabOpen(Page::Library) ? Page::Library : Page::Systems); break;
 		case Page::Code:
-		case Page::Address: GoTo(Page::Boxes); break;
+		case Page::Address: GoTo(Page::Systems); break;
 		case Page::Panel: m_data.Continue(); break;
-		case Page::Boxes:
+		case Page::Systems:
 		case Page::Count: break;
 	}
 }
@@ -441,7 +445,7 @@ void Pages::GoTo(Page page) {
 	}
 	if (m_page == Page::Code) {
 		const auto* box = FindBox(m_picked_box);
-		if (box == nullptr || !box->paired || !m_unpaired) {
+		if (box == nullptr || !IsPaired(*box) || !m_unpaired) {
 			m_data.StopPairing();
 		}
 	}
@@ -477,7 +481,13 @@ void Pages::NextTab(bool forward) {
 void Pages::Type(char c) {
 	const bool code = m_page == Page::Code;
 	if (m_question != Question::None || (!code && m_page != Page::Address)) {
-		if (c == '\b') {
+		const int  f       = m_question == Question::None ? Focus() : -1;
+		const bool unpairs = f >= 0 && m_elements[static_cast<size_t>(f)].unpairs;
+		// The key '\b' goes back everywhere, and whoever wants that may press it once too often.
+		if (unpairs && (c == DELETE_KEY || (c == '\b' && m_by == By::Pad))) {
+			SetFocus(f); // (now it is the player's choice, and stays on it)
+			AskUnpair(std::string(m_elements[static_cast<size_t>(f)].id));
+		} else if (c == '\b') {
 			GoBack();
 		}
 		return;
@@ -487,7 +497,7 @@ void Pages::Type(char c) {
 	}
 	const bool digit = c >= '0' && c <= '9';
 	const bool other = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == ':';
-	if (c == '\b') {
+	if (c == '\b' || c == DELETE_KEY) {
 		if (!m_typed.empty()) {
 			m_typed.pop_back();
 		}
@@ -515,7 +525,7 @@ void Pages::EnterTyped() {
 	if (m_page == Page::Code && typed.size() == CODE_DIGITS) {
 		m_data.SendCode(typed);
 	} else if (m_page == Page::Address && !typed.empty()) {
-		GoTo(Page::Boxes);
+		GoTo(Page::Systems);
 		FindAt(typed);
 	}
 }
@@ -530,9 +540,9 @@ void Pages::PickBox(const std::string& id) {
 	if (box == nullptr) {
 		return;
 	}
-	if (State().link == LinkStep::Connected && State().box == id) {
+	if (State().link == LinkStep::Connected && State().system == id) {
 		GoTo(Page::Library);
-	} else if (box->paired) {
+	} else if (IsPaired(*box)) {
 		m_address.clear();
 		m_data.Connect(id);
 	} else {
@@ -548,6 +558,11 @@ void Pages::PairWith(const std::string& id) {
 	m_address.clear();
 	m_data.AskForCode(id);
 	GoTo(Page::Code);
+}
+
+void Pages::AskUnpair(const std::string& id) {
+	m_picked_box = id;
+	m_ask        = Question::Unpair;
 }
 
 void Pages::PickTitle(const std::string& id) {
@@ -614,8 +629,11 @@ Question Pages::QuestionNow() const {
 		case Question::CloseGame: return closable ? m_ask : Question::None;
 		case Question::CloseFirst: return closable && playable ? m_ask : Question::None;
 		case Question::HowToPlay: return playable ? m_ask : Question::None;
-		case Question::Forget: return FindBox(m_picked_box) != nullptr ? m_ask : Question::None;
-		case Question::BoxGone: return m_ask;
+		case Question::Unpair: {
+			const auto* box = FindBox(m_picked_box);
+			return box != nullptr && box->paired ? m_ask : Question::None;
+		}
+		case Question::SystemGone: return m_ask;
 		default: break;
 	}
 	return connected && m_started && m_starts && (s.step == TitleStep::Starting || s.step == TitleStep::Loading) ? Question::Starting : Question::None;
@@ -676,7 +694,7 @@ void Pages::FollowPairing() {
 	if (m_page == Page::Code) {
 		if (box != nullptr) {
 			m_picked_name = BoxName(m_picked_box);
-			m_unpaired    = m_unpaired || !box->paired; // (one that is paired anew is still paired for a moment)
+			m_unpaired    = m_unpaired || !IsPaired(*box); // (one that is paired anew is still paired for a moment)
 		}
 		if (box != nullptr && box->here) {
 			m_gone_at = 0;
@@ -684,11 +702,11 @@ void Pages::FollowPairing() {
 			m_gone_at = std::max<uint64_t>(m_now, 1);
 		}
 		const bool answered = s.pairing != m_pairing && (s.pairing == PairingStep::WrongCode || s.pairing == PairingStep::TooManyTries);
-		if (box != nullptr && box->paired && m_unpaired) {
-			GoTo(Page::Boxes);
+		if (box != nullptr && IsPaired(*box) && m_unpaired) {
+			GoTo(Page::Systems);
 		} else if (m_gone_at != 0 && m_now - m_gone_at > GONE_US) {
-			GoTo(Page::Boxes);
-			m_ask = Question::BoxGone;
+			GoTo(Page::Systems);
+			m_ask = Question::SystemGone;
 		} else if (answered || s.wrong_codes > m_wrong_codes) {
 			m_typed.clear();
 			m_focus = 0;
@@ -705,7 +723,7 @@ void Pages::Follow() {
 	if (s.show == Show::Panel && s.link == LinkStep::Connected) {
 		GoTo(Page::Panel);
 	} else if (m_page == Page::Panel) {
-		GoTo(TabOpen(m_tab) ? m_tab : Page::Boxes);
+		GoTo(TabOpen(m_tab) ? m_tab : Page::Systems);
 	}
 	if (s.link == LinkStep::Connected && m_link != LinkStep::Connected) {
 		// Other titles than those the focus was on, perhaps.
@@ -714,7 +732,7 @@ void Pages::Follow() {
 			GoTo(Page::Library);
 		}
 	} else if (m_page == Page::Library && !TabOpen(Page::Library)) {
-		GoTo(Page::Boxes);
+		GoTo(Page::Systems);
 	}
 	m_link = s.link;
 	if (s.link != LinkStep::Connected && (m_ask == Question::CloseGame || m_ask == Question::CloseFirst || m_ask == Question::HowToPlay)) {
@@ -731,8 +749,9 @@ void Pages::Follow() {
 		if (m_question == Question::None) {
 			Keep();
 		}
-		m_question = question;
-		m_focus    = question == Question::None ? m_kept[static_cast<size_t>(m_page)] : 0;
+		m_question   = question;
+		m_focus      = question == Question::None ? m_kept[static_cast<size_t>(m_page)] : 0;
+		m_focus_rect = m_kept_rect;
 		Opened();
 	}
 }
@@ -769,9 +788,9 @@ std::string Pages::FirstTitle() const {
 	return Runs() || m_order.empty() ? Running() : State().titles[m_order[0]].id;
 }
 
-const BoxInfo* Pages::FindBox(const std::string& id) const {
-	const auto& boxes = State().boxes;
-	const auto  at    = std::find_if(boxes.begin(), boxes.end(), [&](const BoxInfo& b) { return b.id == id; });
+const SystemInfo* Pages::FindBox(const std::string& id) const {
+	const auto& boxes = State().systems;
+	const auto  at    = std::find_if(boxes.begin(), boxes.end(), [&](const SystemInfo& b) { return b.id == id; });
 	return at != boxes.end() ? &*at : nullptr;
 }
 
@@ -818,6 +837,7 @@ void Pages::SetFocus(int element) {
 
 void Pages::Keep() {
 	const int f = Focus();
+	m_kept_rect = f >= 0 ? m_elements[static_cast<size_t>(f)].rect : Rect {};
 	if (f >= 0 && m_moved && m_elements[static_cast<size_t>(f)].act != Act::GoTo) {
 		m_kept[static_cast<size_t>(m_page)] = m_focus;
 	}

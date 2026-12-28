@@ -98,7 +98,7 @@ void Keys() {
 	CHECK(one(SDL_SCANCODE_TAB, Kind::Tab).down);
 	CHECK(!one(SDL_SCANCODE_TAB, Kind::Tab, SDL_KMOD_LSHIFT).down);
 	CHECK(one(SDL_SCANCODE_PAGEDOWN, Kind::Scroll).y > 0 && one(SDL_SCANCODE_PAGEUP, Kind::Scroll).y < 0);
-	CHECK(one(SDL_SCANCODE_BACKSPACE, Kind::Text).character == '\b');
+	CHECK(one(SDL_SCANCODE_BACKSPACE, Kind::Text).character == '\b' && one(SDL_SCANCODE_DELETE, Kind::Text).character == DELETE_KEY);
 	CHECK(one(SDL_SCANCODE_0, Kind::Digit).character == '0' && one(SDL_SCANCODE_1, Kind::Digit).character == '1' && one(SDL_SCANCODE_9, Kind::Digit).character == '9');
 	CHECK(one(SDL_SCANCODE_KP_0, Kind::Digit).character == '0' && one(SDL_SCANCODE_KP_1, Kind::Digit).character == '1' && one(SDL_SCANCODE_KP_9, Kind::Digit).character == '9');
 	CHECK(one(SDL_SCANCODE_PERIOD, Kind::Text).character == '.' && one(SDL_SCANCODE_KP_PERIOD, Kind::Text).character == '.');

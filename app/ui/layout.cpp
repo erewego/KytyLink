@@ -106,12 +106,13 @@ Text ProblemText(Problem problem) {
 	switch (problem) {
 		case Problem::None: return Text::None;
 		case Problem::NotFound: return Text::NotFound;
-		case Problem::OtherKey: return Text::BoxChanged;
+		case Problem::OtherKey: return Text::SystemChanged;
 		case Problem::Busy: return Text::Busy;
 		case Problem::NoMemory: return Text::NoMemory;
 		case Problem::Lost: return Text::ConnectionLost;
 		case Problem::NotStarted: return Text::NotStarted;
 		case Problem::Ended: return Text::GameEnded;
+		case Problem::Unpaired: return Text::NotPairedNow;
 	}
 	return Text::None;
 }
@@ -120,6 +121,10 @@ std::string Number(uint32_t value, const char* unit) {
 	char out[32];
 	std::snprintf(out, sizeof(out), "%u%s", value, unit);
 	return out;
+}
+
+std::string DaysText(int days) {
+	return days < 0 ? "" : days == 0 ? Say(Text::Today) : days == 1 ? Say(Text::Yesterday) : Number(static_cast<uint32_t>(days), " ") + Say(Text::DaysAgo);
 }
 } // namespace
 
@@ -209,7 +214,7 @@ void Pages::Build() {
 	m_rows    = 0;
 	m_keys.clear();
 	switch (m_page) {
-		case Page::Boxes:
+		case Page::Systems:
 			BuildTabs();
 			BuildBoxes();
 			break;
@@ -238,7 +243,7 @@ void Pages::Build() {
 
 void Pages::BuildTabs() {
 	float x = Style::MARGIN + SHOULDER;
-	for (const auto [page, text]: {std::pair {Page::Boxes, Text::Boxes}, {Page::Library, Text::Library}, {Page::Settings, Text::Settings}}) {
+	for (const auto [page, text]: {std::pair {Page::Systems, Text::Systems}, {Page::Library, Text::Library}, {Page::Settings, Text::Settings}}) {
 		const float w = m_painter.Width(Say(text), Style::TEXT) + 2 * TAB_PAD;
 		auto&       e = AddAct(Look::Tab, {x, TAB_Y, w, TAB_HEIGHT}, text, Act::GoTo, static_cast<int>(page));
 		e.marked      = page == m_page;
@@ -248,8 +253,8 @@ void Pages::BuildTabs() {
 	}
 	constexpr float NEXT = 110; // the other button beside the tabs, and the dot
 	const float     room = m_width - Style::MARGIN - x - NEXT;
-	if (State().link == LinkStep::Connected && FindBox(State().box) != nullptr && room > 0) {
-		const std::string name  = BoxName(State().box);
+	if (State().link == LinkStep::Connected && FindBox(State().system) != nullptr && room > 0) {
+		const std::string name  = BoxName(State().system);
 		const float       w     = std::min(m_painter.Width(name, Style::TEXT_SMALL) + 1, room);
 		const float       right = m_width - Style::MARGIN;
 		Add(Look::Dot, {right - w - 24, TAB_Y, 12, TAB_HEIGHT});
@@ -258,42 +263,61 @@ void Pages::BuildTabs() {
 }
 
 void Pages::BuildBoxes() {
+	constexpr float APART = 24; // more between the paired ones and the new ones than between any two
+
 	const auto& s      = State();
 	const Rect  column = Column(Style::COLUMN);
 	float       y      = column.y + VIEW_TOP;
 	uint8_t     start  = 200;
-	for (const auto& box: s.boxes) {
-		if (!IsNew(KeyOf(Act::PickBox, 0, box.id))) {
-			continue;
+	size_t      count  = 0;
+	for (const bool paired: {true, false}) {
+		const size_t before = count;
+		for (const auto& box: s.systems) {
+			const bool connected = s.link == LinkStep::Connected && s.system == box.id;
+			// (A new one that went is nothing any more.)
+			if (box.paired != paired || !(paired || connected || box.here) || !IsNew(KeyOf(Act::PickBox, 0, box.id))) {
+				continue;
+			}
+			y += before != 0 && count == before ? APART : 0;
+			count++;
+			const bool busy  = !connected && box.here && !box.used_by.empty();
+			const bool ended = !connected && box.unpaired_there; // from the other end
+			const Rect r     = {column.x, y, column.w, CARD_HEIGHT};
+			auto&      e     = AddAct(Look::Card, r, NameOf(box.name, box.id), Act::PickBox, 0, box.id);
+			e.scrolls        = true;
+			e.marked         = connected;
+			e.unpairs        = paired;
+			e.enabled        = connected || (!busy && (box.here || !ended)); // (one that was not found may be there, in a network that hides it)
+			e.warns          = busy || (box.here && ended);
+			e.faint          = !connected && !box.here;
+			e.value          = Say(connected ? Text::Connected : !box.here ? Text::Away : busy ? Text::Busy : !paired ? Text::New : ended ? Text::NotPaired : Text::Ready);
+			e.note           = busy ? Clean(box.used_by) : e.faint ? DaysText(box.last_seen_days) : std::string();
+			e.verb           = connected ? Text::Library : !paired ? Text::Pair : ended ? Text::PairAgain : Text::Connect;
+			// The first that can be used; the last one that was, before all others.
+			e.start          = s.system == box.id ? 255 : start;
+			start            = static_cast<uint8_t>(std::max(start - 1, 4));
+			if (const uint64_t key = e.key; paired) {
+				auto& cross      = AddAct(Look::Cross, {r.Right() - Style::CROSS, y, Style::CROSS, r.h}, "", Act::AskUnpair, 0, box.id);
+				cross.scrolls    = true;
+				cross.by_pointer = true;
+				cross.key        = key;
+			}
+			y += CARD_HEIGHT + GAP;
 		}
-		auto& e     = AddAct(Look::Card, {column.x, y, column.w, CARD_HEIGHT}, NameOf(box.name, box.id), Act::PickBox, 0, box.id);
-		e.scrolls   = true;
-		e.marked    = s.link == LinkStep::Connected && s.box == box.id;
-		const bool busy = !e.marked && !box.used_by.empty();
-		e.enabled   = e.marked || (!busy && (box.here || box.paired)); // (one that was not found may be there, in a network that hides it)
-		e.warns     = busy;
-		e.faint     = !e.marked && !box.here;
-		e.value     = Say(e.marked ? Text::Connected : !box.here ? Text::Away : busy ? Text::Busy : box.paired ? Text::Paired : Text::New);
-		e.note      = busy ? Clean(box.used_by) : std::string();
-		e.verb      = e.marked ? Text::Library : box.paired ? Text::Connect : Text::Pair;
-		// The first that can be used; the last one that was, before all others.
-		e.start     = s.box == box.id ? 255 : start;
-		start       = static_cast<uint8_t>(std::max(start - 1, 4));
-		y += CARD_HEIGHT + GAP;
 	}
-	if (s.boxes.empty()) {
+	if (count == 0) {
 		constexpr float MARK = 104;
 		Add(Look::Mark, {column.CentreX() - MARK / 2, y + 28, MARK, MARK});
 		y += 28 + MARK + 8;
-		auto& e   = Add(s.searching ? Look::Spinner : Look::Head, {column.x, y, column.w, CARD_HEIGHT}, s.searching ? Text::Searching : Text::NoBoxes);
+		auto& e   = Add(s.searching ? Look::Spinner : Look::Head, {column.x, y, column.w, CARD_HEIGHT}, s.searching ? Text::Searching : Text::NoSystems);
 		e.centred = true;
 		y += CARD_HEIGHT + GAP;
 	}
 	const float w  = std::max(m_painter.Width(Say(Text::Address), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST);
-	auto&       at = AddAct(Look::Button, {s.boxes.empty() ? column.CentreX() - w / 2 : column.x, y, w, BUTTON}, Text::Address, Act::TypeAddress);
+	auto&       at = AddAct(Look::Button, {count == 0 ? column.CentreX() - w / 2 : column.x, y, w, BUTTON}, Text::Address, Act::TypeAddress);
 	at.scrolls     = true;
 	at.start       = 3;
-	if (s.searching && !s.boxes.empty()) {
+	if (s.searching && count != 0) {
 		Add(Look::Spinner, {column.x + w + 24, y, column.w - w - 24, BUTTON}, Text::Searching).scrolls = true;
 	}
 	m_content = y + BUTTON + VIEW_TOP - Style::TOP;
@@ -567,19 +591,11 @@ void Pages::BuildSettings() {
 	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
 	AddSetting(y, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
 
-	const Rect  column = Column(Style::COLUMN);
-	const auto* box    = FindBox(s.box);
-	const bool  known  = box != nullptr && box->paired;
-	auto&       forget = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::ForgetBox, Act::AskForget);
-	forget.scrolls     = true;
-	forget.enabled     = known;
-	forget.value       = known ? BoxName(s.box) : std::string(Say(Text::NoBox));
-	forget.verb        = Text::Forget;
-	y += ROW_HEIGHT + GAP;
-	auto& quit   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Quit, Act::Quit);
-	quit.scrolls = true;
-	quit.verb    = Text::Quit;
-	m_content    = y + ROW_HEIGHT + VIEW_TOP - Style::TOP;
+	const Rect column = Column(Style::COLUMN);
+	auto&      quit   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Quit, Act::Quit);
+	quit.scrolls      = true;
+	quit.verb         = Text::Quit;
+	m_content         = y + ROW_HEIGHT + VIEW_TOP - Style::TOP;
 }
 
 void Pages::BuildPanel() {
@@ -599,7 +615,7 @@ void Pages::BuildPanel() {
 	const Text quality = f.quality == Quality::Good ? Text::Good : f.quality == Quality::Weak ? Text::Weak : Text::Lost;
 	Add(Look::Dot, {x, r.y + PAD, 14, 34}).warns = f.quality != Quality::Good;
 	Add(Look::Name, {x + 26, r.y + PAD, w - 26, 34}, quality);
-	Add(Look::Note, {x, r.y + PAD + 36, w, 26}, BoxName(s.box));
+	Add(Look::Note, {x, r.y + PAD + 36, w, 26}, BoxName(s.system));
 
 	float      y      = r.y + PAD + 72;
 	const auto figure = [&](Text name, const std::string& value, bool warns = false) {
@@ -694,7 +710,7 @@ void Pages::BuildStarting() {
 
 void Pages::BuildQuestion() {
 	const auto&       s     = State();
-	const auto*       box   = FindBox(s.box);
+	const auto*       box   = FindBox(s.system);
 	const std::string title = TitleName(s.title);
 	switch (m_question) {
 		case Question::None: break;
@@ -707,22 +723,24 @@ void Pages::BuildQuestion() {
 			if (box != nullptr && (s.problem == Problem::NotFound || s.problem == Problem::Lost || s.problem == Problem::Busy)) {
 				choices = {{Text::Again}, {Text::Back}};
 				if (s.problem == Problem::NotFound && box->paired) {
-					choices.push_back({Text::Forget});
+					choices.push_back({Text::Unpair});
 				}
 			} else if (box != nullptr && s.problem == Problem::OtherKey) {
 				if (s.has_service) { // without one there is nobody to pair with
 					choices.push_back({Text::PairAgain});
 				}
+			} else if (box != nullptr && s.problem == Problem::Unpaired) {
+				choices = {{Text::PairAgain}, {Text::Back}};
 			} else if (box != nullptr && s.problem == Problem::NoMemory) {
 				const bool smaller = SmallerThan(s.settings.picture) != s.settings.picture;
 				choices            = {{Text::SmallerPicture, smaller}, {Text::Back}};
 			}
 			const bool of_title = s.problem == Problem::NotStarted || s.problem == Problem::Ended;
-			Ask(ProblemText(s.problem), !s.problem_note.empty() ? s.problem_note : of_title ? title : BoxName(s.box), std::move(choices), Tone::Fault);
+			Ask(ProblemText(s.problem), !s.problem_note.empty() ? s.problem_note : of_title ? title : BoxName(s.system), std::move(choices), Tone::Fault);
 			break;
 		}
 		case Question::NoAnswer: Ask(Text::NoAnswer, title, {{Text::Wait}, {Text::EndGame}}, Tone::Fault); break;
-		case Question::Connecting: Ask(Text::Connecting, BoxName(s.box), {{Text::Cancel}}, Tone::Waits); break;
+		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
 		case Question::CloseGame: Ask(Text::CloseGame, title, {{Text::Cancel}, {Text::Close}}, Tone::Asks, Text::SaveFirst); break;
 		case Question::CloseFirst:
@@ -736,8 +754,8 @@ void Pages::BuildQuestion() {
 			Ask(Text::HowToPlay, TitleName(m_picked_title), std::move(choices));
 			break;
 		}
-		case Question::BoxGone: Ask(Text::NotFound, m_picked_name, {{Text::Back}}, Tone::Fault); break;
-		case Question::Forget: Ask(Text::ForgetThis, BoxName(m_picked_box), {{Text::Cancel}, {Text::Forget}}); break;
+		case Question::SystemGone: Ask(Text::NotFound, m_picked_name, {{Text::Back}}, Tone::Fault); break;
+		case Question::Unpair: Ask(Text::UnpairThis, BoxName(m_picked_box), {{Text::Cancel}, {Text::Unpair}}); break;
 	}
 }
 

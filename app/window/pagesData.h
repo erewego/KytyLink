@@ -43,7 +43,7 @@ public:
 	void StopPairing() override {}
 	void Connect(const std::string& box) override;
 	void Disconnect() override;
-	void Forget(const std::string& box) override;
+	void Unpair(const std::string& box) override;
 	void DismissProblem() override;
 	void Start(const std::string&, bool, const std::string&) override {}
 	void CloseTitle(const std::string&) override {}
@@ -60,7 +60,7 @@ private:
 
 	Session&             m_session;
 	const SessionSecret& m_secret;
-	std::vector<Address> m_addresses; // of m_state.boxes, in the same order
+	std::vector<Address> m_addresses; // of m_state.systems, in the same order
 	AppState             m_state;
 	PlayerCan            m_can;
 	PictureSize          m_asked;           // with the last Connect

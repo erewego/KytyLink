@@ -23,7 +23,7 @@ struct Rect {
 	[[nodiscard]] Rect  Inside(float by) const { return {x + by, y + by, w - 2 * by, h - 2 * by}; }
 };
 
-enum class Look : uint8_t { Label, Note, Name, Head, Tab, Card, Tile, Row, Arrow, Button, Key, Cell, Panel, Shade, Spinner, Picture, Dot, Figure, Band, Bar, Mark };
+enum class Look : uint8_t { Label, Note, Name, Head, Tab, Card, Tile, Row, Arrow, Button, Key, Cell, Panel, Shade, Spinner, Picture, Dot, Figure, Band, Bar, Mark, Cross };
 
 // What pressing it does.
 enum class Act : uint8_t {
@@ -39,7 +39,7 @@ enum class Act : uint8_t {
 	AskClose,
 	Change,      // `which`: the setting; to its next value
 	ChangeBack,
-	AskForget,
+	AskUnpair,   // `id`
 	Quit,
 	ToPages,
 	Answer,      // `which`: the button of the question
@@ -52,16 +52,17 @@ struct Element {
 	std::string text;
 	std::string note;             // small, beside or below it
 	std::string value;            // on its right
-	std::string id;               // of the box or the title
+	std::string id;               // of the system or the title
 	Act         act     = Act::None;
 	int         which   = 0;
 	bool        enabled = true;   // false: grey; it can have the focus and does nothing
-	bool        marked  = false;  // the page that is open, the box that is connected, a cell that waits for its digit
+	bool        marked  = false;  // the page that is open, the system that is connected, a cell that waits for its digit
 	bool        warns   = false;  // in amber
-	bool        faint   = false;  // in grey, though it can be pressed: a box that was not found
+	bool        faint   = false;  // in grey, though it can be pressed: a system that was not found
 	bool        centred = false;
 	bool        scrolls = false;
 	bool        top     = false;  // of the layer in front: a question, when there is one
+	bool        unpairs = false;  // the button that erases elsewhere, and the key "Delete", ask whether to unpair it
 	bool        by_pointer = false; // only a pointer needs it; `key` is that of the element it belongs to
 	uint8_t     start   = 0;      // the highest has the focus when the page opens; what is not enabled comes last
 	Text        verb    = Text::Select; // what the help says that pressing it does

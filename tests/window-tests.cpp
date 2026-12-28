@@ -81,19 +81,19 @@ void TheData() {
 		data.Follow(session.status, can, now);
 		return data.State();
 	};
-	CHECK(follow().link == LinkStep::None && data.State().step == TitleStep::None && !data.ShowsTitle() && data.State().boxes.empty());
+	CHECK(follow().link == LinkStep::None && data.State().step == TitleStep::None && !data.ShowsTitle() && data.State().systems.empty());
 	CHECK(!data.State().may_start && !data.State().has_service && !data.State().sound_moves); // so the pages offer nothing that does nothing
 	data.FindAt("nowhere");
-	CHECK(follow().problem == Problem::NotFound && data.State().boxes.empty());
+	CHECK(follow().problem == Problem::NotFound && data.State().systems.empty());
 	data.DismissProblem();
 	CHECK(follow().problem == Problem::None);
 	data.FindAt("192.0.2.7");
 	data.FindAt("192.0.2.7:47800"); // the same
-	CHECK(follow().boxes.size() == 1 && data.State().boxes[0].paired && data.State().problem == Problem::None);
-	const std::string box = data.State().boxes[0].id;
+	CHECK(follow().systems.size() == 1 && data.State().systems[0].paired && data.State().problem == Problem::None);
+	const std::string box = data.State().systems[0].id;
 
 	data.Connect(box);
-	CHECK(data.State().link == LinkStep::Connecting && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().box == box);
+	CHECK(data.State().link == LinkStep::Connecting && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == box);
 	session.status = {.connection = 1, .link = LinkStep::Connected, .figures = {.asked = {2560, 1440}, .shown = {1920, 1080}}};
 	CHECK(follow().step == TitleStep::Loading && data.State().show == Show::Pages && !data.ShowsTitle()); // the window is not black meanwhile
 	CHECK(data.State().figures.asked == PictureSize {} && data.State().figures.shown.width == 1920);
@@ -125,12 +125,12 @@ void TheData() {
 	session.status = {.problem = Problem::Ended};
 	CHECK(follow().problem == Problem::Ended && data.State().link == LinkStep::None && !data.ShowsTitle());
 	data.DismissProblem();
-	CHECK(follow().problem == Problem::None && data.State().box == box);
+	CHECK(follow().problem == Problem::None && data.State().system == box);
 
-	// Forgotten while it is connected; and no more boxes than there is room for.
+	// Unpaired while it is connected; and no more systems than there is room for.
 	data.Connect(box);
-	data.Forget(box);
-	CHECK(session.status.link == LinkStep::None && follow().boxes.empty() && data.State().box.empty());
+	data.Unpair(box);
+	CHECK(session.status.link == LinkStep::None && follow().systems.empty() && data.State().system.empty());
 	data.Connect(box);
 	CHECK(session.status.link == LinkStep::None);
 	const std::string first = data.AddBox("192.0.2.1");
@@ -138,8 +138,8 @@ void TheData() {
 	for (int i = 2; i < 40; i++) {
 		data.AddBox("192.0.2." + std::to_string(i));
 	}
-	CHECK(data.State().boxes.size() == 16 && data.State().boxes[0].id == first); // the one that is used stays
-	data.Connect(data.State().boxes[15].id);
+	CHECK(data.State().systems.size() == 16 && data.State().systems[0].id == first); // the one that is used stays
+	data.Connect(data.State().systems[15].id);
 	CHECK(session.to.bytes[3] == 39);
 	CHECK(!data.IsOver());
 	data.Quit();
@@ -422,7 +422,7 @@ bool Whole(const SessionSecret& secret) {
 		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
 		s.For(2 * SECOND_US);
 		tap(SDL_GAMEPAD_BUTTON_SOUTH); // "Back"
-		CHECK(s.window.Data().State().problem == Problem::None && s.IsAt(Page::Boxes));
+		CHECK(s.window.Data().State().problem == Problem::None && s.IsAt(Page::Systems));
 		// The box is there to be picked again, and has the focus.
 		s.For(400000);
 		tap(SDL_GAMEPAD_BUTTON_SOUTH);

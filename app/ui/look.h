@@ -33,6 +33,7 @@ inline constexpr float MARGIN      = 48;
 inline constexpr float TOP         = 88; // the tabs
 inline constexpr float BOTTOM      = 56; // the line of help
 inline constexpr float COLUMN      = 860; // lists: longer lines are hard to follow
+inline constexpr float CROSS       = 68; // the end of a card, where a pointer unpairs
 inline constexpr float ROUND       = 12;
 inline constexpr float FOCUS_LINE  = 3;
 

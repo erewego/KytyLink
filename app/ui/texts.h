@@ -10,25 +10,25 @@ namespace KytyLink {
 enum class Text : uint8_t {
 	None,
 	// Tabs
-	Boxes, Library, Settings,
-	// Boxes
-	New, Paired, Connected, Busy, Away, NoBoxes, Searching, Address,
+	Systems, Library, Settings,
+	// Systems
+	New, Ready, Connected, Busy, Away, NotPaired, Today, Yesterday, DaysAgo, NoSystems, Searching, Address,
 	// Code
 	CodeOnTv, Checking, WrongCode, TooManyTries, Ok, Erase,
 	// Library
 	NoTitles, WatchOnly, Vr, Running, Starting, Loading, Closing, Continue, Close,
 	// Settings
-	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Sound, SoundHere, SoundTv, SoundBoth, ForgetBox, NoBox, Quit,
+	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Sound, SoundHere, SoundTv, SoundBoth, Quit,
 	// Questions
-	CloseGame, SaveFirst, ForgetThis, BackToGame, CloseAndStart, HowToPlay, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Forget,
+	CloseGame, SaveFirst, UnpairThis, BackToGame, CloseAndStart, HowToPlay, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
 	// Problems
-	NotFound, BoxChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Again, PairAgain, SmallerPicture,
+	NotFound, SystemChanged, NotPairedNow, NoMemory, ConnectionLost, NotStarted, GameEnded, Again, PairAgain, SmallerPicture,
 	// Panel
 	Good, Weak, Lost, Picture, Asked, Frames, Delay, Network, LostData,
 	// Help
 	Select, Connect, Pair, Start, Change, Tabs,
 	// Keys
-	KeyEnter, KeyEscape, KeyTab,
+	KeyEnter, KeyEscape, KeyTab, KeyDelete,
 	Count
 };
 

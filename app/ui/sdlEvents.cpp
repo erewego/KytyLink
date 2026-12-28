@@ -157,6 +157,7 @@ void SdlEvents::TakeKey(const SDL_KeyboardEvent& e, std::vector<PageEvent>& out)
 		case SDLK_PAGEUP: Event(out, Kind::Scroll, By::Keys).y = -KEY_PAGE; return;
 		case SDLK_PAGEDOWN: Event(out, Kind::Scroll, By::Keys).y = KEY_PAGE; return;
 		case SDLK_BACKSPACE: Event(out, Kind::Text, By::Keys).character = '\b'; return;
+		case SDLK_DELETE: Event(out, Kind::Text, By::Keys).character = DELETE_KEY; return;
 		case SDLK_KP_PERIOD: Event(out, Kind::Text, By::Keys).character = '.'; return;
 		default: break;
 	}

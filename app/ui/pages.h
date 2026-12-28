@@ -19,10 +19,10 @@
 
 namespace KytyLink {
 
-enum class Page : uint8_t { Boxes, Library, Settings, Code, Address, Panel, Count };
+enum class Page : uint8_t { Systems, Library, Settings, Code, Address, Panel, Count };
 
 // What is in front of the page.
-enum class Question : uint8_t { None, Problem, NoAnswer, Connecting, Starting, CloseGame, CloseFirst, HowToPlay, BoxGone, Forget };
+enum class Question : uint8_t { None, Problem, NoAnswer, Connecting, Starting, CloseGame, CloseFirst, HowToPlay, SystemGone, Unpair };
 
 // All pages of the app. They know nothing of windows, headsets or graphics interfaces: events in, ImGui's triangles out.
 //
@@ -124,6 +124,7 @@ private:
 	void FocusEnter();
 	void PickBox(const std::string& id);
 	void PairWith(const std::string& id);
+	void AskUnpair(const std::string& id);
 	void PickTitle(const std::string& id);
 	void StartPicked();
 	void Start(bool in_vr); // the picked one
@@ -156,13 +157,13 @@ private:
 	void DrawTile(const Element& e, const Rect& r);
 	void DrawPicture(const std::string& title, std::string_view name, const Rect& r, bool enabled);
 
-	[[nodiscard]] const AppState&  State() const { return m_data.State(); }
-	[[nodiscard]] const BoxInfo*   FindBox(const std::string& id) const;
-	[[nodiscard]] const TitleInfo* FindTitle(const std::string& id) const;
-	[[nodiscard]] bool             Runs() const { return State().step != TitleStep::None; }
-	[[nodiscard]] std::string      Running() const; // empty: none
-	[[nodiscard]] std::string      FirstTitle() const;
-	[[nodiscard]] bool             IsSought() const;
+	[[nodiscard]] const AppState&   State() const { return m_data.State(); }
+	[[nodiscard]] const SystemInfo* FindBox(const std::string& id) const;
+	[[nodiscard]] const TitleInfo*  FindTitle(const std::string& id) const;
+	[[nodiscard]] bool              Runs() const { return State().step != TitleStep::None; }
+	[[nodiscard]] std::string       Running() const; // empty: none
+	[[nodiscard]] std::string       FirstTitle() const;
+	[[nodiscard]] bool              IsSought() const;
 
 	AppData&                                  m_data;
 	std::unique_ptr<ImGuiContext, EndContext> m_context;
@@ -182,8 +183,8 @@ private:
 	float                                     m_height = 0;
 	float                                     m_scale  = 1;
 
-	Page                                      m_page     = Page::Boxes;
-	Page                                      m_tab      = Page::Boxes; // the one under a page without tabs
+	Page                                      m_page     = Page::Systems;
+	Page                                      m_tab      = Page::Systems; // the one under a page without tabs
 	Question                                  m_question = Question::None;
 	Question                                  m_ask      = Question::None; // that a press here has led to
 	std::vector<Choice>                       m_choices;                   // of the question
@@ -213,6 +214,7 @@ private:
 
 	uint64_t                                  m_focus = 0; // an element's key
 	Rect                                      m_focus_rect;
+	Rect                                      m_kept_rect; // of what had it before the question
 	bool                                      m_moved = false; // the player chose the focus; before that it stays on the page's best element
 	std::array<uint64_t, static_cast<size_t>(Page::Count)> m_kept = {}; // where it was on each page, below the tabs
 	bool                                      m_tile_cut = false;       // the focused title's name does not fit its tile
