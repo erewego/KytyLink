@@ -1217,6 +1217,7 @@ void Whole() {
 	session.Connect(machine.At(), {own, s.host}, {});
 	CHECK(Connected(session));
 	CHECK(Until(SECOND, [&] { return machine.pairing.Devices()[0].connected; }));
+	CHECK(Until(SECOND, [&] { return machine.session.Status().connection != 0; }) && machine.session.Status().device == own.Shown());
 	stranger.Connect(machine.At(), {another, s.host}, {});
 	CHECK(Until(5 * SECOND, [&] { return stranger.Status().problem != Problem::None; }) && stranger.Status().problem == Problem::OtherKey);
 	// And one that is paired while another one is connected.
@@ -1245,6 +1246,7 @@ void Whole() {
 	CHECK(Until(SECOND, [&] { return last().connected; }) && Until(3 * SECOND, [&] { return WallSeconds() > then + 1; }));
 	stranger.Disconnect();
 	CHECK(Until(2 * SECOND, [&] { return !last().connected; }) && last().seen_s > then + 1 && last().paired_s == then);
+	CHECK(!machine.session.Status().device);
 	const auto stored = [&](const std::filesystem::path& file) {
 		KnownDevices all;
 		return all.Load(file, error) == FileIs::Read && all.All().size() == 1 && all.All()[0].seen_s == last().seen_s;

@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace KytyLink {
@@ -32,6 +33,7 @@ struct HostSettings {
 struct HostStatus {
 	uint32_t               connection = 0;  // counts the apps that were let in; 0: nobody is there
 	AppCan                 app        = {}; // of this one
+	std::optional<PublicKey> device   = {}; // its lasting key, if it came in by that and not by the secret
 	Agreement              agreed     = {};
 	Close                  last       = {}; // how the one before ended. Other without a text: it was lost
 	uint32_t               sent_away  = 0;  // so many came while another one was there

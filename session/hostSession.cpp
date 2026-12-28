@@ -294,6 +294,7 @@ void HostSession::Inside::Connection() {
 		{
 			const std::lock_guard lock(mutex);
 			status.app    = app;
+			status.device = device;
 			status.agreed = agreed;
 		}
 		overlay.Begin();
