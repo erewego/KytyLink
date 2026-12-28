@@ -668,7 +668,7 @@ bool PairsByHand(const std::string& asks_at, const std::string& at, const std::f
 	const auto connected = [&] { return window.Status().link == LinkStep::Connected; };
 	std::string last; // code
 	const auto  code_is_there = [&] { return where() == Page::Code && !host.code().empty() && host.code() != last; };
-	const auto  is_paired     = [&] { return where() == Page::Systems && system().paired && !system().unpaired_there && host.knows(); };
+	const auto  is_paired     = [&] { return where() != Page::Code && system().paired && !system().unpaired_there && host.knows(); };
 
 	CHECK(until([&] { return !system().id.empty(); }) && !system().paired && system().here && window.Data().State().may_pair && system().address == at);
 	press(SDL_SCANCODE_RETURN); // the system has the focus
@@ -687,8 +687,7 @@ bool PairsByHand(const std::string& asks_at, const std::string& at, const std::f
 	};
 	right_code();
 	CHECK(until(is_paired) && system().last_seen_days == 0);
-	press(SDL_SCANCODE_RETURN); // and now it connects
-	CHECK(until(connected));
+	CHECK(until(connected)); // without another press
 
 	// The host removes this device: told at once, and paired again from there.
 	const auto paired_again = [&] {
@@ -701,7 +700,6 @@ bool PairsByHand(const std::string& asks_at, const std::string& at, const std::f
 	};
 	host.unpair();
 	paired_again();
-	press(SDL_SCANCODE_RETURN);
 	CHECK(until(connected));
 
 	// Unpaired here, while it is connected. The host knows it then, and the system is there as a new one.
@@ -733,7 +731,6 @@ bool PairsByHand(const std::string& asks_at, const std::string& at, const std::f
 	}
 	CHECK(!host.knows() && window.Begin(o, error));
 	paired_again();
-	press(SDL_SCANCODE_RETURN);
 	CHECK(until(connected));
 	window.End();
 	return true;

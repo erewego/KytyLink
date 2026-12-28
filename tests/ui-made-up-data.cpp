@@ -214,9 +214,7 @@ void MadeUpData::Go() {
 		state.wrong_codes += m_code == CODE ? 0 : 1;
 		if (auto* box = Box(m_pairs_with); box != nullptr && m_code == CODE) {
 			box->paired         = true;
-			box->unpaired_there = false;
-			state.system        = box->id;
-			state.link          = LinkStep::Connecting;
+			box->unpaired_there = false; // (it is for the pages to connect it, as with the real session)
 		}
 	} else if (state.link == LinkStep::Connecting) {
 		const auto box = state.system;

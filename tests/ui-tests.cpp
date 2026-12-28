@@ -1694,10 +1694,9 @@ void BoxesThatAreNotThere() {
 		s.Type(MadeUpData::CODE);
 		s.Press(s.Find(Act::Enter));
 		s.data.Go();
-		s.data.state.link = LinkStep::None; // (what follows by itself would end the page as well)
 		s.Settle();
-		CHECK(s.pages->Where() == Page::Systems && s.pages->Asked() == Question::None && s.FindId("living")->value == "Ready");
-		CHECK(s.data.wishes.back() == std::string("code ") + MadeUpData::CODE); // and it is not stopped
+		CHECK(s.pages->Where() == Page::Systems && s.data.state.systems[0].paired);
+		CHECK(s.data.wishes.size() >= 2 && s.data.wishes.back() == "connect living" && s.data.wishes[s.data.wishes.size() - 2] == std::string("code ") + MadeUpData::CODE); // at once, and it is not stopped
 	}
 	g_where = "the list knows of the new pairing a moment later";
 	Player l(By::Keys, [](MadeUpData& d) { d.Boxes(); d.state.systems[0].unpaired_there = true; d.follows = false; });
@@ -1709,7 +1708,7 @@ void BoxesThatAreNotThere() {
 	CHECK(l.pages->Where() == Page::Code);
 	l.data.state.systems[0].unpaired_there = false;
 	l.Settle();
-	CHECK(l.pages->Where() == Page::Systems && l.data.wishes.size() == 1);
+	CHECK(l.pages->Where() == Page::Systems && l.data.wishes.size() == 2 && l.data.wishes.back() == "connect living");
 
 	for (const bool listed: {false, true}) {
 		g_where = std::string("it is gone while its code is typed, ") + (listed ? "listed" : "off the list");
@@ -2036,7 +2035,7 @@ void UnpairedByTheOtherEnd() {
 		p.Press(p.Find(Act::Enter));
 		p.data.Go();
 		p.Settle();
-		CHECK(p.pages->Where() != Page::Code && p.pages->Asked() == Question::Connecting && p.data.wishes.back() == std::string("code ") + MadeUpData::CODE);
+		CHECK(p.pages->Where() != Page::Code && p.pages->Asked() == Question::Connecting && p.data.wishes.back() == "connect living");
 		p.data.Go();
 		p.Settle();
 		CHECK(p.pages->Where() == Page::Library);

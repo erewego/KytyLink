@@ -249,7 +249,7 @@ AppPairing::End AppPairing::Try(const Target& target) {
 	WritePairingAsk(ask, Handshake::VERSION, static_cast<uint8_t>(Handshake::Way::Asks), asked);
 	if (!connection.Send(asked, NowUs() + ANSWER_US, error) || !Hear(target, connection, NowUs() + ANSWER_US, message)) {
 		// Who does not know this way hangs up without a word.
-		return Fail(target, connection.WasCut() ? Problem::Busy : Problem::NotStarted, connection.WasCut() ? "" : "Kyty takes no new devices");
+		return Fail(target, connection.WasCut() ? Problem::Busy : Problem::NotStarted, connection.WasCut() ? "" : "New devices blocked in Kyty");
 	}
 	if (message.kind == PairingKind::NotNow) {
 		const auto why = static_cast<NotNow>(message.why);
@@ -279,7 +279,7 @@ AppPairing::End AppPairing::Try(const Target& target) {
 		if (NowUs() >= good || connection.HasMore()) {
 			const bool said = NowUs() < good && Hear(target, connection, NowUs() + ANSWER_US, message);
 			if (said && message.kind == PairingKind::Over && static_cast<PairingOver>(message.why) != PairingOver::TooLate) {
-				return Fail(target, Problem::NotStarted, static_cast<PairingOver>(message.why) == PairingOver::TurnedAway ? "Turned away" : "Kyty takes no new devices");
+				return Fail(target, Problem::NotStarted, static_cast<PairingOver>(message.why) == PairingOver::TurnedAway ? "Turned away" : "New devices blocked in Kyty");
 			}
 			if (!said && NowUs() < good) {
 				return Fail(target, Problem::NotFound);

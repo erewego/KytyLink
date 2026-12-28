@@ -753,6 +753,7 @@ void Pages::FollowPairing() {
 		const bool answered = s.pairing != m_pairing && (s.pairing == PairingStep::WrongCode || s.pairing == PairingStep::Wait || s.pairing == PairingStep::TooManyTries);
 		if (box != nullptr && IsPaired(*box) && m_anew) {
 			GoTo(Page::Systems);
+			PickBox(m_picked_box); // that is what the code was typed for
 		} else if (m_gone_at != 0 && m_now - m_gone_at > GONE_US) {
 			GoTo(Page::Systems);
 			m_ask = Question::SystemGone;
