@@ -15,6 +15,7 @@
 #include "made-up-video.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -48,8 +49,9 @@ constexpr char USAGE[] =
     "  --datagram-port N   UDP; if not said, the system chooses one for each app\n"
     "  --size WxH          of the title's picture, 1920x1080 if not said\n"
     "  --eyes WxH          and both eyes, for an app that shows two\n"
+    "  --hdr               the picture is HDR, for an app whose screen shows that; with --hdr-turns N another way every N seconds\n"
     "  --rate N            pictures a second, 60 if not said\n"
-    "  --bytes N           of a coded picture at that size; if not said, one bit a pixel\n"
+    "  --bytes N           of a coded picture at that size; if not said, one bit a pixel, in HDR a quarter more\n"
     "  --bytes-only        made-up bytes in any case\n"
     "  --seconds N         ends after that\n"
     "  --trace FILE        writes there when each picture was sent: its number and NowUs\n";
@@ -142,7 +144,7 @@ public:
 			return true;
 		}
 #ifdef KYTYLINK_MADE_UP_VIDEO
-		if (wanted.width != m_width || wanted.height != m_height || wanted.eyes != m_eyes) {
+		if (wanted.width != m_width || wanted.height != m_height || wanted.eyes != m_eyes || wanted.colour != m_colour) {
 			Make(wanted);
 		}
 		if (m_round.empty()) {
@@ -194,10 +196,12 @@ private:
 		m_width  = wanted.width;
 		m_height = wanted.height;
 		m_eyes   = wanted.eyes;
+		m_colour = wanted.colour;
 		m_round.clear();
-		std::printf("making pictures of %ux%u, with packets of %u bytes\n", wanted.width, wanted.height, m_packet);
+		const bool hdr = wanted.colour == Colour::Hdr10;
+		std::printf("making pictures of %ux%u%s, with packets of %u bytes\n", wanted.width, wanted.height, hdr ? " in HDR" : "", m_packet);
 		std::fflush(stdout);
-		const MadeUpVideo video {.width = wanted.eyes ? wanted.width / 2 : wanted.width, .height = wanted.height, .eyes = wanted.eyes};
+		const MadeUpVideo video {.width = wanted.eyes ? wanted.width / 2 : wanted.width, .height = wanted.height, .eyes = wanted.eyes, .hdr = hdr};
 		for (uint32_t i = 0; i < 60 && !g_over; i++) {
 			MadeUpPicture picture;
 			if (!m_coder.Make(video, i, wanted.bytes, picture, m_packet)) {
@@ -220,6 +224,7 @@ private:
 	uint32_t           m_width  = 0;
 	uint32_t           m_height = 0;
 	bool               m_eyes   = false;
+	Colour             m_colour = Colour::Sdr709;
 #endif
 };
 
@@ -304,12 +309,17 @@ int main(int argc, char** argv) {
 	HostOffer    offer {.width = 1920, .height = 1080, .sound = SOUND};
 	std::string  secret, keys, trace, name = "Made-up host";
 	Address      tells_at;
-	uint32_t     rate = 60, seconds = 0;
+	uint32_t     rate = 60, seconds = 0, turns = 0;
 	bool         understood = true, bytes_only = false;
 	for (int i = 1; i < argc; i += 2) {
 		const std::string word  = argv[i];
 		if (word == "--bytes-only") {
 			bytes_only = true;
+			i--;
+			continue;
+		}
+		if (word == "--hdr") {
+			offer.colour = Colour::Hdr10;
 			i--;
 			continue;
 		}
@@ -341,6 +351,9 @@ int main(int argc, char** argv) {
 			understood = understood && ReadSize(value, offer.eyes_width, offer.eyes_height);
 		} else if (word == "--rate") {
 			rate = number(1, 240);
+		} else if (word == "--hdr-turns") {
+			turns        = number(1, 3600);
+			offer.colour = Colour::Hdr10;
 		} else if (word == "--bytes") {
 			offer.picture_bytes = number(2000, 20000000);
 		} else if (word == "--seconds") {
@@ -408,6 +421,11 @@ int main(int argc, char** argv) {
 	uint64_t       tell_at    = begin;
 	for (uint64_t at = begin; !g_over && (seconds == 0 || NowUs() < begin + seconds * uint64_t {1000000}); at += 1000000 / rate) {
 		const uint64_t now    = sleeper.Until(at);
+		const bool     hdr    = (now - begin) / 1000000 / std::max(turns, 1u) % 2 == 0;
+		if (const auto colour = hdr ? Colour::Hdr10 : Colour::Sdr709; turns != 0 && colour != offer.colour) {
+			offer.colour = colour;
+			host.Offer(offer);
+		}
 		const auto     wanted = host.NextPicture(now);
 		if (CoderOutput coded; wanted.connection != 0 && pictures.Next(wanted, coded)) {
 			const uint64_t begun = NowUs();

@@ -16,7 +16,7 @@ class Swapchain {
 public:
 	struct Wish {
 		Showing showing = Showing::Newest;
-		bool    hdr     = false; // 10 bits, BT.2020, PQ. For later: nobody asks for it yet
+		bool    hdr     = false; // 10 bits, BT.2020, PQ (hdrScreen.h)
 		bool    copies  = false; // what is shown can be read back
 
 		bool operator==(const Wish&) const = default;
@@ -25,7 +25,8 @@ public:
 	void Begin(Gpu& gpu, SDL_Window* window) { m_gpu = &gpu, m_window = window; }
 	void End(); // no frame may be out
 
-	// Makes them anew when the window, the screen or the wish is another one. False with VK_SUCCESS: the window shows nothing now.
+	// Makes them anew when the window, the screen or the wish is another one. False with VK_SUCCESS: the window shows nothing now. VK_ERROR_FORMAT_NOT_SUPPORTED:
+	// not in that colour; the other one can still be asked for.
 	bool Fit(const Wish& wish, VkResult& result);
 	// False: not now. With VK_SUCCESS: try again after Fit.
 	bool     Acquire(VkResult& result);

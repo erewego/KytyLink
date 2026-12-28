@@ -1,5 +1,7 @@
 #include "app/player/swapchain.h"
 
+#include "app/player/hdrScreen.h"
+
 #include <SDL3/SDL_video.h>
 
 #include <algorithm>
@@ -98,8 +100,8 @@ VkResult Swapchain::Make(const Wish& wish, const VkSurfaceCapabilitiesKHR& can, 
 	// The picture's numbers go to the screen as they are, so none of the formats that take light and make the numbers themselves.
 	constexpr std::array SDR {VkSurfaceFormatKHR {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
 	                          VkSurfaceFormatKHR {VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}};
-	constexpr std::array HDR {VkSurfaceFormatKHR {VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT},
-	                          VkSurfaceFormatKHR {VK_FORMAT_A2R10G10B10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT}};
+	constexpr std::array HDR {VkSurfaceFormatKHR {VK_FORMAT_A2B10G10R10_UNORM_PACK32, HdrScreen::SPACE},
+	                          VkSurfaceFormatKHR {VK_FORMAT_A2R10G10B10_UNORM_PACK32, HdrScreen::SPACE}};
 	VkSurfaceFormatKHR   format {};
 	for (const auto& like: wish.hdr ? HDR : SDR) {
 		if (format.format == VK_FORMAT_UNDEFINED &&

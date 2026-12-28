@@ -19,6 +19,7 @@ add_library(kytylink_player STATIC
 	app/player/fullscreenKeys.cpp
 	app/player/gpu.cpp app/player/gpu.h
 	app/player/gpuMemory.cpp app/player/gpuMemory.h
+	app/player/hdrScreen.cpp app/player/hdrScreen.h
 	app/player/knownPicture.cpp app/player/knownPicture.h
 	app/player/layer.cpp app/player/layer.h
 	app/player/menuPicture.cpp app/player/menuPicture.h

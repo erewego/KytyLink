@@ -58,8 +58,15 @@ public:
 	VkResult Begin(Gpu& gpu, const LayerPipes& pipes);
 	void     End();
 
+	// What it is drawn on. A layer without planes is SDR, whatever that is.
+	struct Target {
+		bool  hdr        = false; // PQ
+		float white_nits = 203;   // of SDR on it
+
+		bool operator==(const Target&) const = default;
+	};
 	struct Source {
-		bool                       planes = false; // else the first view alone: colours of the screen, multiplied by their alpha
+		bool                       planes = false; // else the first view alone: SDR colours, multiplied by their alpha
 		std::array<VkImageView, 3> views  = {};
 		uint32_t                   width  = 0; // what is shown of them, from the upper left corner on
 		uint32_t                   height = 0;
@@ -72,7 +79,7 @@ public:
 		[[nodiscard]] uint32_t ShapeHeight() const { return rows.empty() ? height : static_cast<uint32_t>(rows.size() / 2); }
 	};
 	// What is shown from now on, and where. Before the frame begins, and no other may be out.
-	VkResult Set(const Source& source, const Placed& placed);
+	VkResult Set(const Source& source, const Placed& placed, const Target& target);
 	void     Changed() { m_changed = true; } // the picture's pixels are others
 	void     Hide() { m_placed = {}; }
 
@@ -91,6 +98,7 @@ private:
 
 		bool operator==(const Known&) const = default;
 	};
+	enum class Convert : int32_t { AsItIs = 0, SdrOnHdr = 1, HdrOnSdr = 2 }; // shaders/shown.glsl
 	struct Push {
 		std::array<float, 4>   colour      = {};
 		std::array<float, 2>   chroma_most = {};
@@ -99,7 +107,10 @@ private:
 		int32_t                taps        = 0;
 		int32_t                from        = 0;
 		int32_t                light       = 0;
+		float                  white_nits  = 0;
+		Convert                convert     = Convert::AsItIs;
 	};
+	static_assert(sizeof(Push) == 60);
 
 	VkResult MakeFilters(const Source& source, const Known& known);
 	void     Step(VkPipeline pipeline, const Push& push, const Placed& to);

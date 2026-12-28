@@ -276,7 +276,7 @@ void Holes(MadeUpCoder& coder) {
 	s.feed.Put(bad);
 	CHECK(s.Draw().rgba == good.rgba);
 	bad              = whole;
-	bad.facts.colour = Colour::Hdr10;
+	bad.facts.colour = static_cast<Colour>(99);
 	s.feed.Put(bad);
 	CHECK(s.Draw().rgba == good.rgba);
 	bad             = whole;
@@ -536,6 +536,225 @@ void LostCard(MadeUpCoder& coder) {
 	CHECK(ReadMadeUpNumber(s.Draw().rgba, 640, 360) == 501);
 }
 
+// ---- HDR
+
+// Reckoned here once more, from the standards and not from the shader.
+double PqOf(double nits) {
+	const double p = std::pow(std::clamp(nits / 10000, 0.0, 1.0), 2610.0 / 16384);
+	return std::pow((3424.0 / 4096 + 2413.0 / 128 * p) / (1 + 2392.0 / 128 * p), 2523.0 / 32);
+}
+double NitsOf(double pq) {
+	const double p = std::pow(std::clamp(pq, 0.0, 1.0), 32.0 / 2523);
+	return 10000 * std::pow(std::max(p - 3424.0 / 4096, 0.0) / (2413.0 / 128 - 2392.0 / 128 * p), 16384.0 / 2610);
+}
+using Three = std::array<double, 3>;
+Three SdrOnHdr(double r, double g, double b, double white) { // from 0 to 255 to steps of 1023
+	Three c {r, g, b};
+	for (double& one: c) {
+		one /= 255;
+		one = white * (one <= 0.04045 ? one / 12.92 : std::pow((one + 0.055) / 1.055, 2.4));
+	}
+	return {1023 * PqOf(0.627404 * c[0] + 0.329283 * c[1] + 0.043313 * c[2]), 1023 * PqOf(0.069097 * c[0] + 0.919540 * c[1] + 0.011362 * c[2]),
+	        1023 * PqOf(0.016391 * c[0] + 0.088013 * c[1] + 0.895595 * c[2])};
+}
+Three HdrOnSdr(double r, double g, double b) { // from steps of 1023 to 0 to 255
+	const double x = NitsOf(r / 1023) / 203, y = NitsOf(g / 1023) / 203, z = NitsOf(b / 1023) / 203;
+	Three        c {1.660491 * x - 0.587641 * y - 0.072850 * z, -0.124550 * x + 1.132900 * y - 0.008349 * z, -0.018151 * x - 0.100579 * y + 1.118730 * z};
+	for (double& one: c) {
+		one = std::max(one, 0.0);
+	}
+	const double luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], most = (10000.0 / 203 - 0.75) / 0.25, over = (luma - 0.75) / 0.25;
+	for (double& one: c) {
+		one *= luma > 0.75 ? (0.75 + 0.25 * over * (1 + over / (most * most)) / (1 + over)) / luma : 1;
+		one = 255 * std::pow(std::min(one, 1.0), 1 / 2.2);
+	}
+	return c;
+}
+
+struct SeenHdr {
+	std::vector<uint16_t> rgb;
+	uint32_t              width  = 0;
+	uint32_t              height = 0;
+
+	[[nodiscard]] bool Is(uint32_t x, uint32_t y, const Three& want, double off = 3) const {
+		const auto* p  = &rgb[(size_t {y} * width + x) * 3];
+		const bool  ok = std::abs(p[0] - want[0]) <= off && std::abs(p[1] - want[1]) <= off && std::abs(p[2] - want[2]) <= off;
+		if (!ok) {
+			std::printf("at %u, %u: %d %d %d and not %.1f %.1f %.1f\n", x, y, p[0], p[1], p[2], want[0], want[1], want[2]);
+		}
+		return ok;
+	}
+};
+
+SeenHdr DrawHdr(Stage& s, ImDrawData* pages = nullptr) {
+	SeenHdr seen;
+	if (!s.screen->Draw(true, pages, s.error) || !s.screen->HdrPixels(seen.rgb, seen.width, seen.height)) {
+		std::printf("FAILED not drawn in HDR: %s\n", s.error.Text());
+		g_failed++;
+		seen = {std::vector<uint16_t>(size_t {s.wish.memory_width} * s.wish.memory_height * 3), s.wish.memory_width, s.wish.memory_height};
+	}
+	return seen;
+}
+
+// Fields of one colour each, 80 pixels wide: black, near black, SDR's white, 1000 and 10,000 nits, and strong colours.
+constexpr std::array<std::array<uint16_t, 3>, 8> FIELDS = {{{0, 0, 0}, {60, 60, 60}, {594, 594, 594}, {769, 769, 769}, {1023, 1023, 1023}, {700, 200, 150}, {250, 640, 300}, {150, 250, 720}}};
+
+MadeUpPicture Fields(MadeUpCoder& coder) {
+	std::vector<uint16_t> rgb;
+	for (uint32_t i = 0; i < 640 * 360; i++) {
+		const auto& c = FIELDS[i % 640 / 80];
+		rgb.insert(rgb.end(), c.begin(), c.end());
+	}
+	MadeUpPicture picture;
+	if (!coder.CodeHdr(rgb, {.colour = Colour::Hdr10, .coded_width = 640, .coded_height = 360, .flat_width = 640, .flat_height = 360}, MUCH, picture)) {
+		std::printf("FAILED no HDR picture was coded\n");
+		g_failed++;
+	}
+	return picture;
+}
+
+void Hdr(MadeUpCoder& coder) {
+	Stage s(coder, 640, 360);
+	s.wish.memory_hdr = true;
+	s.screen->Set(s.wish);
+	CHECK(s.screen->Can().hdr && s.screen->Can().width == 640);
+	const auto fields = Fields(coder);
+	s.feed.Put(fields);
+	const auto seen = DrawHdr(s);
+	const auto own  = [&](const SeenHdr& what, uint32_t i, uint32_t y = 180) { return what.Is(i * 80 + 40, y, {double(FIELDS[i][0]), double(FIELDS[i][1]), double(FIELDS[i][2])}); };
+	for (uint32_t i = 0; i < FIELDS.size(); i++) {
+		CHECK(own(seen, i)); // as it was sent
+	}
+	CHECK(s.screen->Figures().hdr && s.screen->Figures().refused == 0 && s.screen->Figures().sdr_nits == 203);
+	const MadeUpVideo soft {.width = 640, .height = 360, .marks = false, .hdr = true};
+	const auto        off = [&](const SeenHdr& what) { // from what was drawn, in steps, over the whole picture
+		double sum = 0;
+		for (uint32_t y = 0; y < what.height; y++) {
+			for (uint32_t x = 0; x < what.width; x++) {
+				const auto c = MadeUpColour(soft, 40, 0, (static_cast<float>(x) + 0.5f) / static_cast<float>(what.width), (static_cast<float>(y) + 0.5f) / static_cast<float>(what.height));
+				for (size_t k = 0; k < 3; k++) {
+					sum += std::abs(what.rgb[(size_t {y} * what.width + x) * 3 + k] - static_cast<double>(c[k]) * 1023);
+				}
+			}
+		}
+		return sum / (what.width * what.height * 3.0);
+	};
+	s.feed.Put(s.Coded(soft, 40));
+	const double same = off(DrawHdr(s));
+	s.Size(960, 540);
+	const double larger = off(DrawHdr(s));
+	s.Size(400, 225);
+	const double smaller = off(DrawHdr(s));
+	s.Size(640, 360);
+	std::printf("HDR: %.2f of 1023 steps off, larger %.2f, smaller %.2f\n", same, larger, smaller);
+	CHECK(same < 1.5 && larger < 2 && smaller < 3);
+
+	// The same on a screen that does not show it (any more), at once, by the rule that the emulator has for such a screen.
+	s.feed.Put(fields);
+	DrawHdr(s);
+	s.wish.memory_hdr = false;
+	s.screen->Set(s.wish);
+	const auto sdr = s.Draw();
+	SeenHdr    none;
+	CHECK(!s.screen->HdrPixels(none.rgb, none.width, none.height) && !s.screen->Can().hdr && !s.screen->Figures().hdr && s.screen->Figures().sdr_nits == 0);
+	for (uint32_t i = 0; i < FIELDS.size(); i++) {
+		const auto want = HdrOnSdr(FIELDS[i][0], FIELDS[i][1], FIELDS[i][2]);
+		CHECK(sdr.Is(i * 80 + 40, 180, static_cast<int>(want[0] + 0.5), static_cast<int>(want[1] + 0.5), static_cast<int>(want[2] + 0.5), 3));
+	}
+	s.wish.memory_hdr = true;
+	s.screen->Set(s.wish);
+	CHECK(DrawHdr(s).rgb == seen.rgb);
+
+	// The menu over it.
+	const auto menu = MenuPixels(640, 360);
+	s.feed.PutOverlay(menu.data(), 640, 360, true);
+	const auto half = [&](uint32_t i, const Three& over, double alpha) { // mixed as the screen's numbers
+		return Three {over[0] * alpha + FIELDS[i][0] * (1 - alpha), over[1] * alpha + FIELDS[i][1] * (1 - alpha), over[2] * alpha + FIELDS[i][2] * (1 - alpha)};
+	};
+	const double part = 128.0 / 255;
+	const Three  dark = SdrOnHdr(10 / part, 20 / part, 30 / part, 203);
+	auto         with = DrawHdr(s);
+	CHECK(own(with, 0, 10) && own(with, 6) && with.Is(200, 120, half(2, dark, part)) && with.Is(280, 120, half(3, dark, part)) && with.Is(400, 220, SdrOnHdr(200, 0, 0, 203)));
+	s.wish.memory_white = 120; // the system's is another
+	s.screen->Set(s.wish);
+	with = DrawHdr(s);
+	CHECK(own(with, 6) && with.Is(400, 220, SdrOnHdr(200, 0, 0, 120)) && with.Is(280, 120, half(3, SdrOnHdr(10 / part, 20 / part, 30 / part, 120), part)));
+	std::vector<uint8_t> white(size_t {1280} * 720 * 4, 255); // larger than the screen: scaled first
+	s.feed.PutOverlay(white.data(), 1280, 720, true);
+	CHECK(DrawHdr(s).Is(300, 200, {1023 * PqOf(120), 1023 * PqOf(120), 1023 * PqOf(120)}));
+	s.feed.PutOverlay(nullptr, 0, 0, false);
+	CHECK(DrawHdr(s).rgb == seen.rgb);
+
+	// A card that is lost, in the middle of it.
+	s.screen->PretendLost();
+	s.Size(641, 360);
+	DrawHdr(s);
+	s.Size(640, 360);
+	CHECK(DrawHdr(s).rgb == seen.rgb && s.screen->Figures().lost == 1);
+}
+
+// The title goes from one to the other: each picture is right at once, also with the menu there and with a size of its own.
+void HdrTurns(MadeUpCoder& coder) {
+	Stage s(coder, 640, 360);
+	s.wish.memory_hdr = true;
+	s.screen->Set(s.wish);
+	const auto        menu   = MenuPixels(640, 360);
+	const auto        fields = Fields(coder);
+	const MadeUpVideo video {.width = 1280, .height = 720};
+	s.feed.PutOverlay(menu.data(), 640, 360, false);
+	s.feed.Put(s.Coded(video, 77));
+	const auto sdr = s.Draw();
+	CHECK(!s.screen->Figures().hdr && sdr.Is(400, 220, 200, 0, 0));
+	s.feed.Put(fields);
+	const auto hdr = DrawHdr(s);
+	CHECK(s.screen->Figures().hdr && hdr.Is(400, 220, SdrOnHdr(200, 0, 0, 203)) && hdr.Is(520, 60, {250, 640, 300}));
+	for (int i = 0; i < 12; i++) {
+		s.feed.Put(s.Coded(video, 77));
+		CHECK(s.Draw().rgba == sdr.rgba);
+		s.feed.Put(fields);
+		CHECK(DrawHdr(s).rgb == hdr.rgb);
+	}
+	// One that is refused changes nothing; black has no colour of its own; without the title the screen is SDR.
+	auto bad = fields;
+	bad.packets[0].assign(1392, 0xff);
+	s.feed.Put(bad);
+	CHECK(DrawHdr(s).rgb == hdr.rgb && s.screen->Figures().refused == 1);
+	SeenHdr none;
+	CHECK(Black(s.Draw(nullptr, false), 0, 0, 640, 360) && !s.screen->HdrPixels(none.rgb, none.width, none.height) && !s.screen->Figures().hdr);
+	CHECK(DrawHdr(s).rgb == hdr.rgb);
+	s.feed.Put(MadeUpPicture {});
+	CHECK(DrawHdr(s).Is(10, 10, {0, 0, 0}, 0) && !s.screen->Figures().hdr);
+}
+
+// The pages over HDR: a blue box, a half dark one, letters and a picture of their own, and the same pages without it.
+void HdrPages(MadeUpCoder& coder) {
+	Pages         pages;
+	ImTextureData picture;
+	picture.Create(ImTextureFormat_RGBA32, 64, 64);
+	for (int i = 0; i < 64 * 64; i++) {
+		const uint8_t colour[4] {30, 200, 90, 255};
+		std::copy_n(colour, 4, static_cast<uint8_t*>(picture.GetPixels()) + i * 4);
+	}
+	picture.SetStatus(ImTextureStatus_WantCreate);
+	ImGui::RegisterUserTexture(&picture);
+	{
+		Stage s(coder, 640, 360);
+		s.wish.memory_hdr = true;
+		s.screen->Set(s.wish);
+		CHECK(s.Draw(pages.Frame(640, 360, &picture), false).Is(150, 100, 20, 60, 220)); // alone they are SDR
+		s.feed.Put(Fields(coder));
+		for (int i = 0; i < 2; i++) {
+			const auto seen = DrawHdr(s, pages.Frame(640, 360, &picture));
+			CHECK(seen.Is(150, 100, SdrOnHdr(20, 60, 220, 203)) && seen.Is(330, 210, SdrOnHdr(30, 200, 90, 203)) && seen.Is(350, 20, {1023, 1023, 1023}));
+			CHECK(seen.Is(360, 100, {1023 * 127.0 / 255, 1023 * 127.0 / 255, 1023 * 127.0 / 255}));
+			s.screen->PretendLost();
+		}
+		s.Draw(pages.Frame(640, 360, &picture), false);
+		CHECK(DrawHdr(s).Is(150, 100, {60, 60, 60}));
+	}
+	ImGui::UnregisterUserTexture(&picture);
+}
+
 // In a window that nobody sees.
 void Window(MadeUpCoder& coder) {
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -562,6 +781,8 @@ void Window(MadeUpCoder& coder) {
 			}
 		}
 		Stage      s(coder, 0, 0, window);
+		std::printf("HDR: %s\n", (s.screen->Can(), s.screen->Draw(true, nullptr, s.error), s.screen->Figures().hdr_why)); // as this machine has it
+		s.screen->PretendHdr(false);
 		const auto can = s.screen->Can();
 		std::printf("window by '%s', the screen: %ux%u, %.3f Hz\n", SDL_GetCurrentVideoDriver(), can.width, can.height, can.rate / 1000.0);
 		CHECK(can.width >= 640 && can.height >= 400 && can.rate >= 20000 && !can.hdr);
@@ -614,6 +835,38 @@ void Window(MadeUpCoder& coder) {
 		const double took = static_cast<double>(NowUs() - began) / 1000;
 		std::printf("30 refreshes without anything new: %.1f ms, by the screen %.1f\n", took, 30e6 / can.rate);
 		CHECK(took > 28e6 / can.rate && took < 45e6 / can.rate + 30 * 16); // (Windows wakes MadeUpFeed::Wait only every 16 ms while the window is hidden)
+		// The window's own images change with the title's colour, and with what the system says of the screen. Whether they can is the driver's.
+		s.screen->PretendHdr(true);
+		if (!s.screen->Can().hdr) {
+			std::printf("HDR in the window: %s\n", (s.screen->Draw(true, nullptr, s.error), s.screen->Figures().hdr_why));
+		} else {
+			const MadeUpVideo pq {.width = 1280, .height = 720, .hdr = true};
+			SeenHdr           seen;
+			int               right = 0;
+			for (int i = 0; i < 12; i++) {
+				const auto next = [&](const MadeUpVideo& what) {
+					s.feed.Put(s.Coded(what, ++frame, 150000));
+					CHECK(s.screen->Draw(true, nullptr, s.error));
+					Seen all;
+					CHECK(s.screen->Pixels(all.rgba, all.width, all.height));
+					const uint32_t high = all.width * 9 / 16, top = (all.height - high) / 2;
+					SDL_PumpEvents();
+					const auto number = ReadMadeUpNumber(std::span(all.rgba).subspan(size_t {top} * all.width * 4), all.width, high);
+					if (number != frame) {
+						std::printf("picture %u and not %u, %ux%u, in HDR %d\n", number, frame, all.width, all.height, s.screen->Figures().hdr);
+					}
+					return number == frame;
+				};
+				right += next(pq) && s.screen->HdrPixels(seen.rgb, seen.width, seen.height) && s.screen->Figures().hdr ? 1 : 0;
+				s.screen->PretendHdr(false); // the window goes to another screen while pictures are on their way
+				CHECK(!s.screen->Can().hdr);
+				right += next(pq) && !s.screen->HdrPixels(seen.rgb, seen.width, seen.height) && !s.screen->Figures().hdr ? 1 : 0;
+				s.screen->PretendHdr(true);
+				right += next(video) && !s.screen->HdrPixels(seen.rgb, seen.width, seen.height) ? 1 : 0;
+			}
+			std::printf("HDR in the window: %d of 36 pictures right, SDR's white %.0f nits\n", right, static_cast<double>(s.screen->Figures().sdr_nits));
+			CHECK(right == 36);
+		}
 	}
 	SDL_DestroyWindow(window);
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -732,6 +985,9 @@ int main(int argc, char** argv) {
 	Menu(coder);
 	PagesOver(coder);
 	LostCard(coder);
+	Hdr(coder);
+	HdrTurns(coder);
+	HdrPages(coder);
 	KeepsNoMore(coder);
 	Pace(coder);
 	// PyroWave's other way of unpacking.
@@ -742,6 +998,7 @@ int main(int argc, char** argv) {
 	WhatIsHeld(coder);
 	LeftEye(coder);
 	LostCard(coder);
+	Hdr(coder);
 	std::filesystem::remove_all(g_folder);
 	g_folder.clear();
 	for (int i = 1; i < argc; i++) {

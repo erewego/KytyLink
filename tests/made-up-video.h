@@ -19,11 +19,12 @@ struct MadeUpVideo {
 	uint32_t columns = 0; // not 0: each eye is squeezed at its edges, and the tables spread it out to this size
 	uint32_t rows    = 0;
 	bool     marks   = true; // the box and the number
+	bool     hdr     = false; // its numbers are PQ: soft colours of up to 92 nits, the number in SDR's white of 203 and the box about as bright as 1000
 };
 
 // Red, green and blue from 0 to 1, at a place from 0 to 1 over the picture.
 std::array<float, 3> MadeUpColour(const MadeUpVideo& video, uint32_t frame, int eye, float across, float down);
-// Four bytes a pixel, as the title draws it: both eyes side by side, squeezed if they are.
+// Four bytes a pixel, as the title draws it: both eyes side by side, squeezed if they are. With `hdr` the upper 8 bits of each number.
 std::vector<uint8_t> MadeUpPixels(const MadeUpVideo& video, uint32_t frame);
 // PictureFacts::Tables() places.
 std::vector<uint16_t> MadeUpTables(const MadeUpVideo& video);
@@ -46,6 +47,8 @@ public:
 	// Or other pixels, four bytes each, of coded_width * coded_height, both even.
 	bool Code(std::span<const uint8_t> rgba, const KytyLink::PictureFacts& facts, std::span<const uint16_t> tables, size_t bytes, MadeUpPicture& picture,
 	          size_t most_packet = KytyLink::PIECE_BYTES);
+	// The same in HDR: three numbers of 10 bits each.
+	bool CodeHdr(std::span<const uint16_t> rgb, const KytyLink::PictureFacts& facts, size_t bytes, MadeUpPicture& picture, size_t most_packet = KytyLink::PIECE_BYTES);
 
 private:
 	struct Parts;

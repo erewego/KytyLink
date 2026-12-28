@@ -38,23 +38,27 @@ uint8_t Byte(float x) {
 } // namespace
 
 std::array<float, 3> MadeUpColour(const MadeUpVideo& video, uint32_t frame, int eye, float across, float down) {
-	const float t = static_cast<float>(frame % 600) / 120.0f;
+	const float t     = static_cast<float>(frame % 600) / 120.0f;
+	const float white = video.hdr ? 0.5807f : 1.0f;
 	if (video.marks) {
 		// The number: squares along the upper edge, white for 1, the first one always white, the last always black.
 		const float square = 1.0f / 24;
 		if (down < 0.06f && across < square * (NUMBER_BITS + 2)) {
 			const auto  at = static_cast<uint32_t>(across / square);
-			const float on = at == 0 || (at <= NUMBER_BITS && (frame >> (at - 1) & 1u) != 0) ? 1.0f : 0.0f;
+			const float on = at == 0 || (at <= NUMBER_BITS && (frame >> (at - 1) & 1u) != 0) ? white : 0.0f;
 			return {on, on, on};
 		}
 		const float x = 0.5f + 0.4f * std::sin(TURN * t / 3) - across;
 		if (std::fabs(x) < 0.05f && std::fabs(down - 0.6f) < 0.08f) {
-			return {1.0f, 0.55f, 0.1f};
+			return video.hdr ? std::array {0.77f, 0.7f, 0.5f} : std::array {1.0f, 0.55f, 0.1f};
 		}
 	}
 	std::array c {Wave(1.5f * across + down + t), Wave(across - 1.5f * down + 0.3f - t), Wave(2.0f * down + 0.6f + 0.5f * across + t)};
 	if (eye == 1) { // clearly another one
 		c = {1 - c[0], c[2] * 0.5f, 1 - c[1]};
+	}
+	for (float& one: c) {
+		one *= video.hdr ? 0.5f : 1.0f;
 	}
 	return c;
 }
@@ -110,9 +114,39 @@ struct MadeUpCoder::Parts {
 	pyrowave_encoder     coder  = nullptr;
 	int                  width  = 0;
 	int                  height = 0;
-	std::vector<uint8_t> planes;
-	std::vector<uint8_t> bits;
+	KytyLink::Colour     colour = KytyLink::Colour::Sdr709; // PyroWave keeps to the bits of its first picture
+	std::vector<uint8_t>  planes;
+	std::vector<uint16_t> wide; // the same of HDR
+	std::vector<uint8_t>  bits;
+
+	bool Fit(const KytyLink::PictureFacts& facts);
+	bool Encode(const pyrowave_cpu_buffer& from, const KytyLink::PictureFacts& facts, std::span<const uint16_t> tables, size_t bytes, MadeUpPicture& picture, size_t most_packet);
 };
+
+// A coder of this size.
+bool MadeUpCoder::Parts::Fit(const KytyLink::PictureFacts& facts) {
+	const auto w = static_cast<int>(facts.coded_width);
+	const auto h = static_cast<int>(facts.coded_height);
+	if (device == nullptr || w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0) {
+		return false;
+	}
+	if (coder != nullptr && width == w && height == h && colour == facts.colour) {
+		return true;
+	}
+	if (coder != nullptr) {
+		pyrowave_encoder_destroy(coder);
+		coder = nullptr;
+	}
+	const pyrowave_encoder_create_info info {device, w, h, PYROWAVE_CHROMA_SUBSAMPLING_420};
+	if (pyrowave_encoder_create(&info, &coder) != PYROWAVE_SUCCESS) {
+		coder = nullptr;
+		return false;
+	}
+	width  = w;
+	height = h;
+	colour = facts.colour;
+	return true;
+}
 
 MadeUpCoder::MadeUpCoder(): m(std::make_unique<Parts>()) {}
 
@@ -144,7 +178,21 @@ bool MadeUpCoder::Make(const MadeUpVideo& video, uint32_t frame, size_t bytes, M
 	facts.coded_height   = video.height + video.height % 2;
 	facts.columns        = video.columns;
 	facts.rows           = video.rows;
-	auto rgba            = MadeUpPixels(video, frame);
+	if (video.hdr) { // flat, and of an even size
+		facts.colour = KytyLink::Colour::Hdr10;
+		std::vector<uint16_t> rgb;
+		rgb.reserve(size_t {video.width} * video.height * 3);
+		for (uint32_t y = 0; y < video.height; y++) {
+			for (uint32_t x = 0; x < video.width; x++) {
+				const auto c = MadeUpColour(video, frame, 0, (static_cast<float>(x) + 0.5f) / static_cast<float>(video.width), (static_cast<float>(y) + 0.5f) / static_cast<float>(video.height));
+				for (const float one: c) {
+					rgb.push_back(static_cast<uint16_t>(std::lround(one * 1023)));
+				}
+			}
+		}
+		return !video.eyes && CodeHdr(rgb, facts, bytes, picture, most_packet);
+	}
+	auto rgba = MadeUpPixels(video, frame);
 	if (facts.coded_width != shown || facts.coded_height != video.height) { // what is beyond the picture must not be seen: green
 		std::vector<uint8_t> larger(size_t {facts.coded_width} * facts.coded_height * 4);
 		for (size_t i = 1; i < larger.size(); i += 4) {
@@ -159,24 +207,9 @@ bool MadeUpCoder::Make(const MadeUpVideo& video, uint32_t frame, size_t bytes, M
 }
 
 bool MadeUpCoder::Code(std::span<const uint8_t> rgba, const KytyLink::PictureFacts& facts, std::span<const uint16_t> tables, size_t bytes, MadeUpPicture& picture, size_t most_packet) {
-	const auto   width  = static_cast<int>(facts.coded_width);
-	const auto   height = static_cast<int>(facts.coded_height);
-	const size_t count  = size_t {facts.coded_width} * facts.coded_height;
-	if (m->device == nullptr || count == 0 || width % 2 != 0 || height % 2 != 0 || rgba.size() < count * 4) {
+	const size_t count = size_t {facts.coded_width} * facts.coded_height;
+	if (rgba.size() < count * 4 || !m->Fit(facts)) {
 		return false;
-	}
-	if (m->coder == nullptr || m->width != width || m->height != height) {
-		if (m->coder != nullptr) {
-			pyrowave_encoder_destroy(m->coder);
-			m->coder = nullptr;
-		}
-		const pyrowave_encoder_create_info info {m->device, width, height, PYROWAVE_CHROMA_SUBSAMPLING_420};
-		if (pyrowave_encoder_create(&info, &m->coder) != PYROWAVE_SUCCESS) {
-			m->coder = nullptr;
-			return false;
-		}
-		m->width  = width;
-		m->height = height;
 	}
 
 	// BT.709, all 256 steps; colour is the mean of each four pixels.
@@ -213,21 +246,68 @@ bool MadeUpCoder::Code(std::span<const uint8_t> rgba, const KytyLink::PictureFac
 		from.row_stride_in_bytes[i] = i == 0 ? facts.coded_width : half;
 		from.plane_size_in_bytes[i] = i == 0 ? count : count / 4;
 	}
-	from.width  = width;
-	from.height = height;
+	from.width  = m->width;
+	from.height = m->height;
 	from.format = PYROWAVE_CPU_BUFFER_FORMAT_YUV420P;
+	return m->Encode(from, facts, tables, bytes, picture, most_packet);
+}
 
+bool MadeUpCoder::CodeHdr(std::span<const uint16_t> rgb, const KytyLink::PictureFacts& facts, size_t bytes, MadeUpPicture& picture, size_t most_packet) {
+	const size_t count = size_t {facts.coded_width} * facts.coded_height;
+	if (rgb.size() < count * 3 || !m->Fit(facts)) {
+		return false;
+	}
+	// BT.2020, and all steps of 16 bits.
+	m->wide.resize(count + count / 2);
+	uint16_t* const y    = m->wide.data();
+	uint16_t* const cb   = y + count;
+	uint16_t* const cr   = cb + count / 4;
+	const size_t    half = facts.coded_width / 2;
+	const auto      step = [](float x) { return static_cast<uint16_t>(std::lround(std::clamp(x, 0.0f, 1.0f) * 65535.0f)); };
+	for (size_t row = 0; row < facts.coded_height; row += 2) {
+		for (size_t column = 0; column < facts.coded_width; column += 2) {
+			float sum_cb = 0;
+			float sum_cr = 0;
+			for (size_t k = 0; k < 4; k++) {
+				const size_t at = (row + k / 2) * facts.coded_width + column + k % 2;
+				const float  r  = static_cast<float>(rgb[at * 3]) / 1023;
+				const float  g  = static_cast<float>(rgb[at * 3 + 1]) / 1023;
+				const float  b  = static_cast<float>(rgb[at * 3 + 2]) / 1023;
+				const float  l  = 0.2627f * r + 0.678f * g + 0.0593f * b;
+				y[at]           = step(l);
+				sum_cb += (b - l) / 1.8814f;
+				sum_cr += (r - l) / 1.4746f;
+			}
+			cb[row / 2 * half + column / 2] = step(sum_cb / 4 + 0.5f);
+			cr[row / 2 * half + column / 2] = step(sum_cr / 4 + 0.5f);
+		}
+	}
+	pyrowave_cpu_buffer from {};
+	from.data[0] = y;
+	from.data[1] = cb;
+	from.data[2] = cr;
+	for (size_t i = 0; i < 3; i++) {
+		from.row_stride_in_bytes[i] = (i == 0 ? facts.coded_width : half) * 2;
+		from.plane_size_in_bytes[i] = (i == 0 ? count : count / 4) * 2;
+	}
+	from.width  = m->width;
+	from.height = m->height;
+	from.format = PYROWAVE_CPU_BUFFER_FORMAT_YUV420P16;
+	return m->Encode(from, facts, {}, bytes, picture, most_packet);
+}
+
+bool MadeUpCoder::Parts::Encode(const pyrowave_cpu_buffer& from, const KytyLink::PictureFacts& facts, std::span<const uint16_t> tables, size_t bytes, MadeUpPicture& picture, size_t most_packet) {
 	const pyrowave_rate_control rate {bytes};
 	size_t                      packets = 0;
 	size_t                      coarse  = 0;
-	if (pyrowave_encoder_encode_cpu(m->coder, &from, &rate) != PYROWAVE_SUCCESS ||
-	    pyrowave_encoder_compute_num_packets(m->coder, most_packet, &packets) != PYROWAVE_SUCCESS ||
-	    pyrowave_encoder_compute_num_critical_packets(m->coder, COARSE_BANDS, most_packet, 0, &coarse) != PYROWAVE_SUCCESS) {
+	if (pyrowave_encoder_encode_cpu(coder, &from, &rate) != PYROWAVE_SUCCESS ||
+	    pyrowave_encoder_compute_num_packets(coder, most_packet, &packets) != PYROWAVE_SUCCESS ||
+	    pyrowave_encoder_compute_num_critical_packets(coder, COARSE_BANDS, most_packet, 0, &coarse) != PYROWAVE_SUCCESS) {
 		return false;
 	}
 	std::vector<pyrowave_packet> list(packets);
-	m->bits.resize(packets * most_packet + bytes); // (some packets are larger)
-	if (pyrowave_encoder_packetize(m->coder, list.data(), most_packet, &packets, m->bits.data(), m->bits.size()) != PYROWAVE_SUCCESS) {
+	bits.resize(packets * most_packet + bytes); // (some packets are larger)
+	if (pyrowave_encoder_packetize(coder, list.data(), most_packet, &packets, bits.data(), bits.size()) != PYROWAVE_SUCCESS) {
 		return false;
 	}
 	picture        = {};
@@ -238,7 +318,7 @@ bool MadeUpCoder::Code(std::span<const uint8_t> rgba, const KytyLink::PictureFac
 		picture.tables.push_back(static_cast<uint8_t>(place >> 8u));
 	}
 	for (size_t i = 0; i < packets; i++) {
-		picture.packets.emplace_back(m->bits.begin() + static_cast<std::ptrdiff_t>(list[i].offset), m->bits.begin() + static_cast<std::ptrdiff_t>(list[i].offset + list[i].size));
+		picture.packets.emplace_back(bits.begin() + static_cast<std::ptrdiff_t>(list[i].offset), bits.begin() + static_cast<std::ptrdiff_t>(list[i].offset + list[i].size));
 	}
 	return true;
 }

@@ -28,6 +28,8 @@ struct ScreenWish {
 	uint32_t memory_width  = 1280;  // without a window
 	uint32_t memory_height = 720;
 	uint32_t memory_rate   = 60000; // refreshes in 1000 s; 0: as fast as it goes
+	bool     memory_hdr    = false; // it is one that shows HDR, with this white for SDR in nits
+	float    memory_white  = 203;
 	bool     copies        = false; // PlayerScreen::Pixels, for tests
 };
 
@@ -41,6 +43,9 @@ struct ScreenFigures {
 	uint64_t    refused   = 0; // could not be shown
 	uint32_t    lost      = 0; // how often the graphics card was
 	uint64_t    missed    = 0; // refreshes for which nothing was ready in time. Only a headset tells
+	bool        hdr       = false; // the title's picture is, and the screen shows it so
+	const char* hdr_why   = "";    // what the screen can do about that, in a few words
+	float       sdr_nits  = 0;     // white of SDR on it; 0: it is no HDR screen
 	bool        looks     = false; // it is still being found out how this card unpacks best
 };
 
@@ -49,8 +54,12 @@ public:
 	// Any time, also before Begin. In the thread of all else.
 	virtual void                        Set(const ScreenWish& wish) = 0;
 	[[nodiscard]] virtual ScreenFigures Figures() const             = 0;
-	// What was drawn last, red, green, blue and alpha. False: nothing, or not asked for.
+	// What was drawn last, red, green, blue and alpha; of an HDR screen's 10 bits the upper 8. False: nothing, or not asked for.
 	virtual bool Pixels(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height) = 0;
+	// The same with all bits, three numbers a pixel. False also: that was no HDR.
+	virtual bool HdrPixels(std::vector<uint16_t>& rgb, uint32_t& width, uint32_t& height) = 0;
+	// For a test: as if the system said that HDR is on, or off, for the window's screen.
+	virtual void PretendHdr(bool on) = 0;
 	virtual void PretendLost()                                                         = 0; // for a test: the graphics card, at the next frame
 	// Before Begin: where it says what it does, and the folder in which it keeps how this graphics card unpacks best (decoderChoice.h). Without: neither.
 	virtual void Use(ReportFile* report, const std::filesystem::path& folder) = 0;

@@ -77,6 +77,16 @@ bool Gpu::MakeInstance(Error& error) {
 	for (const auto& name: m_wish.instance) {
 		m_instance_extensions.push_back(name.c_str());
 	}
+	if (m_window != nullptr) { // else no driver says that a window can have HDR
+		uint32_t count = 0;
+		vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
+		std::vector<VkExtensionProperties> there(count);
+		vkEnumerateInstanceExtensionProperties(nullptr, &count, there.data());
+		there.resize(count);
+		if (Has(there, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) {
+			m_instance_extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+		}
+	}
 	m_app                                   = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
 	m_app.pApplicationName                  = "KytyLink";
 	m_app.apiVersion                        = VK_API_VERSION_1_3;

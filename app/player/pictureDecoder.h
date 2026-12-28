@@ -29,6 +29,8 @@ public:
 	};
 	// Whether it can be, room for one of this size, and its packets. Before the frame begins, and no other may be out: a new size takes new memory.
 	Got Prepare(const PictureToShow& picture, VkResult& result);
+	// Whether this card has what the planes of an HDR picture need.
+	[[nodiscard]] static bool CanHdr(const Gpu& gpu, DecoderWay way);
 	// The one that was prepared, into the frame. After it the planes are for all shaders to read. Pieces that are missing make it soft in their places.
 	Got Record();
 

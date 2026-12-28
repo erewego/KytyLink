@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shown.glsl"
 // Reads the picture as it came: the planes that the decoder made (brightness, and colour at half the size, its places in the middle of each four pixels), or
 // colours with alpha. Pixel for pixel, or, as the first of two steps, scaled across: `width` pixels of the screen wide, and as high as the picture is.
 layout(constant_id = 0) const bool PLANES = true;
@@ -13,7 +15,9 @@ layout(push_constant) uniform Push {
 	ivec2 last;        // its last pixel
 	int   taps;        // 0: pixel for pixel
 	int   from;        // in `data`
-	int   light;       // not 0: hand on light (about the square) and not the screen's numbers
+	int   light;       // not 0: hand on light (about the square) and not the picture's numbers
+	float white_nits;  // of SDR on an HDR screen
+	int   convert;     // shown.glsl, in the last step
 };
 layout(location = 0) out vec4 result;
 vec4 Read(ivec2 at) {
@@ -27,7 +31,7 @@ vec4 Read(ivec2 at) {
 void main() {
 	ivec2 at = ivec2(gl_FragCoord.xy) - offset;
 	if (taps == 0) {
-		result = Read(at);
+		result = Shown(Read(at), convert, white_nits);
 		return;
 	}
 	int  k   = from + at.x * (taps + 1), first = int(data[k]);

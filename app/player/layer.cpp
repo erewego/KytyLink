@@ -227,7 +227,7 @@ VkResult Layer::MakeFilters(const Source& source, const Known& known) {
 	return VK_SUCCESS;
 }
 
-VkResult Layer::Set(const Source& source, const Placed& placed) {
+VkResult Layer::Set(const Source& source, const Placed& placed, const Target& target) {
 	const Known known {source.width, source.height, placed.width, placed.height, source.columns.size(), source.rows.size()};
 	m_placed = {};
 	m_planes = source.planes;
@@ -272,8 +272,11 @@ VkResult Layer::Set(const Source& source, const Placed& placed) {
 	m_push.last        = {static_cast<int32_t>(source.width) - 1, static_cast<int32_t>(source.height) - 1};
 	// What becomes smaller is mixed as light, or fine bright lines would become too dark. What becomes larger is not: the filter's swing at edges would show
 	// on the dark side. PQ is so far from light that it is left alone.
-	m_push.light = source.planes && source.colour == Colour::Sdr709 && placed.width < source.ShapeWidth() ? 1 : 0;
-	m_placed     = placed;
+	m_push.light      = source.planes && source.colour == Colour::Sdr709 && placed.width < source.ShapeWidth() ? 1 : 0;
+	const bool hdr    = source.planes && source.colour == Colour::Hdr10;
+	m_push.white_nits = target.white_nits;
+	m_push.convert    = hdr == target.hdr ? Convert::AsItIs : hdr ? Convert::HdrOnSdr : Convert::SdrOnHdr;
+	m_placed          = placed;
 	return VK_SUCCESS;
 }
 

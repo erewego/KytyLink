@@ -4,7 +4,7 @@ namespace KytyLink {
 
 namespace {
 
-// 10 bits need more than 8; what else HDR needs is a screen's surface for it (Swapchain) and somebody who sends it.
+// 10 bits need more than 8.
 VkFormat PlaneFormat(Colour colour) {
 	return colour == Colour::Hdr10 ? VK_FORMAT_R16_UNORM : VK_FORMAT_R8_UNORM;
 }
@@ -24,6 +24,14 @@ void PictureDecoder::End() {
 	m_filled = false;
 }
 
+bool PictureDecoder::CanHdr(const Gpu& gpu, DecoderWay way) {
+	const VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+	                                  (way == DecoderWay::Fragment ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT);
+	VkFormatProperties format;
+	vkGetPhysicalDeviceFormatProperties(gpu.Physical(), PlaneFormat(Colour::Hdr10), &format);
+	return (format.optimalTilingFeatures & need) == need;
+}
+
 void PictureDecoder::Set(DecoderWay way) {
 	if (way != m_way) {
 		End();
@@ -34,7 +42,7 @@ void PictureDecoder::Set(DecoderWay way) {
 // Planes of this size.
 PictureDecoder::Got PictureDecoder::Fit(const PictureFacts& f, VkResult& result) {
 	const uint32_t shown = f.flat_width != 0 ? f.flat_width : f.eye_width;
-	if (f.codec != Codec::PyroWave1 || f.colour != Colour::Sdr709 || shown == 0 || f.coded_width % 2 != 0 || f.coded_height % 2 != 0 ||
+	if (f.codec != Codec::PyroWave1 || (f.colour != Colour::Sdr709 && f.colour != Colour::Hdr10) || shown == 0 || f.coded_width % 2 != 0 || f.coded_height % 2 != 0 ||
 	    f.coded_width > m_gpu->MostSize() || f.coded_height > m_gpu->MostSize() || uint64_t {f.coded_width} * f.coded_height > MOST_CODED_PIXELS) {
 		return Got::Refused;
 	}

@@ -86,6 +86,8 @@ public:
 	void                        Set(const ScreenWish& /*wish*/) override {}
 	[[nodiscard]] ScreenFigures Figures() const override { return m_figures; }
 	bool                        Pixels(std::vector<uint8_t>&, uint32_t&, uint32_t&) override { return false; } // they are the runtime's
+	bool                        HdrPixels(std::vector<uint16_t>&, uint32_t&, uint32_t&) override { return false; }
+	void                        PretendHdr(bool) override {} // it is SDR
 	void                        PretendLost() override { m_gpu.PretendLost(); }
 
 private:
