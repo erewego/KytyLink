@@ -1,0 +1,20 @@
+# For cmake -DCMAKE_TOOLCHAIN_FILE: Linux on ARM64 from a PC, with the compiler that distributions call aarch64-linux-gnu.
+# -DKYTYLINK_SYSROOT=<folder>: where usr/ has the headers and libraries that SDL is built for: X11, PulseAudio, PipeWire, udev (build.sh says more).
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
+set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
+set(CMAKE_STRIP aarch64-linux-gnu-strip)
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES KYTYLINK_SYSROOT)
+# The headset's own C++ library may be older than this compiler.
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-static-libstdc++ -static-libgcc")
+set(CMAKE_SHARED_LINKER_FLAGS_INIT "-static-libstdc++ -static-libgcc")
+if (KYTYLINK_SYSROOT)
+	set(CMAKE_FIND_ROOT_PATH "${KYTYLINK_SYSROOT}")
+	set(ENV{PKG_CONFIG_SYSROOT_DIR} "${KYTYLINK_SYSROOT}")
+	set(ENV{PKG_CONFIG_LIBDIR} "${KYTYLINK_SYSROOT}/usr/lib/pkgconfig:${KYTYLINK_SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${KYTYLINK_SYSROOT}/usr/share/pkgconfig")
+endif()
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)

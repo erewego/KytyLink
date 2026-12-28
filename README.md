@@ -2,8 +2,8 @@
 
 # KytyLink
 
-Shows a game that runs in the PS5 emulator Kyty on another device in the home network, in a window on a PC or a Steam Deck, and sends that device's controllers back with
-their vibration, triggers, light and sound. A face for VR headsets is to come.
+Shows a game that runs in the PS5 emulator Kyty on another device in the home network, in a window on a PC or a Steam Deck, in a VR headset at the PC or in one that is alone, and sends that
+device's controllers back with their vibration, triggers, light and sound.
 
 ## Where it stands
 
@@ -15,14 +15,16 @@ their vibration, triggers, light and sound. A face for VR headsets is to come.
 | The app | hidden, by its tests | by anybody who looks at it |
 | Controllers | SDL's virtual ones | a real one |
 | Finding a host and pairing by a code | both ends on one machine, Linux and Windows | two machines, several networks, beside another mDNS program, a code that an emulator draws |
+| VR headset | a made-up one: both eyes, flat picture, menu, pages, controllers, taken off, lost | a real one, by OpenXR (SteamVR and others) |
+| Steam Frame and Meta Quest 3 without a PC | the packages are built and their libraries fit; the same app with the made-up headset on a PC | any of it in one of these headsets |
 
 ## Build
 
-It takes CMake 3.28, a compiler for C++20 (clang, g++ or Visual Studio 2022) and git. CMake fetches the rest: libsodium, SDL, Dear ImGui and PyroWave. Everything
+It takes CMake 3.28, a compiler for C++20 (clang, g++ or Visual Studio 2022) and git. CMake fetches the rest: libsodium, SDL, Dear ImGui, PyroWave and OpenXR. Everything
 below is typed in the folder of this repository:
 
 ```
-git clone https://github.com/erewego/KytyLink.git KytyLink
+git clone ADDRESS-OF-THIS-REPOSITORY KytyLink
 cd KytyLink
 ```
 
@@ -47,6 +49,15 @@ cmake --install build --config Release --prefix build/KytyLink --component kytyl
 On a Windows without Visual Studio the program also needs Microsoft's [Visual C++ runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
 `-DKYTYLINK_PLAYER=OFF` leaves out PyroWave, and with it the program: only the rest and its tests are built.
 
+For a headset without a PC, from the same source; each script says at its beginning what it needs:
+
+```
+SYSROOT=~/arm64 packages/frame/build.sh                               # Steam Frame: a folder and a .tar.gz, on Linux
+ANDROID_SDK=~/android KYTYLINK_KEY=~/key packages/quest/build.sh      # Quest 3 and 3S: an .apk, on Linux or Windows
+```
+
+How they get into the headset and are started: [packages/frame/HOWTO.md](packages/frame/HOWTO.md), [packages/quest/HOWTO.md](packages/quest/HOWTO.md).
+
 ## Try it
 
 Both machines need a graphics card with Vulkan 1.3. The programs are in `build/`, on Windows in `build/Release/`; `made_up_host` is not installed.
@@ -64,11 +75,23 @@ The host's firewall has to let in TCP port 47800, and UDP port 5353 for being fo
 F11 is full screen. Escape, or L1 and R1 held and then Share, opens the panel with the state of the connection. Start opens the host's menu, and the lower face button makes the
 pad shake.
 
+**In a headset**: when one is there, `kytylink` shows itself in it; `--window` keeps to the window, and `--headset` waits for one. SteamVR counts as there only while it runs: it is not
+started for that. `made_up_host --eyes 4096x2048` has a picture for each eye. The pages are worked with the ray of either controller, or with their buttons. The panel opens with View while
+both bumpers are held. Controllers with a single menu button have three more things on it: Menu with both grips held opens the panel, with the left stick pressed it is the PS button, and with
+the right stick pressed Share.
+
+## If something is wrong
+
+At each start the app writes `report.txt`: the steps of the start, model, system, graphics card and driver, the headset's software, how fast and how right pictures are unpacked, and what
+went wrong. After a crash its last line says where it was, and it is kept as `report-before.txt`. Settings > Report shows where it lies and makes a new one. There are no names, addresses,
+networks, serial numbers or titles in it. `--report FOLDER` puts it elsewhere.
+
 ## What is where
 
 - `protocol/`: how the two ends talk, without sockets, clock or graphics. [docs/PROTOCOL.md](docs/PROTOCOL.md) is for whoever writes another end.
 - `transport/`: sockets, ciphers, and who may connect ([docs/SECURITY.md](docs/SECURITY.md)).
 - `session/`: both ends of a connection. An emulator gives `HostSession` its pictures, sound and menu, and gets the pads from it.
+- `packages/`: what is handed on for a Steam Frame and a Quest, each with its script and how it is used.
 - `app/`: the program ([app/README-parts.md](app/README-parts.md)). `tests/`: beside each of them.
 
 ## Licence

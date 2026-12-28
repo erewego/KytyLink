@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The version comes from build.sh. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kytylink.app" android:installLocation="auto">
+	<uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
+	<uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="true" />
+	<uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+	<uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+	<uses-feature android:name="android.hardware.gamepad" android:required="false" />
+	<uses-feature android:name="android.hardware.usb.host" android:required="false" />
+	<uses-feature android:name="android.hardware.wifi" android:required="false" />
+
+	<!-- To the host; to be found by it and to find it (the second); and Wi-Fi without its pauses while a title plays (the third). None of them asks the player. -->
+	<uses-permission android:name="android.permission.INTERNET" />
+	<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+	<uses-permission android:name="android.permission.WAKE_LOCK" />
+	<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+	<!-- As the manifest of OpenXR's loader has it: to find the headset's own software. -->
+	<uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
+	<uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
+	<queries>
+		<provider android:authorities="org.khronos.openxr.runtime_broker;org.khronos.openxr.system_runtime_broker" />
+		<intent><action android:name="org.khronos.openxr.OpenXRRuntimeService" /></intent>
+		<intent><action android:name="org.khronos.openxr.OpenXRApiLayerService" /></intent>
+	</queries>
+
+	<application android:label="KytyLink" android:icon="@drawable/icon" android:allowBackup="false" android:extractNativeLibs="false" android:debuggable="false"
+		android:enableOnBackInvokedCallback="false">
+		<meta-data android:name="com.oculus.supportedDevices" android:value="quest3|quest3s" />
+		<activity android:name="kytylink.app.KytyLinkActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="landscape" android:resizeableActivity="false"
+			android:alwaysRetainTaskState="true" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+			android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|layoutDirection|locale|fontScale">
+			<meta-data android:name="com.oculus.vr.focusaware" android:value="true" />
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="com.oculus.intent.category.VR" />
+				<category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity>
+	</application>
+</manifest>

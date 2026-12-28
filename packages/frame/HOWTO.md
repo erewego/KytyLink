@@ -1,0 +1,34 @@
+# KytyLink on a Steam Frame, without a PC
+
+This folder runs from wherever it lies and changes nothing outside of it but `~/.local/share/kytylink`, where the app keeps its own files. To remove it, delete both.
+
+It has not been tried in a Steam Frame yet: only the unpacking of pictures was measured there.
+
+## Copy it there
+
+In the headset switch on developer mode (Steam Settings > System) and set a password for the user (Developer). Then on a PC in the same network:
+
+```
+scp kytylink-0.1.0-frame.tar.gz steamos@frame:
+ssh steamos@frame "tar xzf kytylink-0.1.0-frame.tar.gz"
+```
+
+If the name `frame` is not found, use the headset's address from its network settings.
+
+## Start it
+
+**From Steam**, so that it is in the library: in the headset's desktop, Steam > Games > Add a Non-Steam Game to My Library > Browse, and pick `kytylink.sh` in the folder. That has to be done
+once. Then **switch Steam Input off for it**: its page in the library > the gear > Properties > Controller > Disable Steam Input. Else Steam may offer the controllers as a gamepad as well, and
+each press counts twice.
+
+**From the PC**, while the headset is worn: `ssh steamos@frame ./kytylink-0.1.0-frame/kytylink.sh`
+
+"Systems" lists what it finds in your network. Pick yours, and type the six digits that it shows on its screen, with the ray of either controller, a gamepad or a keyboard. That is needed once. If
+yours is not in the list, choose "Address". If the pages are not before you, recentre the view in the headset's own menu.
+
+`./kytylink.sh --window` shows it in a window instead, `--help` says what else there is.
+
+## If something is wrong
+
+Send `~/.local/share/kytylink/report.txt`, and `report-before.txt` if it is there. The app writes the first at each start, and keeps the one before if that start was cut off; Settings > Report makes
+a new one. There are no names, addresses or serial numbers in it, and it can be read before it is sent. The files beside them are this headset's key and its pairing: give them to nobody.

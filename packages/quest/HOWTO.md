@@ -1,0 +1,37 @@
+# KytyLink on a Meta Quest 3 or 3S
+
+It runs in the headset itself, without a PC. **Nobody has tried it in a Quest yet.** If it does not work, its report says where it ended (below).
+
+## Install
+
+1. Update the headset. Switch on developer mode as [Meta describes](https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/): it needs an account that is
+   verified as a developer's, and on Windows Meta's driver for the cable.
+2. Get Google's [platform-tools](https://developer.android.com/tools/releases/platform-tools), and put the `.apk` into the same folder.
+3. Connect the headset by cable, put it on and allow debugging. In that folder type `./adb install kytylink-0.1.0-quest.apk` (Windows: `.\adb install ...`).
+
+A newer version goes over the old one: `./adb install -r ...`.
+
+## Start
+
+App library > the filter at the top > Unknown sources > KytyLink, with both controllers awake. If the headset asks to switch to controllers, choose Continue.
+
+- The pages hang before you. If they do not, or when you have turned to another side: **hold the Meta button** to have them straight ahead.
+- "Systems" lists what it finds in your network. Pick yours, and type the six digits that it shows on its screen. That is needed once. If yours is not in the list, choose "Address".
+- The ray of either controller works the pages: the trigger presses, the stick scrolls. A gamepad or a keyboard by Bluetooth does it too.
+- While a game runs: both grips and Menu open the app's panel, the left stick pressed and Menu are the PS button, the right stick and Menu are Share.
+- Taken off, it lets go of the system, and connects again when it is put on.
+
+## If something is wrong
+
+Send `report.txt`, and `report-before.txt` if it is there. With the cable on, and the access to files allowed in the headset, they are in
+`Quest 3 > Internal shared storage > Android > data > kytylink.app > files`, or: `./adb pull /sdcard/Android/data/kytylink.app/files`
+
+The app writes the file at each start, and keeps the one before if that start was cut off; Settings > Report makes a new one. It has the headset's model, the versions of its software, times and
+errors, and no names, addresses or serial numbers. Read it before you send it, if you like. If there is no file at all, `./adb logcat -d -s SDL OpenXR-Loader AndroidRuntime DEBUG` may say why;
+that is the system's log, and may name other apps.
+
+## What it may do
+
+The network and Wi-Fi (to find a system, to reach it, and to keep Wi-Fi awake while a game plays), and what OpenXR asks for. No camera, no microphone, no files but its own.
+
+To remove it: `./adb uninstall kytylink.app`, or in the headset. That deletes its files too, and with them its pairing.
