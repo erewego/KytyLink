@@ -88,6 +88,7 @@ private:
 	void      ShareOut(uint64_t now_us);
 	void      Report(uint64_t now_us);
 	void      Sum();
+	void      SayUneven(uint64_t now_us, bool over);
 
 	const PFN_xrGetInstanceProcAddr m_way;
 	Options                       m_options;
@@ -147,9 +148,11 @@ private:
 	float       m_light_room        = 0;
 	ScreenWish  m_screen_wish;
 	uint32_t    m_lost              = 0;
+	uint32_t    m_made              = 0;
 	uint64_t    m_frames            = 0;
 	uint64_t    m_report_at         = 0;
 	uint64_t    m_minute_at         = 0;
+	FewLines    m_uneven_lines;
 	uint64_t    m_unpacked          = 0; // pictures that were counted,
 	uint64_t    m_unpack_us         = 0; // and since the last line of the report: all of the time,
 	uint32_t    m_unpack_count      = 0;

@@ -24,7 +24,8 @@ public:
 
 	// Keyboard and mouse are the title's: while the screen waits for a picture SDL is asked for them every few milliseconds. Else they would wait as long.
 	void LooksAtKeys(bool looks) { m_looks = looks; }
-	// A line for each picture: the title's number of it, when it was taken and when shown (NowUs), and how many pieces were missing.
+	// A line for each picture: the title's number of it, when it was taken and when shown (NowUs), how many pieces were missing, and the host's number. Later, where the driver
+	// says it, "seen", the host's number and when the screen began with it, 0: never.
 	bool                 Trace(const std::filesystem::path& path);
 	[[nodiscard]] Counts All() const { return m_counts; }
 
@@ -32,6 +33,7 @@ public:
 	const PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) override;
 	void                 Refreshes(uint64_t every_us) override { m_feed.Refreshes(every_us); }
 	void                 Shown(uint32_t number, uint64_t at_us) override;
+	void                 Seen(uint32_t number, uint64_t at_us, bool ever) override;
 	bool                 TakeOverlay(std::span<uint8_t> room, OverlayChange& change) override { return m_feed.TakeOverlay(room, change); }
 	void                 TakeOverlayAgain() override { m_feed.TakeOverlayAgain(); }
 	bool                 TakeSound(uint64_t now_us, SoundToPlay& piece) override { return m_feed.TakeSound(now_us, piece); }
