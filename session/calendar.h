@@ -8,7 +8,8 @@ namespace KytyLink {
 
 uint64_t WallSeconds(); // since 1970
 
-// So many midnights are between the two, here where this machine is: 0 is today. -1: it cannot be told, because `then_s` is 0, or a day that is still to come.
+// So many midnights are between the two, here where this machine is: 0 is today. -1: it cannot be told, because one of them is 0 or before there was a KytyLink, so that
+// the clock was wrong (a machine without a battery begins in 1970 or in the year of its firmware), or because `then_s` is a day that is still to come.
 int DaysBetween(uint64_t then_s, uint64_t now_s);
 
 } // namespace KytyLink

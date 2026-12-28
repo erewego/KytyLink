@@ -9,6 +9,8 @@ namespace KytyLink {
 
 namespace {
 
+constexpr uint64_t FIRST_S = 1733011200; // December 2024: long before anybody was paired
+
 std::optional<std::chrono::sys_days> DayOf(uint64_t seconds) {
 	constexpr uint64_t YEAR_3000 = 32503680000; // Windows knows no day after that
 	const auto         time      = static_cast<std::time_t>(std::min(seconds, YEAR_3000));
@@ -32,7 +34,7 @@ uint64_t WallSeconds() {
 
 int DaysBetween(uint64_t then_s, uint64_t now_s) {
 	const auto then = DayOf(then_s), now = DayOf(now_s);
-	if (then_s == 0 || !then || !now || *then > *now) {
+	if (std::min(then_s, now_s) < FIRST_S || !then || !now || *then > *now) {
 		return -1;
 	}
 	return static_cast<int>((*now - *then).count());
