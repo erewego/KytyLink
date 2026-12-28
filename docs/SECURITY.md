@@ -141,6 +141,24 @@ It answers only machines in the same network, and when its doors are at some of 
 bring up a line in the list, 32 of them at most and four from one address, and names nobody but the machine that it came from. Whether it is the system that this device is paired
 with shows in the handshake. A liar with many addresses, or who floods the network, can keep an app from finding a new system, not get between them. An address that is typed needs none of this.
 
+## When the service runs
+
+With the service ([SERVICE.md](SERVICE.md); not built yet) a host is there all the time and not only while a title runs, and it starts programs. It is a program of the user's, without other rights than his, and he has to switch it on.
+
+| Who | Can | Cannot |
+|---|---|---|
+| A stranger in the network | all that is said above of a stranger, but now whenever the machine is on | see that there is a library, a title or a picture; have anything started. He gets no byte of the messages of the library, for these come after the handshake |
+| A paired device | see the list of titles with names, pictures and when each was last played, see and hear the title that runs and play it, start and close titles | start anything that is not on the list, name a file, a program or an option, or learn where the files are; see the devices, change who may what, or have a code shown for another one |
+| A paired device that may not start | the same, but for starting and closing. **It can still play**: its pads reach the title and the emulator's menu, and that can end the title | start or close over the library. The host decides that at each question, whatever the app shows |
+| Another program of the same user | attach as a title, answer in the service's place, read keys and list | - (not protected against, as above) |
+
+- **What starts a program is an id of 32 letters at most**, which is looked for in the host's own list. What is run stands in that list, a file that only the user can write, and goes to the program as words and never through a shell. Name, text and pictures of a title are never part of a command.
+- **All that comes from an app has a bound**: 8 apps and 2 of one device, messages of 4,096 bytes, 16 questions for pictures that wait, one start at a time and three seconds between two. An app cannot make the host keep more than that, nor have pictures made while a title needs the memory.
+- **The app believes a host as little**: 1,000 titles, 8 MiB for a picture and no more than the size that it asked for, looked at again after unpacking; names become plain text, and a file that it keeps is called by an id that has passed the same test.
+- **A new device needs a place where the code is seen**: the title's screen or the system's own. When there is none nobody can ask. The odds of guessing above are those of a host that is on day and night, which with the service it can be; **New devices: Blocked** ends it, and those that are paired notice nothing.
+- **A connection that is handed to the title** goes with its keys over a socket in a folder that only the user can open, once, and the service wipes its own. No key for datagrams ever goes that way.
+- **The log** has the name of a device that starts or closes something, the title's id, the answer and how a title ended; refused callers as before. It has no codes, keys, messages or pictures, and no list of titles.
+
 ## The keys for datagrams
 
 AES-GCM breaks when two datagrams are sealed with the same key and the same number: it gives away what they say, and lets others forge more. Each sender

@@ -5,6 +5,8 @@
 #include "protocol/greeting.h"
 #include "protocol/headsetState.h"
 #include "protocol/figures.h"
+#include "protocol/library.h"
+#include "protocol/local.h"
 #include "protocol/pads.h"
 #include "protocol/unread.h"
 #include "protocol/pictureFacts.h"
@@ -1717,6 +1719,154 @@ void Figures() {
 	}
 }
 
+TitleId IdOf(const std::string& text) {
+	TitleId id {};
+	std::copy_n(text.begin(), std::min(text.size(), id.size()), id.begin());
+	return id;
+}
+
+// The library's messages. Each with all in it, and with as little as there can be.
+void Libraries() {
+	std::printf("library\n");
+	Message("enter", Enter {.instance = {1, 2, 3}}, 6, WriteEnter, ReadEnter);
+	Message("library", LibraryHead {.list = 7, .titles = MOST_TITLES}, 6, WriteLibraryHead, ReadLibraryHead);
+	Message("library, empty", LibraryHead {.list = 1}, 6, WriteLibraryHead, ReadLibraryHead);
+	TitleFacts title {.list = 7, .id = IdOf("MADE-00_01"), .last_played_s = 1790000000, .vr = true, .files = TitleFiles::Away, .art = {1, UINT64_MAX, 3}};
+	SetText(title.name, "Made-up title \xc3\xa9");
+	Message("title", title, 6, WriteTitleFacts, ReadTitleFacts);
+	Message("title, least", TitleFacts {.list = 1, .id = IdOf("1")}, 6, WriteTitleFacts, ReadTitleFacts);
+	SystemNow now {.step = RunStep::Running, .run = 1790000001, .title = title.id, .name = title.name, .headset = true, .takes_app = true, .other_app = true, .may_start = true,
+	               .last = SystemNow::Last {.run = 1790000000, .why = RunEnd::OutOfMemory, .title = IdOf("MADE00002")}};
+	SetText(now.last->text, "Memory ran out");
+	Message("now", now, 6, WriteSystemNow, ReadSystemNow);
+	Message("now, nothing", SystemNow {.may_start = true}, 6, WriteSystemNow, ReadSystemNow);
+	Message("start", StartAsk {.number = 3, .title = title.id, .on = PlayOn::InHeadset, .ends = 5}, 6, WriteStartAsk, ReadStartAsk);
+	Message("close title", CloseAsk {.number = 4, .run = 5, .outside = true}, 6, WriteCloseAsk, ReadCloseAsk);
+	RunReply reply {.number = 4, .what = RunAnswer::NoFiles};
+	SetText(reply.text, "Its drive is not there");
+	Message("answer", reply, 6, WriteRunReply, ReadRunReply);
+	Message("art ask", ArtAsk {.number = 9, .title = title.id, .kind = ArtKind::Logo, .size = ArtSize::Large, .jpeg = true}, 6, WriteArtAsk, ReadArtAsk);
+	Message("art", ArtHead {.number = 9, .coding = ArtCoding::Png, .width = 1920, .height = 1080, .bytes = MOST_ART_BYTES, .stamp = 3}, 6, WriteArtHead, ReadArtHead);
+	Message("art, none", ArtHead {.number = 9, .lack = ArtLack::ArtLater}, 6, WriteArtHead, ReadArtHead);
+
+	// Pieces of a picture, and what cannot be one.
+	std::array<uint8_t, MAX_CONTROL> buffer {};
+	const auto                       read = [&](size_t size) { return std::span<const uint8_t>(buffer).first(size); };
+	const std::vector<uint8_t>       bytes(ART_PIECE_BYTES, 0xa5);
+	ArtPiece                         piece;
+	const size_t                     size = WriteArtPiece({.number = 9, .offset = 4064, .bytes = bytes}, buffer);
+	CHECK(size != 0 && size <= MAX_CONTROL && ReadArtPiece(read(size), piece) && piece.number == 9 && piece.offset == 4064 && std::ranges::equal(piece.bytes, bytes));
+	for (size_t cut = 0; cut < size; cut += 7) {
+		CHECK(!ReadArtPiece(read(cut), piece) && piece.bytes.empty());
+	}
+	CHECK(WriteArtPiece({.number = 9, .offset = MOST_ART_BYTES - 1, .bytes = bytes}, buffer) == 0 && WriteArtPiece({.number = 9, .offset = UINT32_MAX, .bytes = bytes}, buffer) == 0);
+	CHECK(WriteArtPiece({.number = 9}, buffer) == 0 && WriteArtPiece({.bytes = bytes}, buffer) == 0);
+
+	// An id is a name and nothing that a file system or a program could take for something else.
+	for (const char* const good: {"A", "PART-1_a", "0123456789abcdefghijklmnopqrstuv"}) {
+		CHECK(IsTitleId(IdOf(good)));
+	}
+	for (const std::string& bad: {std::string(), std::string("-A"), std::string("--help"), std::string("."), std::string(".."), std::string("a/b"), std::string("a\\b"), std::string("a b"), std::string("a;b"),
+	                              std::string("a\nb"), std::string("$a"), std::string("\xc3\xa9"), std::string("a\0b", 3), std::string(33, 'a')}) {
+		CHECK(!IsTitleId(IdOf(bad)));
+		CHECK(WriteStartAsk({.number = 1, .title = IdOf(bad)}, buffer) == 0);
+		// And over the network, where nobody has looked at it: it is not made right by leaving something out.
+		const size_t all = WriteControl(ControlKind::Start, buffer, [&](ByteWriter& w) {
+			EntryWriter<uint16_t> e(w);
+			e.Add(1).U32(1);
+			e.Add(2).Bytes({reinterpret_cast<const uint8_t*>(bad.data()), bad.size()});
+			e.End();
+		});
+		StartAsk ask {.number = 5};
+		CHECK(all != 0 && !ReadStartAsk(read(all), ask) && ask == StartAsk {});
+	}
+
+	// What a later build may say is taken for what is written at each.
+	const auto with = [&](ControlKind kind, uint16_t id, uint8_t value, size_t written) { // its first byte
+		ByteReader r(std::span<const uint8_t>(buffer).subspan(CONTROL_HEAD_BYTES, written - CONTROL_HEAD_BYTES));
+		size_t     at = CONTROL_HEAD_BYTES;
+		while (r.Left() != 0) {
+			const uint16_t one = r.U16(), bytes_of = r.U16();
+			r.Bytes(bytes_of);
+			if (one == id) {
+				buffer[at + 4] = value;
+			}
+			at += 4u + bytes_of;
+		}
+		ControlHead head;
+		CHECK(ReadControlHead(buffer, head) && head.kind == static_cast<uint16_t>(kind));
+		return read(written);
+	};
+	SystemNow seen;
+	CHECK(ReadSystemNow(with(ControlKind::Now, 1, 77, WriteSystemNow(now, buffer)), seen) && seen.step == RunStep::Loading && seen.run == now.run);
+	CHECK(ReadSystemNow(with(ControlKind::Now, 8, 77, WriteSystemNow(now, buffer)), seen) && seen.last->why == RunEnd::Unknown);
+	TitleFacts facts;
+	CHECK(ReadTitleFacts(with(ControlKind::Title, 6, 77, WriteTitleFacts(title, buffer)), facts) && facts.files == TitleFiles::Here);
+	StartAsk start;
+	CHECK(ReadStartAsk(with(ControlKind::Start, 3, 77, WriteStartAsk({.number = 1, .title = title.id, .on = PlayOn::OnScreen}, buffer)), start) && start.on == PlayOn::AsSet);
+	RunReply answer;
+	CHECK(ReadRunReply(with(ControlKind::Answer, 2, 77, WriteRunReply(reply, buffer)), answer) && answer.what == RunAnswer::Failed);
+	CHECK(ReadRunReply(with(ControlKind::Answer, 2, 0, WriteRunReply(reply, buffer)), answer) && answer.what == RunAnswer::Failed);
+	ArtHead head;
+	CHECK(ReadArtHead(with(ControlKind::Art, 2, 77, WriteArtHead({.number = 9, .lack = ArtLack::ArtLater}, buffer)), head) && head.lack == ArtLack::NoArt);
+	ArtAsk ask;
+	CHECK(ReadArtAsk(with(ControlKind::ArtAsk, 3, 77, WriteArtAsk({.number = 9, .title = title.id}, buffer)), ask) && ask.kind == ArtKind {77});
+
+	// What cannot be.
+	const auto refused = [&](void (*spoil)(SystemNow&)) {
+		SystemNow bad = now;
+		spoil(bad);
+		return WriteSystemNow(bad, buffer) == 0;
+	};
+	CHECK(refused([](SystemNow& n) { n.run = 0; }) && refused([](SystemNow& n) { n.title = {}; }) && refused([](SystemNow& n) { n.step = RunStep::Nothing; }) && refused([](SystemNow& n) { n.last->run = 0; }));
+	CHECK(WriteSystemNow({.takes_app = true}, buffer) == 0 && WriteLibraryHead({.list = 1, .titles = MOST_TITLES + 1}, buffer) == 0 && WriteLibraryHead({}, buffer) == 0 && WriteEnter({}, buffer) == 0);
+	CHECK(WriteArtHead({.number = 1, .coding = ArtCoding::Png, .width = 1, .height = 1, .bytes = MOST_ART_BYTES + 1, .stamp = 1}, buffer) == 0 &&
+	      WriteArtHead({.number = 1, .coding = ArtCoding::Png, .width = MOST_ART_SIDE + 1, .height = 1, .bytes = 1, .stamp = 1}, buffer) == 0 &&
+	      WriteArtHead({.number = 1, .lack = ArtLack::NoArt, .bytes = 1}, buffer) == 0);
+
+	// Neither connection takes the other one's first message: so an older host says no to an Enter, and an app can tell.
+	GreetingReader greeting;
+	const size_t   enter = WriteEnter({.instance = {1}}, buffer);
+	CHECK(!greeting.Read(read(enter)));
+	GreetingWriter writer(buffer);
+	writer.Number(Capability::Pads, 1);
+	Enter        entered;
+	const size_t greets = writer.Finish();
+	CHECK(greets != 0 && !ReadEnter(read(greets), entered));
+}
+
+// Between the service and a title, on one machine.
+void OnOneMachine() {
+	std::printf("on one machine\n");
+	Attach attach {.handed = 1, .title = IdOf("MADE00001"), .goes_on = true};
+	SetText(attach.name, "Made-up");
+	Message("attach", attach, 6, WriteAttach, ReadAttach);
+	Message("welcome", Welcome {.run = 5}, 6, WriteWelcome, ReadWelcome);
+	Message("title now", TitleNow {.step = RunStep::Running, .takes_app = true, .headset = true, .app = true, .device = LocalKey {1, 2}}, 6, WriteTitleNow, ReadTitleNow);
+	Message("title now, least", TitleNow {}, 6, WriteTitleNow, ReadTitleNow);
+	EndTitle end;
+	SetText(end.who, "Sofa");
+	Message("end title", end, 6, WriteEndTitle, ReadEndTitle);
+	for (const LocalKind kind: {LocalKind::Drop, LocalKind::Left}) {
+		Message(kind == LocalKind::Drop ? "drop" : "left", LocalDevice {.key = {9}}, 6, [&](const LocalDevice& d, std::span<uint8_t> out) { return WriteLocalDevice(kind, d, out); },
+		        [&](std::span<const uint8_t> in, LocalDevice& d) { return ReadLocalDevice(in, kind, d); });
+	}
+	Ending ending {.why = RunEnd::Quit, .goes_on = true};
+	SetText(ending.text, "Until later");
+	Message("ending", ending, 6, WriteEnding, ReadEnding);
+	Message("leaving", Leaving {.off = true}, 6, WriteLeaving, ReadLeaving);
+
+	std::array<uint8_t, MAX_CONTROL> buffer {};
+	LocalKind                        kind {};
+	const auto                       read = [&](size_t size) { return std::span<const uint8_t>(buffer).first(size); };
+	size_t                           size = WriteWelcome({.run = 1}, buffer);
+	CHECK(ReadLocalKind(read(size), kind) && kind == LocalKind::Welcome && !ReadLocalKind(read(size - 1), kind) && kind == LocalKind {0});
+	size = WriteEnter({.instance = {1}}, buffer);
+	CHECK(!ReadLocalKind(read(size), kind)); // the network's
+	CHECK(WriteAttach({.handed = 1, .title = IdOf("a/b")}, buffer) == 0 && WriteWelcome({}, buffer) == 0 && WriteTitleNow({.step = RunStep::Nothing}, buffer) == 0 &&
+	      WriteLocalDevice(LocalKind::Drop, {}, buffer) == 0);
+}
+
 void ShortPresses() {
 	PassThroughCipher        cipher;
 	DatagramEnd              host(SESSION, Side::Host, cipher), app(SESSION, Side::App, cipher);
@@ -2850,6 +3000,8 @@ int main(int argc, char** argv) {
 		{"rubbish", Rubbish},
 		{"messages", Messages},
 		{"figures", Figures},
+		{"library", Libraries},
+		{"on one machine", OnOneMachine},
 		{"short presses", ShortPresses},
 		{"earlier times", EarlierTimes},
 		{"no room", NoRoom},

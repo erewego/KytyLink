@@ -10,6 +10,8 @@ the code writes and reads, so they are what is spoken. The reasons for it all st
    go, the menu.
 2. **UDP datagrams**, both ways, between two ports that the ends tell each other over the first. They carry what is of no use when it is late.
 
+The list of titles, and starting and closing them, have a TCP connection of their own, without datagrams: [The library](#the-library).
+
 Both are always encrypted. How a connection begins, who may, and how its messages are sealed is in [SECURITY.md](SECURITY.md); two things of it are needed here.
 Behind the handshake each record of the connection says what it is: 0 a message as below, 1 the end, 2 keys for datagrams (their number, 64 bits, and 32 random
 bytes), 3 "I am here". And an end that is **cut off** (TCP reset) at the door had to make room for others and may try again, while one whose connection is
@@ -43,6 +45,35 @@ change.
 
 The app asks for the PTR record from a port of its own. To such a question the host answers with all four, straight back, from port 5353 (RFC 6762, 6.7). The host is where the
 answer came from, whatever the A records say. Answers count only from a machine in the same network, with the number of the question; and nothing in them counts as proved.
+
+## The library
+
+Which titles the host has, their pictures, starting and closing them, and what goes on. It goes over another connection to the same port, with the same handshake, which begins with an Enter where the other one has its
+Greeting. It stays while titles come and go; to see one the app opens the other one beside it. A host has this only when something is there that is always there ([SERVICE.md](SERVICE.md)).
+
+| Order | Who | What |
+|---|---|---|
+| 1 | both | the handshake |
+| 2 | app | Enter |
+| 3 | host | Now, Library, and a Title for each. Or Close |
+| 4 | both | all else, in any order, until one says Close |
+
+**A host without it** says Close, because an Enter is no Greeting. Any Close to the Enter but one with Busy, NoRoom or Unpaired means so, and the app connects with a Greeting. **An app that does not know of it** begins with a Greeting, and sees a title that runs. When none
+runs the host says Close, TitleEnded.
+
+The app gives the host 5 seconds for step 3, the host the app 2 for step 2. Pings and what follows from silence are as on the other connection. Messages of the one kind of connection mean nothing on the other: they are skipped.
+
+**The list** comes whole each time that a title is new or gone: Library says its number and how many Titles with that number follow. The app shows it when all are there, and until then the one before. A Title with the number of a list that is whole
+changes that one title. 1,000 titles at most.
+
+**What goes on** is in Now, whole at each change. Each start has a number, the **run**, which stays while the title runs, also when it starts itself again. Whoever wants to close a title, or to start another one in its place, names the run that its player has
+seen; if another one runs by now nothing is done. The app may open the connection that shows the title as soon as entry 5 is 1.
+
+**Start and CloseTitle** get an Answer each, soon: whether it is done at all. What comes of it is in Now. Only a title of the list can be started, by its id; the app cannot name a file or an option.
+A title that is to close is asked, as if its player had done it at the host. If it has not ended after ten seconds the step is NoAnswer: then CloseTitle once more asks it once more, and with entry 3 it is ended from outside.
+
+**Pictures** come only when they are asked for: icon, background and the logo that lies over it, the title's own, made smaller but never larger. The app keeps them, and sees by the numbers in Title when one is another. Each ArtAsk gets an Art, in the order of the questions; then its bytes in
+ArtPieces, in order and with no other Art between them. 8,388,608 bytes at most. When more than 16 questions wait, the rest is answered with ArtLater.
 
 ## Pairing
 
@@ -79,7 +110,7 @@ An app that does not want the code any more ends the connection.
 **After NotNow** the app asks again on a new connection when the seconds are over; with 1 after ten at the latest, for the other code may go before its time.
 
 **Unpairing**: who takes the other one off its list says Close with the reason Unpaired, as the last word of a connection by lasting keys; the other one then does the same. An app that
-is not connected may come only for that: Close instead of a Greeting. A host hangs up on a device that is not on its list, like on a stranger.
+is not connected may come only for that: Close instead of a Greeting or an Enter. A host hangs up on a device that is not on its list, like on a stranger.
 
 **CPace** is that of draft-irtf-cfrg-cpace-21, suite CPACE-RISTR255-SHA512, the app being the one who speaks first. PRS: the six digits as ASCII. sid: the random bytes of Ask, then
 those of Shown. CI: `lv_cat("KytyLink pairing", Ask, Shown)`, both whole as they were sent. ADa is `app` and ADb is `host`; they are not sent. **A Proof** is that of the draft's 10.4 with
@@ -93,8 +124,8 @@ entry with another id by its size, a datagram of another channel or kind. What i
 its size for ever; what changes gets a new one.
 
 But what is known has to be right: with a wrong size, a number that cannot be, or without an entry that has to be there (a star in the tables), the message is
-**refused**: it counts as if it had not come. For most that is all. An end that cannot go on without it says Close: the host for a first message that is no
-Greeting (5), a Greeting with which there is no picture (4), and when no right MediaWay came in time (5); the app for the first Agreement (4), its MediaWay, the
+**refused**: it counts as if it had not come. For most that is all. An end that cannot go on without it says Close: the host for a first message that is neither
+Greeting nor Enter (5), a Greeting with which there is no picture (4), and when no right MediaWay came in time (5); the app for the first Agreement (4), its MediaWay, the
 menu and a picture's facts (5). What does not even begin as a message, or is too large, ends the connection.
 
 The host sends no codec, colour or sound that the app's Greeting did not name. The menu and what pads are to do come unasked; who has no use for them skips them.
@@ -120,8 +151,18 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 13 | Figures | app: about once a second |
 | 14 | Network | host: about once a second while the title draws |
 | 32 | Card | both, only in pairing |
+| 48 | Enter | app, first, in place of a Greeting: the connection is one to the library, and so are all below |
+| 49 | Library | host: a list begins |
+| 50 | Title | host: one title of it, or of the last one that has changed |
+| 51 | Now | host: what goes on, at each change |
+| 52 | Start | app |
+| 53 | CloseTitle | app |
+| 54 | Answer | host, to these two |
+| 55 | ArtAsk | app |
+| 56 | Art | host, the answer |
+| 57 | ArtPiece | host |
 
-Up to 47 is kept for pairing. What follows is a list of **entries**: id (16 bits), size of the value (16 bits), value. If an id is there twice, the first
+Up to 47 is kept for pairing, up to 79 for the library; from 256 on they are for the inside of a machine and never come over the network. What follows is a list of **entries**: id (16 bits), size of the value (16 bits), value. If an id is there twice, the first
 counts. In the tables below a star means that it has to be there, and "each" so many bytes for each of several.
 
 ### Greeting
@@ -300,6 +341,141 @@ that draws little. It is only for the app's own display. A host may leave it out
 |---|---|---|
 | 1* | 32 | the lasting key, the half that others may see |
 | 2 | text | the name, the same as in Ask or Shown |
+
+### Enter
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 16 | random, new each time the app starts. The same again takes the place of the connection before |
+
+### Library
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the list, from 1 |
+| 2* | 4 | how many Titles follow |
+
+### Title
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the list |
+| 2* | text | id: 1 to 32 of A-Z, a-z, 0-9, - and _, not beginning with -. It stays |
+| 3 | text | name |
+| 4 | 8 | last played: seconds since 1970; 0: never, or not known |
+| 5 | 1 | 1: it can be played in a headset |
+| 6 | 1 | Here or Away |
+| 7 | 24 | for icon, background and logo a number of 8 bytes that is another one when the picture is; 0: there is none |
+
+### Now
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 5 | step (1), run (4). The run is 0 with Nothing, and only then |
+| 2* | text | the title's id; empty with Nothing. It need not be on the list |
+| 3 | text | its name |
+| 4 | 1 | 1: it is played in a headset |
+| 5 | 1 | 1: a Greeting is answered now, and the title can be seen |
+| 6 | 1 | 1: another device sees it, and a Greeting gets Busy |
+| 7 | 1 | 1: this device may start and close titles |
+| 8 | 5 | how the last one ended (1) and its run (4), until the next start |
+| 9 | text | its id |
+| 10 | text | a few words more |
+
+### Start
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the question, from 1, over Start and CloseTitle |
+| 2* | text | the title's id |
+| 3 | 1 | AsSet, OnScreen or InHeadset |
+| 4 | 4 | the run that is to end first; 0: none runs |
+
+### CloseTitle
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the question |
+| 2* | 4 | the run |
+| 3 | 1 | 1: from outside. Only with the step NoAnswer |
+
+### Answer
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the question |
+| 2* | 1 | Accepted, or why not |
+| 3 | text | a few words more |
+
+### ArtAsk
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the question, from 1, over all ArtAsks |
+| 2* | text | the title's id |
+| 3* | 1 | Icon, Background or Logo |
+| 4* | 1 | Small: an icon within 256x256, the others within 1280x720. Large: 512x512 and 1920x1080 |
+| 5 | 1 | 1: the app can unpack JPEG as well as PNG |
+
+### Art
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the question |
+| 2 | 1 | Comes, NoArt or ArtLater. With the last two all below is 0, and no pieces follow |
+| 3* | 14 | coding (2), width (4), height (4), bytes in all pieces (4) |
+| 4* | 8 | the picture's number as in Title, of the one that comes now |
+
+### ArtPiece
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the question |
+| 2* | 4 | where in the picture's bytes it belongs |
+| 3* | bytes | up to 4064 |
+
+### Numbers in the library
+
+A number that is not known counts as the one with a star; ArtKind and ArtCoding have none, for who does not know them says no.
+
+| Name | Number | |
+|---|---|---|
+| Nothing | 0 | step: no title runs |
+| Starting | 1 | step: it is not there yet |
+| Loading | 2 | step*: it is there and has shown nothing yet |
+| Running | 3 | step |
+| Closing | 4 | step |
+| NoAnswer | 5 | step: it was to close and has not for ten seconds |
+| Unknown | 0 | how it ended* |
+| Quit | 1 | how it ended: the player did it at the host |
+| Asked | 2 | how it ended: by CloseTitle |
+| Crashed | 3 | how it ended |
+| OutOfMemory | 4 | how it ended |
+| NotStarted | 5 | how it ended: it did not get so far as to run |
+| Stopped | 6 | how it ended: from outside |
+| Here | 0 | files of a title* |
+| Away | 1 | files: not there now, so it cannot be started |
+| AsSet | 0 | start*: as at the host |
+| OnScreen | 1 | start |
+| InHeadset | 2 | start |
+| Accepted | 1 | answer |
+| NotAllowed | 2 | answer: this device may not |
+| NotListed | 3 | answer |
+| OtherRun | 4 | answer: another title runs than the app says, or none |
+| NotYet | 5 | answer: something is being started or closed |
+| NoFiles | 6 | answer: Away |
+| NoScreen | 7 | answer: nobody is signed in at the host |
+| Failed | 8 | answer* |
+| Icon | 1 | kind of picture: square |
+| Background | 2 | kind |
+| Logo | 3 | kind: over the background, clear but for the logo |
+| Small | 1 | size |
+| Large | 2 | size* |
+| Comes | 0 | art |
+| NoArt | 1 | art*: there is no such picture |
+| ArtLater | 2 | art: not now, to be asked again when no title runs |
+| Png | 1 | coding |
+| Jpeg | 2 | coding |
 
 ## Datagrams
 
