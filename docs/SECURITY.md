@@ -3,17 +3,18 @@
 The **host** is the machine on which the game runs, the **app** is on the other device. They have one TCP connection for messages and send pictures, sound
 and pads as UDP datagrams. Both are always encrypted, also at home, and there is no switch to turn it off.
 
-Nothing here is a cipher or a protocol of our own. The connection begins with the [Noise protocol](https://noiseprotocol.org/noise.html), revision 34, and
-libsodium does the calculating. `transport/noise.cpp` is checked against published values, `tests/security-tests.cpp` does what is claimed below.
+Nothing here is a cipher or a protocol of our own. The connection begins with the [Noise protocol](https://noiseprotocol.org/noise.html), revision 34, a new
+device is paired with [CPace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/), draft 21, and libsodium does the calculating. `transport/noise.cpp` and
+`transport/cpace.cpp` are checked against published values, `tests/security-tests.cpp` and `tests/pairing-tests.cpp` do what is claimed below.
 
 ## Against whom
 
 | Who | What he can do | What he cannot do |
 |---|---|---|
-| Somebody who listens in the network | see that the two talk, when, how much, and by which of the two ways they know each other; of each datagram its number, channel (picture, sound, pads), kind and session number | read or change anything else. He sees no name and no lasting key |
+| Somebody who listens in the network | see that the two talk, when, how much, and by which of the two ways they know each other; of each datagram its number, channel (picture, sound, pads), kind and session number. While a device is paired: both names, and whether the code was right. What a host announces (below) | read or change anything else. He sees no lasting key, and nothing by which he could try codes at home |
 | The same with recordings, who later steals the host's key or the secret | read the first message of each connection: the list of ciphers and, by lasting keys, which device it was | read anything said after it: that needs the throwaway keys, and they are gone |
-| A stranger who can reach the host's port | learn that a KytyLink host listens there and by which ways it lets in, use its time (below) | get a single byte of an answer, unless he has recorded a first message (below) |
-| Somebody in between, who can change or hold back packets | cut the connection, or not let it come about | read, change, repeat or leave out a message unnoticed, make the two use a weaker cipher or another version |
+| A stranger who can reach the host's port | learn that a KytyLink host listens there, its name and by which ways it lets in, use its time (below), bring up a code on its screen now and then, guess at it 5 times in ten minutes, and keep others from being paired (below) | get any other answer, unless he has recorded a first message (below); learn whether a name or a device is known there |
+| Somebody in between, who can change or hold back packets | cut the connection, or not let it come about; guess once at each code that the player types | read, change, repeat or leave out a message unnoticed, make the two use a weaker cipher or another version |
 | The finder of a paired device | connect as this device, until it is removed from the host's list | read recordings of earlier connections, or be another device |
 | Somebody with the host's key file | pretend to the paired devices that he is the host | be one of the devices towards the real host |
 | Somebody who knows the *secret*, where one is used | be either of the two, and stand between them | read recordings after the first message |
@@ -29,7 +30,6 @@ libsodium does the calculating. `transport/noise.cpp` is checked against publish
   moment of pairing. It must be random: a short code is no secret.
 
 The app says which one, by what it was given. The host lets in only by the ways that it has opened. Neither tries the other one when the first fails.
-Pairing itself, the short code on the screen, does not exist yet.
 
 *Why IK and not KK*, the other pattern for two that know each other: with KK the host must know who calls before it can read the first message. The device
 would have to say it openly, or the host try every device it knows for each stranger. Against stolen keys and repeated messages the two are equally good.
@@ -61,13 +61,73 @@ host 0 means none in common.
   list. A device that was removed can recognise the host by the time as well: it is hung up on a little later than one that does not know the host's key (125
   and 80 microseconds, measured inside one machine).
 - A device that is removed is refused from its next connection on, also between messages 1 and 3. One that is connected has to be cut off by the program
-  that removes it (`ControlWay::Device` says who it is).
+  that removes it (`ControlWay::Device` says who it is); `HostSession` does so.
 
 **After that**, and already in message 3, each message is: size (2 bytes, in the clear), then encrypted one byte that says what it is (0 a message, 1 the last
 one, 2 keys for datagrams, 3 "I am here") and up to 4,096 bytes. It is always ChaCha20-Poly1305, with one key for each direction. The nonce counts the
 messages and is not sent, so one that is repeated, swapped or missing cannot be opened, and the connection ends. After each message its key is replaced by
 one that follows from it (Noise's Rekey), from which there is no way back. A connection that was cut has no last message. Greetings, which hold the device's
 name, are filled up to 512 bytes, so that their size does not tell its length.
+
+## Pairing
+
+The app asks, the host shows six digits on its screen, the player types them in the app. From the digits both make a strong secret with CPace, prove to each other that they
+have it, begin a connection with it (NNpsk0), and in that tell each other their lasting keys and names. From then on they come together by the keys. The bytes are in
+[PROTOCOL.md](PROTOCOL.md).
+
+**Why not simply the digits as the secret**: whoever has recorded one handshake tries all million of them within seconds. With CPace each guess takes a new code on the
+screen, and a listener gets nothing to try them on.
+
+**What both have to have the same**, or their secrets differ as with a wrong code:
+
+| CPace's | Is | So that |
+|---|---|---|
+| PRS | the six digits | |
+| sid | 16 random bytes of each | nothing recorded fits a second time |
+| CI | `KytyLink pairing`, the app's whole first message and the host's whole answer, in this order | nobody in between can have changed the version, either name or anything else in them: the name that the player reads on the screen is that of the app which gets in |
+| ADa, ADb | `app`, `host` | nobody can give one end its own words back as the other's |
+
+The addresses are not in it: behind an SSH tunnel or a router each end sees other ones, and an attacker who passes everything on unchanged gets nothing by it. The lasting
+keys are not in it either: they come afterwards, inside the encryption, so that nobody else sees which devices belong together.
+
+**What limits guessing and noise** (`session/pairingLimits.h`):
+
+- A code is good for one try and two minutes. The try begins with the app's share. Whoever hangs up after that has used it up as well.
+- After five wrong codes, each less than ten minutes after the one before, there is none for ten minutes, for nobody. One who does nothing else all day has 720 tries, one chance in 1,400,
+  with 720 codes on the screen. This is in memory only: a host that starts anew counts from the beginning. One that did so each minute, all day, would allow 7,200, one chance in 140. No
+  way is known by which a stranger could make it do so.
+- One code at a time. Who asked and did not try his code gets the next one a minute after that one went, then after two, four, eight and ten minutes; anybody else after ten seconds. The
+  player at the host can turn a code away, and that device is not heard for ten minutes. Devices are told apart by their address, for a stranger has nothing else that he cannot change at
+  will.
+- The app asks for no more after five codes that were tried and wrong. A host would have said so itself; it is for somebody in between who shows the player the same code again and again.
+- The host says "wrong" only after the app has shown its proof. The answers do not depend on what is on the host's list.
+- The program can shut it altogether (`HostPairing::Allow`): then asking is a way that is not open, and nobody gets an answer.
+
+**What is left:**
+
+- **A stranger in the network can keep new devices from being paired for as long as he is there**: with five wrong codes every ten minutes, or from half a dozen addresses that take
+  turns. From one, and without wrong codes, he has the screen for a sixth of the time. Those who are paired already do not notice. The program can end it by letting new devices ask only for
+  a short time after the player has said so at the host (`HostPairing::Allow`); then he has to be there in just that time.
+- **The name beside a code is the stranger's own words.** He could write another code there, one that he knows, and be in the system's place at the app: who types that one is paired with him. So of
+  a name of somebody who is not paired there are 24 characters at most, and three digits (`StrangersName`), at the host and in the app's list. It can still say "The code is ..." and numbers
+  in words. Whoever draws it has to give the code a place and a look of its own.
+- The name on the screen proves nothing. If a stranger asks at the same moment with the name of your device, the code on the screen is his, and your app says that another
+  device is being paired. Typing his code there does no harm: your app has no try open.
+- A device whose network fails while its code is on the screen keeps the place until the two minutes are over.
+- If the connection breaks after the host has stored the app and before the app has the host's key, the host has a device on its list that does not know it. It cannot connect. Paired again, it is
+  the same entry.
+- A device says its lasting key without proving that it has it. So one that had the right code can put another device's key on the list, or change the name of one that is there if it knows its
+  key, which only the host and that device do. It gets in by neither, and what it lets in so it could let in with its own key as well. A proof would need another handshake (XXpsk0).
+
+## What a host announces
+
+So that apps find it, a host answers questions in the home network: that it is a KytyLink host, its name, its port, the version and a short mark of its lasting key. Everybody
+in the network can ask. It says nothing of who the user is or what is played, but the name is what the program gives: it should not be a person's. By the mark a host can be recognised
+again, also under another name.
+
+It answers only machines in the same network, 50 times in a second at most and five to one address, with 512 bytes at most. The app believes none of it: an answer can only
+bring up a line in the list, 32 of them at most and four from one address, and names nobody but the machine that it came from. Whether it is the system that this device is paired
+with shows in the handshake. A liar with many addresses, or who floods the network, can keep an app from finding a new system, not get between them. An address that is typed needs none of this.
 
 ## The keys for datagrams
 
@@ -112,7 +172,7 @@ Of those who are sent away the host is told one in a second at most, and the num
 
 ## Files and memory
 
-A device's lasting key and the list of paired devices are small text files that only the user can read: on Linux by their mode (0600; one that others could
+A device's lasting key and the list of paired devices, at the app of hosts, are small text files that only the user can read: on Linux by their mode (0600; one that others could
 read or change is refused), on Windows by the rights of the user's profile, in which they have to be. They are not encrypted. A key is never overwritten by
 a new one, and a list with a damaged line lets nobody in. The curve would take a public key in more than one spelling; the list takes only the usual one, so
 that a device is on it once, and gone when it is removed.

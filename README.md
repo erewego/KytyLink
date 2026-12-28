@@ -14,7 +14,7 @@ their vibration, triggers, light and sound. A face for VR headsets is to come.
 | Picture, sound, menu, connection | both ends on one machine, Linux and Windows, up to 3840x2160 with 60 pictures a second, also with losses made up | a real title, two machines, Wi-Fi |
 | The app | hidden, by its tests | by anybody who looks at it |
 | Controllers | SDL's virtual ones | a real one |
-| Who may connect | a secret in a file | pairing with a code on the screen: only its keys are there (docs/SECURITY.md) |
+| Finding a host and pairing by a code | both ends on one machine, Linux and Windows | two machines, several networks, beside another mDNS program, a code that an emulator draws |
 
 ## Build
 
@@ -49,17 +49,17 @@ On a Windows without Visual Studio the program also needs Microsoft's [Visual C+
 
 ## Try it
 
-Both machines need the same secret in a file that nobody else can read, and a graphics card with Vulkan 1.3. The programs are in `build/`, on Windows in `build/Release/`;
-`two_ends` and `made_up_host` are not installed.
+Both machines need a graphics card with Vulkan 1.3. The programs are in `build/`, on Windows in `build/Release/`; `made_up_host` is not installed.
 
 ```
-two_ends secret kytylink.secret                                              # once; copy the file to the other machine
-made_up_host --secret kytylink.secret --at 0.0.0.0:47800 --size 1920x1080    # on the one that has the picture
-kytylink --secret kytylink.secret --connect 192.0.2.7                        # on the one with the screen: the other one's address
+mkdir keys && made_up_host --keys keys --at 0.0.0.0:47800 --size 1920x1080    # on the one that has the picture
+kytylink                                                                      # on the one with the screen
 ```
 
-The host's firewall has to let in TCP port 47800. The first picture takes some seconds, in 3840x2160 up to a minute, in which the host makes a round of them. Started without `--secret`, as from the
-menu of a desktop, the app only says that it needs one.
+The app lists the hosts that it finds; if a firewall or the network keeps it from that, its address can be typed. Pick it, and type the code that `made_up_host` writes. After that it
+connects without one.
+
+The host's firewall has to let in TCP port 47800, and UDP port 5353 for being found. The first picture takes some seconds, in 3840x2160 up to a minute, in which the host makes a round of them.
 
 F11 is full screen. Escape, or L1 and R1 held and then Share, opens the panel with the state of the connection. Start opens the host's menu, and the lower face button makes the
 pad shake.
