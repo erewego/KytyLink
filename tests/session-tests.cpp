@@ -1095,6 +1095,13 @@ void Finding() {
 	settings.doors[0]     = at;
 	CHECK(host.Begin(settings, Offer(), error) && Connected(app));
 
+	// A device that wakes up, whose network comes later than it: a host that it was connected to is looked for longer.
+	host.End();
+	app.Connect(at, Secret(), {}, true);
+	Pause(6 * SECOND);
+	CHECK(app.Status().link == LinkStep::Connecting && app.Status().problem == Problem::None);
+	CHECK(host.Begin(settings, Offer(), error) && Connected(app));
+
 	// It changes its mind, and nobody waits for that.
 	TcpSocket deaf; // takes connections and says nothing
 	CHECK(deaf.Listen(Address::Loopback(Family::V4, 0), error));

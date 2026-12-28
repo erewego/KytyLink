@@ -137,6 +137,21 @@ void TheData() {
 	data.DismissProblem();
 	CHECK(follow().problem == Problem::None && data.State().system == system);
 
+	// Put away and taken up again: the system is looked for as after a loss, and otherwise not. One that nobody was connected to is left alone.
+	data.Connect(system);
+	CHECK(!session.again);
+	session.status = {.connection = 4, .link = LinkStep::Connected, .picture = true};
+	follow();
+	data.Rest();
+	CHECK(session.status.link == LinkStep::None && follow().link == LinkStep::None);
+	data.WakeUp();
+	CHECK(session.status.link == LinkStep::Connecting && session.again && data.State().system == system);
+	data.Disconnect();
+	follow();
+	data.Rest();
+	data.WakeUp();
+	CHECK(session.status.link == LinkStep::None);
+
 	// Unpaired while it is connected; and no more systems than there is room for.
 	data.Connect(system);
 	data.Unpair(system);

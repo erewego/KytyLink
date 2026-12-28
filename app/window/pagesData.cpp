@@ -112,23 +112,27 @@ void PagesData::StopPairing() {
 }
 
 void PagesData::Connect(const std::string& system) {
+	Connect(system, false);
+}
+
+void PagesData::Connect(const std::string& system, bool again) {
 	if (m_systems != nullptr) {
 		Address      at;
 		Introduction by;
 		if (m_systems->WayTo(system, at, by)) {
-			Connect(system, at, by);
-		} else {
+			Connect(system, at, by, again);
+		} else if (!again) {
 			AskForCode(system); // once more: it is what the player wanted of one that is not paired
 		}
 		return;
 	}
 	const auto at = std::ranges::find(m_state.systems, system, &SystemInfo::id);
 	if (at != m_state.systems.end()) {
-		Connect(system, m_addresses[static_cast<size_t>(at - m_state.systems.begin())], *m_secret);
+		Connect(system, m_addresses[static_cast<size_t>(at - m_state.systems.begin())], *m_secret, again);
 	}
 }
 
-void PagesData::Connect(const std::string& system, const Address& at, const Introduction& by) {
+void PagesData::Connect(const std::string& system, const Address& at, const Introduction& by, bool again) {
 	PlayerCan can = m_can;
 	m_asked       = m_state.settings.picture;
 	if (m_asked.width != 0) {
@@ -144,7 +148,7 @@ void PagesData::Connect(const std::string& system, const Address& at, const Intr
 	m_at            = at;
 	m_kept          = false;
 	m_refused       = Problem::None;
-	m_session.Connect(at, by, can);
+	m_session.Connect(at, by, can, again);
 }
 
 void PagesData::Disconnect() {
@@ -161,7 +165,7 @@ void PagesData::Rest() {
 
 void PagesData::WakeUp() {
 	if (const std::string system = std::exchange(m_rested, {}); !system.empty()) {
-		Connect(system);
+		Connect(system, true);
 	}
 }
 

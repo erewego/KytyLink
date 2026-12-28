@@ -38,10 +38,11 @@ public:
 	// The window's thread, and no other. None of these waits: what comes of them is in Status().
 
 	// Ends what there was. A connection that is lost without a word is looked for again for half a minute, and `link` is Connecting meanwhile; one that
-	// the host ended is not.
-	virtual void          Connect(const Address& to, const Introduction& by, const PlayerCan& can) = 0;
-	virtual void          Disconnect()                                                             = 0;
-	virtual SessionStatus Status()                                                                 = 0;
+	// the host ended is not. `again`: there was one, and the app has left it for a while: this one is looked for as long from the start, since the network may
+	// have to wake up as well.
+	virtual void          Connect(const Address& to, const Introduction& by, const PlayerCan& can, bool again = false) = 0;
+	virtual void          Disconnect()                                                                                 = 0;
+	virtual SessionStatus Status()                                                                                     = 0;
 
 	virtual PlayerFeed& Player() = 0;
 	virtual PadsLink&   Pads()   = 0;

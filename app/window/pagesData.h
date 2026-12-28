@@ -76,7 +76,8 @@ private:
 	static constexpr uint64_t PATIENCE_US  = 2000000; // a connection that comes back sooner is not spoken of: the last picture stays meanwhile
 
 	explicit PagesData(Session& session);
-	void Connect(const std::string& system, const Address& at, const Introduction& by);
+	void Connect(const std::string& system, bool again);
+	void Connect(const std::string& system, const Address& at, const Introduction& by, bool again);
 
 	Session&             m_session;
 	SystemList*          m_systems = nullptr; // or

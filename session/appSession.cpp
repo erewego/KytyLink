@@ -59,11 +59,11 @@ void AppSession::Note(const Error& error) {
 
 // ---- The window's thread
 
-void AppSession::Connect(const Address& to, const Introduction& by, const PlayerCan& can) {
+void AppSession::Connect(const Address& to, const Introduction& by, const PlayerCan& can, bool again) {
 	bool start = false;
 	{
 		const std::lock_guard lock(m_mutex);
-		m_target = {.number = ++m_number, .to = to, .by = by, .can = can};
+		m_target = {.number = ++m_number, .to = to, .by = by, .can = can, .again = again};
 		m_wanted = true;
 		m_status = {.link = LinkStep::Connecting};
 		m_error.Clear();
@@ -131,7 +131,7 @@ void AppSession::Run() {
 
 void AppSession::Pursue(const Target& target) {
 	bool     ever    = false; // it was connected
-	uint64_t until   = NowUs() + FIRST_US;
+	uint64_t until   = NowUs() + (target.again ? AGAIN_US : FIRST_US);
 	uint64_t pause   = LEAST_PAUSE_US;
 	uint32_t hung_up = 0; // in a row: by whom it was not let in
 	while (Is(target)) {

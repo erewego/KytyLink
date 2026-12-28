@@ -263,14 +263,16 @@ public:
 	KytyLink::Address       to;     // of the last Connect
 	KytyLink::Introduction  by;
 	KytyLink::PlayerCan     can;
+	bool                    again = false;
 	MadeUpFeed              feed;
 	MadeUpPadsLink          pads;
 
 	// Connected is what the test makes of it: pads.Connect() and status.
-	void Connect(const KytyLink::Address& address, const KytyLink::Introduction& introduction, const KytyLink::PlayerCan& player_can) override {
+	void Connect(const KytyLink::Address& address, const KytyLink::Introduction& introduction, const KytyLink::PlayerCan& player_can, bool was_connected) override {
 		to          = address;
 		by          = introduction;
 		can         = player_can;
+		again       = was_connected;
 		status      = {};
 		status.link = KytyLink::LinkStep::Connecting;
 	}

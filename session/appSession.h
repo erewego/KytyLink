@@ -27,7 +27,7 @@ public:
 	AppSession(const AppSession&)            = delete;
 	AppSession& operator=(const AppSession&) = delete;
 
-	void          Connect(const Address& to, const Introduction& by, const PlayerCan& can) override;
+	void          Connect(const Address& to, const Introduction& by, const PlayerCan& can, bool again = false) override;
 	void          Disconnect() override;
 	SessionStatus Status() override;
 	PlayerFeed&   Player() override { return m_feed; }
@@ -50,6 +50,7 @@ private:
 		Address      to;
 		Introduction by;
 		PlayerCan    can;
+		bool         again = false; // it was connected before
 	};
 	// How one try ended.
 	struct Outcome {
