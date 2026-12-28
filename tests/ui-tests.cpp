@@ -723,22 +723,34 @@ void ThePairingBreaks() {
 		CHECK(q.Says("Locked") && !q.Says("Wait a minute"));
 
 		g_where = std::string("a device that is locked for two minutes, ") + NameOf(way);
-		q.data.state.pairing = PairingStep::None;
-		q.Settle();
-		q.data.state.locked_s = 120;
-		q.data.state.pairing  = PairingStep::TooManyTries;
-		q.Settle();
+		const auto step = [&](PairingStep pairing, uint32_t wait_s) {
+			q.data.state.pairing = pairing;
+			q.data.state.wait_s  = wait_s;
+			q.Settle();
+		};
+		step(PairingStep::None, 0);
+		step(PairingStep::TooManyTries, 120);
 		CHECK(q.Says("Locked \xC2\xB7 2 min") && q.Focused()->act == Act::Leave);
 		q.Frame(61'000'000);
 		CHECK(q.Says("Locked \xC2\xB7 1 min"));
-		q.data.wishes.clear();
-		q.Frame(50'000'000);
-		CHECK(q.Says("Locked \xC2\xB7 1 min") && q.data.wishes.empty());
-		q.Frame(10'000'000); // then it asks for a code by itself
-		q.Settle();
-		CHECK(q.data.wishes == std::vector<std::string> {"ask for code study"} && q.pages->Where() == Page::Code && !q.Says("Locked"));
+		q.Frame(70'000'000); // the system has not answered yet
+		CHECK(q.Says("Locked \xC2\xB7 1 min"));
+
+		g_where = std::string("a wrong code, and the next one comes later, ") + NameOf(way);
+		step(PairingStep::Checking, 0);
+		CHECK(!q.Says("Wrong code"));
+		q.data.state.wrong_codes++;
+		step(PairingStep::Wait, 60); // (both between two frames)
+		CHECK(q.Says("Wrong code \xC2\xB7 1 min") && !q.Says("Wait a minute") && q.Focused()->act == Act::Leave);
+		step(PairingStep::Wait, 10);
+		CHECK(q.Says("Wrong code \xC2\xB7 1 min"));
+		step(PairingStep::None, 0);
+		CHECK(q.Says("Wrong code"));
 		q.Type("1");
-		CHECK(q.Typed() == "1");
+		CHECK(q.Typed() == "1" && !q.Says("Wrong code"));
+		step(PairingStep::Checking, 0);
+		step(PairingStep::Wait, 60);
+		CHECK(q.Says("Wait a minute") && !q.Says("Wrong code \xC2\xB7 1 min"));
 	}
 }
 

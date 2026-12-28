@@ -418,12 +418,12 @@ void Pages::BuildTyping() {
 	y += CELL_H + 20;
 	if (code && m_gone_at != 0) {
 		Add(Look::Spinner, {left, y, LEFT, 40}, Text::Searching);
-	} else if (code && (s.pairing == PairingStep::Checking || s.pairing == PairingStep::Wait)) {
+	} else if (code && (s.pairing == PairingStep::Checking || (s.pairing == PairingStep::Wait && !m_was_wrong))) {
 		Add(Look::Spinner, {left, y, LEFT, 40}, s.pairing == PairingStep::Checking ? Text::Checking : Text::WaitAMinute);
-	} else if (code && s.pairing != PairingStep::None && m_typed.empty()) {
-		const uint64_t left_us = m_locked_until - std::min(m_now, m_locked_until);
-		const auto     minutes = left_us != 0 ? Number(static_cast<uint32_t>((left_us + MINUTE_US - 1) / MINUTE_US), " min") : std::string();
-		Add(Look::Label, {left, y, LEFT, 40}, s.pairing == PairingStep::WrongCode ? Say(Text::WrongCode) : Beside(Say(Text::TooManyTries), minutes)).warns = true;
+	} else if (code && (s.pairing != PairingStep::None || m_was_wrong) && m_typed.empty()) {
+		const uint64_t left_us = m_wait_until - std::min(m_now + 1, m_wait_until); // (the last minute lasts until the system has answered)
+		const auto     minutes = m_wait_s != 0 ? Number(static_cast<uint32_t>(left_us / MINUTE_US + 1), " min") : std::string();
+		Add(Look::Label, {left, y, LEFT, 40}, Beside(Say(s.pairing == PairingStep::TooManyTries ? Text::TooManyTries : Text::WrongCode), minutes)).warns = true;
 	}
 
 	const float keys_x = left + LEFT + BETWEEN;

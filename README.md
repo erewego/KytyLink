@@ -193,7 +193,8 @@ First: a game has to run in Kyty, KytyLink has to be on there, and Settings, Con
 | Not found, after an address | firewall: TCP 47800. The address is that of the machine with Kyty, such as 192.168.1.20 |
 | Not paired, "New devices blocked in Kyty" | in Kyty's menu: Settings, Console, KytyLink, set New devices to Allowed |
 | Wrong code, Locked | after five wrong codes this device gets none for a minute, then for two, four, eight and ten. The app says how long, and then asks for the next one. Other devices can pair meanwhile |
-| Wait a minute | somebody else is pairing, or was before you. Your code comes by itself |
+| Not paired, "Wrong code" | pick the machine again, and type the code that is on the TV then |
+| Wait a minute | somebody else is pairing. The app asks again by itself |
 | Not paired, System changed | pair again: the device was removed in Kyty, or this is another machine |
 | Busy | another app is connected. Leave it there |
 | Not started, "Other version" | take the newest of both, KytyLink and Kyty |

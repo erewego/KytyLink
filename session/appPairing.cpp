@@ -25,6 +25,7 @@ constexpr uint64_t HELLO_US   = 1000000; // of a host that is only told somethin
 constexpr uint64_t LISTEN_US  = 20000;   // so late the thread sees what the window wants
 constexpr uint64_t GOODBYE_US = 300000;
 constexpr uint64_t SECOND_US  = 1000000;
+constexpr uint16_t BUSY_S     = 10; // until it is asked again while another device's code is there
 
 PairingName NameOf(const char* text) {
 	PairingName name = {};
@@ -173,31 +174,30 @@ AppPairing::End AppPairing::Fail(const Target& target, Problem problem, const ch
 	return End::Over;
 }
 
+// The host locks a device after MOST_WRONG codes, and once is enough here. One that does not may be somebody in between (appPairing.h): then it is over.
 AppPairing::End AppPairing::WrongCode(const Target& target, uint32_t shut_s) {
-	const bool enough = shut_s != 0 || m_tries >= PairingLimits::MOST_WRONG;
 	Tell(target, [&](AppPairingStatus& s) {
-		s       = {.step = enough ? PairingStep::TooManyTries : PairingStep::WrongCode, .wrong_codes = s.wrong_codes + 1, .wait_s = shut_s};
+		s       = {.step = shut_s != 0 ? PairingStep::TooManyTries : PairingStep::WrongCode, .wrong_codes = s.wrong_codes + 1, .wait_s = shut_s};
 		m_typed = false;
 	});
-	return enough ? End::Over : End::AskAgain;
+	if (m_tries > PairingLimits::MOST_WRONG || (m_tries == PairingLimits::MOST_WRONG && shut_s == 0)) {
+		return Fail(target, Problem::NotStarted, "Wrong code");
+	}
+	return shut_s != 0 ? Wait(target, PairingStep::TooManyTries, shut_s) : End::AskAgain;
 }
 
-// The host has said that it is not the time yet. As long as the player waits for it, it is asked again; but not when it was too many tries.
+// The host has said that it is not the time yet. As long as the player waits for it, it is asked again.
 AppPairing::End AppPairing::Wait(const Target& target, PairingStep step, uint32_t seconds) {
 	if (!Tell(target, [&](AppPairingStatus& s) {
 		    s.step   = step;
 		    s.wait_s = seconds;
 		    m_typed  = false;
-	    }) ||
-	    step == PairingStep::TooManyTries) {
+	    })) {
 		return End::Over;
 	}
 	std::unique_lock lock(m_mutex);
 	m_changed.wait_for(lock, std::chrono::seconds(std::max(seconds, 1u)), [&] { return !Is(target); });
-	if (!Is(target)) {
-		return End::Over;
-	}
-	return End::AskAgain; // (it stays Wait until the host has another word)
+	return Is(target) ? End::AskAgain : End::Over; // (the step stays until the host has another word)
 }
 
 // The next message, and what it was in m_last. False: none until then, or one that cannot be, or the connection is over, or the window wants something else.
@@ -251,8 +251,7 @@ AppPairing::End AppPairing::Try(const Target& target) {
 	}
 	if (message.kind == PairingKind::NotNow) {
 		const auto why = static_cast<NotNow>(message.why);
-		// The other device's code may go long before its time is over, and the host keeps this one's place only if it comes often.
-		const uint32_t seconds = why == NotNow::Busy ? std::min<uint32_t>(message.seconds, PairingLimits::LINE_US / SECOND_US) : message.seconds;
+		const uint32_t seconds = why == NotNow::Busy ? std::min(message.seconds, BUSY_S) : message.seconds; // (that code may go long before its time)
 		return Wait(target, why == NotNow::Shut ? PairingStep::TooManyTries : PairingStep::Wait, seconds);
 	}
 	if (message.kind != PairingKind::Shown) {
@@ -264,7 +263,7 @@ AppPairing::End AppPairing::Try(const Target& target) {
 	Tell(target, [&](AppPairingStatus& s) {
 		s.code_shown = true;
 		s.name       = host;
-		if (s.step == PairingStep::Wait) {
+		if (s.step == PairingStep::Wait || s.step == PairingStep::TooManyTries) {
 			s.step   = PairingStep::None;
 			s.wait_s = 0;
 		}

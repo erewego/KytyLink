@@ -40,7 +40,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -492,20 +491,16 @@ Address Device(uint8_t number, uint16_t port = 1000, Family family = Family::V4)
 	return a;
 }
 
-bool Refuses(PairingLimits& l, const Address& from, uint64_t now) {
-	return l.Ask(from, false, now).has_value();
-}
-
 void Limits() {
-	using L                     = PairingLimits;
-	const auto         no       = Refuses;
-	constexpr uint64_t MINUTE   = 60 * SECOND;
-	uint64_t           t        = 5; // a machine that was just started
+	using L                   = PairingLimits;
+	const auto         no     = [](const L& l, const Address& from, uint64_t now) { return l.MayAsk(from, now).has_value(); };
+	constexpr uint64_t MINUTE = 60 * SECOND;
+	uint64_t           t      = 5; // a machine that was just started
 	{
 		L l;
 		CHECK(!no(l, Device(1), t));
 		l.Shown(Device(1), t); // nobody types it
-		CHECK(l.Ask(Device(1), false, t)->why == NotNow::Later && l.Ask(Device(1, 2000), false, t + 1)->left_us == L::SAME_US - 1);
+		CHECK(l.MayAsk(Device(1), t)->why == NotNow::Later && l.MayAsk(Device(1, 2000), t + 1)->left_us == L::SAME_US - 1);
 		CHECK(no(l, Device(1), t + L::SAME_US - 1) && !no(l, Device(1), t + L::SAME_US));
 		CHECK(no(l, Device(2), t + L::OTHERS_US - 1) && !no(l, Device(2), t + L::OTHERS_US));
 		CHECK(!no(l, Device(1, 1000, Family::V6), t + L::OTHERS_US)); // the same bytes, another address
@@ -516,7 +511,7 @@ void Limits() {
 			for (uint32_t i = 1; i <= L::MOST_WRONG; i++) {
 				Check(l.Wrong(Device(3), t) == (i == L::MOST_WRONG ? minutes * MINUTE : 0), what, __LINE__);
 			}
-			CHECK(l.Ask(Device(3, 2000), false, t)->why == NotNow::Shut && l.Ask(Device(3), true, t + minutes * MINUTE - 1)->left_us == 1);
+			CHECK(l.MayAsk(Device(3, 2000), t)->why == NotNow::Shut && l.MayAsk(Device(3), t + minutes * MINUTE - 1)->left_us == 1);
 			t += minutes * MINUTE;
 		};
 		for (uint32_t i = 1; i <= L::MOST_WRONG; i++) {
@@ -525,7 +520,7 @@ void Limits() {
 			t += SECOND;
 			CHECK((l.Wrong(Device(3), t) != 0) == (i == L::MOST_WRONG));
 		}
-		CHECK(l.Ask(Device(3), false, t)->why == NotNow::Shut && l.Ask(Device(3), false, t)->left_us == MINUTE);
+		CHECK(l.MayAsk(Device(3), t)->why == NotNow::Shut && l.MayAsk(Device(3), t)->left_us == MINUTE);
 		for (const uint8_t other: {4, 5, 6}) { // at the same moment
 			CHECK(!no(l, Device(other), t));
 		}
@@ -572,7 +567,7 @@ void Limits() {
 			CHECK(!l.IsSlow(t));
 			wrong(i);
 		}
-		CHECK(l.IsSlow(t) && l.Ask(Device(100), false, t)->why == NotNow::Later && l.Ask(Device(100), false, t)->left_us == L::SLOW_US);
+		CHECK(l.IsSlow(t) && l.MayAsk(Device(100), t)->why == NotNow::Later && l.MayAsk(Device(100), t)->left_us == L::SLOW_US);
 		CHECK(no(l, Device(100), t + L::SLOW_US - 1) && !no(l, Device(100), t + L::SLOW_US));
 		t += L::SLOW_US;
 		l.Shown(Device(100), t);
@@ -591,52 +586,26 @@ void Limits() {
 		wrong(1);
 		CHECK(!l.IsSlow(t));
 	}
-	{ // The line: the first who came is the first, however often another one asks. Who does not come back loses his place, and one who had a code is behind the others.
-		L l;
-		l.Shown(Device(1), t);
-		CHECK(no(l, Device(2), t) && l.Ask(Device(3), false, t)->left_us == L::LINE_US && l.Ask(Device(2), false, t + 4 * SECOND)->left_us == 6 * SECOND);
-		t += L::OTHERS_US;
-		CHECK(no(l, Device(3), t) && no(l, Device(4), t) && !no(l, Device(2), t));
-		l.Shown(Device(2), t);
-		l.Wrong(Device(2), t);
-		CHECK(no(l, Device(2), t) && no(l, Device(4), t) && !no(l, Device(3), t)); // 3, then 4, then 2 again
-		l.Shown(Device(3), t);
-		CHECK(l.Ask(Device(4), true, t)->left_us == L::LINE_US && no(l, Device(2), t));
-		l.Wrong(Device(3), t);
-		CHECK(no(l, Device(2), t + L::LINE_US + L::LATE_US - 1) && !no(l, Device(2), t + L::LINE_US + L::LATE_US)); // 4 has not come
-		t += MINUTE;
-		// Full. Whoever is in it is not pushed out, and one who is not has his turn when they are gone.
-		for (size_t i = 0; i < L::MOST_IN_LINE; i++) {
-			CHECK(l.Ask(Device(static_cast<uint8_t>(i)), true, t).has_value());
-		}
-		for (uint8_t i = 100; i < 200; i++) {
-			CHECK(l.Ask(Device(i), false, t)->left_us == L::LINE_US);
-		}
-		for (size_t i = 0; i < L::MOST_IN_LINE; i++) {
-			CHECK(no(l, Device(200), t) && !no(l, Device(static_cast<uint8_t>(i)), t)); // (200 is in it from the second time on)
-		}
-		CHECK(!no(l, Device(200), t));
-	}
 	{ // Codes that nobody types: each time twice as long, from when the code went. A try, or a long pause, and it is as in the beginning.
 		L          l;
-		const auto silent = [&](uint64_t minutes) {
+		const auto silent = [&](uint64_t seconds) {
 			CHECK(!no(l, Device(1), t));
 			l.Shown(Device(1), t);
 			t += L::CODE_US;
 			l.NotTried(Device(1), t);
-			CHECK(l.Ask(Device(1), false, t)->why == NotNow::Later && l.Ask(Device(1), false, t)->left_us == minutes * 60 * SECOND);
-			CHECK(l.Ask(Device(2), false, t)->left_us == L::OTHERS_US && !no(l, Device(2), t + L::OTHERS_US));
-			t += minutes * 60 * SECOND;
+			CHECK(l.MayAsk(Device(1), t)->why == NotNow::Later && l.MayAsk(Device(1), t)->left_us == seconds * SECOND);
+			CHECK(l.MayAsk(Device(2), t)->left_us == L::OTHERS_US && !no(l, Device(2), t + L::OTHERS_US));
+			t += seconds * SECOND;
 		};
-		for (const uint64_t minutes: {1, 2, 4, 8, 10, 10}) {
-			silent(minutes);
+		for (const uint64_t seconds: {10, 60, 120, 240, 480, 600, 600}) {
+			silent(seconds);
 		}
 		l.Shown(Device(1), t);
 		l.Wrong(Device(1), t);
-		silent(1);
-		silent(2);
+		silent(10);
+		silent(60);
 		t += L::SHUT_US;
-		silent(1);
+		silent(10);
 	}
 	{ // One who asks and says nothing, for twelve hours, and always asks before the player does, who tries it about once in a minute.
 		L              l;
@@ -672,14 +641,13 @@ void Limits() {
 		l.TurnedAway(Device(1), t + SECOND);
 		CHECK(no(l, Device(1), t + L::SHUT_US) && !no(l, Device(1), t + SECOND + L::SHUT_US));
 		// The same machine by another address, or anybody else: not at once.
-		CHECK(no(l, Device(1, 1000, Family::V6), t + L::OTHERS_US) && no(l, Device(2), t + L::OTHERS_US));
-		CHECK(!no(l, Device(1, 1000, Family::V6), t + SECOND + L::OTHERS_US) && !no(l, Device(2), t + SECOND + L::OTHERS_US));
+		CHECK(no(l, Device(1, 1000, Family::V6), t + L::OTHERS_US) && !no(l, Device(2), t + SECOND + L::OTHERS_US));
 		t += 60 * SECOND; // also when the code was there for longer than that
 		l.Shown(Device(4), t);
 		l.TurnedAway(Device(4), t + 30 * SECOND);
-		CHECK(l.Ask(Device(5), false, t + 30 * SECOND)->left_us == L::OTHERS_US);
+		CHECK(l.MayAsk(Device(5), t + 30 * SECOND)->left_us == L::OTHERS_US);
 	}
-	{ // One that has ever new addresses and types nothing, for an hour: a code each ten seconds at the most, and the same address not twice in a minute.
+	{ // One that has ever new addresses, for an hour: a code each ten seconds at the most, and the same address not twice in a minute.
 		L                         l;
 		std::array<uint64_t, 200> last  = {};
 		uint32_t                  codes = 0;
@@ -694,8 +662,7 @@ void Limits() {
 				codes++;
 			}
 		}
-		std::printf("one with 200 addresses who types nothing: %u codes in an hour\n", codes);
-		CHECK(kept && codes <= 361 && codes > 40); // (they do not come when they were told to, and that is waited for)
+		CHECK(kept && codes <= 361 && codes > 340);
 	}
 }
 
@@ -713,7 +680,7 @@ void ManyDevices() {
 		for (; t < begin + 6 * 3600 * SECOND; t += SECOND) {
 			for (uint32_t n = 0; n < 8; n++) {
 				const uint32_t who = randombytes_uniform(4) == 0 ? randombytes_uniform(1000) : randombytes_uniform(6); // some are at it all the time
-				if (Refuses(l, device(who), t)) {
+				if (l.MayAsk(device(who), t)) {
 					continue;
 				}
 				kept = kept && t >= until[who];
@@ -737,97 +704,88 @@ void ManyDevices() {
 	}
 }
 
-// A day with one who guesses from so many addresses. He asks each second and always before the player does, with as many of them as there is room for in the line, and
-// takes the next one in place of one that has had a code. The player comes at any time, asks when he is told to, has typed his code after five seconds, and comes again
-// a quarter of an hour later.
+// A day with one who guesses from so many addresses, asks each second and always before the player does. The player comes at any time, asks when he is told to, has typed
+// his code after five seconds, and comes again a quarter of an hour later.
 struct ADay {
-	uint32_t tries = 0, most_tries = 0; // most: in any hour
-	uint32_t wanted = 0, got = 0;
+	uint32_t tries = 0, wanted = 0, got = 0;
 	uint64_t longest_s = 0; // that the player waited for a code, also if he waits still
+	uint64_t held_s = 0, held_first_s = 0; // the stranger's codes were on the screen, in all and in the first ten minutes
 };
 
 ADay Guesses(uint32_t addresses, uint32_t holds_s, bool types, bool player, uint32_t patience = UINT32_MAX) {
-	using L = PairingLimits;
-	L               l;
-	ADay            day;
-	const auto      stranger = [](uint32_t i) { return Address {.family = Family::V6, .port = 1, .bytes = {0xfd, static_cast<uint8_t>(i >> 8u), static_cast<uint8_t>(i)}}; };
-	const Address   mine     = Device(1);
-	constexpr uint64_t DAY   = 24 * 3600, NOBODY = UINT64_MAX;
-	uint64_t        holder = NOBODY, until = 0, after = 0; // who has the code on the screen; the stranger makes a pause
-	uint64_t        came = 600 + randombytes_uniform(600), asks = came;
-	uint32_t        shuts = 0;
-	std::vector<uint32_t> hours(24), asking(std::min<size_t>(addresses, L::MOST_IN_LINE));
-	std::iota(asking.begin(), asking.end(), 0u);
-	uint32_t next = static_cast<uint32_t>(asking.size()) % addresses;
+	constexpr uint64_t DAY = 24 * 3600, NOBODY = UINT64_MAX;
+	const auto         stranger = [](uint64_t i) { return Address {.family = Family::V6, .port = 1, .bytes = {0xfd, static_cast<uint8_t>(i >> 8u), static_cast<uint8_t>(i)}}; };
+	PairingLimits      l;
+	ADay               day;
+	uint64_t           holder = NOBODY, until = 0, after = 0; // who has the code on the screen; the stranger makes a pause
+	uint64_t           came = 600 + randombytes_uniform(600), asks = came;
+	uint32_t           shuts = 0, next = 0;
 	for (uint64_t s = 1; s < DAY; s++) {
-		const uint64_t t = s * SECOND;
+		const uint64_t t     = s * SECOND;
+		const auto     tries = [&](uint64_t who) {
+			day.tries++;
+			after = l.Wrong(stranger(who), t) != 0 && ++shuts % patience == 0 ? s + 3600 : after;
+		};
 		if (holder != NOBODY && s >= until) {
 			if (holder == addresses) {
-				l.Right(mine);
+				l.Right(Device(1));
 				came = asks = s + 900;
 			} else if (types) {
-				day.tries++;
-				hours[s / 3600]++;
-				if (l.Wrong(stranger(static_cast<uint32_t>(holder)), t) != 0 && ++shuts % patience == 0) {
-					after = s + 3600;
-				}
+				tries(holder);
 			} else {
-				l.NotTried(stranger(static_cast<uint32_t>(holder)), t);
+				l.NotTried(stranger(holder), t);
 			}
 			holder = NOBODY;
 		}
-		for (size_t n = 0; n < asking.size() && s >= after; n++) {
-			const uint32_t i = asking[n];
-			if (!l.Ask(stranger(i), holder != NOBODY, t) && holder == NOBODY) {
-				if (addresses > asking.size()) { // the new one takes the place that is free now
-					asking[n] = next;
-					next      = (next + 1) % addresses;
-					l.Ask(stranger(asking[n]), true, t);
-				}
-				l.Shown(stranger(i), t);
-				holder = i;
-				until  = s + holds_s;
-				if (holds_s == 0) { // at once, and he goes on in the same second
-					day.tries++;
-					hours[s / 3600]++;
-					after  = l.Wrong(stranger(i), t) != 0 && ++shuts % patience == 0 ? s + 3600 : after;
-					holder = NOBODY;
+		for (uint32_t n = 0; n < std::min(addresses, 64u) && s >= after && holder == NOBODY; n++) {
+			const uint32_t who = (next + n) % addresses;
+			while (holder == NOBODY && s >= after && !l.MayAsk(stranger(who), t)) {
+				l.Shown(stranger(who), t);
+				next = who + 1;
+				if (holds_s == 0) { // and he goes on in the same second
+					tries(who);
+				} else {
+					holder = who;
+					until  = s + holds_s;
 				}
 			}
 		}
+		day.held_s += holder != NOBODY && holder != addresses ? 1 : 0;
+		day.held_first_s = s <= 600 ? day.held_s : day.held_first_s;
 		if (player && s >= asks && holder != addresses) {
+			const auto no = l.MayAsk(Device(1), t);
 			day.wanted += asks == came ? 1 : 0;
 			day.longest_s = std::max(day.longest_s, s - came);
-			if (const auto no = l.Ask(mine, holder != NOBODY, t); no) {
+			if (holder != NOBODY) {
+				asks = s + 10; // the app, at Busy
+			} else if (no) {
 				asks = s + std::max<uint64_t>((no->left_us + SECOND - 1) / SECOND, 1);
 			} else {
-				l.Shown(mine, t);
+				l.Shown(Device(1), t);
 				holder = addresses;
 				until  = s + 5;
 				day.got++;
 			}
 		}
 	}
-	day.most_tries = *std::max_element(hours.begin(), hours.end());
 	return day;
 }
 
 void Days() {
-	for (const uint32_t addresses: {1u, 6u, 63u, 1000u}) {
-		const uint64_t turn_s = (PairingLimits::CODE_US + PairingLimits::OTHERS_US) / SECOND;
+	for (const uint32_t addresses: {1u, 6u, 1000u}) {
 		for (const uint32_t patience: {UINT32_MAX, 1u, 2u, 4u}) {
 			const auto alone = Guesses(addresses, 0, true, false, patience);
-			std::printf("a day of guessing from %u addresses, with a pause after %d locks: %u tries, %u in one hour\n", addresses, static_cast<int>(patience), alone.tries, alone.most_tries);
-			CHECK(alone.tries <= 1460);
-			CHECK(patience != UINT32_MAX || alone.tries > (addresses == 1 ? 400u : 700u));
+			std::printf("a day of guessing from %u addresses, with a pause after %d locks: %u tries\n", addresses, static_cast<int>(patience), alone.tries);
+			CHECK(alone.tries <= 1460 && (patience != UINT32_MAX || alone.tries > (addresses == 1 ? 400u : 700u)));
 		}
 		for (const auto& [what, holds_s, types]: {std::tuple {"guesses at once", 0u, true}, {"guesses at the last moment", 119u, true}, {"only asks", 120u, false}}) {
 			const auto day = Guesses(addresses, holds_s, types, true);
-			std::printf("one with %u addresses who %s, and the player: %u tries; the player got %u of %u codes, and waited %llu s at most\n", addresses, what, day.tries, day.got, day.wanted,
+			std::printf("one with %u addresses who %s, and the player: %u tries, on the screen for %llu of the first 600 s and %.0f %% of the day; the player got %u of %u codes, and waited %llu s at most\n",
+			            addresses, what, day.tries, static_cast<unsigned long long>(day.held_first_s), 100.0 * static_cast<double>(day.held_s) / (24 * 3600), day.got, day.wanted,
 			            static_cast<unsigned long long>(day.longest_s));
 			CHECK(day.tries <= 1460);
-			if (addresses < PairingLimits::MOST_IN_LINE) { // then he is always in line
-				CHECK(day.got > 0 && day.longest_s <= addresses * turn_s + turn_s);
+			if (addresses == 1) { // he is locked, or has to wait, for longer each time, and that lets the player in
+				CHECK(day.got == day.wanted && day.longest_s <= 1200);
 			}
 		}
 	}
@@ -1006,7 +964,7 @@ void OneTry() {
 // At each step what is wrong, cut, from the wrong side or too much. Nobody is paired, the code goes, and what was a try counts.
 void WrongMessages() {
 	const auto garbage = [](Caller& c, std::span<const uint8_t> bytes) { c.Send(bytes); };
-	// Before the share: it does not count as a try, and so the same device waits for a minute from then on.
+	// Before the share: it does not count as a try, and so the same device waits for ten seconds from then on.
 	std::vector<Bytes> early = {{0}, {1}, {2, 1, 0, 0}, {3, 1}, {6, 0, 0}, {7}, {255}};
 	early.push_back(Random(200));
 	early.back()[0] = 9;
@@ -1020,7 +978,7 @@ void WrongMessages() {
 		host.now += 50 * SECOND;
 		garbage(caller, bytes);
 		CHECK(!caller.Hear(host) && caller.closed && host.screen.gone == std::vector {CodeGone::Left});
-		CHECK(caller.Ask(host) && caller.last.kind == PairingKind::NotNow && caller.last.why == static_cast<uint8_t>(NotNow::Later) && caller.last.seconds == 60);
+		CHECK(caller.Ask(host) && caller.last.kind == PairingKind::NotNow && caller.last.why == static_cast<uint8_t>(NotNow::Later) && caller.last.seconds == 10);
 	}
 	// Shares that are none; and proofs. Each is a try.
 	for (const std::string_view bad: {CpaceVectors::NO_POINT, CpaceVectors::NEUTRAL}) {
@@ -1105,16 +1063,16 @@ void Rules() {
 	host.now += 1;
 	CHECK(two.Hear(host) && two.last.kind == PairingKind::Over && two.last.why == static_cast<uint8_t>(PairingOver::TooLate) && host.screen.gone.back() == CodeGone::TooLate);
 
-	// Who only asks waits for a minute from then on, or he would have the next one at once and nobody else ever one; somebody else for ten seconds.
-	CHECK(two.Ask(host, &second) && two.last.kind == PairingKind::NotNow && two.last.why == static_cast<uint8_t>(NotNow::Later) && two.last.seconds == 60);
+	// Who only asks waits for ten seconds from then on, as anybody else, or he would have the next one at once and nobody else ever one.
+	CHECK(two.Ask(host, &second) && two.last.kind == PairingKind::NotNow && two.last.why == static_cast<uint8_t>(NotNow::Later) && two.last.seconds == 10);
 	CHECK(one.Ask(host, &fourth) && one.last.kind == PairingKind::NotNow && one.last.seconds == 10);
 	host.now += 10 * SECOND;
 	CHECK(one.AskAndSee(host, &fourth));
 	one.connection.Close();
 	CHECK(Until(SECOND, [&] { host.Turn(); return host.screen.at_once == 0; }) && host.screen.gone.back() == CodeGone::Left);
 	host.now += 9 * SECOND;
-	CHECK(one.Ask(host, &fourth) && one.last.kind == PairingKind::NotNow && one.last.seconds == 51);
-	CHECK(two.Ask(host, &second) && two.last.seconds == 41 && one.Ask(host, &third) && one.last.seconds == 1);
+	CHECK(one.Ask(host, &fourth) && one.last.kind == PairingKind::NotNow && one.last.seconds == 1);
+	CHECK(two.Ask(host, &second) && two.last.seconds == 1 && one.Ask(host, &third) && one.last.seconds == 1);
 	host.now += SECOND;
 	CHECK(one.AskAndSee(host, &third));
 
@@ -1170,7 +1128,7 @@ void Rules() {
 	CHECK(one.Hear(host) && one.last.kind == PairingKind::Over);
 	host.now += 10 * SECOND;
 
-	// Twenty in all, of five more devices: the next code is a minute after the last one, for whoever was here first.
+	// Twenty in all, of five more devices: the next code is a minute after the last one, whoever asks.
 	for (uint8_t i = 0; i < 13; i++) { // (with the one at the beginning, five, and one)
 		const Address who = Device(static_cast<uint8_t>(30 + i % 5));
 		CHECK(one.AskAndSee(host, &who) && one.Try(host, WrongOne(host.screen.code)) && one.last.kind == PairingKind::Wrong && one.last.seconds == 0);
@@ -1178,9 +1136,9 @@ void Rules() {
 	const auto later = [&](Caller& c, const Address& who, uint16_t seconds) {
 		return c.Ask(host, &who) && c.last.kind == PairingKind::NotNow && c.last.why == static_cast<uint8_t>(NotNow::Later) && c.last.seconds == seconds;
 	};
-	CHECK(later(two, second, 60) && later(one, third, 10));
+	CHECK(later(two, second, 60) && later(one, third, 60));
 	host.now += 60 * SECOND;
-	CHECK(later(one, third, 10) && two.AskAndSee(host, &second));
+	CHECK(two.AskAndSee(host, &second));
 	host.pairing.Close();
 	CHECK(host.screen.gone.back() == CodeGone::Closed && host.screen.at_once == 0 && !host.screen.more_than_one && host.pairing.Devices().empty());
 }
@@ -1640,7 +1598,7 @@ void Unhappy() {
 	one.Stop();
 	CHECK(Until(SECOND, [&] { return machine.screen.Code().empty(); }) && machine.screen.Gone() == CodeGone::Left);
 	one.Ask(machine.At(), own);
-	CHECK(Until(3 * SECOND, [&] { return one.Status().step == PairingStep::Wait; }) && one.Status().wait_s > 50 && one.Status().wait_s <= 60);
+	CHECK(Until(3 * SECOND, [&] { return one.Status().step == PairingStep::Wait; }) && one.Status().wait_s > 5 && one.Status().wait_s <= 10);
 	one.Send(std::string_view("123456"));
 	CHECK(one.Status().step == PairingStep::Wait && one.Status().problem == Problem::None);
 	one.Stop();
@@ -1699,7 +1657,7 @@ void Unhappy() {
 }
 
 // Somebody who only says that he is the host. He does not know the code that the player types, and says all the same that it was right. Then he has the player
-// type it again and again, with a guess of his own each time: after five the app asks for no more.
+// type it again and again, with a guess of his own each time: after five it is over, or after six if he says that this device was locked.
 void NotTheHost() {
 	Error     error;
 	DeviceKey own;
@@ -1726,19 +1684,33 @@ void NotTheHost() {
 	PairingMessage                               said = Full(PairingKind::Shown), theirs, own_share {.kind = PairingKind::Share};
 	CodeExchange                                 exchange;
 	WritePairing(Side::Host, said, shown);
-	for (uint32_t i = 1; i <= 5; i++) {
-		CHECK(listening.Accept(NowUs() + SECOND, to_app, from, error) && hear(ask) && say(said) && Until(SECOND, [&] { return app.Status().code_shown; }));
+	const auto code = [&](uint32_t i, uint16_t shut_s) {
+		CHECK(listening.Accept(NowUs() + 2 * SECOND, to_app, from, error) && hear(ask) && say(said) && Until(SECOND, [&] { return app.Status().code_shown; }));
 		app.Send(std::string_view("123456"));
 		CHECK(hear(share) && ReadPairing(Side::App, share, theirs) && exchange.Begin(Side::Host, CodeOf("123457"), ask, shown, own_share.share) && exchange.Meet(theirs.share));
-		CHECK(say(own_share) && hear(proof) && say(i == 1 ? PairingMessage {.kind = PairingKind::Proof, .proof = exchange.Proof()} : PairingMessage {.kind = PairingKind::Wrong}));
+		CHECK(say(own_share) && hear(proof) && say(i == 1 ? PairingMessage {.kind = PairingKind::Proof, .proof = exchange.Proof()} : PairingMessage {.kind = PairingKind::Wrong, .seconds = shut_s}));
 		CHECK(Until(2 * SECOND, [&] { return app.Status().wrong_codes == i; }) && !app.Status().paired);
-		CHECK(app.Status().step == (i < 5 ? PairingStep::WrongCode : PairingStep::TooManyTries) && app.Status().wait_s == 0);
+	};
+	const auto is_over = [&](uint32_t codes) {
+		CHECK(Until(SECOND, [&] { return app.Status().problem == Problem::NotStarted; }) && std::strcmp(app.Status().note, "Wrong code") == 0);
+		CHECK(!listening.Accept(NowUs() + 3 * SECOND / 2, to_app, from, error));
+		error.Clear();
+		app.Send(std::string_view("123456"));
+		CHECK(app.Status().problem == Problem::NotStarted && app.Status().wrong_codes == codes);
+	};
+	for (uint32_t i = 1; i <= 5; i++) {
+		code(i, 0);
+		CHECK(i == 5 || (app.Status().step == PairingStep::WrongCode && app.Status().wait_s == 0));
 	}
-	CHECK(!listening.Accept(NowUs() + SECOND / 2, to_app, from, error));
-	error.Clear();
-	app.Send(std::string_view("123456"));
-	CHECK(app.Status().step == PairingStep::TooManyTries && app.Status().wrong_codes == 5);
-	app.Ask(listening.Local(), own); // the player wants it again
+	is_over(5);
+	app.Ask(listening.Local(), own); // the player wants it again, and it counts from the beginning
+	for (uint32_t i = 2; i <= 6; i++) {
+		code(i - 1, i == 6 ? 1 : 0);
+	}
+	CHECK(app.Status().step == PairingStep::TooManyTries && app.Status().wait_s == 1); // and when that is over it asks by itself, once
+	code(6, 1);
+	is_over(6);
+	app.Ask(listening.Local(), own);
 	CHECK(listening.Accept(NowUs() + SECOND, to_app, from, error) && hear(ask) && say(said) && Until(SECOND, [&] { return app.Status().code_shown; }));
 	app.Stop();
 }

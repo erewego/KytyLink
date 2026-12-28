@@ -226,7 +226,9 @@ private:
 	LinkStep                                  m_link    = LinkStep::None;
 	PairingStep                               m_pairing = PairingStep::None;
 	uint32_t                                  m_wrong_codes = 0;
-	uint64_t                                  m_locked_until = 0; // this device gets no code before that; 0: it is not known, or not so
+	bool                                      m_was_wrong  = false; // the last code that was sent
+	uint32_t                                  m_wait_s     = 0;     // AppState::wait_s, and when it is over
+	uint64_t                                  m_wait_until = 0;
 
 	uint64_t                                  m_focus = 0; // an element's key
 	Rect                                      m_focus_rect;

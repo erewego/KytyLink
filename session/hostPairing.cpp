@@ -152,7 +152,7 @@ void HostPairing::Take(Door::Asker asker, uint64_t now_us) {
 		return;
 	}
 	const bool there = m_at != At::Nothing;
-	if (const auto no = m_limits.Ask(asker.from, there, now_us); no || there) {
+	if (const auto no = m_limits.MayAsk(asker.from, now_us); no || there) {
 		const bool busy = there && !(no && no->why == NotNow::Shut); // (one that is locked hears that, for no code to come is his)
 		Say(asker.connection, {.kind    = PairingKind::NotNow,
 		                       .seconds = Seconds(busy ? m_until - std::min(now_us, m_until) : no->left_us),

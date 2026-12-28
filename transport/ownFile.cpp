@@ -109,7 +109,7 @@ int MoveTo(const std::filesystem::path& from, const std::filesystem::path& to) {
 
 FileIs ReadOwnFile(const std::filesystem::path& file, std::span<uint8_t> into, size_t& size, Error& error) {
 	size         = 0;
-	const int in = open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+	const int in = open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
 	if (in < 0) {
 		if (errno == ENOENT) {
 			return FileIs::NotThere;

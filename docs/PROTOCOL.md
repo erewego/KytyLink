@@ -53,7 +53,7 @@ first byte is the kind, but for Ask, which begins as every first message does ([
 |---|---|---|---|
 | Ask | app | 1, the version | the way (1), which is 3; 16 random bytes; the app's name (64) |
 | Shown | host | 1 | 16 random bytes; for how many seconds the code is good (2); the host's name (64) |
-| NotNow | host | 2 | why (1): 1 another device's code is on the screen, 2 it is not this device's turn yet, 3 this device has typed too many wrong codes; for how many seconds (2) |
+| NotNow | host | 2 | why (1): 1 another device's code is on the screen, 2 asked too soon after the last time, 3 this device has typed too many wrong codes; for how many seconds (2) |
 | Over | host | 3 | why (1): 1 nobody typed it in time, 2 the player there does not want it, 3 no new devices |
 | Share | both | 4 | the share of CPace (32) |
 | Proof | both | 5 | that this end had the right code (64) |
@@ -76,9 +76,7 @@ Names are UTF-8 with zeros behind them, one at least.
 
 An app that does not want the code any more ends the connection.
 
-**After NotNow** the app asks again, on a new connection: with 2 when the seconds are over, and with 1 after ten seconds, or when they are over if that is sooner, for the other code may go
-before its time. A host may keep a place for it in the order in which the devices came; an app that comes more than five seconds late may lose it. With 3 it does not ask before the seconds
-are over, and tells the player.
+**After NotNow** the app asks again on a new connection when the seconds are over; with 1 after ten at the latest, for the other code may go before its time.
 
 **Unpairing**: who takes the other one off its list says Close with the reason Unpaired, as the last word of a connection by lasting keys; the other one then does the same. An app that
 is not connected may come only for that: Close instead of a Greeting. A host hangs up on a device that is not on its list, like on a stranger.

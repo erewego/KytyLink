@@ -26,7 +26,7 @@ struct AppPairingStatus {
 	PairingStep step        = PairingStep::None;
 	uint32_t    wrong_codes = 0;             // since Ask
 	bool        code_shown  = false;         // there is one on the host's screen for this device
-	uint32_t    wait_s      = 0;             // with Wait and TooManyTries: as the host has said it. After Wait it is asked again. TooManyTries, 0: this end has had enough
+	uint32_t    wait_s      = 0;             // with Wait and TooManyTries: as the host has said it. Then it is asked again
 	Problem     problem     = Problem::None; // nothing comes of it, and it is over
 	const char* note        = "";            // more about that
 	bool        paired      = false;         // it is over, the good way: the host has this device on its list, and is
@@ -36,8 +36,9 @@ struct AppPairingStatus {
 };
 
 // The app's end of pairing with one host at a time. Its thread is there only meanwhile. After a wrong code it asks for the next one by itself, so the player
-// types what he then sees; but not after as many as a host allows. A host would have said so itself: then it is somebody in between, who gets one guess at the
-// code with each that is typed here, and shows the player the same one each time.
+// types what he then sees. After as many as a host allows it is over, but for one time that the host locks this device: a host would have. Else it may be somebody in
+// between, who gets one guess at the code with each that is typed here, and shows the player the same one each time. When the player asks anew it counts anew: a host that
+// was started again meanwhile does not know of the codes before.
 class AppPairing {
 public:
 	explicit AppPairing(const char* name); // of this device, for the host's screen and list; UTF-8

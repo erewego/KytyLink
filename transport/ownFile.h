@@ -13,7 +13,7 @@ namespace KytyLink {
 enum class FileIs : uint8_t {
 	Read,
 	NotThere,
-	Unusable // there, and not to be read, too long, or, on Linux, another user could have read or changed it
+	Unusable // there, and not to be read, too long, or, on Linux, a link, or another user could have read or changed it
 };
 
 // Small files that only this user can read. On Linux by their mode. On Windows a file has the rights of its folder: it belongs into the user's profile, where

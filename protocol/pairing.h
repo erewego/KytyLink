@@ -47,7 +47,7 @@ enum class PairingKind : uint8_t {
 
 enum class NotNow : uint8_t {
 	Busy  = 1, // another device's code is on the screen
-	Later = 2, // this device has asked a short while ago, or somebody else just now, or others wait before it: it is to ask again then, and keeps its place
+	Later = 2, // this device has asked a short while ago, or somebody else just now: it is to ask again then
 	Shut  = 3  // this device has typed too many wrong codes
 };
 

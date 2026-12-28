@@ -1488,6 +1488,10 @@ void Files() {
 	}
 	std::printf("others can read it: \"%s\"\n", error.Text());
 	Check(back.Load(folder, error) == FileIs::Unusable, "nor a folder");
+	chmod(file.c_str(), 0600);
+	fs::create_symlink(file, folder / "link");
+	Check(back.Load(file, error) == FileIs::Read && back.Load(folder / "link", error) == FileIs::Unusable, "nor a link, wherever it leads");
+	fs::remove(folder / "link");
 #endif
 
 	KnownDevices devices, loaded;
