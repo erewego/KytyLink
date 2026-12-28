@@ -26,6 +26,17 @@ const char* NameOf(LinkStep step) {
 	return step == LinkStep::Connected ? "connected" : step == LinkStep::Connecting ? "connecting" : "not connected";
 }
 
+const char* NameOf(PairingStep step) {
+	switch (step) {
+		case PairingStep::None: break;
+		case PairingStep::Checking: return "the code is checked";
+		case PairingStep::WrongCode: return "wrong code";
+		case PairingStep::Wait: return "no code yet";
+		case PairingStep::TooManyTries: return "too many tries";
+	}
+	return "nothing to be said";
+}
+
 const char* NameOf(Problem problem) {
 	switch (problem) {
 		case Problem::None: break;
@@ -350,7 +361,7 @@ void AppWindow::Leave() {
 		SDL_DestroyWindow(std::exchange(m_window, nullptr));
 	}
 	if (std::exchange(m_begun, false)) {
-		ThisSystem::Use(ThisSystem::Network::Rests);
+		ThisSystem::KeepWifiAwake(false);
 		SDL_RemoveEventWatch(Watch, this);
 		SDL_Quit();
 	}
@@ -369,6 +380,8 @@ void AppWindow::Leave() {
 	m_alone_at                              = 0;
 	m_link                                  = LinkStep::None;
 	m_problem                               = Problem::None;
+	m_pairing                               = PairingStep::None;
+	m_there = m_paired                      = 0;
 	m_lost                                  = 0;
 	m_frames                                = 0;
 }
@@ -419,9 +432,7 @@ void AppWindow::Follow(uint64_t now_us) {
 		}
 	}
 	const auto status = m_session->Status();
-	ThisSystem::Use(m_rests                                 ? ThisSystem::Network::Rests
-	                : status.link == LinkStep::Connected ? ThisSystem::Network::Streams
-	                                                     : ThisSystem::Network::Listens);
+	ThisSystem::KeepWifiAwake(!m_rests && status.link == LinkStep::Connected);
 	if (m_headset != nullptr) {
 		m_headset->Pace(m_data->ShowsTitle() ? std::max(status.agreed.rate, 1000u) : 0);
 		m_headset->MayFollow(!status.picture); // from its first picture on the title's room is where it is
@@ -607,6 +618,19 @@ void AppWindow::Report(uint64_t now_us) {
 		} else {
 			const bool why = status.problem != Problem::None;
 			Say("%s%s%s%s%s", NameOf(status.link), why ? "; " : "", why ? NameOf(status.problem) : "", error.Any() ? ": " : "", error.Text());
+		}
+	}
+	if (const auto& state = m_data->State(); state.may_pair) { // no names and no addresses: whether any was found is what has to be known
+		const auto there  = static_cast<uint32_t>(std::ranges::count_if(state.systems, &SystemInfo::here));
+		const auto paired = static_cast<uint32_t>(std::ranges::count_if(state.systems, &SystemInfo::paired));
+		if (there != m_there || paired != m_paired) {
+			m_there  = there;
+			m_paired = paired;
+			Say("systems: %u there, %u paired", there, paired);
+		}
+		if (state.pairing != m_pairing) {
+			m_pairing = state.pairing;
+			Say("pairing: %s", NameOf(state.pairing));
 		}
 	}
 	if (pads != m_pads_now) {

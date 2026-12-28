@@ -123,6 +123,9 @@ private:
 	// What the log said last.
 	LinkStep    m_link    = LinkStep::None;
 	Problem     m_problem = Problem::None;
+	PairingStep m_pairing = PairingStep::None;
+	uint32_t    m_there   = 0; // systems that were found or are taken for that,
+	uint32_t    m_paired  = 0; // and that are paired
 	PadsNow     m_pads_now;
 	std::string m_headset_name;
 	bool        m_worn              = false;

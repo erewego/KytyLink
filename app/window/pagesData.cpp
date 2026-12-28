@@ -157,6 +157,9 @@ void PagesData::Disconnect() {
 }
 
 void PagesData::Rest() {
+	if (m_systems != nullptr) {
+		m_systems->Rest(true);
+	}
 	if (m_state.link != LinkStep::None) {
 		m_rested = m_state.system;
 		Disconnect();
@@ -164,6 +167,9 @@ void PagesData::Rest() {
 }
 
 void PagesData::WakeUp() {
+	if (m_systems != nullptr) {
+		m_systems->Rest(false);
+	}
 	if (const std::string system = std::exchange(m_rested, {}); !system.empty()) {
 		Connect(system, true);
 	}

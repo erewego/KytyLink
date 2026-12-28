@@ -11,6 +11,8 @@
 #include "app/ui/pages.h"
 #include "app/ui/sizes.h"
 #include "app/window/appWindow.h"
+#include "session/announcer.h"
+#include "session/hostPairing.h"
 #include "session/hostSession.h"
 #include "transport/sleeper.h"
 
@@ -32,6 +34,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <mutex>
 #include <random>
 #include <string>
 #include <vector>
@@ -887,10 +890,11 @@ public:
 	bool          flat    = false;
 	PadEffects    effects;
 
-	Whole(MadeUpCoder& coder, const SessionSecret& secret, const MadeUpHeadset::Wish& wish = {}): headset(wish) {
+	Whole(MadeUpCoder& coder, const SessionSecret& secret, const MadeUpHeadset::Wish& wish = {}, HostPairing* pairing = nullptr): headset(wish) {
 		HostSettings settings;
 		settings.doors[0] = Address::Loopback(Family::V4, 0);
 		settings.secret   = secret;
+		settings.pairing  = pairing;
 		CHECK(coder.Make(EYES, 30, MUCH, m_eyes) && coder.Make(FLAT, 30, MUCH, m_flat));
 		CHECK(host.Begin(settings, Gives(), error));
 		headset.Head(Upright(0, {0, 1.6f, 0}));
@@ -1001,6 +1005,7 @@ public:
 		Tap("right/input/trigger/value");
 		return true;
 	}
+	[[nodiscard]] bool IsSeen() const { return headset.IsRunning() && !headset.Layers().empty(); }
 	[[nodiscard]] bool IsAt(Page page) const { return !app.ThePages().Alone() && app.ThePages().Where() == page; }
 
 private:
@@ -1352,41 +1357,206 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	std::filesystem::remove_all(folder);
 }
 
-// What the left eye sees, as files to look at.
-void Photographs(MadeUpCoder& coder, const SessionSecret& secret, const std::string& folder) {
-	Whole      w(coder, secret, {.eye_width = 1600, .eye_height = 1600, .rate = 90});
-	const auto save = [&](const char* name) {
-		w.For(300000);
-		Save(w.headset.See(0, 1200, 1200), folder + "/" + name + ".png");
-	};
-	if (!w.Begin()) {
-		return;
+// The screen of the system, where the code is.
+class CodeScreen final: public PairingScreen {
+public:
+	void ShowCode(const char* code, const char*, uint32_t) override {
+		const std::lock_guard lock(m_mutex);
+		m_code = code;
 	}
-	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::Connected && w.app.ThePages().Where() == Page::Library; }));
-	w.PointAt(0.4f, 0.4f);
-	save("1-library");
-	w.Press(Act::GoTo, static_cast<int>(Page::Settings));
-	w.PointAt(0.7f, 0.55f);
-	save("2-settings");
-	w.sends = true;
-	CHECK(w.Until([&] { return w.app.TitleHasPads(); }));
-	save("3-both-eyes");
-	const MadeUpMenu menu;
-	w.Until([&] { return w.host.SetOverlay(menu.Whole(true)) != OverlayTaken::Later; }, SECOND_US);
-	save("4-menu");
-	w.app.Data().OpenPanel();
-	w.For(300000);
-	w.PointAt(0.55f, 0.6f);
-	save("5-panel-in-3d");
-	w.app.Data().Continue();
-	w.flat = true;
-	w.host.Offer(w.Gives());
-	CHECK(w.Until([&] { return !w.headset.Layers().empty() && !w.headset.Layers()[0].around; }));
-	save("6-flat-with-menu");
-	w.host.SendAway({.reason = CloseReason::TitleEnded});
-	CHECK(w.Until([&] { return w.app.ThePages().Asked() == Question::Problem; }, 3 * SECOND_US));
-	w.PointAt(0.5f, 0.6f);
-	save("7-ended");
+	void TakeAway(CodeGone) override {
+		const std::lock_guard lock(m_mutex);
+		m_code.clear();
+	}
+	void Paired(const KnownDevice&) override {}
+	void Unpaired(const KnownDevice&) override {}
+
+	std::string Code() {
+		const std::lock_guard lock(m_mutex);
+		return m_code;
+	}
+
+private:
+	std::mutex  m_mutex;
+	std::string m_code;
+};
+
+// The first start in a headset that is alone, without any file from elsewhere: the system is found, and its code typed by the ray, by the buttons and by a
+// keyboard. To see the code the player takes the headset off.
+void Pairs(MadeUpCoder& coder) {
+	const auto folder = std::filesystem::absolute("headset-tests-pairing");
+	std::filesystem::remove_all(folder);
+	std::filesystem::create_directories(folder / "app");
+	{
+		Error       error;
+		CodeScreen  screen;
+		HostPairing pairing;
+		CHECK(pairing.Begin({folder / "key", folder / "devices"}, "System", screen, error));
+		Whole     w(coder, {}, {.stops = true, .rate = 90}, &pairing);
+		Announcer announcer;
+		CHECK(announcer.Begin({.key = pairing.Shown(), .name = {'S', 'y', 's', 't', 'e', 'm'}, .port = w.host.Door(0).port, .only = Address::Loopback(Family::V4, 0)}, error));
+		Options options = Hidden("", "", Face::Headset);
+		options.keys    = folder / "app";
+		options.asks_at = AddressText(announcer.Local()).data();
+		options.report  = folder;
+		CHECK(w.app.Begin(options, w.error));
+		const auto system  = [&] { const auto& all = w.app.Data().State().systems; return all.size() == 1 ? all[0] : SystemInfo {}; };
+		const auto pairs   = [&] { return w.app.Data().State().pairing; };
+		std::string last;
+		const auto  code_is_there = [&] { return w.IsAt(Page::Code) && screen.Code().size() == 6 && screen.Code() != last; };
+		CHECK(w.Until([&] { return !system().id.empty(); }) && !system().paired && w.app.Data().State().may_pair);
+		w.For(100000); // (the page as it is with the system on it)
+		CHECK(w.Press(Act::PickBox) && w.Until(code_is_there));
+		last = screen.Code();
+
+		w.headset.TakeOff();
+		SystemSays(SDL_EVENT_DID_ENTER_BACKGROUND);
+		w.For(SECOND_US);
+		CHECK(!w.headset.IsRunning() && screen.Code() == last); // it is still good
+		w.headset.PutOn();
+		SystemSays(SDL_EVENT_WILL_ENTER_FOREGROUND);
+		CHECK(w.Until([&] { return w.IsSeen(); }) && w.IsAt(Page::Code));
+
+		const auto wrong = [&] { std::string code = last; code[5] = code[5] == '9' ? '0' : static_cast<char>(code[5] + 1); return code; };
+		// The ray, on the keys of the page.
+		for (const char c: wrong()) {
+			CHECK(w.Press(Act::Type, c));
+		}
+		CHECK(w.Press(Act::Enter) && w.Until([&] { return pairs() == PairingStep::WrongCode; }) && w.Until(code_is_there));
+		last = screen.Code();
+		// The buttons, from key to key.
+		const auto on = [&] {
+			const auto& pages = w.app.ThePages();
+			return pages.Focus() >= 0 ? pages.Elements()[static_cast<size_t>(pages.Focus())] : Element {};
+		};
+		const auto place = [](const Element& e) { // of a key, across and down
+			const int k = e.act == Act::Enter ? 11 : e.which == '\b' ? 9 : e.which == '0' ? 10 : e.which - '1';
+			return std::pair {k % 3, k / 3};
+		};
+		const auto go = [&](char c) {
+			Element there;
+			there.which   = c;
+			const auto to = place(there);
+			for (int i = 0; i < 12 && !(on().act == Act::Type && on().which == c); i++) {
+				const auto from   = place(on());
+				const bool across = to.second == from.second || (to.second == 3 && from.first != to.first); // (beside the 0 are other keys)
+				w.Tap(across ? from.first < to.first ? "left/input/dpad_right/click" : "left/input/dpad_left/click"
+				             : from.second < to.second ? "left/input/dpad_down/click" : "left/input/dpad_up/click");
+			}
+			return on().act == Act::Type && on().which == c;
+		};
+		for (size_t i = 0; i < 2; i++) { // they point at nothing
+			w.headset.Hold(i, Upright(3, {0.2f, 1.3f, -0.3f}));
+		}
+		w.For(500000);
+		for (const char c: wrong()) {
+			CHECK(go(c));
+			w.Tap("right/input/a/click");
+		}
+		w.For(500000);
+		CHECK(on().act == Act::Enter);
+		w.Tap("right/input/a/click");
+		CHECK(w.Until([&] { return pairs() == PairingStep::WrongCode && w.app.Data().State().wrong_codes == 2; }) && w.Until(code_is_there));
+		last = screen.Code();
+		// A keyboard: this time it is right.
+		const auto type = [](SDL_Scancode key) {
+			for (const bool down: {true, false}) {
+				SDL_Event e    = {};
+				e.type         = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+				e.key.scancode = key;
+				e.key.key      = SDL_GetKeyFromScancode(key, SDL_KMOD_NONE, true);
+				e.key.down     = down;
+				SDL_PushEvent(&e);
+			}
+		};
+		w.For(500000);
+		for (const char c: last) {
+			type(c == '0' ? SDL_SCANCODE_0 : static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (c - '1')));
+		}
+		w.For(500000);
+		type(SDL_SCANCODE_RETURN);
+		CHECK(w.Until([&] { return system().paired; }) && pairing.Devices().size() == 1 && w.IsAt(Page::Systems));
+
+		// It connects, and plays. Then the headset is alone with what it has kept.
+		w.sends = true;
+		const auto plays = [&] { return w.app.ThePages().Alone() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around; };
+		CHECK(w.Press(Act::PickBox) && w.Until(plays));
+		w.app.End();
+		const std::string report = Read(folder / "report.txt");
+		CHECK(report.find("systems: 1 there, 0 paired\n") != std::string::npos && report.find("systems: 1 there, 1 paired\n") != std::string::npos);
+		CHECK(report.find("pairing: wrong code\n") != std::string::npos && report.find("System\n") == std::string::npos && report.find("127.0.0.1") == std::string::npos);
+		CHECK(w.app.Begin(options, w.error) && w.Until([&] { return system().paired && system().here; }));
+		w.For(100000);
+		CHECK(w.Press(Act::PickBox) && w.Until(plays));
+	}
+	std::filesystem::remove_all(folder);
+}
+
+// What the left eye sees, as files to look at.
+void Photographs(MadeUpCoder& coder, const std::string& folder) {
+	const auto kept = std::filesystem::absolute("headset-tests-pictures");
+	std::filesystem::create_directories(kept / "app");
+	{
+		Error       error;
+		CodeScreen  screen;
+		HostPairing pairing;
+		CHECK(pairing.Begin({kept / "key", kept / "devices"}, "Living room", screen, error));
+		Whole      w(coder, {}, {.eye_width = 1600, .eye_height = 1600, .rate = 90}, &pairing);
+		Announcer  announcer;
+		const auto save = [&](const char* name) {
+			w.For(300000);
+			Save(w.headset.See(0, 1200, 1200), folder + "/" + name + ".png");
+		};
+		AnnouncerSettings settings {.key = pairing.Shown(), .port = w.host.Door(0).port, .only = Address::Loopback(Family::V4, 0)};
+		std::snprintf(settings.name.data(), settings.name.size(), "Living room");
+		CHECK(announcer.Begin(settings, error));
+		Options options = Hidden("", "", Face::Automatic);
+		options.keys    = kept / "app";
+		options.asks_at = AddressText(announcer.Local()).data();
+		options.report  = kept;
+		CHECK(w.app.Begin(options, w.error));
+		const auto paired = [&] { const auto& all = w.app.Data().State().systems; return all.size() == 1 && all[0].paired; };
+		CHECK(w.Until([&] { return w.app.Data().State().systems.size() == 1; }));
+		w.For(100000);
+		w.PointAt(0.5f, 0.35f);
+		save("1-systems");
+		CHECK(w.Press(Act::PickBox) && w.Until([&] { return w.IsAt(Page::Code) && screen.Code().size() == 6; }));
+		const std::string code = screen.Code();
+		for (size_t i = 0; i < code.size(); i++) {
+			w.Press(Act::Type, code[i]);
+			i == 2 ? save("2-code") : void();
+		}
+		CHECK(w.Press(Act::Enter) && w.Until(paired));
+		w.For(100000);
+		save("3-paired");
+		w.Press(Act::PickBox);
+		CHECK(w.Until([&] { return w.app.Status().link == LinkStep::Connected && w.app.ThePages().Where() == Page::Library; }));
+		w.PointAt(0.4f, 0.4f);
+		save("4-library");
+		w.Press(Act::GoTo, static_cast<int>(Page::Settings));
+		w.PointAt(0.7f, 0.55f);
+		save("5-settings");
+		w.sends = true;
+		CHECK(w.Until([&] { return w.app.TitleHasPads(); }));
+		save("6-both-eyes");
+		const MadeUpMenu menu;
+		w.Until([&] { return w.host.SetOverlay(menu.Whole(true)) != OverlayTaken::Later; }, SECOND_US);
+		save("7-menu");
+		w.app.Data().OpenPanel();
+		w.For(300000);
+		w.PointAt(0.55f, 0.6f);
+		save("8-panel-in-3d");
+		w.app.Data().Continue();
+		w.flat = true;
+		w.host.Offer(w.Gives());
+		CHECK(w.Until([&] { return !w.headset.Layers().empty() && !w.headset.Layers()[0].around; }));
+		save("9-flat-with-menu");
+		w.host.SendAway({.reason = CloseReason::TitleEnded});
+		CHECK(w.Until([&] { return w.app.ThePages().Asked() == Question::Problem; }, 3 * SECOND_US));
+		w.PointAt(0.5f, 0.6f);
+		save("10-ended");
+	}
+	std::filesystem::remove_all(kept);
 }
 
 // Against a host in another program, some seconds.
@@ -1460,7 +1630,7 @@ int main(int argc, char** argv) {
 	SessionSecret secret;
 	MakeSecret(secret);
 	if (argc == 3 && std::strcmp(argv[1], "pictures") == 0) {
-		Photographs(coder, secret, argv[2]);
+		Photographs(coder, argv[2]);
 	} else {
 		FlatPicture(coder);
 		BothEyes(coder);
@@ -1477,6 +1647,7 @@ int main(int argc, char** argv) {
 		Hands(coder);
 		Faces(secret);
 		Standalone(coder, secret);
+		Pairs(coder);
 		InTheHeadset(coder, secret);
 		const uint64_t seconds = argc == 3 && std::strcmp(argv[1], "storm") == 0 ? std::strtoull(argv[2], nullptr, 10) : 4;
 		Storm(coder, secret, seconds, false);

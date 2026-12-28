@@ -1,7 +1,6 @@
 #ifndef KYTYLINK_APP_SYSTEM_THISSYSTEM_H_
 #define KYTYLINK_APP_SYSTEM_THISSYSTEM_H_
 
-#include <cstdint>
 #include <filesystem>
 #include <string>
 
@@ -34,12 +33,9 @@ void ShowFault(const char* why);
 // What a host is told, so that its owner knows which one it is.
 std::string DeviceName();
 
-enum class Network : uint8_t {
-	Rests,
-	Listens, // also to what goes to all in the network: hosts are found by that
-	Streams  // and Wi-Fi does not save power between two packets, which would make many of them late
-};
-void Use(Network network);
+// While a title plays: Wi-Fi does not save power between two packets, which would make many of them late. Finding needs nothing of the kind: the answers come to
+// this device alone (session/finder.h).
+void KeepWifiAwake(bool awake);
 
 } // namespace KytyLink::ThisSystem
 

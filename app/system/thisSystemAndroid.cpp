@@ -21,19 +21,21 @@ std::string Property(const char* name) {
 	return value.data();
 }
 
-// Android keeps these two apart from the app's threads: they are taken once and held or not.
-class Locks {
+// Android has it as an object that is taken once and held or not.
+class WifiLock {
 public:
-	void Hold(bool groups, bool quick) {
+	void Hold(bool held) {
 		auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
 		if (env == nullptr || env->PushLocalFrame(16) != JNI_OK) {
 			return;
 		}
-		if (m_groups == nullptr) {
+		if (m_lock == nullptr) {
 			Make(*env);
 		}
-		Set(*env, m_groups, groups);
-		Set(*env, m_quick, quick);
+		if (m_lock != nullptr) {
+			env->CallVoidMethod(m_lock, env->GetMethodID(env->GetObjectClass(m_lock), held ? "acquire" : "release", "()V"));
+			Failed(*env); // without the right to it the app goes on
+		}
 		env->PopLocalFrame(nullptr);
 	}
 
@@ -56,30 +58,18 @@ private:
 		if (Failed(env) || wifi == nullptr) {
 			return;
 		}
-		const jclass    manager = env.GetObjectClass(wifi);
-		const jmethodID groups  = env.GetMethodID(manager, "createMulticastLock", "(Ljava/lang/String;)Landroid/net/wifi/WifiManager$MulticastLock;");
-		const jobject   one     = groups != nullptr ? env.CallObjectMethod(wifi, groups, env.NewStringUTF("kytylink")) : nullptr;
-		m_groups                = !Failed(env) && one != nullptr ? env.NewGlobalRef(one) : nullptr;
 		constexpr jint  LOW_LATENCY = 4; // WIFI_MODE_FULL_LOW_LATENCY: only while the app is in front, which is what is wanted
-		const jmethodID quick       = env.GetMethodID(manager, "createWifiLock", "(ILjava/lang/String;)Landroid/net/wifi/WifiManager$WifiLock;");
-		const jobject   other       = quick != nullptr ? env.CallObjectMethod(wifi, quick, LOW_LATENCY, env.NewStringUTF("kytylink")) : nullptr;
-		m_quick                     = !Failed(env) && other != nullptr ? env.NewGlobalRef(other) : nullptr;
-		for (const jobject lock: {m_groups, m_quick}) { // held or not, and not counted
-			if (lock != nullptr) {
-				env.CallVoidMethod(lock, env.GetMethodID(env.GetObjectClass(lock), "setReferenceCounted", "(Z)V"), JNI_FALSE);
-				Failed(env);
-			}
+		const jmethodID create      = env.GetMethodID(env.GetObjectClass(wifi), "createWifiLock", "(ILjava/lang/String;)Landroid/net/wifi/WifiManager$WifiLock;");
+		const jobject   lock        = create != nullptr ? env.CallObjectMethod(wifi, create, LOW_LATENCY, env.NewStringUTF("kytylink")) : nullptr;
+		if (Failed(env) || lock == nullptr) {
+			return;
 		}
-	}
-	static void Set(JNIEnv& env, jobject lock, bool held) {
-		if (lock != nullptr) {
-			env.CallVoidMethod(lock, env.GetMethodID(env.GetObjectClass(lock), held ? "acquire" : "release", "()V"));
-			Failed(env); // without the right to it the app goes on
-		}
+		env.CallVoidMethod(lock, env.GetMethodID(env.GetObjectClass(lock), "setReferenceCounted", "(Z)V"), JNI_FALSE); // held or not, and not counted
+		Failed(env);
+		m_lock = env.NewGlobalRef(lock);
 	}
 
-	jobject m_groups = nullptr;
-	jobject m_quick  = nullptr;
+	jobject m_lock = nullptr;
 };
 
 } // namespace
@@ -139,12 +129,12 @@ void ShowFault(const char* why) {
 	SDL_ShowAndroidToast(why, 1, -1, 0, 0); // a box would wait for a finger that is not there
 }
 
-void Use(Network network) {
-	static Locks   locks;
-	static Network held = Network::Rests;
-	if (network != held) {
-		held = network;
-		locks.Hold(network != Network::Rests, network == Network::Streams);
+void KeepWifiAwake(bool awake) {
+	static WifiLock lock;
+	static bool     held = false;
+	if (awake != held) {
+		held = awake;
+		lock.Hold(awake);
 	}
 }
 

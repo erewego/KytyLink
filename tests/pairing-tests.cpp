@@ -2028,6 +2028,15 @@ void FindingOne() {
 	door.port        = 47801;
 	CHECK(found.mark == MarkOf(key) && std::strcmp(found.name.data(), "System") == 0 && found.at == door && found.version == Handshake::VERSION);
 	CHECK(Until(5 * SECOND, [&] { return !finder.Searching(); }));
+	// While the app is put away it asks nobody, also when it is asked to, and forgets nobody. Then it asks at once.
+	finder.Rest(true);
+	Until(1700000, [] { return false; }); // the round that is on its way
+	const auto quiet = announcer.All().asked;
+	finder.AskNow();
+	Until(3 * SECOND, [] { return false; });
+	CHECK(announcer.All().asked == quiet && finder.Found().size() == 1);
+	finder.Rest(false);
+	CHECK(Until(SECOND, [&] { return announcer.All().asked > quiet; }) && Until(5 * SECOND, [&] { return !finder.Searching(); }));
 	// It goes away, which shows after three questions without an answer; and it comes back.
 	announcer.End();
 	finder.AskNow();

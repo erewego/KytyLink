@@ -16,7 +16,8 @@ A newer version goes over the old one: `./adb install -r ...`.
 App library > the filter at the top > Unknown sources > KytyLink, with both controllers awake. If the headset asks to switch to controllers, choose Continue.
 
 - The pages hang before you. If they do not, or when you have turned to another side: **hold the Meta button** to have them straight ahead.
-- "Systems" lists what it finds in your network. Pick yours, and type the six digits that it shows on its screen. That is needed once. If yours is not in the list, choose "Address".
+- "Systems" lists what it finds in your network. Pick yours, and type the six digits that it shows on its screen. To see that screen, press the side of the headset twice or
+  take it off for a moment: the code is good for two minutes. That is needed once. If yours is not in the list, choose "Address".
 - The ray of either controller works the pages: the trigger presses, the stick scrolls. A gamepad or a keyboard by Bluetooth does it too.
 - While a game runs: both grips and Menu open the app's panel, the left stick pressed and Menu are the PS button, the right stick and Menu are Share.
 - Taken off, it lets go of the system, and connects again when it is put on.

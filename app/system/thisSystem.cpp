@@ -44,7 +44,7 @@ void ShowFault(const char* why) {
 	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "KytyLink", why, nullptr);
 }
 
-void Use(Network /*network*/) {}
+void KeepWifiAwake(bool /*awake*/) {}
 #endif
 
 } // namespace KytyLink::ThisSystem

@@ -45,6 +45,8 @@ public:
 	// This device does not know it any more. The system is told, if it is there, and takes this device off its list as well.
 	void Unpair(const std::string& system);
 	void AskNow() { m_finder.AskNow(); }
+	// While the app is put away nobody is looked for. Pairing goes on: whoever wears a headset may have to take it off to see the code.
+	void Rest(bool rests) { m_finder.Rest(rests); }
 
 	// Where it is, and how to get in. False: there is no such system, or it is not paired.
 	bool WayTo(const std::string& system, Address& at, Introduction& by) const;

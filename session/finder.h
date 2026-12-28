@@ -58,6 +58,7 @@ public:
 	using Known = std::vector<std::pair<HostMark, Address>>;
 	void                                 Know(Known known);
 	void                                 AskNow(); // from the beginning
+	void                                 Rest(bool rests); // asks nothing any more, and keeps what it has; afterwards from the beginning
 	[[nodiscard]] std::vector<FoundHost> Found() const;
 	// In the first seconds, when it is not to be said yet that there is none.
 	[[nodiscard]] bool Searching() const { return m_searching; }
@@ -84,6 +85,7 @@ private:
 	std::atomic<bool>       m_over {false};
 	std::atomic<bool>       m_searching {false};
 	bool                    m_anew  = false;
+	bool                    m_rests = false;
 	uint32_t                m_round = 0;
 	std::vector<Seen>       m_seen;
 	Known                   m_known;

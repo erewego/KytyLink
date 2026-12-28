@@ -9,9 +9,9 @@
 	<uses-feature android:name="android.hardware.usb.host" android:required="false" />
 	<uses-feature android:name="android.hardware.wifi" android:required="false" />
 
-	<!-- To the host; to be found by it and to find it (the second); and Wi-Fi without its pauses while a title plays (the third). None of them asks the player. -->
+	<!-- To find a system and to reach it; and Wi-Fi without its pauses while a title plays (the other two). None of them asks the player. What finds systems is in no
+	     group of the network, so it needs no right to listen to one. -->
 	<uses-permission android:name="android.permission.INTERNET" />
-	<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 	<uses-permission android:name="android.permission.WAKE_LOCK" />
 	<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 	<!-- As the manifest of OpenXR's loader has it: to find the headset's own software. -->

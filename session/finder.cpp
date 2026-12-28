@@ -32,6 +32,7 @@ bool Finder::Begin(const FinderSettings& settings, Error& error) {
 	m_over      = false;
 	m_searching = true;
 	m_anew      = false;
+	m_rests     = false;
 	if (!m_thread.Start<&Finder::Run>(*this, "link finder")) {
 		error.Set("the system has no thread for it");
 		m_searching = false;
@@ -60,6 +61,15 @@ void Finder::AskNow() {
 	{
 		const std::lock_guard lock(m_mutex);
 		m_anew = true;
+	}
+	m_changed.notify_all();
+}
+
+void Finder::Rest(bool rests) {
+	{
+		const std::lock_guard lock(m_mutex);
+		m_anew  = m_anew || (m_rests && !rests);
+		m_rests = rests;
 	}
 	m_changed.notify_all();
 }
@@ -176,7 +186,16 @@ void Finder::Run() {
 	uint32_t round = 0; // since it was asked to begin
 	while (!m_over) {
 		{
-			const std::lock_guard lock(m_mutex);
+			std::unique_lock lock(m_mutex);
+			m_changed.wait(lock, [&] { return m_over || !m_rests; });
+			if (m_over) {
+				break;
+			}
+			if (std::exchange(m_anew, false)) {
+				pause       = FIRST_US;
+				round       = 0;
+				m_searching = true;
+			}
 			m_round++;
 		}
 		const uint64_t began = NowUs();
@@ -188,11 +207,6 @@ void Finder::Run() {
 		std::unique_lock lock(m_mutex);
 		const uint64_t   now = NowUs();
 		m_changed.wait_for(lock, std::chrono::microseconds(next - std::min(now, next)), [&] { return m_over || m_anew; });
-		if (std::exchange(m_anew, false)) {
-			pause       = FIRST_US;
-			round       = 0;
-			m_searching = true;
-		}
 	}
 }
 
