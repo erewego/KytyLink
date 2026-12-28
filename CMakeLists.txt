@@ -1,8 +1,12 @@
 cmake_minimum_required(VERSION 3.28) # (FetchContent with EXCLUDE_FROM_ALL)
-project(KytyLink LANGUAGES C CXX)
+project(KytyLink VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+if (ANDROID) # a package there has everything with it, and what nobody calls is not to be
+	add_compile_options(-ffunction-sections -fdata-sections -fvisibility=hidden "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=." "-ffile-prefix-map=${CMAKE_BINARY_DIR}=." "-ffile-prefix-map=${ANDROID_NDK}=ndk")
+	add_link_options(-Wl,--gc-sections)
+endif()
 
 include(cmake/libsodium.cmake)
 
@@ -146,7 +150,7 @@ endif()
 
 # The parts, each with its libraries and tests in a file of its own.
 if (KYTYLINK_APP)
-	foreach (part ui player pads window)
+	foreach (part system report ui player pads headset window)
 		include(app/${part}/part.cmake OPTIONAL)
 	endforeach()
 endif()

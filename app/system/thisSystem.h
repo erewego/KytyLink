@@ -1,0 +1,46 @@
+#ifndef KYTYLINK_APP_SYSTEM_THISSYSTEM_H_
+#define KYTYLINK_APP_SYSTEM_THISSYSTEM_H_
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+// What each system does in its own way: one file for each (thisSystemWindows.cpp and so on), and a new system needs no more than another one. All else
+// is the same everywhere: the window, the pads and the sound are SDL's, the clock is NowUs() (transport/sleeper.h).
+namespace KytyLink::ThisSystem {
+
+// The device is a headset and nothing else: no window beside it, no command line, and nobody to see a message box.
+#ifdef __ANDROID__
+inline constexpr bool ONLY_HEADSET = true;
+#else
+inline constexpr bool ONLY_HEADSET = false;
+#endif
+
+// This app's own folder, which other programs have no business in; made if it is not there. Empty: there is none.
+std::filesystem::path OwnFolder();
+// Where the player gets at a file: the same, but for a headset, where it is one that a computer sees by cable.
+std::filesystem::path OpenFolder();
+// Such a file as the player looks for it.
+std::string Shown(const std::filesystem::path& file);
+
+// For the report. Nothing of it tells one owner's device from another's: no name that he gave it, no serial number.
+std::string Model();
+std::string Version();
+std::string Heat(); // empty: the system does not say
+
+// The app cannot go on, and this is why.
+void ShowFault(const char* why);
+
+// What a host is told, so that its owner knows which one it is.
+std::string DeviceName();
+
+enum class Network : uint8_t {
+	Rests,
+	Listens, // also to what goes to all in the network: hosts are found by that
+	Streams  // and Wi-Fi does not save power between two packets, which would make many of them late
+};
+void Use(Network network);
+
+} // namespace KytyLink::ThisSystem
+
+#endif // KYTYLINK_APP_SYSTEM_THISSYSTEM_H_
