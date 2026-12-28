@@ -2012,6 +2012,9 @@ void FindingLiars() {
 				a[1] ^= 1;
 				liar.SendTo(a, from);
 				liar.SendTo(Random(100), from);
+				if (i % 16 == 15) { // so that the system does not throw them away
+					Sleeper().Until(NowUs() + 1000);
+				}
 			}
 			HostSaid last = SAID; // one that the app knows, after all of them
 			last.port     = 5;
