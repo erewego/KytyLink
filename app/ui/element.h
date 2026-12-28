@@ -41,6 +41,7 @@ enum class Act : uint8_t {
 	ChangeBack,
 	AskUnpair,   // `id`
 	MakeReport,
+	AddToSteam,
 	Quit,
 	ToPages,
 	Answer,      // `which`: the button of the question

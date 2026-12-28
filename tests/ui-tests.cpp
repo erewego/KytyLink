@@ -401,7 +401,7 @@ private:
 using Before = std::function<void(MadeUpData&)>;
 
 const std::vector<std::pair<const char*, Before>> STARTS = {
-	{"systems", [](MadeUpData& d) { d.Boxes(); }},
+	{"systems", [](MadeUpData& d) { d.Boxes(); d.state.steam = SteamEntry::Missing; }},
 	{"no systems", [](MadeUpData&) {}},
 	{"library", [](MadeUpData& d) { d.Connected(9); }},
 	{"headset", [](MadeUpData& d) { d.Connected(3); d.state.headset = true; }},
@@ -1083,7 +1083,8 @@ void ShortTexts() {
 		const std::string text = Say(static_cast<Text>(i));
 		g_where                = text;
 		CHECK(!text.empty() && text.size() <= 16);
-		CHECK(std::count(text.begin(), text.end(), ' ') <= (static_cast<Text>(i) == Text::WaitAMinute ? 2 : 1)); // a word or two; "Wait" alone is also an answer
+		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam;
+		CHECK(std::count(text.begin(), text.end(), ' ') <= (three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
 	const std::vector<const char*> some = {"", nullptr, "Bibliothek"};
@@ -1315,6 +1316,27 @@ void SettingsValues() {
 		CHECK(p.data.state.settings.tone == ToneStyle::Natural);
 		p.data.state.makes_sdr = true;
 		p.Settle();
+		// Steam's library: no row where there is none, and grey where nothing is to be done.
+		CHECK(p.Find(Act::AddToSteam) == nullptr);
+		struct Row {
+			SteamEntry  entry;
+			SteamStep   step;
+			const char* name;
+			const char* note;
+			bool        enabled;
+		};
+		for (const auto& row: {Row {SteamEntry::NoSteam, SteamStep::None, "No Steam", "", false}, {SteamEntry::Missing, SteamStep::None, "Add to Steam", "", true},
+		                       {SteamEntry::Moved, SteamStep::None, "Update in Steam", "", true}, {SteamEntry::There, SteamStep::None, "In Steam", "", false},
+		                       {SteamEntry::Missing, SteamStep::CloseFirst, "Add to Steam", "Close Steam", true}, {SteamEntry::Missing, SteamStep::Asked, "Add to Steam", "Steam asked", false},
+		                       {SteamEntry::Moved, SteamStep::Failed, "Update in Steam", "Not written", true}}) {
+			p.data.state.steam      = row.entry;
+			p.data.state.steam_step = row.step;
+			p.Settle();
+			CHECK(p.Find(Act::AddToSteam)->text == row.name && p.Find(Act::AddToSteam)->note == row.note && p.Find(Act::AddToSteam)->enabled == row.enabled);
+			const auto wished = std::ranges::count(p.data.wishes, "steam");
+			p.Press(p.Find(Act::AddToSteam)->key);
+			CHECK(std::ranges::count(p.data.wishes, "steam") == wished + (row.enabled ? 1 : 0));
+		}
 		// Where the report is, and a new one.
 		p.data.state.report.clear();
 		p.Settle();

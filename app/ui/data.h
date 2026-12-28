@@ -124,6 +124,8 @@ struct AppState {
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew
+	SteamEntry             steam         = SteamEntry::NotHere;
+	SteamStep              steam_step    = SteamStep::None;
 	Figures                figures;
 };
 
@@ -173,6 +175,7 @@ public:
 	virtual void WaitLonger() = 0; // after TitleStep::NoAnswer
 	virtual void Set(const Settings& settings) = 0;
 	virtual void MakeReport() = 0; // anew
+	virtual void AddToSteam() = 0;
 	virtual void Quit()       = 0;
 };
 

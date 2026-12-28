@@ -42,6 +42,7 @@ const char USAGE[] = "kytylink [...]\n"
                      "  --secret FILE      in place of pairing. The host needs the same; \"two_ends secret FILE\" makes one\n"
                      "  --keys FOLDER      for this device's key and the hosts it is paired with, in place of the user's own; it has to be there\n"
                      "  --asks-at ADDRESS  only there, ADDRESS:PORT, it asks which hosts there are; with --hidden it asks nobody if this is not said\n"
+                     "  --steam FOLDER     in place of the player's Steam; with --hidden there is none if this is not said\n"
                      "  --hidden           nothing is to be seen or heard, and no real controller is touched\n"
                      "  --seconds N        ends after that\n"
                      "  --trace FILE       writes there when each picture was taken and shown\n";
@@ -89,6 +90,8 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			options.log = PathOf(value);
 		} else if (word == "--report") {
 			options.report = PathOf(value);
+		} else if (word == "--steam") {
+			options.steam = PathOf(value);
 		} else if (word == "--trace") {
 			options.trace = PathOf(value);
 		} else if (word == "--size") {

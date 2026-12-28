@@ -6,6 +6,7 @@
 #include "app/pads/sdlPads.h"
 #include "app/player/player.h"
 #include "app/report/reportFile.h"
+#include "app/system/steamLibrary.h"
 #include "app/window/log.h"
 #include "app/window/options.h"
 #include "app/window/pagesData.h"
@@ -71,6 +72,7 @@ private:
 	void      MakeReport();
 	void      ReportPlaying(uint64_t now_us);
 	void      Follow(uint64_t now_us);
+	void      FollowSteam(uint64_t now_us);
 	template <typename... T>
 	void Say(const char* format, T... values); // into the log and the report
 	static bool Watch(void* self, SDL_Event* event);
@@ -100,6 +102,7 @@ private:
 	std::unique_ptr<PagesData>    m_data;
 	std::unique_ptr<Pages>        m_pages;
 	std::unique_ptr<SdlEvents>    m_events;
+	std::unique_ptr<SteamLibrary> m_steam; // null: none on this system, or nothing real may be touched
 	std::unique_ptr<PlayerScreen> m_screen;
 	HeadsetScreen*                m_headset = nullptr; // the same, if it is one
 	std::unique_ptr<ControllerPad> m_controllers;      // its

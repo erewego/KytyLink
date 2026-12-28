@@ -349,6 +349,7 @@ void Pages::Do(const Element& e) {
 		case Act::ChangeBack: Change(e.which, -1); break;
 		case Act::AskUnpair: AskUnpair(e.id); break;
 		case Act::MakeReport: m_data.MakeReport(); break;
+		case Act::AddToSteam: m_data.AddToSteam(); break;
 		case Act::Quit: m_data.Quit(); break;
 		case Act::ToPages: m_data.ShowPages(); break;
 		case Act::Answer:

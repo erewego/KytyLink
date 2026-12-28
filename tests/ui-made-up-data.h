@@ -49,6 +49,7 @@ public:
 	void EndTitle(const std::string& running) override;
 	void Set(const KytyLink::Settings& settings) override;
 	void MakeReport() override { wishes.emplace_back("report"); }
+	void AddToSteam() override { wishes.emplace_back("steam"); }
 	void Quit() override;
 
 private:

@@ -276,6 +276,9 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	m_events = std::make_unique<SdlEvents>();
 	ReadyForPages(*m_pages->Context());
 	m_data->HasReport(WhereReport());
+	if (!options.hidden || !options.steam.empty()) {
+		m_steam = MakeSteamLibrary(FindSteam(options.steam));
+	}
 	if (m_report.BrokeBefore()) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
 	}
@@ -359,6 +362,7 @@ void AppWindow::Leave() {
 	m_screen.reset();
 	m_events.reset();
 	m_pages.reset();
+	m_steam.reset();
 	m_data.reset();
 	m_systems.reset();
 	m_feed.reset();
@@ -451,6 +455,7 @@ void AppWindow::Follow(uint64_t now_us) {
 	if (m_data->TakeWantsReport()) {
 		MakeReport();
 	}
+	FollowSteam(now_us);
 	const auto screen = m_screen->Figures();
 	if (m_reports && !screen.looks) {
 		m_reports = false;
@@ -466,6 +471,20 @@ void AppWindow::Follow(uint64_t now_us) {
 	if (now_us >= m_minute_at) {
 		m_minute_at = now_us + MINUTE_US;
 		ReportPlaying(now_us);
+	}
+}
+
+void AppWindow::FollowSteam(uint64_t now_us) {
+	if (m_steam == nullptr) {
+		return;
+	}
+	if (m_data->TakeWantsSteam()) {
+		m_steam->Add();
+	}
+	m_steam->Follow(now_us);
+	m_data->HasSteam(m_steam->Entry(), m_steam->Step());
+	if (const std::string news = m_steam->TakeNews(); !news.empty()) {
+		Say("Steam: %s", news.c_str());
 	}
 }
 

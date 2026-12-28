@@ -9,7 +9,7 @@ add_library(kytylink_window STATIC
 	app/window/pagesData.cpp app/window/pagesData.h
 	app/window/settingsFile.cpp app/window/settingsFile.h
 	app/window/windowFeed.cpp app/window/windowFeed.h)
-target_link_libraries(kytylink_window PUBLIC kytylink_app_session kytylink_player kytylink_headset kytylink_pads kytylink_ui_sdl kytylink_report kytylink_system)
+target_link_libraries(kytylink_window PUBLIC kytylink_app_session kytylink_player kytylink_headset kytylink_pads kytylink_ui_sdl kytylink_report kytylink_steam kytylink_system)
 target_compile_definitions(kytylink_window PRIVATE KYTYLINK_VERSION="${PROJECT_VERSION}")
 if (ANDROID)
 	# There the program is a library that SDL's activity loads (packages/quest).

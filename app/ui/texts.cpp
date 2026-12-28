@@ -70,6 +70,13 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Report, "Report"},
 	{Text::Make, "Make"},
 	{Text::Quit, "Quit"},
+	{Text::AddToSteam, "Add to Steam"},
+	{Text::UpdateInSteam, "Update in Steam"},
+	{Text::InSteam, "In Steam"},
+	{Text::NoSteam, "No Steam"},
+	{Text::CloseSteam, "Close Steam"},
+	{Text::SteamAsked, "Steam asked"},
+	{Text::NotWritten, "Not written"},
 	{Text::CloseThis, "Close?"},
 	{Text::QuitThis, "Quit?"},
 	{Text::SwitchThis, "Switch game?"}, // another one starts, and the one that runs is closed

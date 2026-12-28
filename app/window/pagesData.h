@@ -42,6 +42,11 @@ public:
 	void HasReport(const std::string& at) { m_state.report = at; }
 	void Reporting(bool now) { m_state.reporting = now; }
 	void HasCrashed(const std::string& before) { m_trouble = {Problem::Crashed, before}; }
+	void HasSteam(SteamEntry entry, SteamStep step) {
+		m_state.steam      = entry;
+		m_state.steam_step = step;
+	}
+	bool TakeWantsSteam() { return std::exchange(m_wants_steam, false); }
 	bool TakeWantsReport() { return std::exchange(m_wants_report, false); }
 	// The app cannot be seen for a while, and is perhaps not even given time: the connection ends, and comes back with it.
 	void Rest();
@@ -71,6 +76,7 @@ public:
 	void WaitLonger() override {}
 	void Set(const Settings& settings) override { m_state.settings = settings; }
 	void MakeReport() override { m_wants_report = true; }
+	void AddToSteam() override { m_wants_steam = true; }
 	void Quit() override { m_over = true; }
 
 private:
@@ -98,6 +104,7 @@ private:
 	uint64_t             m_worked_at = 0;        // when it was last connected; 0: not since the last Connect
 	std::string          m_rested;               // the system that was connected before Rest; empty: none
 	bool                 m_wants_report = false;
+	bool                 m_wants_steam  = false;
 	bool                 m_over      = false;
 };
 

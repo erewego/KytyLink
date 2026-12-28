@@ -663,6 +663,16 @@ void Pages::BuildSettings() {
 		AddSetting(y, column, SETTING_EYES, Text::EyeTracking, Say(s.settings.eyes ? Text::On : Text::Off), "", false);
 	}
 
+	if (s.steam != SteamEntry::NotHere) {
+		const Text name = s.steam == SteamEntry::NoSteam ? Text::NoSteam : s.steam == SteamEntry::There ? Text::InSteam : s.steam == SteamEntry::Moved ? Text::UpdateInSteam : Text::AddToSteam;
+		const Text note = s.steam_step == SteamStep::CloseFirst ? Text::CloseSteam : s.steam_step == SteamStep::Asked ? Text::SteamAsked : s.steam_step == SteamStep::Failed ? Text::NotWritten : Text::None;
+		auto&      row  = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, name, Act::AddToSteam);
+		row.scrolls     = true;
+		row.enabled     = (s.steam == SteamEntry::Missing || s.steam == SteamEntry::Moved) && s.steam_step != SteamStep::Asked;
+		row.note        = Say(note);
+		row.warns       = s.steam_step != SteamStep::Asked;
+		y += ROW_HEIGHT + GAP;
+	}
 	if (!s.report.empty()) {
 		auto& report   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Report, Act::MakeReport);
 		report.scrolls = true;

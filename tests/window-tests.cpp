@@ -64,6 +64,7 @@ void TheOptions() {
 	CHECK(Reads({"--secret", "a b", "--connect", "192.0.2.7", "--fullscreen", "--log", "l", "--size", "1920x1080", "--picture", "2560x1440", "--hidden", "--seconds", "5"}, o));
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(o.face == Face::Window && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
+	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
 	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280);
 	CHECK(Reads({}, o) && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
@@ -441,6 +442,26 @@ private:
 	uint32_t                   m_frame    = 0;
 	uint64_t                   m_sound_at = 0;
 };
+
+// The player's wish on the settings page gets to the library, here a folder in place of Steam's own; hidden and without one there is no library.
+void InSteam() {
+	const auto folder = std::filesystem::temp_directory_path() / ("kytylink window steam " + std::to_string(NowUs()));
+	const auto config = folder / "userdata" / "10" / "config";
+	std::filesystem::create_directories(config);
+	std::ofstream(config / "localconfig.vdf") << "x";
+	for (const bool there: {false, true}) {
+		AppWindow window;
+		Error     error;
+		Options   o = Hidden("192.0.2.7", SECRET_FILE);
+		o.steam     = there ? folder : std::filesystem::path();
+		CHECK(window.Begin(o, error) && window.Step(error));
+		CHECK(window.Data().State().steam == (there ? SteamEntry::Missing : SteamEntry::NotHere) && !std::filesystem::exists(config / "shortcuts.vdf"));
+		window.Data().AddToSteam();
+		CHECK(window.Step(error) && window.Data().State().steam == (there ? SteamEntry::There : SteamEntry::NotHere) && std::filesystem::exists(config / "shortcuts.vdf") == there);
+	}
+	std::error_code ignored;
+	std::filesystem::remove_all(folder, ignored);
+}
 
 // Returns false when there is nothing to test it with.
 bool Whole(const SessionSecret& secret) {
@@ -852,6 +873,7 @@ int main(int argc, char** argv) {
 		std::filesystem::remove(SECRET_FILE);
 		return 77;
 	}
+	InSteam();
 	std::filesystem::remove(SECRET_FILE);
 	Paired();
 	return Result();
