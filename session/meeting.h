@@ -34,7 +34,7 @@ struct AppCan {
 	uint32_t             height        = 0;
 	uint32_t             eyes_width    = 0;     // the same for both eyes, if it said so; 0: `width`
 	uint32_t             eyes_height   = 0;
-	uint32_t             rate          = 60000; // refreshes in 1000 s
+	uint32_t             rate          = 0;     // pictures in 1000 s, at most: its screen's refreshes, or fewer when its player wants that. 0: it does not say
 	uint32_t             pieces        = 0;     // of the largest picture
 	uint32_t             picture_bytes = 0;     // 0: it has no wish
 	bool                 pyrowave      = false;
@@ -53,7 +53,7 @@ struct AppCan {
 };
 size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out);
 bool   ReadAppGreeting(std::span<const uint8_t> message, AppCan& can);
-// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, ceiling, look and light count.
+// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, rate, ceiling, look and light count.
 bool   IsGreeting(std::span<const uint8_t> message);
 
 // What the title gives. The host may change it at any time (HostSession::Offer), but for the sound.

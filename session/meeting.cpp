@@ -10,8 +10,7 @@ namespace KytyLink {
 
 namespace {
 
-constexpr uint32_t LEAST_RATE = 1000;
-constexpr uint32_t MOST_RATE  = 1000000;
+constexpr uint32_t USUAL_RATE = 60000; // of an app that does not say it
 constexpr uint32_t LEAST_SIZE = 16;
 // What goes over the network for each 5 bytes of the coder's, with some room: heads and seals, and the coarse parts once more. PyroWave's pictures take 1.10 times their bytes,
 // and 1.17 with small datagrams and many coarse parts. What was lost and is sent again comes on top.
@@ -48,7 +47,9 @@ size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
 		w.Number(Capability::EyesWidth, can.eyes_width);
 		w.Number(Capability::EyesHeight, can.eyes_height);
 	}
-	w.Number(Capability::PictureRate, can.rate);
+	if (can.rate != 0) {
+		w.Number(Capability::PictureRate, can.rate);
+	}
 	w.Number(Capability::PicturePieces, can.pieces);
 	w.Number(Capability::PictureBytes, can.picture_bytes);
 	if (can.sound) {
@@ -87,7 +88,7 @@ bool ReadAppGreeting(std::span<const uint8_t> message, AppCan& can) {
 	can.height        = Number(r, Capability::PictureHeight, 0);
 	can.eyes_width    = Number(r, Capability::EyesWidth, 0);
 	can.eyes_height   = Number(r, Capability::EyesHeight, 0);
-	can.rate          = Number(r, Capability::PictureRate, can.rate);
+	can.rate          = CheckedPictureRate(r.Number(Capability::PictureRate, 0));
 	can.pieces        = Number(r, Capability::PicturePieces, 0);
 	can.picture_bytes = Number(r, Capability::PictureBytes, 0);
 	can.pyrowave      = Has(r, Capability::Codecs, static_cast<uint16_t>(Codec::PyroWave1));
@@ -152,12 +153,12 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 	if (can.picture_bytes != 0) {
 		bytes = std::min<uint64_t>(bytes, can.picture_bytes);
 	}
-	const uint32_t rate  = std::clamp(std::min(offer.rate, can.rate), LEAST_RATE, MOST_RATE);
+	const uint32_t rate  = std::clamp(std::min(offer.rate, can.rate != 0 ? can.rate : USUAL_RATE), LEAST_PICTURE_RATE, MOST_PICTURE_RATE);
 	uint32_t       every = 1; // so many of the title's pictures from one to the next
 	if (can.ceiling_kbit != 0) {
 		const uint64_t least = std::min(width * height * LEAST_MILLIBITS / 8000, bytes);
 		const uint64_t each  = uint64_t {can.ceiling_kbit} * 125 * 1000 / rate * 5 / OF_FIVE; // kbit/s are 125 bytes
-		while (each * every < least && every < MOST_APART && rate / (every + 1) >= LEAST_RATE) {
+		while (each * every < least && every < MOST_APART && rate / (every + 1) >= LEAST_PICTURE_RATE) {
 			every++;
 		}
 		bytes = std::min(bytes, each * every);

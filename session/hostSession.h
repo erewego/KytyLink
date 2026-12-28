@@ -44,7 +44,9 @@ struct HostSettings {
 
 struct HostStatus {
 	uint32_t               connection = 0;  // counts the apps that were let in; 0: nobody is there
-	AppCan                 app        = {}; // of this one
+	// Of this one. `app.rate` is the frame rate that it wants of the title, for the title's frame limit: in thousandths of a frame a second (59940 is 59.94), the lower of
+	// its screen's and its player's; 0: nobody is there, or it does not say. Each change is HostNews::App. (`agreed.rate` is no limit: the title's own rate is in it.)
+	AppCan                 app        = {};
 	std::optional<PublicKey> device   = {}; // its lasting key, if it came in by that and not by the secret
 	Agreement              agreed     = {};
 	Close                  last       = {}; // how the one before ended. Other without a text: it was lost
@@ -53,7 +55,7 @@ struct HostStatus {
 	// Of the last second:
 	uint32_t               pictures   = 0;
 	uint32_t               left_out   = 0; // for want of a faster network, or of memory
-	uint32_t               spare      = 0; // left out because the app's screen shows fewer than the title makes: no fault
+	uint32_t               spare      = 0; // left out because the title makes more than the app's screen shows or its player wants: no fault
 	uint32_t               not_whole  = 0; // that the app got
 	uint32_t               kbit       = 0;
 	uint32_t               trip_us    = 0; // there and back, the shortest lately

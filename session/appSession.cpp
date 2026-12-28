@@ -87,6 +87,7 @@ void AppSession::Wish(const PlayerCan& can) {
 void AppSession::TakeWish(AppCan& can) {
 	const std::lock_guard lock(m_mutex);
 	can.hdr          = m_wish.hdr;
+	can.rate         = CheckedPictureRate(m_wish.rate);
 	can.ceiling_kbit = CheckedCeiling(m_wish.ceiling_kbit);
 	can.look         = Checked(m_wish.look);
 	can.light        = m_wish.hdr && m_wish.light && IsRight(*m_wish.light) ? m_wish.light : std::nullopt;
@@ -245,7 +246,6 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 	can.height   = target.can.height;
 	can.eyes_width  = target.can.eyes_width;
 	can.eyes_height = target.can.eyes_height;
-	can.rate     = target.can.rate;
 	can.pieces   = m_feed.Prepare(target.can.most_packets);
 	can.pyrowave = true;
 	can.sdr      = true;

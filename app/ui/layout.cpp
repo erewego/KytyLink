@@ -639,6 +639,12 @@ Element& Pages::AddSetting(float& y, const Rect& column, int which, Text name, s
 // What can be seen at once in the title's picture.
 void Pages::AddPictureSettings(float& y, const Rect& column) {
 	const auto& s = State();
+	if (!s.headset) {
+		const uint32_t rate = s.settings.frame_rate;
+		const bool     less = !CanShow(rate, s.screen_rate); // it was set at another screen
+		AddSetting(y, column, SETTING_FRAME_RATE, Text::FrameRate, rate == 0 ? std::string(Say(Text::Automatic)) : Number(rate, "/s"),
+		           less ? std::string(Say(Text::Now)) + " " + Number((s.screen_rate + 500) / 1000, "/s") : std::string(), true);
+	}
 	AddSetting(y, column, SETTING_BITRATE, Text::Bitrate, s.settings.most_mbit == 0 ? std::string(Say(Text::Automatic)) : Number(s.settings.most_mbit, " Mbit/s"), "", false);
 	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), "", false, s.screen_hdr);
 	auto& brightness = AddSetting(y, column, SETTING_BRIGHTNESS, Text::Brightness, (s.settings.brightness > 0 ? "+" : "") + std::to_string(s.settings.brightness), "", false, s.makes_sdr);
@@ -737,7 +743,8 @@ void Pages::BuildPanel() {
 void Pages::BuildPicturePanel() {
 	constexpr float WIDTH = 620;
 	constexpr float PAD   = 24;
-	const Rect      r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 50 + 4 * (ROW_HEIGHT + GAP) + PAD + 40};
+	const float     rows  = State().headset ? 4 : 5; // of AddPictureSettings
+	const Rect      r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 50 + rows * (ROW_HEIGHT + GAP) + PAD + 40};
 	m_view                = r;
 	Add(Look::Panel, r).marked = true;
 	Add(Look::Name, {r.x + PAD, r.y + PAD, WIDTH - 2 * PAD, 34}, Text::Picture);

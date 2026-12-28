@@ -390,6 +390,13 @@ void Settling() {
 	CHECK(greets(100000, 143, 2).ceiling_kbit == 100000 && greets(1, 143, 2).look == (SdrLook {143, ToneMapping::Highlights}));
 	CHECK(greets(1, 0, 0).ceiling_kbit == LEAST_CEILING && greets(UINT32_MAX, 0, 0).ceiling_kbit == MOST_CEILING);
 	CHECK(greets(0, 0, 0).look == (SdrLook {100, ToneMapping::Natural}) && greets(0, UINT32_MAX, 65535).look == (SdrLook {300, ToneMapping::Natural}));
+	const auto rates = [&](uint32_t rate) {
+		AppCan c = deck, back;
+		c.rate   = rate;
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), back));
+		return back.rate;
+	};
+	CHECK(rates(0) == 0 && rates(1) == 1000 && rates(59940) == 59940 && rates(280000) == 280000 && rates(UINT32_MAX) == 1000000);
 	const auto lights = [&](ScreenLight light) {
 		AppCan c = deck, back;
 		c.light  = light;
@@ -410,6 +417,7 @@ void Settling() {
 	full.ceiling_kbit                                = 200000;
 	full.look                                        = {257, ToneMapping::Contrast};
 	full.light                                       = right;
+	full.rate                                        = 40000;
 	full.eyes_width                                  = 7008;
 	full.eyes_height                                 = 3504;
 	size_t size                                      = WriteAppGreeting(full, out);
@@ -1230,6 +1238,87 @@ void Wishes() {
 	CHECK(rig.host.Status().connection == connection && rig.app.Status().link == LinkStep::Connected);
 }
 
+// The frame rate that the player sets: the emulator is told, and the pictures follow, in the same connection.
+void FrameRates() {
+	HostOffer offer = Offer();
+	offer.rate      = 120000;
+	HostSession           host;
+	AppSession            app("App");
+	std::atomic<uint32_t> told {0};
+	HostSettings          settings = At(Family::V4);
+	Error                 error;
+	settings.tell         = [](void* count, HostNews what) { *static_cast<std::atomic<uint32_t>*>(count) += what == HostNews::App ? 1 : 0; };
+	settings.tell_context = &told;
+	CHECK(host.Begin(settings, offer, error) && host.Status().app.rate == 0); // nobody is there
+	app.Connect(host.Door(0), Secret(), {.rate = 144000});
+	CHECK(Connected(app) && Until(SECOND, [&] { return host.Status().connection != 0; }));
+	CHECK(host.Status().app.rate == 144000 && host.Status().agreed.rate == 120000);
+	const uint32_t connection = host.Status().connection;
+	{
+		Title   title(host, 120);
+		Watcher watcher(app.Player(), 120);
+		CHECK(Until(3 * SECOND, [&] { return watcher.pictures > 20; }));
+		for (const uint32_t rate: {40000u, 90000u, 30000u, 59940u, 280000u}) {
+			const uint32_t before = told;
+			const uint64_t begin  = NowUs();
+			app.Wish({.rate = rate});
+			CHECK(Until(SECOND, [&] { return told != before && host.Status().app.rate == rate && app.Status().agreed.rate == std::min(rate, offer.rate); }));
+			const uint64_t took = NowUs() - begin;
+			Pause(200000);
+			const uint32_t begun = title.begun, shown = watcher.pictures;
+			const uint64_t from  = NowUs();
+			Pause(2 * SECOND);
+			const double seconds = static_cast<double>(NowUs() - from) / 1e6, wanted = std::min(rate, offer.rate) / 1000.0;
+			const double sent = (title.begun - begun) / seconds, seen = (watcher.pictures - shown) / seconds;
+			std::printf("  %.2f wanted: said after %.1f ms, %.1f sent a second, %.1f shown\n", rate / 1000.0, static_cast<double>(took) / 1000, sent, seen);
+			CHECK(sent < wanted * 1.05 && sent > wanted * 0.9 && seen > wanted * 0.8);
+			CHECK(told == before + 1);
+		}
+	}
+	// The title goes at what is wanted, as when the emulator keeps it to that: what the app wants stays the same, whatever is agreed.
+	app.Wish({.rate = 90000});
+	CHECK(Until(SECOND, [&] { return host.Status().app.rate == 90000; }));
+	offer.rate = 30000;
+	host.Offer(offer);
+	CHECK(Until(SECOND, [&] { return app.Status().agreed.rate == 30000; }) && host.Status().app.rate == 90000);
+	CHECK(host.Status().connection == connection && app.Status().link == LinkStep::Connected);
+	app.Disconnect();
+	CHECK(Until(3 * SECOND, [&] { return host.Status().connection == 0; }) && host.Status().app.rate == 0);
+
+	// An app that says no rate, at first or in a later greeting.
+	for (const uint32_t rate: {0u, 40000u}) {
+		offer.rate = 120000;
+		host.Offer(offer);
+		TcpSocket                        way;
+		Line                             line;
+		std::array<uint8_t, MAX_CONTROL> out;
+		std::span<const uint8_t>         message;
+		Agreement                        agreed;
+		uint16_t                         port = 0;
+		AppCan                           can {.rate = rate, .pieces = 2000, .pyrowave = true, .sdr = true};
+		CHECK(Until(3 * SECOND, [&] { return way.Connect(host.Door(0), NowUs() + SECOND, error); }) && line.Begin(std::move(way), Secret(), NowUs() + SECOND, error));
+		CHECK(line.Say(std::span<const uint8_t>(out).first(WriteAppGreeting(can, out))));
+		CHECK(Until(2 * SECOND, [&] {
+			if (line.Hear(NowUs() + 1000, message) != Line::Got::Message) {
+				return false;
+			}
+			if (Agreement one; ReadAgreement(message, one)) {
+				agreed = one;
+			}
+			return ReadWay(message, agreed.session, port);
+		}));
+		CHECK(agreed.rate == (rate != 0 ? rate : 60000));
+		CHECK(line.Say(std::span<const uint8_t>(out).first(WriteWay(Address::Loopback(Family::V4, 0), 9, agreed.session, out))));
+		CHECK(Until(SECOND, [&] { return host.Status().connection != 0; }) && host.Status().app.rate == rate);
+		can.rate         = 0;
+		can.ceiling_kbit = 50000;
+		CHECK(line.Say(std::span<const uint8_t>(out).first(WriteAppGreeting(can, out))));
+		CHECK(Until(SECOND, [&] { return host.Status().app.ceiling_kbit == 50000; }) && host.Status().app.rate == rate);
+		line.Finish(Closing(CloseReason::Left));
+		CHECK(Until(3 * SECOND, [&] { return host.Status().connection == 0; }));
+	}
+}
+
 // Both eyes with the tables that spread them out, and a way that is narrower than a home network's.
 void Eyes() {
 	HostOffer offer    = Offer();
@@ -1821,6 +1910,7 @@ int main(int argc, char** argv) {
 	run("drawn ahead", DrawnAhead);
 	run("colours", Colours);
 	run("wishes", Wishes);
+	run("frame rate", FrameRates);
 	run("eyes", Eyes);
 	run("room", LittleRoom);
 	run("vanishing", Vanishing);

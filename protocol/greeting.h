@@ -21,7 +21,7 @@ enum class Capability : uint16_t {
 	Colours        = 3,  // list (Colour)
 	PictureWidth   = 4,  // the most the app can use: the host sends no more
 	PictureHeight  = 5,
-	PictureRate    = 6,  // in thousandths of a second^-1
+	PictureRate    = 6,  // in 1000 s, the most that the app wants: its screen's refreshes, or fewer when its player says so
 	PicturePieces  = 7,  // of the largest picture that the app has room for, its facts' included: PictureReceiver::RoomNow
 	PictureBytes   = 8,  // wanted for one picture at most
 	SoundFormats   = 9,  // list (SoundCoding)

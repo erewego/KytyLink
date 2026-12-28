@@ -22,9 +22,9 @@ F11                       full screen
 Escape                    the app's own panel
 L1 + R1 held, then Share  the same, on a controller
 
-The panel has the state of the connection and, under Picture, bitrate, HDR,
-brightness and tone mapping. An HDR game is shown in HDR when Windows has HDR
-switched on for that screen, else in SDR.
+The panel has the state of the connection and, under Picture, frame rate,
+bitrate, HDR, brightness and tone mapping. An HDR game is shown in HDR when
+Windows has HDR switched on for that screen, else in SDR.
 
 To quit: Settings, Quit, or Escape under Systems. The game goes on in Kyty.
 

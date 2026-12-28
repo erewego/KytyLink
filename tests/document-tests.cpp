@@ -411,7 +411,7 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 
 // The app's greeting: without which entries there is no picture.
 void Greetings(const Document& d) {
-	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .head = true,
+	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .head = true,
 	            .eyes = true, .pads = 16, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
 	can.instance.fill(1);
 	SetText(can.name, "App");

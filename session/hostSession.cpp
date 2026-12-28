@@ -242,8 +242,10 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	if (!IsGreeting(message) || !ReadAppGreeting(message, now) || !now.sdr) { // (one without SDR would end with no picture at all)
 		return false;
 	}
-	const bool other = now.hdr != app.hdr || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light;
+	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)
+	const bool other = now.hdr != app.hdr || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light;
 	app.hdr          = now.hdr;
+	app.rate         = now.rate;
 	app.ceiling_kbit = now.ceiling_kbit;
 	app.look         = now.look;
 	app.light        = now.light;
@@ -289,6 +291,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			}
 			another = std::exchange(offered, false) || wants_other ? offer : HostOffer {.width = 0};
 			status.app.hdr          = app.hdr;
+			status.app.rate         = app.rate;
 			status.app.ceiling_kbit = app.ceiling_kbit;
 			status.app.look         = app.look;
 			status.app.light        = app.light;

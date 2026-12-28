@@ -1243,13 +1243,13 @@ void PictureOverTitle() {
 			CHECK(p.pages->Where() == Page::Panel);
 			p.Press(p.Find(Act::GoTo, static_cast<int>(Page::PicturePanel)));
 			CHECK(p.pages->Where() == Page::PicturePanel && p.data.state.show == Show::Panel && p.pages->Cut().empty());
-			for (const int which: {SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE}) {
+			for (const int which: {SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE}) {
 				const auto* e = p.Find(Act::Change, which);
 				CHECK(e != nullptr && p.pages->Shown(*e).x >= 0 && p.pages->Shown(*e).Bottom() <= static_cast<float>(height) / p.pages->Scale());
 				p.Press(e);
 			}
 			const auto& set = p.data.state.settings;
-			CHECK(set.most_mbit == 50 && !set.hdr && set.brightness == 1 && set.tone == ToneStyle::Highlights);
+			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && !set.hdr && set.brightness == 1 && set.tone == ToneStyle::Highlights);
 			p.Send(Kind::Back);
 			p.Settle();
 			CHECK(p.pages->Where() == Page::Panel && p.data.state.show == Show::Panel);
@@ -1287,6 +1287,37 @@ void SettingsValues() {
 		CHECK(!p.data.state.settings.hdr && p.Find(Act::Change, SETTING_HDR)->value == "Off");
 		p.Press(p.Find(Act::Change, SETTING_HDR));
 		CHECK(p.data.state.settings.hdr);
+		// The frame rate: what the screen can show, round and round, both ways. In a headset there is no such row.
+		CHECK(p.Find(Act::Change, SETTING_FRAME_RATE) == nullptr && !p.Says("Frame rate"));
+		p.data.state.headset = p.data.state.follows_eyes = false;
+		struct Rates {
+			uint32_t                 screen;
+			std::vector<const char*> all; // after Automatic
+		};
+		for (const Rates& r: {Rates {60000, {"30/s", "40/s", "60/s"}}, Rates {59940, {"30/s", "40/s", "60/s"}}, Rates {50000, {"30/s", "40/s"}}, Rates {90000, {"30/s", "40/s", "60/s", "90/s"}},
+		                      Rates {119880, {"30/s", "40/s", "60/s", "90/s", "120/s"}}, Rates {120000, {"30/s", "40/s", "60/s", "90/s", "120/s"}},
+		                      Rates {144000, {"30/s", "40/s", "60/s", "90/s", "120/s"}}, Rates {280000, {"30/s", "40/s", "60/s", "90/s", "120/s"}}}) {
+			p.data.state.screen_rate = r.screen;
+			p.Settle();
+			const auto row = [&] { return p.Find(Act::Change, SETTING_FRAME_RATE); };
+			CHECK(row() != nullptr && row()->enabled && row()->value == "Automatic" && row()->note.empty());
+			for (const char* next: r.all) {
+				p.Press(row());
+				CHECK(row()->value == next && row()->note.empty());
+			}
+			p.Press(row());
+			CHECK(row()->value == "Automatic" && p.data.state.settings.frame_rate == 0);
+			p.ChangeBack(row()->key);
+			CHECK(row()->value == r.all.back());
+			p.Press(row());
+		}
+		// The window goes to a screen that shows fewer: what was set stays, and what counts is said.
+		p.data.state.settings.frame_rate = 120;
+		p.data.state.screen_rate         = 59940;
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_FRAME_RATE)->value == "120/s" && p.Find(Act::Change, SETTING_FRAME_RATE)->note == "Now 60/s");
+		p.ChangeBack(p.Find(Act::Change, SETTING_FRAME_RATE)->key);
+		CHECK(p.data.state.settings.frame_rate == 60 && p.Find(Act::Change, SETTING_FRAME_RATE)->note.empty());
 		// The most that the pictures may take: round and round.
 		for (const char* next: {"50 Mbit/s", "100 Mbit/s", "200 Mbit/s", "400 Mbit/s", "Automatic", "50 Mbit/s"}) {
 			p.Press(p.Find(Act::Change, SETTING_BITRATE));
@@ -2522,22 +2553,30 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";
 				Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); d.state.screen_hdr = true; });
 				p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
-				const auto arrow = [&]() {
+				const auto place = [&]() {
 					for (const auto& e: p.pages->Elements()) {
 						if (e.look == Look::Arrow && e.act == act && e.which == which) {
 							return p.pages->Shown(e);
 						}
 					}
 					return Rect {};
-				}();
+				};
 				PageEvent e;
-				e.by = By::Pointer;
+				e.by   = By::Pointer;
+				e.kind = Kind::Scroll; // to the last ones
+				e.y    = 0.15f;
+				for (int i = 0; i < 10 && place().Bottom() > p.pages->View().Bottom(); i++) {
+					p.Send(e);
+				}
+				p.Settle();
+				const Rect arrow = place();
+				CHECK(arrow.h > 0 && arrow.Bottom() <= p.pages->View().Bottom());
 				for (const float beside: {40.0f, 0.0f}) {
 					e.kind = Kind::Point;
 					e.x    = (arrow.CentreX() - beside) / 1280;
