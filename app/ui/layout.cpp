@@ -6,8 +6,11 @@
 #include <imgui_internal.h> // ImTextCharFromUtf8
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <span>
+#include <utility>
 
 namespace KytyLink {
 
@@ -27,6 +30,24 @@ constexpr float BUTTON_PAD  = 28;
 constexpr float BUTTON_LEAST = 132;
 constexpr float BAND_GAP    = 16;
 
+using Letters = std::pair<unsigned int, unsigned int>; // the first and the last of some that follow each other
+
+bool IsAmong(unsigned int c, std::span<const Letters> some) {
+	return std::any_of(some.begin(), some.end(), [c](const Letters& l) { return c >= l.first && c <= l.second; });
+}
+
+// They say how to write what is beside them, and show as nothing or as a mark.
+bool IsControl(unsigned int c) {
+	constexpr std::array<Letters, 6> CONTROLS = {{{0x7F, 0x9F}, {0xAD, 0xAD}, {0x200B, 0x200F}, {0x2028, 0x202E}, {0x2060, 0x206F}, {0xFEFF, 0xFEFF}}};
+	return IsAmong(c, CONTROLS);
+}
+
+// False: nothing is to be seen of it, or an accent without its letter.
+bool IsSeen(unsigned int c) {
+	constexpr std::array<Letters, 7> SPACES = {{{0, ' '}, {0xA0, 0xA0}, {0x300, 0x36F}, {0x2000, 0x200A}, {0x202F, 0x202F}, {0x205F, 0x205F}, {0x3000, 0x3000}}};
+	return !IsAmong(c, SPACES) && !IsControl(c);
+}
+
 // Names come from outside: a line break or a tab in one would tear the page, and what is no UTF-8 would show as a mark that says nothing.
 std::string Clean(std::string_view text) {
 	std::string       clean;
@@ -34,13 +55,13 @@ std::string Clean(std::string_view text) {
 	clean.reserve(text.size());
 	for (const char* at = text.data(); at < end;) {
 		if (const auto c = static_cast<unsigned char>(*at); c < 0x80) {
-			clean += c < ' ' ? ' ' : *at;
+			clean += c < ' ' || c == 0x7F ? ' ' : *at;
 			at++;
 			continue;
 		}
 		unsigned int c      = 0;
 		const int    length = std::max(ImTextCharFromUtf8(&c, at, end), 1);
-		if (c != IM_UNICODE_CODEPOINT_INVALID && c <= IM_UNICODE_CODEPOINT_MAX) {
+		if (c != IM_UNICODE_CODEPOINT_INVALID && c <= IM_UNICODE_CODEPOINT_MAX && !IsControl(c)) {
 			clean.append(at, static_cast<size_t>(length));
 		}
 		at += length;
@@ -150,8 +171,8 @@ std::string Pages::NameOf(std::string_view name, std::string_view id) const {
 		unsigned int c       = 0;
 		const int    length  = std::max(ImTextCharFromUtf8(&c, at, end), 1);
 		const bool   unknown = c > LAST_OF_OURS && (c == IM_UNICODE_CODEPOINT_INVALID || c > IM_UNICODE_CODEPOINT_MAX || !m_font->IsGlyphInFont(static_cast<ImWchar>(c)));
-		letters += c > ' ' ? 1 : 0;
-		missing += unknown ? 1 : 0;
+		letters += IsSeen(c) ? 1 : 0;
+		missing += unknown && IsSeen(c) ? 1 : 0;
 		if (!unknown) {
 			kept.append(at, static_cast<size_t>(length));
 		}

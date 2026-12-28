@@ -1857,6 +1857,22 @@ void NamesThatSayNothing() {
 	p.Press(p.Find(Act::AskClose));
 	CHECK(p.Says("MADE10001", true));
 
+	Player s(By::Pad, [](MadeUpData& d) { d.Boxes(); });
+	for (const char* nothing: {"\xC2\xA0\xC2\xA0", "\x7F", "\xC2\x80\xC2\x9F", "\xC2\xAD", "\xCC\x88\xCC\x81", "\xE2\x80\x8B\xE2\x80\x8E", "\xE3\x80\x80", "\xEF\xBB\xBF"}) {
+		g_where = "a name of which nothing is to be seen, " + std::to_string(static_cast<unsigned char>(nothing[0])) + " " + std::to_string(static_cast<unsigned char>(nothing[1]));
+		s.data.state.systems[0].name = nothing;
+		s.Settle();
+		CHECK(s.FindId("living")->text == "living");
+		s.AskUnpair(s.FindId("living")->key);
+		CHECK(s.pages->Asked() == Question::Unpair && s.Says("living", true));
+		s.Send(Kind::Back);
+	}
+	g_where = "and one with more in it";
+	s.data.state.systems[0].name = "Li\xC2\x85ving\x7Froom \xE2\x80\x8BZoe\xCC\x88";
+	s.data.state.systems[2].used_by = "A\xC2\x9F deck";
+	s.Settle();
+	CHECK(s.FindId("living")->text == "Living room Zoe\xCC\x88" && s.FindId("kids")->note == "A deck");
+
 	g_where = "a long box name beside the tabs";
 	for (const auto [width, height]: SIZES) {
 		Player q(By::Pad, [](MadeUpData& d) { d.Connected(1); d.state.systems[0].name = std::string(200, 'W'); }, width, height);
