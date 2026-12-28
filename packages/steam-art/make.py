@@ -63,11 +63,10 @@ W, H, S = 920, 430, 190
 _, wide = words(NAME, 0, 0, 122); gap = 46; x = (W - glyph_width(S) - gap - wide) / 2; y = (H - S) / 2 - 4
 cx, cy = dot(x, y, S)
 save("header", W, H, ground(W, H, cx, cy, 800) + waves(cx, cy, 212, 62, 11, 24, 0.10) + glyph(x, y, S) + words(NAME, x + glyph_width(S) + gap, 254, 122)[0])
-# Behind the page of the program. Steam lays the logo on its lower left, so there is nothing there, and no words.
-W, H, S = 3840, 1240, 900
-x, y = 2560, 190
-cx, cy = dot(x, y, S)
-save("hero", W, H, ground(W, H, cx, cy, 3000) + waves(cx, cy, 1000, 235, 13, 96, 0.15) + f'<g opacity=".94">{glyph(x, y, S)}</g>')
+# Behind the page of the program. Steam lays the logo over its lower left, and that has the sign and the name: here are only the waves, from a place to the right.
+W, H = 3840, 1240
+cx, cy = 3060, 1010
+save("hero", W, H, ground(W, H, cx, cy, 3100) + waves(cx, cy, 210, 235, 16, 96, 0.17) + f'<circle cx="{cx}" cy="{cy}" r="78" fill="{PALE}" fill-opacity=".5"/>')
 # The name alone, over that.
 S, size = 300, 230
 _, wide = words(NAME, 0, 0, size); W, H = math.ceil(glyph_width(S) + 70 + wide) + 40, S + 40
