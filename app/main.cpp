@@ -40,9 +40,6 @@ int main(int argc, char** argv) {
 	WriteWhereItWasTyped();
 	Options options;
 	if (!ReadOptions(argc - 1, argv + 1, options)) {
-		if (argc == 1) { // from the desktop: nobody would see the text
-			return Fail("Needs --secret FILE", false);
-		}
 		std::printf("%s", USAGE);
 		return 2;
 	}

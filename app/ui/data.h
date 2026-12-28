@@ -94,6 +94,7 @@ struct AppState {
 	bool                   titles_known  = false; // false: the list is still on its way
 	bool                   may_start     = true;  // what the system lets this device do: start and close titles
 	bool                   has_service   = true;  // false: nobody at the system starts and closes titles for anyone, so that this device is not the one that may not
+	bool                   may_pair      = true;  // false: this app knows its systems in another way than by codes, and the pages do not offer it
 	TitleStep              step          = TitleStep::None;
 	std::string            title; // the one of `step`
 

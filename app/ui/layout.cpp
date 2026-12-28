@@ -780,7 +780,7 @@ void Pages::BuildQuestion() {
 					choices.push_back({Text::Unpair});
 				}
 			} else if (box != nullptr && s.problem == Problem::OtherKey) {
-				if (s.has_service) { // without one there is nobody to pair with
+				if (s.may_pair) {
 					choices.push_back({Text::PairAgain});
 				}
 			} else if (box != nullptr && s.problem == Problem::Unpaired) {

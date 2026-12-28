@@ -27,10 +27,9 @@ bool ReadSize(const char* text, uint32_t& width, uint32_t& height) {
 
 } // namespace
 
-const char USAGE[] = "kytylink --secret FILE [...]\n"
+const char USAGE[] = "kytylink [...]\n"
                      "\n"
                      "  --connect ADDRESS  of the host, ADDRESS:PORT or [ADDRESS]:PORT; the port is 47800 if not said\n"
-                     "  --secret FILE      the host needs the same; \"two_ends secret FILE\" makes one\n"
                      "  --window           not full screen; this is how it starts if nothing is said\n"
                      "  --fullscreen\n"
                      "  --size WxH         of the window, 1280x720 if not said\n"
@@ -38,6 +37,8 @@ const char USAGE[] = "kytylink --secret FILE [...]\n"
                      "  --log FILE         writes there what happens, and each second how it goes\n"
                      "\n"
                      "For tests:\n"
+                     "  --secret FILE      in place of pairing. The host needs the same; \"two_ends secret FILE\" makes one\n"
+                     "  --keys FOLDER      for this device's key and the hosts it is paired with, in place of the user's own; it has to be there\n"
                      "  --hidden           nothing is to be seen or heard, and no real controller is touched\n"
                      "  --seconds N        ends after that\n"
                      "  --trace FILE       writes there when each picture was taken and shown\n";
@@ -67,6 +68,8 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			options.connect = value;
 		} else if (word == "--secret") {
 			options.secret = PathOf(value);
+		} else if (word == "--keys") {
+			options.keys = PathOf(value);
 		} else if (word == "--log") {
 			options.log = PathOf(value);
 		} else if (word == "--trace") {
@@ -83,7 +86,7 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			return false;
 		}
 	}
-	return !options.secret.empty();
+	return options.secret.empty() || options.keys.empty();
 }
 
 bool ReadHost(const std::string& text, Address& address) {

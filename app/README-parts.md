@@ -4,6 +4,7 @@ Each part sees of the others only the headers named here.
 
 | Part | Folder | Makes | Gets |
 |---|---|---|---|
+| SystemList: finding hosts, pairing, the list of those that are known | `session/systemList.h` | `SystemList`, for `AppData` of any app; the host's side of it: `HostPairing`, `Announcer` | - |
 | Session: connection, datagrams, greeting | `session/` | `Session`, `PlayerFeed`, `PadsLink`: all are `AppSession` (`session/appSession.h`, target `kytylink_app_session`) | - |
 | Player: decoder, picture, menu over it, sound | `app/player/` | `Screen`, `SoundOut` (`parts.h`) | `PlayerFeed` |
 | Pads | `app/pads/` | `Pads` (`parts.h`) | `PadsLink` |
@@ -16,6 +17,7 @@ Each part sees of the others only the headers named here.
 | Sound | SDL's, for `SoundOut` | `PlayerFeed::TakeSound` only |
 | Pads, each 1 to 2 ms | `Pads` | all of `PadsLink`, nothing else |
 | Connection, datagrams | session | nobody outside |
+| Pairing, only meanwhile; finding, which sleeps between its questions | `SystemList` | nobody outside |
 
 No thread waits for another one but in `End`. The session locks for microseconds and copies nothing of a picture; the menu is unpacked by the connection's thread.
 One object in the session owns the `DatagramWay` and all that seals with its `End()` (`PadSoundSender`, `PadMicrophone`), made anew for each connection.
@@ -37,4 +39,5 @@ this machine or another. Pads: SDL's virtual ones, never a real one. Sound: SDL'
   50 ms, because the pads' thread hears of a press later than the window.
 - PyroWave does not divide a block, and in nearly every picture a few packets of the coarse part are larger than a datagram. `HostPictures` cuts them, the facts say which
   pieces belong together (`joined`), and `Feed` puts them together: nobody else sees it.
-- Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect), service, pairing, titles.
+- Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect), service, titles.
+- Hidden (`--hidden`) the app calls into no network. `--keys FOLDER` keeps a test off the user's own key and systems.

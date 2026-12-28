@@ -27,7 +27,7 @@ const char* NameOf(Problem problem) {
 	switch (problem) {
 		case Problem::None: break;
 		case Problem::NotFound: return "nobody is there";
-		case Problem::OtherKey: return "the host has another secret";
+		case Problem::OtherKey: return "the host has another key, or does not know this device any more";
 		case Problem::Busy: return "another device is connected, or too many want to be";
 		case Problem::NoMemory: return "no memory";
 		case Problem::Lost: return "the connection is lost";
@@ -120,6 +120,27 @@ bool AppWindow::MakeWindow(Error& error) {
 	return true;
 }
 
+bool AppWindow::MakeData(Error& error) {
+	if (!m_options.secret.empty()) {
+		m_data = std::make_unique<PagesData>(*m_session, m_secret);
+		return ReadSecretFile(m_options.secret, m_secret, error);
+	}
+	std::filesystem::path folder = m_options.keys;
+	if (folder.empty()) {
+		char* own = SDL_GetPrefPath(nullptr, "kytylink"); // makes it
+		if (own == nullptr) {
+			SetFromSdl(error, "No folder");
+			return false;
+		}
+		folder = std::u8string(reinterpret_cast<const char8_t*>(own));
+		SDL_free(own);
+	}
+	const FinderSettings finding;
+	m_systems = std::make_unique<SystemList>(DeviceName().c_str());
+	m_data    = std::make_unique<PagesData>(*m_session, *m_systems);
+	return m_systems->Begin(folder, m_options.hidden ? nullptr : &finding, error); // (a test does not call into the network)
+}
+
 bool AppWindow::Begin(const Options& options, Error& error) {
 	End();
 	m_options = options;
@@ -127,7 +148,7 @@ bool AppWindow::Begin(const Options& options, Error& error) {
 		error.Set("Log unwritable");
 		return false;
 	}
-	if (!ReadSecretFile(options.secret, m_secret, error) || !BeginSdl(error) || !MakeWindow(error)) {
+	if (!BeginSdl(error) || !MakeWindow(error)) {
 		return false;
 	}
 	m_session = std::make_unique<AppSession>(DeviceName().c_str());
@@ -136,7 +157,9 @@ bool AppWindow::Begin(const Options& options, Error& error) {
 		error.Set("Trace unwritable");
 		return false;
 	}
-	m_data   = std::make_unique<PagesData>(*m_session, m_secret);
+	if (!MakeData(error)) {
+		return false;
+	}
 	m_pages  = std::make_unique<Pages>(*m_data);
 	m_events = std::make_unique<SdlEvents>();
 	ReadyForPages(*m_pages->Context());
@@ -164,12 +187,16 @@ bool AppWindow::Begin(const Options& options, Error& error) {
 	settings.picture = {options.picture_width, options.picture_height};
 	m_data->Set(settings);
 	if (!options.connect.empty()) {
-		const std::string box = m_data->AddBox(options.connect);
-		if (box.empty()) {
+		const std::string system = m_data->AddSystem(options.connect);
+		if (system.empty()) {
 			error.Set("Wrong address");
 			return false;
 		}
-		m_data->Connect(box);
+		Address      ignored;
+		Introduction by;
+		if (m_systems == nullptr || m_systems->WayTo(system, ignored, by)) { // else the player picks it, and gets the page for the code
+			m_data->Connect(system);
+		}
 	}
 	const uint64_t now = NowUs();
 	m_report_at        = now + SECOND_US;
@@ -194,6 +221,7 @@ void AppWindow::End() {
 	m_events.reset();
 	m_pages.reset();
 	m_data.reset();
+	m_systems.reset();
 	m_feed.reset();
 	m_session.reset(); // says goodbye to the host
 	if (m_window != nullptr) {

@@ -13,7 +13,8 @@ inline constexpr uint16_t DEFAULT_PORT = 47800; // where a host waits if nothing
 
 struct Options {
 	std::string           connect; // empty: the player types it on the page
-	std::filesystem::path secret;
+	std::filesystem::path secret;  // empty: by pairing
+	std::filesystem::path keys;    // the folder for what is kept of that; empty: the user's own for this program
 	std::filesystem::path log;
 	std::filesystem::path trace;
 	bool                  fullscreen     = false;

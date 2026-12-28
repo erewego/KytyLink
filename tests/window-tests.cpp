@@ -1,10 +1,12 @@
 // The app whole, hidden: against a host in the same program, with a pad of SDL's that is not there.
 //
 // "window_tests against ADDRESS SECRETFILE [presses]" does the pad's part against a host in another program (made_up_host), which shakes the pad while its
-// lower button is held. "window_tests pictures FOLDER" writes what is on the screen, to be looked at.
+// lower button is held. "window_tests pairs ADDRESS LOG FOLDER" is paired by that program, whose output goes to LOG, and connected by the keys.
+// "window_tests pictures FOLDER" writes what is on the screen, to be looked at.
 #include "app/window/appWindow.h"
 
 #include "app/ui/pages.h"
+#include "session/hostPairing.h"
 #include "session/hostSession.h"
 #include "transport/sleeper.h"
 
@@ -20,7 +22,9 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -58,7 +62,8 @@ void TheOptions() {
 	CHECK(Reads({"--secret", "a b", "--connect", "192.0.2.7", "--fullscreen", "--log", "l", "--size", "1920x1080", "--picture", "2560x1440", "--hidden", "--seconds", "5"}, o));
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280);
-	CHECK(!Reads({}, o) && !Reads({"--connect", "192.0.2.7"}, o) && !Reads({"--secret"}, o) && !Reads({"--secret", ""}, o));
+	CHECK(Reads({}, o) && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
+	CHECK(!Reads({"--secret"}, o) && !Reads({"--secret", ""}, o) && !Reads({"--secret", "s", "--keys", "k"}, o));
 	for (const char* bad: {"1920", "1920x", "x1080", "0x5", "5x0", "-5x5", "5x5x5", "99999x5", " 5x5", "5x 5"}) {
 		CHECK(!Reads({"--secret", "s", "--size", bad}, o) && !Reads({"--secret", "s", "--picture", bad}, o));
 	}
@@ -66,7 +71,7 @@ void TheOptions() {
 	Address a;
 	CHECK(ReadHost("192.0.2.7", a) && a.port == DEFAULT_PORT && ReadHost("192.0.2.7:5", a) && a.port == 5);
 	CHECK(ReadHost("2001:db8::7", a) && a.family == Family::V6 && a.port == DEFAULT_PORT && ReadHost("[2001:db8::7]:5", a) && a.port == 5);
-	CHECK(!ReadHost("", a) && !ReadHost("box", a) && !ReadHost("192.0.2", a) && !ReadHost("192.0.2.7:", a));
+	CHECK(!ReadHost("", a) && !ReadHost("system", a) && !ReadHost("192.0.2", a) && !ReadHost("192.0.2.7:", a));
 }
 
 // What the pages are told, without a window.
@@ -82,7 +87,7 @@ void TheData() {
 		return data.State();
 	};
 	CHECK(follow().link == LinkStep::None && data.State().step == TitleStep::None && !data.ShowsTitle() && data.State().systems.empty());
-	CHECK(!data.State().may_start && !data.State().has_service && !data.State().sound_moves); // so the pages offer nothing that does nothing
+	CHECK(!data.State().may_start && !data.State().has_service && !data.State().sound_moves && !data.State().may_pair); // so the pages offer nothing that does nothing
 	data.FindAt("nowhere");
 	CHECK(follow().problem == Problem::NotFound && data.State().systems.empty());
 	data.DismissProblem();
@@ -90,11 +95,11 @@ void TheData() {
 	data.FindAt("192.0.2.7");
 	data.FindAt("192.0.2.7:47800"); // the same
 	CHECK(follow().systems.size() == 1 && data.State().systems[0].paired && data.State().problem == Problem::None);
-	const std::string box = data.State().systems[0].id;
+	const std::string system = data.State().systems[0].id;
 	CHECK(data.State().systems[0].address == "192.0.2.7:47800");
 
-	data.Connect(box);
-	CHECK(data.State().link == LinkStep::Connecting && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == box);
+	data.Connect(system);
+	CHECK(data.State().link == LinkStep::Connecting && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == system);
 	session.status = {.connection = 1, .link = LinkStep::Connected, .figures = {.asked = {2560, 1440}, .shown = {1920, 1080}}};
 	CHECK(follow().step == TitleStep::Loading && data.State().show == Show::Pages && !data.ShowsTitle()); // the window is not black meanwhile
 	CHECK(data.State().figures.asked == PictureSize {} && data.State().figures.shown.width == 1920);
@@ -126,18 +131,18 @@ void TheData() {
 	session.status = {.problem = Problem::Ended};
 	CHECK(follow().problem == Problem::Ended && data.State().link == LinkStep::None && !data.ShowsTitle());
 	data.DismissProblem();
-	CHECK(follow().problem == Problem::None && data.State().system == box);
+	CHECK(follow().problem == Problem::None && data.State().system == system);
 
 	// Unpaired while it is connected; and no more systems than there is room for.
-	data.Connect(box);
-	data.Unpair(box);
+	data.Connect(system);
+	data.Unpair(system);
 	CHECK(session.status.link == LinkStep::None && follow().systems.empty() && data.State().system.empty());
-	data.Connect(box);
+	data.Connect(system);
 	CHECK(session.status.link == LinkStep::None);
-	const std::string first = data.AddBox("192.0.2.1");
+	const std::string first = data.AddSystem("192.0.2.1");
 	data.Connect(first);
 	for (int i = 2; i < 40; i++) {
-		data.AddBox("192.0.2." + std::to_string(i));
+		data.AddSystem("192.0.2." + std::to_string(i));
 	}
 	CHECK(data.State().systems.size() == 16 && data.State().systems[0].id == first); // the one that is used stays
 	data.Connect(data.State().systems[15].id);
@@ -424,7 +429,7 @@ bool Whole(const SessionSecret& secret) {
 		s.For(2 * SECOND_US);
 		tap(SDL_GAMEPAD_BUTTON_SOUTH); // "Back"
 		CHECK(s.window.Data().State().problem == Problem::None && s.IsAt(Page::Systems));
-		// The box is there to be picked again, and has the focus.
+		// The system is there to be picked again, and has the focus.
 		s.For(400000);
 		tap(SDL_GAMEPAD_BUTTON_SOUTH);
 		CHECK(s.Until([&] { return s.window.TitleHasPads(); }));
@@ -455,6 +460,99 @@ bool Whole(const SessionSecret& secret) {
 	CHECK(s.window.Begin(Hidden("192.0.2.300", SECRET_FILE), s.error) == false && s.error.Any());
 	s.window.End();
 	return true;
+}
+
+// Where an emulator would show the code.
+class CodeScreen final: public PairingScreen {
+public:
+	void ShowCode(const char* code, const char*, uint32_t) override {
+		const std::lock_guard lock(m_mutex);
+		m_code = code;
+	}
+	void TakeAway(CodeGone) override {
+		const std::lock_guard lock(m_mutex);
+		m_code.clear();
+	}
+	void Paired(const KnownDevice&) override {}
+
+	std::string Code() {
+		const std::lock_guard lock(m_mutex);
+		return m_code;
+	}
+
+private:
+	std::mutex  m_mutex;
+	std::string m_code;
+};
+
+// Without a secret: the player types the address, picks the system and types the code that is on its screen, all with the keyboard.
+bool PairsByHand(const std::string& address, const std::filesystem::path& keys, const std::function<std::string()>& code) {
+	AppWindow window;
+	Error     error;
+	Options   o = Hidden("", "");
+	o.keys      = keys;
+	if (!window.Begin(o, error)) {
+		std::printf("the window: %s\n", error.Text());
+		return false;
+	}
+	const auto until = [&](const std::function<bool()>& is_so, uint64_t most_us = 10 * SECOND_US) {
+		for (const uint64_t end = NowUs() + most_us; !is_so();) {
+			if (NowUs() > end || !window.Step(error)) {
+				return false;
+			}
+		}
+		return true;
+	};
+	const auto rest = [&] { until([] { return false; }, 400000); }; // the pages take no press before it could be seen what it is for
+	const auto type = [&](const std::string& text) {
+		for (const char c: text) {
+			PushKey(c == '0' ? SDL_SCANCODE_0 : static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (c - '1')));
+		}
+		rest();
+		PushKey(SDL_SCANCODE_RETURN);
+	};
+	window.Data().FindAt(address);
+	rest();
+	CHECK(window.Data().State().systems.size() == 1 && !window.Data().State().systems[0].paired && window.Data().State().may_pair);
+	PushKey(SDL_SCANCODE_RETURN); // the system has the focus
+	CHECK(until([&] { return window.ThePages().Where() == Page::Code && !code().empty(); }));
+	rest();
+	std::string wrong = code();
+	wrong[0]          = wrong[0] == '9' ? '0' : static_cast<char>(wrong[0] + 1);
+	const std::string first = code();
+	type(wrong);
+	CHECK(until([&] { return window.Data().State().pairing == PairingStep::WrongCode; }) && window.ThePages().Where() == Page::Code);
+	CHECK(until([&] { return !code().empty() && code() != first; }));
+	rest();
+	type(code());
+	CHECK(until([&] { return window.ThePages().Where() == Page::Systems; }) && window.Data().State().systems.size() == 1 && window.Data().State().systems[0].paired);
+	rest();
+	PushKey(SDL_SCANCODE_RETURN); // and now it connects
+	CHECK(until([&] { return window.Status().link == LinkStep::Connected; }));
+	window.End();
+
+	// The next start knows it, and goes there by itself when it is told the address.
+	o.connect = address;
+	CHECK(window.Begin(o, error) && until([&] { return window.Status().link == LinkStep::Connected; }));
+	window.End();
+	return true;
+}
+
+void Paired() {
+	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-window-" + std::to_string(NowUs()));
+	std::filesystem::create_directories(folder / "app");
+	{
+		CodeScreen   screen;
+		HostPairing  pairing;
+		HostSession  host;
+		HostSettings settings {.pairing = &pairing};
+		Error        error;
+		settings.doors[0] = Address::Loopback(Family::V4, 0);
+		CHECK(pairing.Begin({folder / "key", folder / "devices"}, "System", screen, error) && host.Begin(settings, {.width = 1280, .height = 720}, error));
+		CHECK(PairsByHand(AddressText(host.Door(0)).data(), folder / "app", [&] { return screen.Code(); }) && pairing.Devices().size() == 1);
+	}
+	std::error_code ignored;
+	std::filesystem::remove_all(folder, ignored);
 }
 
 // What is on the screen, as files to look at.
@@ -543,6 +641,18 @@ int main(int argc, char** argv) {
 	if (argc >= 4 && std::strcmp(argv[1], "against") == 0) {
 		return Against(argv[2], argv[3], argc > 4 ? std::atoi(argv[4]) : 50);
 	}
+	if (argc == 5 && std::strcmp(argv[1], "pairs") == 0) {
+		// "code 012345, ...", the last one, unless it is gone.
+		PairsByHand(argv[2], argv[4], [&] {
+			std::ifstream log(argv[3]);
+			std::string   code;
+			for (std::string line; std::getline(log, line);) {
+				code = line.starts_with("code ") ? line.substr(5, 6) : line.starts_with("the code is gone") ? "" : code;
+			}
+			return code;
+		});
+		return Result();
+	}
 	TheOptions();
 	TheData();
 	TheFeed();
@@ -559,5 +669,6 @@ int main(int argc, char** argv) {
 		return 77;
 	}
 	std::filesystem::remove(SECRET_FILE);
+	Paired();
 	return Result();
 }

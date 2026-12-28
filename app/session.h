@@ -28,7 +28,7 @@ struct SessionStatus {
 // One connection to a host at a time. Its two threads are its own: one for the connection that keeps order, one for the datagrams, and they are there only
 // while something is or is being connected.
 //
-// Finding, pairing and the list of titles are not in here: they belong to the service, which does not exist yet.
+// Finding and pairing are not in here (session/systemList.h). The list of titles belongs to the service, which does not exist yet.
 //
 // In a test: MadeUpSession (tests/made-up-parts.h) is in the state that the test sets.
 class Session {

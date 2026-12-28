@@ -13,6 +13,7 @@
 #include "session/announcer.h"
 #include "session/appPairing.h"
 #include "session/appSession.h"
+#include "session/systemList.h"
 #include "session/finder.h"
 #include "session/hostPairing.h"
 #include "session/hostSession.h"
@@ -1414,6 +1415,102 @@ void InBetween() {
 	CHECK(paired == 0 && tried > 50 && host.screen.paired.empty());
 }
 
+// ---- The app's list of hosts
+
+const SystemInfo* Find(const AppState& state, const std::string& id) {
+	const auto at = std::ranges::find(state.systems, id, &SystemInfo::id);
+	return at != state.systems.end() ? &*at : nullptr;
+}
+
+void TheList() {
+	Machine            machine("Living room"), wrong("Bedroom");
+	Folder         folder;
+	AppState       state;
+	Error          error;
+	Address        at;
+	Introduction   by;
+	SystemList::Trouble trouble;
+	const auto follow = [&](SystemList& list) -> const AppState& {
+		if (auto t = list.Follow(state); t.problem != Problem::None) {
+			trouble = t;
+		}
+		return state;
+	};
+	std::string id;
+	{
+		SystemList list("App");
+		CHECK(list.Begin(folder.path, nullptr, error) && follow(list).systems.empty() && !state.searching);
+		id = list.FindAt(machine.At());
+		CHECK(list.FindAt(machine.At()) == id && follow(list).systems.size() == 1 && !state.systems[0].paired && state.systems[0].here && !list.WayTo(id, at, by));
+
+		// The code of another machine, on another screen.
+		const std::string other = list.FindAt(wrong.At());
+		DeviceKey         key;
+		AppPairing        somebody("Somebody");
+		CHECK(key.Make(error));
+		somebody.Ask(wrong.At(), key);
+		list.AskForCode(id);
+		CHECK(Until(3 * SECOND, [&] { return !machine.screen.Code().empty() && !wrong.screen.Code().empty(); }));
+		uint32_t shown = 0; // before the code that is to be there now
+		if (wrong.screen.Code() != machine.screen.Code()) {
+			shown = 1;
+			list.SendCode(wrong.screen.Code());
+			CHECK(Until(3 * SECOND, [&] { return follow(list).pairing == PairingStep::WrongCode; }) && state.wrong_codes == 1 && !Find(state, id)->paired);
+		}
+		CHECK(!wrong.screen.Code().empty() && wrong.screen.Shown() == 1); // that one has not noticed anything
+		CHECK(Until(3 * SECOND, [&] { return machine.screen.Shown() == shown + 1 && !machine.screen.Code().empty(); }));
+		list.SendCode(machine.screen.Code());
+		CHECK(Until(3 * SECOND, [&] { return Find(follow(list), id) != nullptr && Find(state, id)->paired; }) && state.pairing == PairingStep::None);
+		CHECK(Find(state, id)->name == "Living room" && state.systems.size() == 2 && list.FindAt(machine.At()) == id && trouble.problem == Problem::None);
+		CHECK(list.WayTo(id, at, by) && at == machine.At() && by.host == machine.pairing.Shown() && !list.WayTo(other, at, by));
+
+		// A system that nobody can reach: said once.
+		list.AskForCode(list.FindAt(Address::Loopback(Family::V4, 1)));
+		CHECK(Until(3 * SECOND, [&] { return follow(list), trouble.problem != Problem::None; }) && trouble.problem == Problem::NotFound);
+		trouble = {};
+		follow(list);
+		CHECK(trouble.problem == Problem::None && state.pairing == PairingStep::None);
+	}
+	{ // The next start. The connection stands by the keys; then the address changes.
+		SystemList list("App");
+		CHECK(list.Begin(folder.path, nullptr, error) && follow(list).systems.size() == 1 && state.systems[0].paired && state.systems[0].name == "Living room" && state.systems[0].here);
+		id = state.systems[0].id;
+		CHECK(id == MarkOf(machine.pairing.Shown()).data() && list.WayTo(id, at, by) && at == machine.At());
+		AppSession session("App");
+		session.Connect(at, by, {});
+		CHECK(Connected(session));
+		session.Disconnect();
+		machine.session.End();
+		machine.Begin();
+		CHECK(list.WayTo(id, at, by) && !(at == machine.At()));
+		list.Worked(id, machine.At());
+		CHECK(list.WayTo(id, at, by) && at == machine.At());
+
+		// Forgotten, and paired again at once under the same id, as "Pair again" does.
+		list.Forget(id);
+		CHECK(follow(list).systems.empty() && !list.WayTo(id, at, by));
+		list.AskForCode(id);
+		CHECK(follow(list).systems.size() == 1 && state.systems[0].id == id && !state.systems[0].paired);
+		CHECK(Until(3 * SECOND, [&] { return !machine.screen.Code().empty(); }));
+		list.SendCode(machine.screen.Code());
+		CHECK(Until(3 * SECOND, [&] { return follow(list).systems[0].paired; }) && state.systems[0].id == id && machine.pairing.Devices().size() == 1); // the same key
+	}
+	{
+		SystemList list("App");
+		CHECK(list.Begin(folder.path, nullptr, error) && list.WayTo(id, at, by) && at == machine.At());
+		list.Forget(id);
+	}
+	SystemList list("App");
+	CHECK(list.Begin(folder.path, nullptr, error) && follow(list).systems.empty());
+	for (int i = 0; i < 40; i++) {
+		list.FindAt(Device(static_cast<uint8_t>(i)));
+	}
+	CHECK(follow(list).systems.size() == 16);
+	// A file of places that is damaged costs only the places.
+	CHECK(WriteOwnFile(folder.path / "places", Random(5000), true, error) && list.Begin(folder.path, nullptr, error));
+	CHECK(WriteOwnFile(folder.path / "key", Random(50), true, error) && !list.Begin(folder.path, nullptr, error));
+}
+
 // ---- Finding: the packets
 
 const HostSaid SAID = [] {
@@ -1916,6 +2013,49 @@ void FindingInGroup() {
 }
 #endif
 
+// The app's list with a host that is found: paired, connected, moved to another address, gone.
+void FindingWhole() {
+	Machine               machine("Found system");
+	AnnouncerSettings settings {.key = machine.pairing.Shown(), .port = machine.At().port, .only = Address::Loopback(Family::V4, 0)};
+	std::strcpy(settings.name.data(), "Found system 271828"); // as a stranger's
+	Announcer announcer;
+	Folder    folder;
+	Error     error;
+	AppState  state;
+	CHECK(announcer.Begin(settings, error));
+	const FinderSettings finding {.only = announcer.Local()};
+	const std::string    id = MarkOf(machine.pairing.Shown()).data();
+	SystemList                list("App");
+	CHECK(list.Begin(folder.path, &finding, error));
+	list.Follow(state);
+	CHECK(state.searching && Until(2 * SECOND, [&] { return list.Follow(state), state.systems.size() == 1; }));
+	CHECK(state.systems[0].id == id && state.systems[0].name == "Found system 271" && !state.systems[0].paired && state.systems[0].here);
+	CHECK(list.FindAt(machine.At()) == id); // the same one, typed
+	list.AskForCode(id);
+	CHECK(Until(3 * SECOND, [&] { return !machine.screen.Code().empty(); }));
+	list.SendCode(machine.screen.Code());
+	CHECK(Until(3 * SECOND, [&] { return list.Follow(state), state.systems[0].paired; }) && state.systems.size() == 1 && state.systems[0].id == id && state.systems[0].name == "Found system");
+
+	// Another port, as if it had another address: the next answer says so, and the connection goes there by itself.
+	announcer.End();
+	machine.session.End();
+	machine.Begin();
+	settings.port = machine.At().port;
+	settings.only = finding.only;
+	CHECK(announcer.Begin(settings, error));
+	list.AskNow();
+	Address      at;
+	Introduction by;
+	CHECK(Until(8 * SECOND, [&] { return list.Follow(state), list.WayTo(id, at, by) && at == machine.At(); }));
+	AppSession session("App");
+	session.Connect(at, by, {});
+	CHECK(Connected(session));
+
+	announcer.End();
+	list.AskNow();
+	CHECK(Until(15 * SECOND, [&] { return list.Follow(state), !state.systems[0].here; }) && state.systems[0].paired && list.WayTo(id, at, by) && at.port != 0);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1945,6 +2085,7 @@ int main(int argc, char** argv) {
 	run("unhappy", Unhappy);
 	run("not the host", NotTheHost);
 	run("in between", InBetween);
+	run("list", TheList);
 	run("packets", Packets);
 	run("neighbours", Neighbours);
 	run("damaged", Damaged);
@@ -1954,6 +2095,7 @@ int main(int argc, char** argv) {
 	run("beside liars", FindingBesideLiars);
 	run("group", FindingInGroup);
 #endif
+	run("found", FindingWhole);
 	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed.load());
 	return g_failed == 0 ? 0 : 1;
 }

@@ -52,6 +52,7 @@ private:
 
 	bool      BeginSdl(Error& error);
 	bool      MakeWindow(Error& error);
+	bool      MakeData(Error& error);
 	PlayerCan Can();
 	void      TakeEvents();
 	void      ShareOut(uint64_t now_us);
@@ -63,6 +64,7 @@ private:
 	SessionSecret                 m_secret;
 	SDL_Window*                   m_window = nullptr; // null: drawn into memory
 	std::unique_ptr<AppSession>   m_session;
+	std::unique_ptr<SystemList>   m_systems; // null: by a secret
 	std::unique_ptr<WindowFeed>   m_feed;
 	std::unique_ptr<PagesData>    m_data;
 	std::unique_ptr<Pages>        m_pages;

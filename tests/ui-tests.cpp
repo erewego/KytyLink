@@ -1235,8 +1235,8 @@ void WithoutAService() {
 			p.ChangeBack(key);
 			CHECK(p.data.state.settings.sound == SoundAt::Here && p.data.wishes.size() == wishes);
 		}
-		g_where = std::string("another key without a service, ") + NameOf(way);
-		Player q(way, [&](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; without(d); });
+		g_where = std::string("another key and no codes, ") + NameOf(way);
+		Player q(way, [&](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; without(d); d.state.may_pair = false; });
 		CHECK(q.Says("System changed", true) && !q.Says("Pair again", true) && q.Find(Act::Answer, 1) == nullptr && q.Focused()->text == "Back");
 		q.Press(q.Find(Act::Answer, 0));
 		CHECK(q.data.wishes.size() == 1 && q.data.wishes[0] == "dismiss" && q.pages->Where() == Page::Systems && q.data.state.systems.size() > 1);
