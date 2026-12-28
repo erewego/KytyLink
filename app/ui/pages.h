@@ -74,6 +74,10 @@ private:
 		bool enabled = true;
 	};
 	enum class Tone : uint8_t { Asks, Waits, Fault };
+	struct Place {
+		uint64_t what  = 0; // of its key and its rect
+		uint64_t since = 0;
+	};
 	struct Tiles {
 		int   columns = 1;
 		float width   = 0;
@@ -146,6 +150,7 @@ private:
 	void               Keep(); // for when the page is seen again
 	void               KeepFocus();
 	void               KeepPlaces();
+	[[nodiscard]] bool HasSettled(const Element& e) const; // for a pointer
 	void               ScrollBy(float units);
 	void               KeepInView(const Element& e);
 	void               MoveScroll(float seconds);
@@ -193,8 +198,8 @@ private:
 	Question                                  m_ask      = Question::None; // that a press here has led to
 	std::vector<Choice>                       m_choices;                   // of the question
 	uint64_t                                  m_settled  = 0;              // presses count from here on,
-	uint64_t                                  m_laid_out = 0;              // and a pointer's from here on
-	uint64_t                                  m_places   = 0;              // what lies where
+	uint64_t                                  m_focus_settled = 0;         // those of a pad and keys, which are for the focus, not before here,
+	std::vector<Place>                        m_places;                    // and a pointer's not before what lies under it has lain there for as long
 	uint64_t                                  m_ended_until = 0;           // a title has ended by itself, and whoever played may not have seen it yet;
 	uint64_t                                  m_ended_most  = 0;           // by then they have
 	bool                                      m_started  = false;          // a title was started here, and its start is watched:

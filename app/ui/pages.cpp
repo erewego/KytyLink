@@ -38,6 +38,14 @@ bool IsPaired(const SystemInfo& box) {
 	return box.paired && !box.unpaired_there;
 }
 
+uint64_t PlaceOf(const Element& e) {
+	uint64_t all = 0;
+	for (const uint64_t part: {e.key, static_cast<uint64_t>(std::lround(e.rect.x)), static_cast<uint64_t>(std::lround(e.rect.y)), static_cast<uint64_t>(std::lround(e.rect.w))}) {
+		all = (all ^ part) * 1099511628211ull;
+	}
+	return all;
+}
+
 bool Overlaps(const Rect& a, const Rect& b) {
 	return a.x < b.Right() && b.x < a.Right() && a.y < b.Bottom() && b.y < a.Bottom();
 }
@@ -188,7 +196,7 @@ void Pages::Handle(const PageEvent& e) {
 		const int hit = Hit(m_px, m_py);
 		if (hit >= 0) {
 			SetFocus(hit);
-			if (e.kind == Kind::PointerPress && !IsTooSoon(e) && m_now >= m_laid_out) {
+			if (e.kind == Kind::PointerPress && !IsTooSoon(e) && HasSettled(m_elements[static_cast<size_t>(hit)])) {
 				Do(Element(m_elements[static_cast<size_t>(hit)]));
 			}
 		}
@@ -260,7 +268,7 @@ void Pages::SettleEnded() {
 // Whether it was meant for what was there before.
 bool Pages::IsTooSoon(const PageEvent& e) {
 	using Kind = PageEvent::Kind;
-	if (m_now >= m_settled) {
+	if (m_now >= (e.kind == Kind::PointerPress ? m_settled : std::max(m_settled, m_focus_settled))) { // (a pointer has HasSettled for that)
 		return false;
 	}
 	const bool ended = m_now < m_ended_until;
@@ -861,22 +869,31 @@ void Pages::KeepFocus() {
 	m_focus      = f >= 0 ? m_elements[static_cast<size_t>(f)].key : 0;
 	m_focus_rect = f >= 0 ? m_elements[static_cast<size_t>(f)].rect : Rect {};
 	if (had != 0 && m_focus != had) { // a press that is on its way was meant for what is gone
-		Settle(SETTLE_US);
+		m_focus_settled = m_now + SETTLE_US;
 	}
 }
 
-// A pointer's press was meant for what lay under it, whatever has the focus.
+// A pointer's press was meant for what lay under it, whatever has the focus. What comes and goes elsewhere on the page does not matter.
 void Pages::KeepPlaces() {
-	uint64_t all = 0;
+	std::vector<Place> places;
+	places.reserve(m_elements.size());
 	for (const auto& e: m_elements) {
-		for (const uint64_t part: {e.key, static_cast<uint64_t>(std::lround(e.rect.x)), static_cast<uint64_t>(std::lround(e.rect.y)), static_cast<uint64_t>(std::lround(e.rect.w))}) {
-			all = e.key != 0 ? (all ^ part) * 1099511628211ull : all;
+		if (e.key != 0) {
+			places.push_back({PlaceOf(e), m_now});
 		}
 	}
-	if (all != m_places) {
-		m_places   = all;
-		m_laid_out = m_now + SETTLE_US;
+	std::ranges::sort(places, {}, &Place::what);
+	auto before = m_places.begin();
+	for (auto& p: places) {
+		before  = std::ranges::lower_bound(before, m_places.end(), p.what, {}, &Place::what);
+		p.since = before != m_places.end() && before->what == p.what ? before->since : m_now;
 	}
+	m_places = std::move(places);
+}
+
+bool Pages::HasSettled(const Element& e) const {
+	const auto at = std::ranges::lower_bound(m_places, PlaceOf(e), {}, &Place::what);
+	return at != m_places.end() && at->what == PlaceOf(e) && m_now >= at->since + SETTLE_US;
 }
 
 void Pages::ScrollBy(float units) {

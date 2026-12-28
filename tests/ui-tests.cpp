@@ -2543,6 +2543,44 @@ void TapsWhileTheListMoves() {
 	CHECK(c.data.wishes.empty() && c.pages->Where() == Page::Systems);
 }
 
+void ASystemThatComesAndGoes() {
+	for (const uint64_t every_us: {16'000, 100'000, 200'000}) {
+		g_where = "every " + std::to_string(every_us / 1000) + " ms";
+		Player    p(By::Pointer, [](MadeUpData& d) { d.Boxes(); });
+		const auto tap = [&](uint64_t key, bool cross = false) {
+			const Rect r = p.pages->Shown(*p.Find(key, cross));
+			PageEvent  e;
+			e.kind = Kind::PointerPress;
+			e.by   = By::Pointer;
+			e.x    = r.CentreX() / 1280;
+			e.y    = r.CentreY() / 800;
+			p.pages->Take(e);
+		};
+		const auto blinks = [&]() {
+			for (int i = 0; i < 40; i++) {
+				p.data.state.systems[1].here = !p.data.state.systems[1].here;
+				p.Frame(every_us);
+			}
+		};
+		blinks();
+		p.data.state.systems[1].here = false;
+		p.Frame();
+		tap(p.Find(Act::TypeAddress)->key);
+		p.data.state.systems[1].here = true; // and lies there now
+		p.Frame();
+		CHECK(p.pages->Where() == Page::Systems && p.pages->Asked() == Question::None && p.data.wishes.empty());
+		blinks();
+		tap(p.FindId("living")->key, true);
+		p.Frame();
+		CHECK(p.pages->Asked() == Question::Unpair);
+		p.Press(p.Find(Act::Answer, 0));
+		blinks();
+		tap(p.FindId("living")->key);
+		p.Frame();
+		CHECK(p.pages->Asked() == Question::Connecting && p.data.wishes.size() == 1 && p.data.wishes[0] == "connect living");
+	}
+}
+
 void WhichOneTheySawRunning() {
 	g_where = "the app leaves the last title's id";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(9); d.state.title = "MADE10004"; });
@@ -3514,6 +3552,7 @@ int main(int argc, char** argv) {
 		{"arrows under a pointer", ArrowsUnderAPointer},
 		{"still playing", StillPlaying},
 		{"taps while the list moves", TapsWhileTheListMoves},
+		{"a system that comes and goes", ASystemThatComesAndGoes},
 		{"which one they saw running", WhichOneTheySawRunning},
 		{"the title ends and nobody says", TheTitleEndsAndNobodySays},
 		{"an address without a box", AnAddressWithoutABox},

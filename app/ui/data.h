@@ -13,7 +13,9 @@ struct SystemInfo {
 	std::string id; // stays when its name or address changes
 	std::string name;
 	bool        paired = false;
-	bool        here   = true; // false: known from before, not found now; if paired, it is tried at its last address
+	// False: known from before, not found now; if paired, it is tried at its last address. One that was found stays so for some seconds after it was
+	// last heard of: a lost packet must not move the list under the player's hand.
+	bool        here   = true;
 	std::string used_by;       // the other device that is connected to it; empty: free
 	// It says that it has unpaired this device, or has another key than the one that was paired (Problem::OtherKey). `paired` stays, because anybody could
 	// say so in its place: until the two are paired again, or it is unpaired here as well.
