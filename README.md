@@ -142,7 +142,7 @@ The app's panel has these, for the last second:
 
 | | |
 |---|---|
-| Good, Weak, No connection | Weak: more than 2 % of the data was lost, or more than one picture in 20 had holes or did not come |
+| Good, Weak, No connection | Weak: more than 2 % of the data was lost, more than one picture in 20 had holes or did not come, or the network carries less than half of what the size asks for |
 | Picture, Asked | its size, and the size that was asked for if that is another one |
 | Frames | pictures shown |
 | Delay | from the game's picture being ready in Kyty to the screen being given it. What the controller, the game and the screen take is not in it |

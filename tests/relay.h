@@ -28,6 +28,7 @@ public:
 	std::atomic<uint32_t> lose_run {1};  // so many in a row
 	std::atomic<uint32_t> delay_us {0};  // each way, of datagrams
 	std::atomic<uint32_t> uneven_us {0}; // and up to so much more, so that they overtake each other
+	std::atomic<uint32_t> mbit {0};      // a second, so much passes to the app, and what waits longer than QUEUE_US for its turn is lost; 0: all of it
 	std::atomic<size_t>   narrow {KytyLink::MAX_DATAGRAM}; // larger datagrams do not pass, as with a VPN in between
 	std::atomic<bool>     no_datagrams {false}; // a firewall
 	std::atomic<bool>     cut {false};          // nothing passes, and nobody is told: the cable is pulled
@@ -64,6 +65,8 @@ public:
 	[[nodiscard]] uint64_t Passed() const { return m_passed; }
 
 private:
+	static constexpr uint64_t QUEUE_US = 30000;
+
 	struct Way { // one direction of a connection
 		std::vector<uint8_t> waiting;
 	};
@@ -152,8 +155,18 @@ private:
 			m_lost++;
 			return;
 		}
+		uint64_t out = now;
+		if (const uint32_t most = mbit; most != 0 && !to_host) {
+			m_free_ns = std::max(m_free_ns, now * 1000);
+			if (m_free_ns > (now + QUEUE_US) * 1000) {
+				m_lost++;
+				return;
+			}
+			m_free_ns += bytes.size() * 8000 / most;
+			out = m_free_ns / 1000;
+		}
 		m_passed++;
-		const uint64_t due = now + delay_us + (uneven_us != 0 ? m_random() % uneven_us : 0);
+		const uint64_t due = out + delay_us + (uneven_us != 0 ? m_random() % uneven_us : 0);
 		m_on_way.emplace(due, Datagram {flow, to_host, {bytes.begin(), bytes.end()}});
 	}
 
@@ -250,6 +263,7 @@ private:
 	std::multimap<uint64_t, Datagram>  m_on_way;
 	std::minstd_rand                   m_random;
 	uint32_t                           m_run = 0;
+	uint64_t                           m_free_ns = 0; // from then on the next one may go out
 	KytyLink::DatagramBatch            m_in;
 	KytyLink::DatagramBatch            m_out;
 };

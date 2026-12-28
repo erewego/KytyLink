@@ -244,6 +244,7 @@ void Messages(const Document& d) {
 	        [](auto in) { OverlayPiece p; return ReadOverlayPiece(in, p); });
 	const AppFigures figures {.period_us = 1, .display = Times {1, 2}, .total = Times {1, 2}, .headset = AppFigures::Headset {.pose = Times {1, 2}}};
 	Message(d, "Figures", ControlKind::Figures, [&](auto out) { return WriteAppFigures(figures, out); }, [](auto in) { AppFigures f; return ReadAppFigures(in, f); });
+	Message(d, "Network", ControlKind::Network, [](auto out) { return WriteNetworkFigures({70, 50, 10}, out); }, [](auto in) { NetworkFigures f; return ReadNetworkFigures(in, f); });
 	Message(d, "Card", ControlKind::Card, [](auto out) { return WriteCard({.key = {1}, .name = {'A'}}, out); }, [](auto in) { PairingCard c; return ReadCard(in, c); });
 }
 
@@ -377,7 +378,7 @@ void Numbers(const Document& d) {
 #define IS(type, name) {#name, static_cast<int>(type::name)}
 	same("messages", d.messages, 1, 0,
 	     {IS(ControlKind, Greeting), IS(ControlKind, Agreement), IS(ControlKind, Pad), IS(ControlKind, PadGone), IS(ControlKind, Recentre), IS(ControlKind, Close),
-	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece), IS(ControlKind, Figures),
+	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece), IS(ControlKind, Figures), IS(ControlKind, Network),
 	      IS(ControlKind, Card)});
 	const auto greeting = d.tables.find("Greeting");
 	Check(greeting != d.tables.end(), "Greeting is in the document");
@@ -580,7 +581,7 @@ int main(int argc, char** argv) {
 	}
 	const Document d = Read(argv[1]);
 	const Text     text(d.text);
-	Check(d.tables.size() == 18, "the document has the tables that are compared here, 17 of them, and those without numbers"); // a new one belongs here too
+	Check(d.tables.size() == 19, "the document has the tables that are compared here, 18 of them, and those without numbers"); // a new one belongs here too
 	Messages(d);
 	Pairing(d);
 	Blocks(d);
