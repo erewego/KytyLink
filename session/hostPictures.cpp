@@ -110,7 +110,9 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	if (uint32_t* const count = std::exchange(m_not_wanted, nullptr); again && count != nullptr && *count != 0) {
 		(*count)--;
 	}
-	if (now_us + period / 4 < m_next_at) { // titles do not draw evenly: a little early is not too many
+	// Titles do not draw evenly, and an emulator draws a frame ahead when it can: one may come a whole picture early, or two at once, and is not one too many as long as
+	// there are not more than agreed over some of them.
+	if (now_us + period * 5 / 4 < m_next_at) {
 		return not_wanted(m_figures.spare);
 	}
 	const auto room = m_sender->RoomNow();

@@ -1044,6 +1044,26 @@ void ToldTheHost() {
 	CHECK(Until(SECOND, nothing));
 }
 
+// A title's frames do not come evenly when an emulator draws them ahead: two at once and then none for a while are as many as were agreed, and twice as many are not.
+void DrawnAhead() {
+	Rig rig;
+	rig.Connect();
+	CHECK(Connected(rig.app) && Until(SECOND, [&] { return rig.host.Status().connection != 0; }));
+	const auto wanted = [&](uint64_t at_us) { return rig.host.NextPicture(at_us).connection != 0 ? 1 : 0; };
+	uint64_t   at     = NowUs() + SECOND;
+	int        count  = 0;
+	for (int i = 0; i < 60; i++, at += 33334) {
+		count += wanted(at) + wanted(at + 3000);
+	}
+	CHECK(count == 120);
+	at += SECOND;
+	count = 0;
+	for (int i = 0; i < 240; i++, at += 8333) {
+		count += wanted(at);
+	}
+	CHECK(count >= 119 && count <= 122);
+}
+
 // The title goes from SDR to HDR and back, and the app's window from one screen to another: the same connection all the time, and no picture is refused that was
 // on its way meanwhile.
 void Colours() {
@@ -1738,6 +1758,7 @@ int main(int argc, char** argv) {
 	run("v6", [] { Everything(Family::V6); });
 	run("news", News);
 	run("losses", Losses);
+	run("drawn ahead", DrawnAhead);
 	run("colours", Colours);
 	run("wishes", Wishes);
 	run("eyes", Eyes);
