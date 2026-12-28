@@ -18,7 +18,7 @@ the desktop; then it is to be in Gaming Mode as well. Neither has been tried wit
 2. In the app "Systems" lists what it finds. Pick yours, and type the six digits that are on the TV. That is needed once. If yours is not in the list, choose "Address": a firewall on
    this PC can keep it away. The firewall of the machine with Kyty has to let in TCP 47800 and UDP 5353.
 
-F11 is full screen. Escape, or L1 and R1 held and then Share, opens the app's panel. Bitrate, HDR, brightness and tone mapping are under Picture there. `--window` keeps it out of a
+F11 is full screen. Escape, or L1 and R1 held and then Share, opens the app's panel. Frame rate, bitrate, HDR, brightness and tone mapping are under Picture there. `--window` keeps it out of a
 headset, `--help` says what else there is. To quit: Settings > Quit, or Escape under Systems. The game goes on.
 
 HDR needs a desktop or gamescope that offers it to the app. That has not been tried.

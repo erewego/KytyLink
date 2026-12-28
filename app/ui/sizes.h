@@ -16,10 +16,29 @@ inline constexpr int SETTING_HDR         = 4;
 inline constexpr int SETTING_BITRATE     = 5;
 inline constexpr int SETTING_BRIGHTNESS  = 6;
 inline constexpr int SETTING_TONE        = 7;
+inline constexpr int SETTING_FRAME_RATE  = 8; // not in a headset
 
 // In Mbit/s; the first is automatic.
 inline constexpr std::array<uint32_t, 5> BITRATES         = {0, 50, 100, 200, 400};
 inline constexpr int                     BRIGHTNESS_STEPS = 5; // each way
+
+// Frames a second; the first is automatic. Those that the screen cannot show are left out.
+inline constexpr std::array<uint32_t, 6> FRAME_RATES = {0, 30, 40, 60, 90, 120};
+
+// `screen`: AppState::screen_rate. One of 59.94 Hz shows 60.
+constexpr bool CanShow(uint32_t frame_rate, uint32_t screen) {
+	return uint64_t {frame_rate} * 1000 <= uint64_t {screen} + screen / 100;
+}
+
+inline uint32_t NextFrameRate(uint32_t now, int by, uint32_t screen) {
+	const auto found = std::find(FRAME_RATES.begin(), FRAME_RATES.end(), now);
+	const int  count = static_cast<int>(FRAME_RATES.size());
+	int        at    = found != FRAME_RATES.end() ? static_cast<int>(found - FRAME_RATES.begin()) : 0;
+	do {
+		at = (at + count + by) % count;
+	} while (!CanShow(FRAME_RATES[static_cast<size_t>(at)], screen)); // (automatic can always be)
+	return FRAME_RATES[static_cast<size_t>(at)];
+}
 
 // What the settings offer; the first is automatic.
 inline constexpr std::array<PictureSize, 5> PICTURE_SIZES = {{{0, 0}, {1280, 800}, {1920, 1080}, {2560, 1440}, {3840, 2160}}};

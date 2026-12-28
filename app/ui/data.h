@@ -68,6 +68,7 @@ struct Settings {
 	SoundAt     sound = SoundAt::Here;
 	bool        eyes  = true; // the title may know where the player looks
 	bool        hdr   = true; // when the title and the screen have it. False: never
+	uint32_t    frame_rate = 0; // of the title at most, frames a second; 0: as many as the screen shows. In a headset only the headset's own counts
 	uint32_t    most_mbit  = 0; // that the pictures may take of the network; 0: as much as they need
 	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
 	ToneStyle   tone       = ToneStyle::Natural;
@@ -122,6 +123,7 @@ struct AppState {
 
 	Settings               settings;
 	bool                   screen_hdr    = false; // it can show HDR now; false: that setting is grey
+	uint32_t               screen_rate   = 60000; // refreshes in 1000 s
 	bool                   makes_sdr     = true;  // `brightness` and `tone` count for the title that runs, or none runs; false: it is SDR itself, or is seen in HDR
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none

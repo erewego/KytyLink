@@ -37,6 +37,13 @@ constexpr uint32_t CheckedCeiling(uint64_t kbit) {
 	return kbit == 0 ? 0 : static_cast<uint32_t>(std::clamp<uint64_t>(kbit, LEAST_CEILING, MOST_CEILING));
 }
 
+// The most pictures in 1000 s that the app wants: no more than its screen has refreshes, and fewer when its player says so; 0: it does not say.
+inline constexpr uint32_t LEAST_PICTURE_RATE = 1000;
+inline constexpr uint32_t MOST_PICTURE_RATE  = 1000000;
+constexpr uint32_t CheckedPictureRate(uint64_t rate) {
+	return rate == 0 ? 0 : static_cast<uint32_t>(std::clamp<uint64_t>(rate, LEAST_PICTURE_RATE, MOST_PICTURE_RATE));
+}
+
 } // namespace KytyLink
 
 #endif // KYTYLINK_PROTOCOL_WISHES_H_

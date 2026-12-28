@@ -202,6 +202,26 @@ void TheData() {
 	CHECK(session.wishes == before + 1 && session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
 	data.Connect(first);
 	CHECK(session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
+	// The frame rate: the lower of the screen's and the player's, at once, once each time.
+	session.status = {.connection = 6, .link = LinkStep::Connected, .picture = true};
+	PlayerCan quick = can;
+	const auto wants = [&](uint32_t screen, uint32_t set) {
+		quick.rate          = screen;
+		settings.frame_rate = set;
+		data.Set(settings);
+		look(quick);
+		CHECK(data.State().screen_rate == screen);
+		return session.can.rate;
+	};
+	CHECK(wants(144000, 0) == 144000 && wants(144000, 40) == 40000 && wants(280000, 120) == 120000 && wants(59940, 60) == 59940 && wants(60000, 120) == 60000 && wants(119880, 30) == 30000);
+	const int said = session.wishes;
+	look(quick);
+	CHECK(session.wishes == said && wants(144000, 30) == 30000 && session.wishes == said && wants(144000, 0) == 144000 && session.wishes == said + 1 && session.status.connection == 6);
+	settings.frame_rate = 90;
+	data.Set(settings);
+	data.Connect(first);
+	CHECK(session.can.rate == 90000);
+	wants(can.rate, 0);
 	// What its screen can goes with HDR, and with nothing else.
 	bright.light   = LightOfNits(800, 400, 0.01f);
 	session.status = {.connection = 6, .link = LinkStep::Connected, .picture = true};
@@ -229,6 +249,18 @@ void TheData() {
 	CHECK(makes(true, Colour::Sdr709) && !makes(false, Colour::Sdr709) && !makes(true, Colour::Hdr10) && !makes({}, Colour::Sdr709) && makes(false, Colour::Sdr709, false));
 	session.status = {};
 	CHECK(look(can).makes_sdr);
+	// In a headset its own rate counts, as it was when the connection began.
+	data.InHeadset(false);
+	settings.frame_rate = 30;
+	data.Set(settings);
+	quick.rate = 90000;
+	look(quick);
+	data.Connect(first);
+	const int in_headset = session.wishes;
+	CHECK(session.can.rate == 90000);
+	quick.rate = 90100;
+	look(quick);
+	CHECK(session.can.rate == 90000 && session.wishes == in_headset);
 	CHECK(!data.IsOver());
 	data.Quit();
 	CHECK(data.IsOver());
@@ -244,12 +276,12 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
+	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr);
+	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr);
 	again.brightness = 3;
 	CHECK(next.Keep(again, 5 * SECOND_US));
 	next.Close(); // before its time was up
@@ -258,7 +290,7 @@ void TheSettings() {
 	CHECK(last.brightness == 3);
 	kept.Close();
 	// What cannot be is as if it were not there.
-	const Settings odd = SettingsFile::Read("mbit 77\nbrightness 6\ntone 9\nhdr 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
+	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
 	std::filesystem::remove_all(folder);

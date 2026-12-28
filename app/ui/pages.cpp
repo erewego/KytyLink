@@ -628,6 +628,7 @@ void Pages::Change(int setting, int by) {
 		case SETTING_SOUND: settings.sound = static_cast<SoundAt>((static_cast<int>(settings.sound) + 3 + by) % 3); break;
 		case SETTING_EYES: settings.eyes = !settings.eyes; break;
 		case SETTING_HDR: settings.hdr = !settings.hdr; break;
+		case SETTING_FRAME_RATE: settings.frame_rate = NextFrameRate(settings.frame_rate, by, State().screen_rate); break;
 		case SETTING_BITRATE: {
 			const auto now     = std::ranges::find(BITRATES, settings.most_mbit);
 			const auto at      = now != BITRATES.end() ? static_cast<int>(now - BITRATES.begin()) : 0;

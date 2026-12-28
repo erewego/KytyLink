@@ -283,8 +283,8 @@ void Tell(HostSession& host, uint32_t& connection) {
 	const auto s = host.Status();
 	if (s.connection != connection) {
 		if (s.connection != 0) {
-			std::printf("%s is here: %ux%u%s, %u pictures/s\n", s.app.name[0] != '\0' ? s.app.name.data() : "an app", s.agreed.width, s.agreed.height,
-			            s.agreed.eyes ? " for both eyes" : "", s.agreed.rate / 1000);
+			std::printf("%s is here: %ux%u%s, %u pictures/s, and wants %.2f at most\n", s.app.name[0] != '\0' ? s.app.name.data() : "an app", s.agreed.width, s.agreed.height,
+			            s.agreed.eyes ? " for both eyes" : "", s.agreed.rate / 1000, s.app.rate / 1000.0);
 		} else {
 			std::printf("it is gone: %s\n", s.last.text[0] != '\0' ? s.last.text.data() : s.last.reason == CloseReason::Left ? "it left" : s.last.reason == CloseReason::Unpaired ? "it is not paired any more" : "it was lost");
 		}
