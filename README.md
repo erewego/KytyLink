@@ -83,12 +83,13 @@ The pictures alone are in [packages/steam-art](packages/steam-art), and in the f
 
 Once for each device:
 
-0. Start a game in Kyty. Without one there is nothing to connect to.
-1. In Kyty's menu: Settings, Console, KytyLink, **Pair device**. For two minutes new devices may ask.
+1. Start a game in Kyty. Without one there is nothing to connect to.
 2. In the app, pick the machine under **Systems**. If it is not there, choose **Address** and type its address.
-3. Type the six digits that are on the TV.
+3. Type the six digits that come on the TV.
 
 From then on the device gets in without a code: pick the machine under **Systems**. Either end can unpair: with the cross in the app's list, or in Kyty's **Linked devices**.
+
+A code on the TV that you did not ask for: press the PS button and choose **Turn away**. Kyty's menu, Settings, Console, KytyLink, **New devices: Off** keeps all new ones out.
 
 ## Play
 
@@ -190,7 +191,7 @@ First: a game has to run in Kyty, KytyLink has to be on there, and Settings, Con
 |---|---|
 | nothing under Systems | both devices in the same network, not one of them in a guest Wi-Fi? Firewall: UDP 5353. Or choose Address |
 | Not found, after an address | firewall: TCP 47800. The address is that of the machine with Kyty, such as 192.168.1.20 |
-| Not started, "Pairing off" | choose Pair device in Kyty's menu again: the two minutes are over |
+| Not paired, "Kyty takes no new devices" | in Kyty's menu: Settings, Console, KytyLink, switch New devices on |
 | Wrong code, Locked | after five wrong codes nobody gets one for a minute, then for two, four, eight and ten. Kyty's menu says until when |
 | Not paired, System changed | pair again: the device was removed in Kyty, or this is another machine |
 | Busy | another app is connected. Leave it there |

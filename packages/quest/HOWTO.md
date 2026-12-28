@@ -16,7 +16,7 @@ A newer version goes over the old one: `./adb install -r ...`.
 App library > the filter at the top > Unknown sources > KytyLink, with both controllers awake. If the headset asks to switch to controllers, choose Continue.
 
 - The pages hang before you. If they do not, or when you have turned to another side: **hold the Meta button** to have them straight ahead.
-- On the machine with Kyty, start a game. In Kyty's menu choose Settings, Console, KytyLink, **Pair device**. Then "Systems" in the headset lists what it finds in your network. Pick yours, and type the
+- On the machine with Kyty, start a game. "Systems" in the headset lists what it finds in your network. Pick yours, and type the
   six digits that are on the TV. To see it, press the side of the headset twice or
   take it off for a moment: the code is good for two minutes. That is needed once. If yours is not in the list, choose "Address".
 - The ray of either controller works the pages: the trigger presses, the stick scrolls. A gamepad or a keyboard by Bluetooth does it too.

@@ -109,8 +109,8 @@ keys are not in it either: they come afterwards, inside the encryption, so that 
 **What is left:**
 
 - **A stranger in the network can keep new devices from being paired for as long as he is there**: with five wrong codes each time that it is open, or from half a dozen addresses that take
-  turns. From one, and without wrong codes, he has the screen for a sixth of the time. Those who are paired already do not notice. The program can end it by letting new devices ask only for
-  a short time after the player has said so at the host (`HostPairing::Allow`); then he has to be there in just that time.
+  turns. From one, and without wrong codes, he has the screen for a sixth of the time. Those who are paired already do not notice. The program can end it by letting nobody ask
+  (`HostPairing::Allow`). Kyty has a switch for that, "New devices"; it is on when nobody has touched it, because a player who first has to open something at the TV does not know why the app fails.
 - **The name beside a code is the stranger's own words.** He could write another code there, one that he knows, and be in the system's place at the app: who types that one is paired with him. So of
   a name of somebody who is not paired there are 24 characters at most, and three digits (`StrangersName`), at the host and in the app's list. It can still say "The code is ..." and numbers
   in words. Whoever draws it has to give the code a place and a look of its own.

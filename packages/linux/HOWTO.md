@@ -14,7 +14,7 @@ the desktop; then it is to be in Gaming Mode as well. Neither has been tried wit
 
 ## Connect
 
-1. On the other machine start a game in Kyty, with KytyLink switched on. Then in Kyty's menu: Settings, Console, KytyLink, **Pair device**.
+1. On the other machine start a game in Kyty, with KytyLink switched on.
 2. In the app "Systems" lists what it finds. Pick yours, and type the six digits that are on the TV. That is needed once. If yours is not in the list, choose "Address": a firewall on
    this PC can keep it away. The firewall of the machine with Kyty has to let in TCP 47800 and UDP 5353.
 
