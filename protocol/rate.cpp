@@ -24,7 +24,10 @@ constexpr uint32_t START_PERCENT = 65;
 constexpr uint32_t LEAST_PERCENT = 55;
 constexpr uint32_t MOST_PERCENT  = 72;
 constexpr uint32_t SHARE_EVERY   = 4;    // pictures; then it moves by one
-constexpr uint32_t NOTICE_US     = 2000; // to see that something is missing, and between an answer and its repeat
+constexpr uint32_t NOTICE_US      = 2000; // to see that something is missing, and between an answer and its repeat
+constexpr uint32_t FULL_NOTICE_US = 4000; // the same where the network is the limit: question and answer wait behind what else is on its way
+constexpr uint32_t MANY_LOST      = ALL / 16;   // so many pictures lost something: then time is left to mend
+constexpr uint32_t ANY_LOST       = ALL / 1000; // and where the network is the limit: one of the last 180 or so. More than what Follow leaves of any
 
 RateSettings Checked(RateSettings s) {
 	s.most_bytes  = std::max(s.most_bytes, 1u);
@@ -175,7 +178,7 @@ bool RateControl::Stands(uint64_t now_us, const PictureReport& report, uint32_t 
 }
 
 void RateControl::ChooseShare(const PictureReport& report) {
-	m_to_mend = Follow(m_to_mend, report.lost != 0 || !report.whole ? ALL : 0, 32);
+	m_to_mend = Follow(m_to_mend, report.lost != 0 || !report.whole ? ALL : 0, 64);
 	m_not_mended = Follow(m_not_mended, report.whole ? 0 : ALL, 64);
 	if (report.trip_us != 0) {
 		m_trip_us = m_trip_us == 0 ? report.trip_us : Follow(m_trip_us, report.trip_us, 16);
@@ -184,13 +187,14 @@ void RateControl::ChooseShare(const PictureReport& report) {
 		return;
 	}
 	m_since_share = 0;
-	uint32_t want = std::max(m_first_percent, START_PERCENT);
-	if (m_to_mend > ALL / 16) {
+	const bool full = m_bytes < m_asked.most_bytes && m_limit != 0; // the network is the limit
+	uint32_t   want = std::max(m_first_percent, START_PERCENT);
+	if (m_to_mend > (full ? ANY_LOST : MANY_LOST)) {
 		// One question and its answer. When 3 % of the pictures do not become whole with that, two.
 		const uint64_t trips = ALL + std::min(m_not_mended * 32, ALL);
-		const uint64_t rest  = (m_trip_us * trips / ALL + NOTICE_US) * 100 / m_period_us;
+		const uint64_t rest  = (m_trip_us * trips / ALL + (full ? FULL_NOTICE_US : NOTICE_US)) * 100 / m_period_us;
 		want                = std::clamp(100 - static_cast<uint32_t>(std::min<uint64_t>(rest, 100)), LEAST_PERCENT, MOST_PERCENT);
-	} else if (m_bytes < m_asked.most_bytes && m_limit != 0) {
+	} else if (full) {
 		want = MOST_PERCENT;
 	}
 	if (want != m_first_percent) {

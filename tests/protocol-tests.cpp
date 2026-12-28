@@ -2154,7 +2154,7 @@ void GoalLossInRuns() {
 	            RUNS * 600, size, whole, least, strict, extra);
 	Goal("size by the rate, 1.2 % lost in runs: 99 % whole before the next is due", whole >= 99);
 	Goal("size by the rate, 1.2 % lost in runs: under 15 % extra data", extra < 15);
-	CHECK(whole >= 98.8 && extra < 14 && size > 0.85);
+	CHECK(whole >= 98.8 && extra < 14 && size > 0.72);
 }
 
 void GoalRateFalls() {
@@ -2189,7 +2189,7 @@ void GoalRateFalls() {
 	}
 	Goal("rate falls: pictures keep coming, smaller, no growing delay", gap < 60000 && o.Way(306, 420, 1) < 14.5 && o.WholeShare(306, 420) == 100);
 	Goal("rate falls: back up within 10 s", back_s <= 10);
-	CHECK(gap < 60000 && o.WholeShare(306, 420) == 100 && o.Way(306, 420, 1) < 14.5 && o.Megabytes(311, 420) > 0.35 && back_s <= 8);
+	CHECK(gap < 60000 && o.WholeShare(306, 420) == 100 && o.Way(306, 420, 1) < 14.5 && o.Megabytes(311, 420) > 0.33 && back_s <= 8);
 }
 
 void GoalDark() {
@@ -2605,7 +2605,7 @@ void ShakyClock() {
 	s.shaky_us       = 300;
 	const auto o     = Run(s);
 	Print("1.2 % in runs, each time up to 0.3 ms early", o, 1, 600);
-	CHECK(o.WholeShare(1, 600) >= 98.5 && o.Megabytes(1, 600) > 0.8);
+	CHECK(o.WholeShare(1, 600) >= 98.5 && o.Megabytes(1, 600) > 0.7);
 }
 
 // The time that is left to mend follows what there is to mend.
@@ -2651,7 +2651,16 @@ void Shares() {
 		whole += o[2] / 6;
 	}
 	std::printf("  together: over %.1f %%, %.3f MB, whole %.2f %%\n", share, size, whole);
-	CHECK(whole > 98 && size > 0.8);
+	CHECK(whole > 98 && size > 0.77);
+	// Where the network is the limit, a spell of losses now and then is enough; when they stop, the pictures get the time back.
+	const auto spells = [](uint32_t until) {
+		return [until](RunSettings& s) {
+			s.weather = [until](uint32_t picture, MadeUpNetwork& down, MadeUpNetwork& /*up*/) { down.settings.lost_single = picture <= until && picture % 60 == 0 ? 0.05 : 0; };
+		};
+	};
+	CHECK(run("5 % of a picture each second, 700 Mbit/s", spells(1200))[0] < 62);
+	const auto again = run("the same until 6 s before", spells(240));
+	CHECK(again[0] == 72 && again[2] == 100);
 }
 
 // A device on the way whose queue holds 14 datagrams.

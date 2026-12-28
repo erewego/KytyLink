@@ -36,8 +36,9 @@ struct RateSettings {
 //
 // The part of the time: what is left after it is there to ask for what was lost and to send it again. It begins at 65 %. While many
 // pictures have lost something, as much is left as a question and its answer take and some time to notice, or two of them when some
-// pictures do not become whole all the same; 55 % is the least. While hardly any has, and the network does not give what was asked, it goes
-// up to 72 %: that much bigger can the pictures be.
+// pictures do not become whole all the same; 55 % is the least. When the network does not give what was asked, a loss in the last seconds is
+// enough for that, and more time is left to notice: a radio loses in spells, and the next one finds the pictures as big as they can be.
+// When none was lost there, it goes up to 72 %: that much bigger can the pictures be.
 //
 // Memory that is short, here or in the app, is a limit beside that: it says nothing about the network, and as soon as there is more, the
 // pictures are as big as before.
