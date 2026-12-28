@@ -5,6 +5,7 @@
 #define _CRT_SECURE_NO_WARNINGS // for strcpy and fopen
 #endif
 #include "made-up-title.h"
+#include "session/announcer.h"
 #include "session/hostPairing.h"
 #include "session/hostSession.h"
 #include "session/secretFile.h"
@@ -35,7 +36,7 @@ constexpr char USAGE[] =
     "made_up_host --keys FOLDER [...]    waits for the app and sends to it, until Ctrl+C\n"
     "\n"
     "  --keys FOLDER       for this host's key and the devices that are paired with it; it has to be there. A new device asks for a code, which is\n"
-    "                      written here\n"
+    "                      written here. Apps find this host by themselves when it listens in a network\n"
     "  --secret FILE       in place of that: both ends need the same; \"two_ends secret FILE\" makes one\n"
     "  --name TEXT         for the apps\n"
     "  --at ADDRESS:PORT   where it listens, 127.0.0.1:47800 if not said; [ADDRESS]:PORT when it is IPv6. Twice for one of each\n"
@@ -323,6 +324,7 @@ int main(int argc, char** argv) {
 	Screen      screen;
 	HostPairing pairing;
 	HostSession host;
+	Announcer   announcer;
 	if (!keys.empty()) {
 		const auto folder = std::filesystem::path(keys);
 		if (!pairing.Begin({.key = folder / "host-key", .devices = folder / "devices"}, name.c_str(), screen, error)) {
@@ -338,6 +340,14 @@ int main(int argc, char** argv) {
 	for (size_t i = 0; i < settings.doors.size(); i++) {
 		if (host.Door(i).family != Family::None) {
 			std::printf("waits at %s\n", AddressText(host.Door(i)).data());
+		}
+	}
+	// On the loopback nobody could come to where it calls them.
+	const auto calls = [&](const Address& at) { return at.family != Family::None && at.bytes != Address::Loopback(at.family, 0).bytes; };
+	if (!keys.empty() && (calls(settings.doors[0]) || calls(settings.doors[1]))) {
+		const Address door = host.Door(settings.doors[0].family != Family::None ? 0 : 1);
+		if (!announcer.Begin({.key = pairing.Shown(), .name = settings.name, .port = door.port}, error)) {
+			std::printf("apps do not find it: %s\n", error.Text());
 		}
 	}
 	std::fflush(stdout);
@@ -371,6 +381,7 @@ int main(int argc, char** argv) {
 	}
 	g_over = true;
 	sound.join();
+	announcer.End();
 	host.End();
 	if (traced != nullptr) {
 		std::fclose(traced);

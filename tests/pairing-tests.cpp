@@ -1,5 +1,5 @@
 // Pairing by a code: CPace against its published values, what the two ends say, wrong, cut and too often, the rules for strangers, and all of it together with
-// the sessions that follow.
+// the sessions that follow. And how a host is found: the packets, also ten thousands of damaged ones, and both ends on this machine alone.
 //
 // Nothing here goes into a network: all of it is on the loopback.
 #ifdef _WIN32
@@ -7,10 +7,13 @@
 #endif
 #include "protocol/bytes.h"
 #include "protocol/control.h"
+#include "protocol/multicastDns.h"
 #include "protocol/pairing.h"
 #include "protocol/text.h"
+#include "session/announcer.h"
 #include "session/appPairing.h"
 #include "session/appSession.h"
+#include "session/finder.h"
 #include "session/hostPairing.h"
 #include "session/hostSession.h"
 #include "session/pairingLimits.h"
@@ -1411,6 +1414,508 @@ void InBetween() {
 	CHECK(paired == 0 && tried > 50 && host.screen.paired.empty());
 }
 
+// ---- Finding: the packets
+
+const HostSaid SAID = [] {
+	HostSaid s {.port = 47800};
+	std::strcpy(s.mark.data(), "0123456789abcdef");
+	std::strcpy(s.name.data(), "Living room \xf0\x9f\x8e\xae");
+	return s;
+}();
+
+Bytes Question(uint16_t id = 7) {
+	Bytes q(MOST_DNS_BYTES);
+	q.resize(WriteQuestion(id, q));
+	return q;
+}
+
+Bytes Answer(DnsTo to, std::span<const uint8_t> question, const HostSaid& said, size_t places = 2) {
+	std::array<DnsPlace, 12> all;
+	for (size_t i = 0; i < all.size(); i++) {
+		all[i] = {{192, 0, 2, static_cast<uint8_t>(i)}, i % 2 == 1};
+	}
+	Bytes a(MOST_DNS_BYTES);
+	a.resize(WriteAnswer(to, ReadQuestion(question, said.mark), said, std::span(all).first(places), a));
+	return a;
+}
+
+// A question by hand: names with points, "@N" is a reference to that place in the packet.
+Bytes Ask(std::initializer_list<std::pair<const char*, uint16_t>> questions, uint16_t flags = 0, uint16_t in = 1) {
+	Bytes q = {0, 9, static_cast<uint8_t>(flags >> 8), static_cast<uint8_t>(flags), 0, static_cast<uint8_t>(questions.size()), 0, 0, 0, 0, 0, 0};
+	for (const auto& [name, type]: questions) {
+		std::string_view left = name;
+		bool             ref  = false;
+		while (!left.empty() && !ref) {
+			const auto part = left.substr(0, left.find('.'));
+			left.remove_prefix(std::min(part.size() + 1, left.size()));
+			if (part[0] == '@') {
+				q.push_back(0xc0);
+				q.push_back(static_cast<uint8_t>(std::stoi(std::string(part.substr(1)))));
+				ref = true;
+			} else {
+				q.push_back(static_cast<uint8_t>(part.size()));
+				q.insert(q.end(), part.begin(), part.end());
+			}
+		}
+		if (!ref) {
+			q.push_back(0);
+		}
+		for (const uint16_t v: {type, in}) {
+			q.push_back(static_cast<uint8_t>(v >> 8));
+			q.push_back(static_cast<uint8_t>(v));
+		}
+	}
+	return q;
+}
+
+void Packets() {
+	using D                        = DnsAsked;
+	constexpr const char* SERVICE  = "_kytylink._tcp.local";
+	constexpr const char* INSTANCE = "kytylink-0123456789abcdef._kytylink._tcp.local";
+	constexpr const char* MACHINE  = "kytylink-0123456789abcdef.local";
+	const auto            wants    = [](const Bytes& q) { return int {ReadQuestion(q, SAID.mark).records}; };
+	CHECK(wants(Question()) == D::Pointer && ReadQuestion(Question(77), SAID.mark).id == 77 && Question() == [] {
+		auto q = Ask({{"_kytylink._tcp.local", 12}});
+		q[1]   = 7;
+		return q;
+	}());
+	CHECK(wants(Ask({{SERVICE, 12}}, 0, 0x8001)) == D::Pointer && wants(Ask({{SERVICE, 255}}, 0, 255)) == D::Pointer && wants(Ask({{"_KytyLink._TCP.LOCAL", 12}})) == D::Pointer);
+	CHECK(wants(Ask({{INSTANCE, 33}})) == D::Service && wants(Ask({{INSTANCE, 16}})) == D::Text && wants(Ask({{INSTANCE, 255}})) == (D::Service | D::Text));
+	CHECK(wants(Ask({{MACHINE, 1}})) == D::Place4 && wants(Ask({{MACHINE, 28}})) == D::Place6 && wants(Ask({{"_services._dns-sd._udp.local", 12}})) == D::Kinds);
+	CHECK(wants(Ask({{"_http._tcp.local", 12}, {SERVICE, 12}, {MACHINE, 1}})) == (D::Pointer | D::Place4));
+	CHECK(wants(Ask({{SERVICE, 12}, {"kytylink-0123456789abcdef.@12", 33}})) == (D::Pointer | D::Service));
+	// Not ours.
+	CHECK(wants(Ask({{SERVICE, 1}})) == 0 && wants(Ask({{SERVICE, 12}}, 0, 3)) == 0 && wants(Ask({{SERVICE, 12}}, 0x8000)) == 0 && wants(Ask({{SERVICE, 12}}, 0x2800)) == 0);
+	CHECK(wants(Ask({{"kytylink-0123456789abcdee.local", 1}})) == 0 && wants(Ask({{"_kytylink._tcp.locals", 12}})) == 0 && wants(Ask({{"_kytylink._tcp", 12}})) == 0 && wants({}) == 0);
+
+	// To one, to all.
+	HostSaid    back;
+	const Bytes one = Answer(DnsTo::One, Question(7), SAID);
+	CHECK(one.size() > 100 && one.size() <= 512 && ReadAnswer(one, 7, back) && back.mark == SAID.mark && back.name == SAID.name && back.port == 47800 && back.version == 1);
+	CHECK(!ReadAnswer(one, 8, back) && back.port == 0 && !ReadAnswer(Question(7), 7, back));
+	CHECK(std::equal(one.begin() + 12, one.begin() + 38, Question().begin() + 12)); // the question again
+	const Bytes all = Answer(DnsTo::All, Question(7), SAID);
+	CHECK(all[0] == 0 && all[1] == 0 && all[5] == 0 && ReadAnswer(all, 0, back) && back.name == SAID.name);
+	CHECK(!ReadAnswer(Answer(DnsTo::Bye, Question(7), SAID), 0, back) && !Answer(DnsTo::Bye, Question(7), SAID).empty());
+	CHECK(Answer(DnsTo::One, Question(7), SAID, 12).size() == Answer(DnsTo::One, Question(7), SAID, MOST_DNS_PLACES).size());
+	CHECK(Answer(DnsTo::One, Ask({{MACHINE, 28}}), SAID, 1).empty());                                // it has none of that kind
+	CHECK(Answer(DnsTo::One, Ask({{"_http._tcp.local", 12}, {"_kytylink.@18", 12}}), SAID).empty()); // the question could not be repeated as it stands
+
+	// What the asker knows is not said again, but if it is soon over.
+	for (const uint32_t ttl: {4500u, 2249u}) {
+		Bytes known        = Question();
+		known[7]           = 1;
+		const Bytes record = {0xc0, 12, 0, 12, 0, 1, 0, 0, static_cast<uint8_t>(ttl >> 8), static_cast<uint8_t>(ttl), 0, 28, 25};
+		known.insert(known.end(), record.begin(), record.end());
+		const auto label = BytesOf("kytylink-0123456789abcdef");
+		known.insert(known.end(), label.begin(), label.end());
+		known.push_back(0xc0);
+		known.push_back(12);
+		CHECK(wants(known) == (ttl == 4500 ? 0 : D::Pointer));
+	}
+
+	// Names of all kinds go through whole or as plain text.
+	for (const std::string& name: {std::string(), std::string(63, 'x'), std::string("a=b; \"c\""), std::string("\x01\xff\x1b]0;x\x07", 8)}) {
+		HostSaid odd = SAID;
+		odd.name     = {};
+		std::copy(name.begin(), name.end(), odd.name.begin());
+		CHECK(ReadAnswer(Answer(DnsTo::One, Question(7), odd, 8), 7, back) && Answer(DnsTo::One, Question(7), odd, 8).size() <= 512);
+		CHECK(name[0] == '\x01' ? std::strcmp(back.name.data(), "]0;x") == 0 : name == back.name.data());
+	}
+	// What a host cannot be.
+	HostSaid bad = SAID;
+	bad.port     = 0;
+	CHECK(Answer(DnsTo::One, Question(7), bad).empty());
+	bad         = SAID;
+	bad.mark[3] = 'X';
+	CHECK(Answer(DnsTo::One, Question(7), bad).empty());
+	const auto changed = [&](const char* from, const char* to) {
+		Bytes      a  = one;
+		const auto at = std::search(a.begin(), a.end(), from, from + std::strlen(from));
+		CHECK(at != a.end());
+		std::copy(to, to + std::strlen(to), at);
+		return a;
+	};
+	CHECK(!ReadAnswer(changed("id=0123", "id=0124"), 7, back)); // its mark is not that of its names
+	CHECK(!ReadAnswer(changed("id=0123", "id=012G"), 7, back) && !ReadAnswer(changed("id=0123", "ix=0123"), 7, back));
+	CHECK(!ReadAnswer(changed("v=1", "v=x"), 7, back) && !ReadAnswer(changed("v=1", "w=1"), 7, back));
+	CHECK(ReadAnswer(changed("v=1", "V=2"), 7, back) && back.version == 2);
+
+	// No circles: a name that refers to itself, to one behind it, and each to the one before, two hundred times.
+	CHECK(wants(Ask({{"@12", 12}})) == 0 && wants(Ask({{"a.@12", 12}})) == 0 && wants(Ask({{"@20", 12}})) == 0);
+	Bytes chain = Ask({{"local", 12}});
+	for (int i = 0; i < 200; i++) {
+		const size_t to = i == 0 ? 12 : chain.size() - 6;
+		for (const uint8_t b: {static_cast<uint8_t>(0xc0 | to >> 8), static_cast<uint8_t>(to), uint8_t {0}, uint8_t {12}, uint8_t {0}, uint8_t {1}}) {
+			chain.push_back(b);
+		}
+	}
+	chain[5] = 201;
+	CHECK(wants(chain) == 0);
+}
+
+// Who is in the same network, and so may be answered and believed.
+void Neighbours() {
+	const auto v4 = [](uint8_t a, uint8_t b, uint8_t c, uint8_t d) { return Address {.family = Family::V4, .bytes = {a, b, c, d}}; };
+	const auto v6 = [](uint8_t a, uint8_t b, uint8_t c, uint8_t last, uint32_t scope) {
+		Address x {.family = Family::V6, .scope = scope};
+		x.bytes        = {a, b, c};
+		x.bytes.back() = last;
+		return x;
+	};
+	const Network one {.index = 2, .own = {{v4(192, 0, 2, 7), 23}, {v6(0xfe, 0x80, 0, 1, 2), 64}, {v6(0x20, 0x01, 0x0d, 1, 0), 64}}};
+	CHECK(one.Has(Family::V4) && one.Has(Family::V6) && !Network {}.Has(Family::V4));
+	CHECK(one.IsIn(v4(192, 0, 2, 200)) && one.IsIn(v4(192, 0, 3, 200)) && !one.IsIn(v4(192, 0, 4, 200)) && !one.IsIn(v4(10, 0, 2, 7)));
+	CHECK(one.IsIn(v6(0xfe, 0x80, 0, 9, 2)) && !one.IsIn(v6(0xfe, 0x80, 0, 9, 3))); // the same address behind another card is somebody else
+	CHECK(one.IsIn(v6(0x20, 0x01, 0x0d, 9, 0)) && !one.IsIn(v6(0x20, 0x01, 0x0e, 9, 0)) && !one.IsIn({}));
+	// Those of this machine as they are: each has an address, a number of its own, and none is the loopback; asked for that, there is nothing else.
+	const auto all = Networks(false), loopback = Networks(true);
+	for (const auto& n: all) {
+		CHECK(!n.own.empty() && !n.loopback && n.index != 0 && std::ranges::count(all, n.index, &Network::index) == 1);
+		CHECK(std::ranges::all_of(n.own, [&](const Network::Own& o) { return o.bits != 0 && n.IsIn(o.address); }));
+	}
+	CHECK(loopback.size() == 1 && loopback[0].loopback && loopback[0].IsIn(Address::Loopback(Family::V4, 0)));
+}
+
+void Damaged() {
+	const std::vector<Bytes> seeds = {Question(7), Answer(DnsTo::One, Question(7), SAID, 8), Answer(DnsTo::All, Question(7), SAID, 8), Answer(DnsTo::Bye, Question(7), SAID),
+	                                  Ask({{"_kytylink._tcp.local", 12}, {"kytylink-0123456789abcdef.@12", 33}, {"_services._dns-sd._udp.local", 255}})};
+	uint32_t                 asked = 0, answers = 0;
+	bool                     right   = true;
+	constexpr uint32_t       MANY    = 200000;
+	const uint64_t           began   = NowUs();
+	uint64_t                 longest = 0;
+	for (uint32_t i = 0; i < MANY; i++) {
+		Bytes p = seeds[randombytes_uniform(static_cast<uint32_t>(seeds.size()))];
+		switch (i % 8) {
+			case 0: p.resize(randombytes_uniform(static_cast<uint32_t>(p.size()) + 1)); break;
+			case 1: p = Random(randombytes_uniform(1500)); break;
+			case 2: // many records said to be there
+				p[4 + 2 * randombytes_uniform(4)] = 0xff;
+				break;
+			case 3: { // a part of another one in it
+				const Bytes& other = seeds[randombytes_uniform(static_cast<uint32_t>(seeds.size()))];
+				const size_t from = randombytes_uniform(static_cast<uint32_t>(other.size())), size = randombytes_uniform(static_cast<uint32_t>(other.size() - from) + 1);
+				p.insert(p.begin() + randombytes_uniform(static_cast<uint32_t>(p.size())), other.begin() + static_cast<std::ptrdiff_t>(from),
+				         other.begin() + static_cast<std::ptrdiff_t>(from + size));
+				break;
+			}
+			case 4: // references everywhere
+				for (size_t k = 12; k + 1 < p.size(); k += 2) {
+					p[k]     = 0xc0;
+					p[k + 1] = static_cast<uint8_t>(k - 2 * randombytes_uniform(3));
+				}
+				break;
+			default:
+				for (uint32_t k = 0; k <= randombytes_uniform(4); k++) {
+					p[randombytes_uniform(static_cast<uint32_t>(p.size()))] = static_cast<uint8_t>(randombytes_uniform(256));
+				}
+		}
+		p.shrink_to_fit(); // so that one byte behind it is seen
+		const uint64_t before = NowUs();
+		HostSaid       said;
+		const auto     q = ReadQuestion(p, SAID.mark);
+		asked += q.records != 0 ? 1 : 0;
+		if (q.records != 0) {
+			std::array<uint8_t, MOST_DNS_BYTES> out;
+			right = right && WriteAnswer(DnsTo::One, q, SAID, {}, out) <= out.size();
+		}
+		if (ReadAnswer(p, 7, said)) {
+			answers++;
+			right = right && said.port != 0 && said.name.back() == '\0' && std::strlen(said.mark.data()) == 16;
+		}
+		longest = std::max(longest, NowUs() - before);
+	}
+	std::printf("%u damaged packets in %.2f s, the longest took %llu us; %u were still questions, %u answers\n", MANY, static_cast<double>(NowUs() - began) / 1e6,
+	            static_cast<unsigned long long>(longest), asked, answers);
+	CHECK(right && asked > 1000 && answers > 1000);
+
+	// The same for the messages of pairing, from both sides.
+	for (uint32_t i = 0; i < 50000; i++) {
+		Bytes p = Random(randombytes_uniform(120));
+		if (!p.empty()) {
+			p[0] = static_cast<uint8_t>(randombytes_uniform(8));
+		}
+		PairingMessage m;
+		for (const Side side: {Side::Host, Side::App}) {
+			right = right && ReadPairing(side, p, m) == (!p.empty() && p.size() == PairingBytes(side, p[0]) && !(p[0] == 2 && (p[1] < 1 || p[1] > 3)) && !(p[0] == 3 && (p[1] < 1 || p[1] > 3)));
+			right = right && m.name.back() == '\0';
+		}
+		PairingCard              card;
+		std::array<uint8_t, 256> out;
+		const size_t             size                         = WriteCard({.key = {5}, .name = {'n'}}, out);
+		out[randombytes_uniform(static_cast<uint32_t>(size))] = static_cast<uint8_t>(randombytes_uniform(256));
+		(void)ReadCard(std::span<const uint8_t>(out).first(size), card);
+	}
+	CHECK(right);
+}
+
+// ---- Finding: both ends
+
+HostSaid FoundAs(const char* name) {
+	HostSaid s = SAID;
+	std::memset(s.name.data(), 0, s.name.size());
+	std::strcpy(s.name.data(), name);
+	return s;
+}
+
+std::string Marks(const std::vector<FoundHost>& all) {
+	std::vector<std::string> names;
+	for (const auto& f: all) {
+		names.emplace_back(f.name.data());
+	}
+	std::sort(names.begin(), names.end());
+	std::string text;
+	for (const auto& n: names) {
+		text += n + ";";
+	}
+	return text;
+}
+
+// Without a group, on any system.
+void FindingOne() {
+	const PublicKey   key = Noise::KeyPair::Generate().shown;
+	AnnouncerSettings settings {.key = key, .port = 47801, .only = Address::Loopback(Family::V4, 0)};
+	std::strcpy(settings.name.data(), "System");
+	Announcer announcer;
+	Error     error;
+	CHECK(announcer.Begin(settings, error));
+	Finder         finder;
+	FinderSettings to {.only = announcer.Local()};
+	const uint64_t began = NowUs();
+	CHECK(finder.Begin(to, error) && finder.Searching() && Until(2 * SECOND, [&] { return finder.Found().size() == 1; }));
+	std::printf("found after %.1f ms\n", static_cast<double>(NowUs() - began) / 1000);
+	const auto found = finder.Found()[0];
+	Address    door  = announcer.Local();
+	door.port        = 47801;
+	CHECK(found.mark == MarkOf(key) && std::strcmp(found.name.data(), "System") == 0 && found.at == door && found.version == Handshake::VERSION);
+	CHECK(Until(5 * SECOND, [&] { return !finder.Searching(); }));
+	// It goes away, which shows after three questions without an answer; and it comes back.
+	announcer.End();
+	finder.AskNow();
+	CHECK(finder.Found().size() == 1);
+	const uint64_t away = NowUs();
+	CHECK(Until(15 * SECOND, [&] { return finder.Found().empty(); }));
+	std::printf("gone after %.1f s\n", static_cast<double>(NowUs() - away) / 1e6);
+	settings.only = to.only;
+	CHECK(announcer.Begin(settings, error));
+	finder.AskNow();
+	CHECK(Until(3 * SECOND, [&] { return finder.Found().size() == 1; }));
+
+	// A flood of questions: it answers some, and stays.
+	GroupSocket flood;
+	CHECK(flood.OpenAt(Address::Loopback(Family::V4, 0), error));
+	const Bytes q      = Question(1);
+	const auto  before = announcer.All();
+	for (int i = 0; i < 20000; i++) {
+		flood.SendTo(q, to.only);
+		flood.SendTo(std::span(q).first(static_cast<size_t>(i) % q.size()), to.only);
+	}
+	Until(300000, [] { return false; });
+	const auto after = announcer.All();
+	std::printf("20000 questions: %u heard, %u answered\n", after.asked - before.asked, after.answered - before.answered);
+	CHECK(after.asked > before.asked && after.answered - before.answered <= 200);
+	Until(1100000, [] { return false; });
+	finder.AskNow();
+	Until(200000, [] { return false; });
+	CHECK(finder.Found().size() == 1);
+	finder.End();
+
+	// One machine asks without end: another one still has its answers.
+	GroupSocket other;
+	Address     second_machine = Address::Loopback(Family::V4, 0);
+	second_machine.bytes[3]    = 2;
+	CHECK(other.OpenAt(second_machine, error));
+	std::atomic<bool> over {false};
+	std::thread       without_end([&] {
+        for (uint32_t i = 1; !over; i++) {
+            other.SendTo(q, to.only);
+            if (i % 4 == 0) {
+                Sleeper().Until(NowUs() + 1000);
+            }
+        }
+    });
+	int              got = 0;
+	Bytes            in(MOST_DNS_BYTES);
+	Address          from;
+	while (flood.Receive(in, from) != 0) { // of before
+	}
+	for (int i = 0; i < 10; i++) {
+		flood.SendTo(q, to.only);
+		got += Until(250000, [&] { return flood.Receive(in, from) != 0; }) ? 1 : 0;
+		Until(250000, [] { return false; });
+	}
+	over = true;
+	without_end.join();
+	std::printf("%d of 10 questions answered beside one who asks without end\n", got);
+	CHECK(got >= 9);
+}
+
+// Somebody who answers whatever he likes.
+void FindingLiars() {
+	GroupSocket liar;
+	Error       error;
+	CHECK(liar.OpenAt(Address::Loopback(Family::V4, 0), error));
+	Finder     finder;
+	const auto known = SAID.mark;
+	finder.Know({{known, Address::Loopback(Family::V4, 5)}});
+	CHECK(finder.Begin({.only = liar.Local()}, error));
+	std::atomic<bool> over {false};
+	std::thread       lies([&] {
+		Bytes   in(MOST_DNS_BYTES);
+		Address from;
+		while (!over) {
+			const size_t got = liar.Receive(in, from);
+			if (got == 0) {
+				Sleeper().Until(NowUs() + 1000);
+				continue;
+			}
+			const Bytes q(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(got));
+			for (int i = 0; i < 100; i++) { // rubbish, wrong numbers, and more hosts than one machine has
+				HostSaid many = FoundAs("many");
+				std::snprintf(many.mark.data(), many.mark.size(), "%016x", i);
+				Bytes a = Answer(DnsTo::One, q, many);
+				liar.SendTo(a, from);
+				a[1] ^= 1;
+				liar.SendTo(a, from);
+				liar.SendTo(Random(100), from);
+			}
+			HostSaid last = SAID; // one that the app knows, after all of them
+			last.port     = 5;
+			liar.SendTo(Answer(DnsTo::One, q, last), from);
+		}
+	});
+	CHECK(Until(3 * SECOND, [&] {
+		const auto f = finder.Found();
+		return std::any_of(f.begin(), f.end(), [&](const FoundHost& h) { return h.mark == known; });
+	}));
+	CHECK(finder.Found().size() == 5);
+	over = true;
+	lies.join();
+}
+
+#ifdef __linux__
+// Liars at addresses of their own, all of them faster than the host.
+void FindingBesideLiars() {
+	constexpr uint16_t PORT = 15354;
+	enum What { Noise, Marks, Machines };
+	for (const What what: {Noise, Marks, Machines}) {
+		Error       error;
+		GroupSocket hears, host;
+		Address     at = Address::Loopback(Family::V4, PORT);
+		CHECK(hears.OpenToAnswer(Networks(true).at(0), GroupSocket::FindingGroup(Family::V4, PORT), error) && host.OpenAt(at, error));
+		std::vector<GroupSocket> liars(what == Machines ? 40 : 1);
+		for (size_t i = 0; i < liars.size(); i++) {
+			at.bytes[3] = static_cast<uint8_t>(60 + i);
+			CHECK(liars[i].OpenAt(at, error));
+		}
+		Finder     finder;
+		const auto is_there = [&] {
+			const auto f = finder.Found();
+			return std::any_of(f.begin(), f.end(), [&](const FoundHost& h) { return h.mark == SAID.mark; });
+		};
+		std::atomic<bool> over {false};
+		std::thread       answers([&] {
+            Bytes   in(MOST_DNS_BYTES);
+            Address from;
+            while (!over) {
+                const size_t got = hears.Receive(in, from);
+                if (got == 0) {
+                    Sleeper().Until(NowUs() + 1000);
+                    continue;
+                }
+                const Bytes q(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(got));
+                for (int i = 0; i < (what == Noise ? 600 : what == Marks ? 64 : 40); i++) {
+                    HostSaid many = FoundAs("many");
+                    std::snprintf(many.mark.data(), many.mark.size(), "%016x", i);
+                    liars[static_cast<size_t>(i) % liars.size()].SendTo(what == Noise ? Bytes {'x'} : Answer(DnsTo::One, q, many), from);
+                    if (i % 50 == 49) { // so that the system does not throw them away
+                        Sleeper().Until(NowUs() + 1000);
+                    }
+                }
+                Sleeper().Until(NowUs() + 20000);
+                host.SendTo(Answer(DnsTo::One, q, SAID), from);
+            }
+        });
+		if (what == Machines) { // more than there is room for: only one that is known already is sure to have a place
+			finder.Know({{SAID.mark, Address::Loopback(Family::V4, SAID.port)}});
+		}
+		CHECK(finder.Begin({.group_port = PORT, .loopback = true}, error) && Until(SECOND, is_there));
+		CHECK(finder.Found().size() == (what == Noise ? 1 : what == Marks ? 5 : 32));
+		over = true;
+		answers.join();
+	}
+}
+
+// With the group, on the loopback: several hosts on one machine, IPv4 and IPv6, beside a program that has the port already.
+void FindingInGroup() {
+	constexpr uint16_t PORT = 15353;
+	Error              error;
+	// What a daemon for the whole machine does: the port with all addresses.
+	const auto beside = System::OpenSocket(false, Family::V4, error);
+	Address    all {.family = Family::V4, .port = PORT};
+	CHECK(System::SetOption(beside, 1 /*SOL_SOCKET*/, 2 /*SO_REUSEADDR*/, 1) && System::Bind(beside, all, error));
+
+	Announcer  one, two;
+	const auto begin = [&](Announcer& a, const char* name, uint16_t port) {
+		AnnouncerSettings settings {.key = Noise::KeyPair::Generate().shown, .port = port, .group_port = PORT, .loopback = true};
+		std::strcpy(settings.name.data(), name);
+		CHECK(a.Begin(settings, error));
+	};
+	begin(one, "One", 1001);
+	begin(two, "Two", 1002);
+	CHECK(Until(SECOND, [&] { return one.All().networks == 2 && two.All().networks == 2; }));
+	Finder finder;
+	CHECK(finder.Begin({.group_port = PORT, .loopback = true}, error) && Until(2 * SECOND, [&] { return Marks(finder.Found()) == "One;Two;"; }));
+	for (const auto& f: finder.Found()) {
+		CHECK(f.at.port == (f.name[0] == 'O' ? 1001 : 1002) && f.at.bytes == Address::Loopback(f.at.family, 0).bytes);
+	}
+	// What is sent to that machine alone is still the other program's.
+	GroupSocket asker;
+	Address     from, to = Address::Loopback(Family::V4, PORT);
+	Bytes       in(MOST_DNS_BYTES);
+	CHECK(asker.OpenAt(Address::Loopback(Family::V4, 0), error) && asker.SendTo(Question(5), to) && System::WaitFor(beside, false, NowUs() + SECOND));
+	uint32_t alone = 0;
+	for (ptrdiff_t got = 0; (got = System::Receive(beside, in)) > 0;) {
+		alone += got == static_cast<ptrdiff_t>(Question(5).size()) && in[1] == 5 ? 1 : 0;
+	}
+	CHECK(alone == 1);
+
+	// One that hears the group: the answer goes to all, once in a second however often he asks, and says that it goes.
+	Network     loopback = Networks(true).at(0);
+	GroupSocket hears;
+	const auto  group = GroupSocket::FindingGroup(Family::V4, PORT);
+	CHECK(hears.OpenToAnswer(loopback, group, error));
+	two.End();
+	Until(1500000, [] { return false; });
+	while (hears.Receive(in, from) != 0) {
+	}
+	uint32_t   answers = 0, byes = 0;
+	const auto count = [&](uint64_t us) {
+		Until(us, [&] {
+			for (size_t got = 0; (got = hears.Receive(in, from)) != 0;) {
+				HostSaid   said;
+				const auto packet = std::span<const uint8_t>(in).first(got);
+				answers += ReadAnswer(packet, 0, said) && from.port == PORT ? 1 : 0;
+				byes += got > 12 && (packet[2] & 0x80) != 0 && !ReadAnswer(packet, 0, said) ? 1 : 0;
+			}
+			return false;
+		});
+	};
+	for (int i = 0; i < 20; i++) {
+		hears.SendToGroup(Question(0));
+		count(100000);
+	}
+	std::printf("asked 20 times in two seconds with the group listening: %u answers\n", answers);
+	CHECK(answers >= 2 && answers <= 3 && byes == 0);
+	one.End();
+	count(100000);
+	CHECK(byes == 1);
+	auto socket = beside;
+	System::CloseSocket(socket);
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1440,6 +1945,15 @@ int main(int argc, char** argv) {
 	run("unhappy", Unhappy);
 	run("not the host", NotTheHost);
 	run("in between", InBetween);
+	run("packets", Packets);
+	run("neighbours", Neighbours);
+	run("damaged", Damaged);
+	run("finding", FindingOne);
+	run("liars", FindingLiars);
+#ifdef __linux__
+	run("beside liars", FindingBesideLiars);
+	run("group", FindingInGroup);
+#endif
 	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed.load());
 	return g_failed == 0 ? 0 : 1;
 }

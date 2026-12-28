@@ -1,6 +1,7 @@
 # Both ends of a connection. The host's end is all that the emulator needs; the app's end is built with the app.
 find_package(Threads REQUIRED)
 add_library(kytylink_host STATIC
+	session/announcer.cpp session/announcer.h
 	session/hostOverlay.cpp session/hostOverlay.h
 	session/hostPads.cpp session/hostPads.h
 	session/hostPairing.cpp session/hostPairing.h
@@ -22,6 +23,7 @@ if (KYTYLINK_APP)
 		session/appSession.cpp session/appSession.h
 		session/bell.cpp session/bell.h
 		session/feed.cpp session/feed.h
+		session/finder.cpp session/finder.h
 		session/padsEnd.cpp session/padsEnd.h)
 	target_link_libraries(kytylink_app_session PUBLIC kytylink_host kytylink_app_parts PRIVATE sodium)
 	list(APPEND session_targets kytylink_app_session)

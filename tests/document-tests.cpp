@@ -7,6 +7,7 @@
 #include "protocol/greeting.h"
 #include "protocol/headsetState.h"
 #include "protocol/overlay.h"
+#include "protocol/multicastDns.h"
 #include "protocol/overlayCode.h"
 #include "protocol/padSound.h"
 #include "protocol/pads.h"

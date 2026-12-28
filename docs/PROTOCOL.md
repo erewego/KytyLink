@@ -27,6 +27,23 @@ The app gives the host 5 seconds for steps 2 to 3, the host the app 2 for its gr
 hears nothing for 4 seconds, neither messages nor datagrams, takes the other for gone; so does an app that gets no datagram for 5. An app that lost its
 connection so comes back with the same Instance, and takes over its old one.
 
+## Finding a host
+
+With multicast DNS (RFC 6762) and DNS service discovery (RFC 6763). The service is `_kytylink._tcp.local`; the group 224.0.0.251 and ff02::fb, port 5353.
+
+| Record | Of | Says |
+|---|---|---|
+| PTR | `_kytylink._tcp.local` | `kytylink-<mark>._kytylink._tcp.local` |
+| SRV | that | the TCP port, and `kytylink-<mark>.local` |
+| TXT | the same | `v=1` the version of the first message, `id=<mark>`, `name=` what the host calls itself, 63 bytes at most |
+| A, AAAA | `kytylink-<mark>.local` | its addresses in the network of who asks |
+
+**The mark** is of the host's lasting key: the first 8 bytes, as 16 hexadecimal digits, of BLAKE2b with 16 bytes over `KytyLink host` and the key. It stays when name and address
+change.
+
+The app asks for the PTR record from a port of its own. To such a question the host answers with all four, straight back, from port 5353 (RFC 6762, 6.7). The host is where the
+answer came from, whatever the A records say. Answers count only from a machine in the same network, with the number of the question; and nothing in them counts as proved.
+
 ## Pairing
 
 On the port of all connections, on one of its own. The app speaks first. Before the handshake each message is one of these, without a size, for each kind has only one; the

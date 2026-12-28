@@ -17,6 +17,7 @@ add_library(kytylink_protocol STATIC
 	protocol/entries.h
 	protocol/greeting.cpp protocol/greeting.h
 	protocol/headsetState.cpp protocol/headsetState.h
+	protocol/multicastDns.cpp protocol/multicastDns.h
 	protocol/overlay.cpp protocol/overlay.h
 	protocol/overlayCode.cpp protocol/overlayCode.h
 	protocol/pads.cpp protocol/pads.h
@@ -53,6 +54,7 @@ add_library(kytylink_transport STATIC
 	transport/devices.cpp transport/devices.h
 	transport/door.cpp transport/door.h
 	transport/error.h
+	transport/groupSocket.cpp transport/groupSocket.h
 	transport/handshake.cpp transport/handshake.h
 	transport/heartbeat.cpp transport/heartbeat.h
 	transport/keys.cpp transport/keys.h
@@ -67,7 +69,7 @@ add_library(kytylink_transport STATIC
 	transport/udpSocket.cpp transport/udpSocket.h $<IF:$<BOOL:${WIN32}>,transport/udpSocketWindows.cpp,transport/udpSocketLinux.cpp>)
 target_link_libraries(kytylink_transport PUBLIC kytylink_protocol PRIVATE sodium)
 if (WIN32)
-	target_link_libraries(kytylink_transport PRIVATE ws2_32 qwave)
+	target_link_libraries(kytylink_transport PRIVATE ws2_32 qwave iphlpapi)
 endif()
 if (MSVC)
 	target_compile_options(kytylink_transport PRIVATE /W4 /GR-)
