@@ -21,6 +21,17 @@
 #include <ctime>
 #include <pthread.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <cerrno>
+#include <cstddef>
+#include <iterator>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #else
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -1531,6 +1542,41 @@ void Files() {
 
 } // namespace
 
+#ifdef __linux__
+// Android refuses to give a file a second name, and so do some file systems: a key is kept all the same, and never takes the place of another one.
+void FilesWithoutLinks() {
+	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-links-" + std::to_string(getpid()));
+	std::filesystem::create_directory(folder);
+	const pid_t child = fork();
+	if (child == 0) { // only this one is not allowed to
+		constexpr sock_filter REFUSED = BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM);
+		sock_filter           rules[] = {
+            BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)),
+#ifdef __NR_link
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_link, 0, 1), REFUSED,
+#endif
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_linkat, 0, 1), REFUSED,
+            BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+        };
+		const sock_fprog all = {static_cast<unsigned short>(std::size(rules)), rules};
+		if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all) != 0) {
+			_exit(77);
+		}
+		Error      error;
+		DeviceKey  key, other, back;
+		const auto file   = folder / "key";
+		const bool linked = link(folder.c_str(), (folder / "x").c_str()) == 0 || errno != EPERM;
+		const bool stored = !linked && key.Make(error) && other.Make(error) && key.Store(file, error);
+		const bool kept   = stored && !other.Store(file, error) && back.Load(file, error) == FileIs::Read && back.Shown() == key.Shown();
+		_exit(linked ? 1 : !stored ? 2 : !kept ? 3 : std::filesystem::exists(folder / "key.new") ? 4 : 0);
+	}
+	int how = -1;
+	Check(child > 0 && waitpid(child, &how, 0) == child && WIFEXITED(how), "the program that may not link");
+	Check(WEXITSTATUS(how) == 0 || WEXITSTATUS(how) == 77, "a key without a second name");
+	std::filesystem::remove_all(folder);
+}
+#endif
+
 int main() {
 	Error error;
 	Check(CryptoReady(error), error.Text());
@@ -1569,6 +1615,9 @@ int main() {
 #endif
 	HandedOver();
 	Files();
+#ifdef __linux__
+	FilesWithoutLinks();
+#endif
 	Crowds();
 	Costs();
 	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed);

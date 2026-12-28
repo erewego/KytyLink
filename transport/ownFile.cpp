@@ -83,6 +83,30 @@ bool WriteOwnFile(const std::filesystem::path& file, std::span<const uint8_t> by
 
 #else
 
+namespace {
+
+int Rename(const std::filesystem::path& from, const std::filesystem::path& to) {
+	return rename(from.c_str(), to.c_str()) == 0 ? 0 : errno;
+}
+
+// To where nothing is yet: link, unlike rename, does not take the place of a file that is there. Android gives no app the right to it, and some file systems do not
+// have it. There we look first: another start of this program just in between would be needed for a file to be lost.
+int MoveTo(const std::filesystem::path& from, const std::filesystem::path& to) {
+	if (link(from.c_str(), to.c_str()) == 0) {
+		return 0;
+	}
+	if (errno != EPERM && errno != EACCES && errno != EOPNOTSUPP && errno != ENOSYS) {
+		return errno;
+	}
+	struct stat about = {};
+	if (lstat(to.c_str(), &about) == 0) {
+		return EEXIST;
+	}
+	return errno == ENOENT ? Rename(from, to) : errno;
+}
+
+} // namespace
+
 FileIs ReadOwnFile(const std::filesystem::path& file, std::span<uint8_t> into, size_t& size, Error& error) {
 	size         = 0;
 	const int in = open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
@@ -145,9 +169,8 @@ bool WriteOwnFile(const std::filesystem::path& file, std::span<const uint8_t> by
 	if (close(out) != 0 && code == 0) {
 		code = errno;
 	}
-	// link, unlike rename, does not take the place of one that is there.
-	if (code == 0 && (replace ? rename(beside.c_str(), file.c_str()) : link(beside.c_str(), file.c_str())) != 0) {
-		code = errno;
+	if (code == 0) {
+		code = replace ? Rename(beside, file) : MoveTo(beside, file);
 	}
 	if (code != 0 || !replace) {
 		unlink(beside.c_str());
