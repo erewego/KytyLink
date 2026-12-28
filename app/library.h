@@ -1,0 +1,67 @@
+#ifndef KYTYLINK_APP_LIBRARY_H_
+#define KYTYLINK_APP_LIBRARY_H_
+
+#include "app/ui/data.h"
+#include "protocol/library.h"
+#include "transport/address.h"
+#include "transport/handshake.h"
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <vector>
+
+namespace KytyLink {
+
+enum class ServiceIs : uint8_t {
+	NotKnown, // nobody has answered yet
+	There,
+	Missing // a host is there and has none: an older one, or it is not switched on. Then a title is seen as before, by Session alone
+};
+
+struct LibraryStatus {
+	ServiceIs             service = ServiceIs::NotKnown;
+	LinkStep              link    = LinkStep::None;
+	Problem               problem = Problem::None; // as SessionStatus
+	std::array<char, 128> note    = {};
+	SystemNow             now     = {}; // the last one that came. After the connection was lost it stays until the next one: the pages must not jump
+	uint32_t              titles  = 0;  // another number when Titles() is another; 0: they have not come yet
+	std::optional<RunReply> reply = {}; // to the last Start or CloseTitle
+};
+
+// The connection to the library of one system: it stays from the player's choosing the system to his leaving it, while titles come and go. A title is seen over Session, to the same address and by the
+// same keys; whoever has both (PagesData) connects that one when SystemNow::takes_app says so. docs/SERVICE.md has the rules.
+//
+// One thread, which is there only while something is or is being connected, and one that unpacks pictures.
+//
+// In a test: MadeUpLibrary (tests/made-up-parts.h) is in the state that the test sets.
+class TitleLibrary {
+public:
+	virtual ~TitleLibrary() = default;
+
+	// The window's thread, and no other. None of these waits.
+
+	// `kept`: the app's folder for pictures; empty: none are kept. `system`: this one's part of it, SystemInfo::id. Lost without a word it is looked for again: every two seconds for half a
+	// minute, and then, with `Stay`, every ten.
+	virtual void Connect(const Address& to, const Introduction& by, const std::filesystem::path& kept, const std::string& system) = 0;
+	virtual void Disconnect()                                                                                                     = 0;
+	virtual void Stay(bool while_a_title_is_seen)                                                                                 = 0;
+
+	virtual const LibraryStatus&           Status() = 0; // as of now; the reference stays good until the next call
+	virtual const std::vector<TitleFacts>& Titles() = 0; // in the host's order
+
+	// False: there is no connection. What comes of it is in Status().
+	virtual bool Start(const TitleId& title, PlayOn on, uint32_t ends) = 0;
+	virtual bool CloseTitle(uint32_t run, bool outside)                = 0;
+
+	// As AppData::Picture: false: not there yet, or there is none; asked again in the next frame. It looks into the folder first, by the stamp in TitleFacts, and asks the system only for
+	// what is not there. The title in focus goes before all others.
+	virtual bool Picture(const TitleId& title, ArtKind kind, int width, int height, TitlePicture& picture) = 0;
+	// Another system was unpaired: what was kept of it goes.
+	virtual void Forget(const std::filesystem::path& kept, const std::string& system) = 0;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_LIBRARY_H_

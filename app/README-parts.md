@@ -6,6 +6,7 @@ Each part sees of the others only the headers named here.
 |---|---|---|---|
 | SystemList: finding hosts, pairing, the list of those that are known | `session/systemList.h` | `SystemList`, for `AppData` of any app; the host's side of it: `HostPairing`, `Announcer` | - |
 | Session: connection, datagrams, greeting | `session/` | `Session`, `PlayerFeed`, `PadsLink`: all are `AppSession` (`session/appSession.h`, target `kytylink_app_session`) | - |
+| Library: the titles of a system, their pictures, starting and closing. **Not built yet**, [SERVICE.md](../docs/SERVICE.md) | `session/` | `TitleLibrary` (`app/library.h`) | - |
 | Player: decoder, picture, menu over it, sound | `app/player/` | `Screen`, `SoundOut` (`parts.h`) | `PlayerFeed` |
 | Pads | `app/pads/` | `Pads` (`parts.h`) | `PadsLink` |
 | Pages | `app/ui/`, `app/icon/` | `Pages`, `SdlEvents` | `AppData` |
