@@ -35,7 +35,7 @@ constexpr uint32_t ANY_RATE  = 120000;          // as long as the headset's own 
 // the smaller the step is.
 constexpr float FLAT_AWAY_M  = 2.5f;
 constexpr float FLAT_WIDTH_M = 3.2f;
-constexpr float NEAR_AWAY_M  = 2.4f; // of what hangs before a flat picture
+constexpr float NEAR_AWAY_M  = PAGES_AWAY_M; // of what hangs before a flat picture
 constexpr float ROOM_AWAY_M  = 1.5f; // and in a title that is all around
 constexpr float VIEW         = FLAT_WIDTH_M / FLAT_AWAY_M;
 
@@ -75,6 +75,7 @@ public:
 		m_figures.looks = m_choice.Looks();
 	}
 	void                        Pace(uint32_t title) override { m_headset.Pace(title); }
+	void                        MayFollow(bool may) override { m_headset.MayFollow(may); }
 	void                        Shake(const std::array<float, 2>& strengths) override;
 	void                        Show(const std::optional<Ray>& ray) override { m_ray = ray; }
 	PlayerCan                   Can() override;

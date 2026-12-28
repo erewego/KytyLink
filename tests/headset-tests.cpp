@@ -344,6 +344,101 @@ void FlatPicture(MadeUpCoder& coder) {
 	CHECK(s.screen->PagesSize() == (PictureSize {1280, 720}) && s.screen->Name() == "Made-up headset by Made-up runtime 1.2.3");
 }
 
+// How far the head has to turn to look at the middle of the only plane, in radians.
+float Aside(const Stage& s) {
+	const auto layers = s.headset.Layers();
+	if (layers.size() != 1) {
+		return 9;
+	}
+	const auto  head = s.headset.InFront(0);
+	const auto  look = s.headset.InFront(1);
+	const auto& at   = layers[0].pose.position;
+	float       dot = 0, length = 0;
+	for (size_t i = 0; i < 3; i++) {
+		dot += (look[i] - head[i]) * (at[i] - head[i]);
+		length += (at[i] - head[i]) * (at[i] - head[i]);
+	}
+	return std::acos(std::clamp(dot / std::sqrt(length), -1.0f, 1.0f));
+}
+
+// A player anywhere in the room, or in none that is known, has the picture before him from the start; and it goes after one who sits down before the title is there.
+void Seats(MadeUpCoder& coder) {
+	const MadeUpVideo video {.width = 640, .height = 360, .marks = false};
+	const auto        still = [](Stage& s, uint64_t us) { s.Until([] { return false; }, us); };
+	for (const auto& [finds_room, knows_room]: {std::pair {true, true}, std::pair {false, true}, std::pair {true, false}}) {
+		for (const float turned: {0.0f, 1.5707963f, 3.1415927f, -0.9f}) {
+			for (const Vector3& place: {Vector3 {1.5f, 1.2f, 0.8f}, Vector3 {0, 1.6f, 0}, Vector3 {-20, 1.6f, 7}}) {
+				Stage s(coder, {.knows_room = knows_room, .finds_room = finds_room});
+				s.headset.Head(Upright(turned, place));
+				s.feed.Put(s.Coded(video, 1));
+				s.Steps(4);
+				CHECK(Aside(s) < 0.01f && !s.look.recentred);
+				CHECK(s.look.state.head && Near(s.look.state.head->position, {0, 0, 0}) && s.look.state.seat_in_room.has_value() == (finds_room && knows_room));
+			}
+		}
+	}
+	{ // A little beside the middle and turned the other way: each alone would not matter, and both together would hide it.
+		Stage s(coder);
+		s.headset.Head(Upright(-0.75f, {0.9f, 1.6f, 0}));
+		s.feed.Put(s.Coded(video, 1));
+		s.Steps(4);
+		CHECK(Aside(s) < 0.01f);
+	}
+	{ // The room is found later: the seat stays where it is, and is known in there.
+		Stage s(coder, {.finds_room = false});
+		s.headset.Head(Upright(1, {2, 1.6f, 1}));
+		s.feed.Put(s.Coded(video, 1));
+		s.Steps(4);
+		s.headset.FindRoom(true);
+		s.screen->MayFollow(true);
+		s.Steps(4);
+		CHECK(Aside(s) < 0.01f && s.look.state.seat_in_room && Near(s.look.state.seat_in_room->position, {2, 1.6f, 1}));
+	}
+	Stage s(coder);
+	s.headset.Head({{0, 0, 0, 1}, {0.2f, 1.7f, 0}});
+	s.feed.Put(s.Coded(video, 1));
+	s.Steps(4);
+	const auto hangs = [&](const Vector3& where) { return s.headset.Layers().size() == 1 && Near(s.headset.Layers()[0].pose.position, where); };
+	CHECK(hangs({0, 1.7f, -2.5f}));
+	// While a title counts on it nothing moves by itself.
+	const Pose sits = Upright(0.3f, {0.4f, 1.2f, 0.3f});
+	s.headset.Head(sits);
+	still(s, 2500000);
+	CHECK(hangs({0, 1.7f, -2.5f}) && !s.look.recentred);
+	// Else it follows, once the player has arrived: down, and in the same direction as before, which he can still see.
+	s.screen->MayFollow(true);
+	still(s, 1000000);
+	CHECK(hangs({0, 1.7f, -2.5f}));
+	CHECK(s.Until([&] { return s.look.recentred; }, SECOND_US) && hangs({0, 1.2f, -2.5f}));
+	still(s, 2500000);
+	CHECK(hangs({0, 1.2f, -2.5f}));
+	// Somebody who walks is not followed on the way; then to a chair that looks the other way.
+	for (int i = 0; i < 20; i++) {
+		s.headset.Head(Upright(0.3f + static_cast<float>(i) * 0.12f, {0.1f * static_cast<float>(i), 1.7f, 0.1f * static_cast<float>(i)}));
+		still(s, 100000);
+		CHECK(hangs({0, 1.2f, -2.5f}));
+	}
+	s.headset.Head(Upright(2.6f, {2, 1.2f, 2}));
+	CHECK(s.Until([&] { return s.look.recentred; }, 2 * SECOND_US) && Aside(s) < 0.01f);
+	// A look around is no move, nor is one at the floor; not to find it any more is.
+	s.headset.Head(Upright(2.6f + 1.2f, {2, 1.2f, 2}));
+	still(s, 3500000);
+	s.headset.Head(Joined(Upright(0, {2, 1.2f, 2}), {{-0.67f, 0, 0, std::sqrt(1 - 0.67f * 0.67f)}, {}}));
+	still(s, 3500000);
+	s.headset.Head(Upright(2.6f, {2, 1.2f, 2}));
+	s.Step();
+	CHECK(Aside(s) < 0.01f);
+	s.headset.Head(Upright(2.6f - 1.6f, {2, 1.2f, 2}));
+	still(s, 2500000);
+	CHECK(Aside(s) > 0.5f);
+	CHECK(s.Until([&] { return s.look.recentred; }, SECOND_US) && Aside(s) < 0.01f);
+	// What the player wants counts at once, also right after that.
+	s.headset.Head(Upright(0.5f, {2, 1.2f, 2}));
+	s.headset.Recentre();
+	s.Step();
+	CHECK(s.look.recentred && Aside(s) < 0.01f);
+}
+
 void BothEyes(MadeUpCoder& coder) {
 	Stage s(coder);
 	s.headset.Head(Upright(0.1f, {0, 1.6f, 0}));
@@ -1301,6 +1396,7 @@ int main(int argc, char** argv) {
 		BothEyes(coder);
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();
+		Seats(coder);
 		Troubles(coder);
 		Lacks(coder);
 		Hands(coder);

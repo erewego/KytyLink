@@ -11,8 +11,36 @@ namespace KytyLink {
 
 namespace {
 
-constexpr float  LEAST_VIEW  = 0.1f;                 // tangents: less is no lens
-constexpr float  MOST_RATE_HZ = 121;                 // more costs more than it shows
+constexpr float  LEAST_VIEW    = 0.1f; // tangents: less is no lens
+constexpr float  MOST_RATE_HZ  = 121;  // more costs more than it shows
+constexpr float  RIGHT_ANGLE   = 1.5707963f;
+
+// Where a player still is on the seat, though not in its middle.
+constexpr float ELSEWHERE_M = 1;     // along the floor
+constexpr float HIGHER_M    = 0.25f; // somebody who sits down comes down by twice that
+constexpr float ASIDE       = RIGHT_ANGLE / 2;                // the pages' middle is so far from where the head looks: half of them is still to be seen
+constexpr float OUT_OF_SIGHT = RIGHT_ANGLE * 80 / 90;         // and here nothing
+constexpr float STILL_M     = 0.1f;
+
+float Between(float a, float b) {
+	return std::abs(std::remainder(a - b, 4 * RIGHT_ANGLE));
+}
+
+float AlongFloor(const Vector3& a, const Vector3& b) {
+	return std::hypot(a[0] - b[0], a[2] - b[2]);
+}
+
+// How far the head at this place and with this heading has to turn to look at the middle of the pages. All of it is given in the same.
+float ToPages(const Pose& head, const Pose& seat) {
+	const Vector3 pages = Joined(seat, {{0, 0, 0, 1}, {0, 0, -PAGES_AWAY_M}}).position;
+	return Between(std::atan2(head.position[0] - pages[0], head.position[2] - pages[2]), Heading(head.orientation));
+}
+
+// Whether a head looks ahead at all: the one of somebody who is just putting it on may look at the floor, and that is no direction.
+bool LooksAhead(const Pose& head) {
+	return std::abs(Turned(head.orientation, {0, 0, -1})[1]) < 0.9f;
+}
+
 constexpr Lenses SOME_LENSES = {1, 1, 1, 1, 0.032f}; // when nobody knows any
 
 } // namespace
@@ -100,6 +128,8 @@ void Headset::End() {
 	m_state       = State::Rests;
 	m_move = m_recentred = m_focused = m_begun = m_shows = false;
 	m_present                                            = true;
+	m_may_follow                                         = false;
+	m_still_at = m_unseen_at                             = 0;
 	m_sat_at                                             = 0;
 	m_worn_at                                            = 0;
 	m_time                                               = 0;
@@ -238,21 +268,54 @@ void Headset::MeasureLenses() {
 	}
 }
 
-// When it is first worn, and when the player recentres. The place and the direction count, never a tilt.
-void Headset::Sit() {
-	const auto& xr = m_runtime->Calls();
-	if (m_seat != XR_NULL_HANDLE && (!m_move || m_time < m_move_from)) {
+// Whether the player has gone from the seat, and arrived where he is now. `head` and `seat` in the same.
+bool Headset::HasMoved(const Pose& head, const Pose& seat, uint64_t now_us) {
+	const auto& p = head.position;
+	if (m_still_at == 0 || std::hypot(p[0] - m_still[0], p[1] - m_still[1], p[2] - m_still[2]) > STILL_M) {
+		m_still    = p;
+		m_still_at = now_us;
+	}
+	if (!LooksAhead(head)) {
+		return false;
+	}
+	m_unseen_at          = ToPages(head, seat) <= OUT_OF_SIGHT ? 0 : m_unseen_at != 0 ? m_unseen_at : now_us;
+	const bool     gone  = AlongFloor(p, seat.position) > ELSEWHERE_M || std::abs(p[1] - seat.position[1]) > HIGHER_M;
+	const uint64_t still = now_us - m_still_at;
+	return still > STILL_US && (gone || (m_unseen_at != 0 && now_us - m_unseen_at > AWAY_US));
+}
+
+// When it is first worn, when the player recentres, and when he has moved and may be followed. The place and the direction count, never a tilt.
+void Headset::Sit(uint64_t now_us) {
+	const auto& xr     = m_runtime->Calls();
+	const bool  first  = m_seat == XR_NULL_HANDLE;
+	const bool  wanted = !first && m_move && m_time >= m_move_from;
+	if (!first && !wanted && !m_may_follow) {
+		m_still_at = m_unseen_at = 0;
 		return;
 	}
-	XrSpace    room = m_stage != XR_NULL_HANDLE ? m_stage : m_local;
-	const auto head = Locate(xr, m_head, room, m_time, PLACED);
-	const auto here = m_move ? Locate(xr, m_local, room, m_time, PLACED) : Pose {};
-	if (!head || !here) {
+	// A runtime may have a room and not know, or not know yet, where it is: then its own idea of straight ahead does.
+	auto type = XR_REFERENCE_SPACE_TYPE_STAGE;
+	auto head = m_stage != XR_NULL_HANDLE ? Locate(xr, m_head, m_stage, m_time, PLACED) : std::nullopt;
+	if (!head) {
+		type = XR_REFERENCE_SPACE_TYPE_LOCAL;
+		head = Locate(xr, m_head, m_local, m_time, PLACED);
+	}
+	const XrSpace room = type == XR_REFERENCE_SPACE_TYPE_STAGE ? m_stage : m_local;
+	const auto    here = wanted ? Locate(xr, m_local, room, m_time, PLACED) : first ? Pose {} : Locate(xr, m_seat, room, m_time, PLACED);
+	if (!head || !here || (!first && !wanted && !HasMoved(*head, *here, now_us))) {
 		return;
 	}
-	XrReferenceSpaceCreateInfo info {XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, m_stage != XR_NULL_HANDLE ? XR_REFERENCE_SPACE_TYPE_STAGE : XR_REFERENCE_SPACE_TYPE_LOCAL};
-	info.poseInReferenceSpace = ToXr(Upright(Heading(here->orientation), {here->position[0], head->position[1], here->position[2]}));
-	XrSpace made              = XR_NULL_HANDLE;
+	Pose at = Upright(Heading(here->orientation), {here->position[0], head->position[1], here->position[2]});
+	if (!wanted) {
+		if (AlongFloor(head->position, at.position) > ELSEWHERE_M) {
+			at.position = head->position; // the direction of the room, or the one from before, is still good if the player looks that way
+		}
+		if (LooksAhead(*head) && ToPages(*head, at) > ASIDE) {
+			at = Upright(Heading(head->orientation), head->position);
+		}
+	}
+	const XrReferenceSpaceCreateInfo info {XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, type, ToXr(at)};
+	XrSpace                          made = XR_NULL_HANDLE;
 	if (XR_FAILED(xr.CreateReferenceSpace(m_session, &info, &made))) {
 		return;
 	}
@@ -261,8 +324,10 @@ void Headset::Sit() {
 	}
 	m_seat_before = std::exchange(m_seat, made);
 	m_seat_from   = m_number;
-	m_sat_at      = NowUs();
-	m_recentred   = std::exchange(m_move, false);
+	m_sat_at      = first || wanted ? now_us : m_sat_at;
+	m_recentred   = !first;
+	m_move        = m_move && !wanted;
+	m_still_at = m_unseen_at = 0;
 }
 
 HeadsetState Headset::Read(ControllersNow& controllers) {
@@ -277,7 +342,7 @@ HeadsetState Headset::Read(ControllersNow& controllers) {
 	m_worn_at          = (m_runtime->KnowsWorn() ? m_present : m_shows) ? now : m_worn_at;
 	state.worn         = m_worn_at != 0 && now - m_worn_at < LINGERS_US;
 	if (state.worn) {
-		Sit();
+		Sit(now);
 	}
 	MeasureLenses();
 	state.head         = Locate(xr, m_head, m_seat, m_time, TURNED);

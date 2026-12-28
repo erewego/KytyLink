@@ -25,6 +25,7 @@ public:
 		bool        follows_eyes = true;
 		bool        knows_worn   = true;
 		bool        knows_room   = true;
+		bool        finds_room   = true;  // false: it has one, and does not know where that is
 		bool        has_aim      = true;
 		uint32_t    eye_width    = 1024;
 		uint32_t    eye_height   = 1024;
@@ -52,6 +53,7 @@ public:
 	void Quit();             // from there
 	void Lose();             // its software ends without a word
 	void Head(const KytyLink::Pose& pose);
+	void FindRoom(bool finds);
 	void Recentre(); // straight ahead is now where the head looks
 	void Hold(size_t hand, const std::optional<KytyLink::Pose>& pose); // none: that controller is off
 	void Set(const std::string& input, float value);                   // as in "right/input/a/click"
@@ -72,6 +74,7 @@ public:
 	Seen See(size_t eye, uint32_t width, uint32_t height);
 	// Where in it a place in the room is, from 0 to 1.
 	std::array<float, 2> Find(size_t eye, const KytyLink::Vector3& place) const;
+	KytyLink::Vector3    InFront(float away) const; // of the head, in the room
 
 	struct Layer {
 		bool                 around = false; // both eyes, and not a plane

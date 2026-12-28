@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_HEADSET_HEADSET_H_
 
 #include "app/headset/handControls.h"
+#include "app/headset/poses.h"
 #include "app/headset/runtime.h"
 #include "protocol/headsetState.h"
 
@@ -13,6 +14,8 @@
 #include <vector>
 
 namespace KytyLink {
+
+inline constexpr float PAGES_AWAY_M = 2.4f; // the pages hang so far ahead of the seat, unless a title is all around
 
 // A session with the headset: whether it is worn, where the head is, when the next picture is due, and what goes into it.
 class Headset {
@@ -63,7 +66,10 @@ public:
 	bool          TakeRecentred() { return std::exchange(m_recentred, false); }
 	HandControls& Hands() { return m_controllers; }
 
-	// Where the player sits: everything is placed from here. The room's middle and forward at the head's height, or what the player has chosen since.
+	// While no title counts on the seat it goes after the player who sits down somewhere else, or who cannot see the pages any more. False at the beginning.
+	void MayFollow(bool may) { m_may_follow = may; }
+	// Where the player sits: everything is placed from here. The room's middle and forward at the head's height, if the pages can be seen from where the
+	// player is, else that place and where the head looks; or what the player has chosen since.
 	[[nodiscard]] XrSpace Seat() const { return m_seat != XR_NULL_HANDLE ? m_seat : m_local; }
 	// What the title drew the eyes for, as layers: the pose from the seat that counted when it was told where the head is.
 	XrSpace PlaceEyes(uint64_t state, const std::optional<Pose>& head, const Lenses& drawn_for, std::array<XrPosef, 2>& poses, std::array<XrFovf, 2>& views) const;
@@ -72,13 +78,16 @@ public:
 private:
 	bool MakeSpace(XrReferenceSpaceType type, XrSpace& space) const;
 	bool Eyes(std::array<XrView, 2>& eyes) const;
-	void Sit();
+	void Sit(uint64_t now_us);
+	bool HasMoved(const Pose& head, const Pose& seat, uint64_t now_us);
 	void Changed(XrSessionState state);
 	void AskRates();
 	void MeasureLenses();
 
 	static constexpr uint64_t LINGERS_US   = 1000000; // a short moment without pictures is not taking it off
 	static constexpr uint64_t SETTLES_US   = 2000000; // some runtimes say at the start that the player has recentred
+	static constexpr uint64_t STILL_US     = 1500000; // whoever has kept still for so long has arrived
+	static constexpr uint64_t AWAY_US      = 3000000; // and whoever has not seen the pages for so long does not know where they are
 	static constexpr uint32_t MOST_REFUSED = 20;      // pictures in a row, and then it is taken for lost
 
 	const Runtime* m_runtime     = nullptr;
@@ -93,6 +102,10 @@ private:
 	bool           m_move        = false; // to where the player wants it, from
 	XrTime         m_move_from   = 0;     // this time on
 	bool           m_recentred   = false;
+	bool           m_may_follow  = false;
+	Vector3        m_still       = {};     // where the head is, but for a little, since
+	uint64_t       m_still_at    = 0;      // 0: it was not seen yet
+	uint64_t       m_unseen_at   = 0;      // since then the pages are out of sight; 0: they are not
 
 	HandControls m_controllers;
 	State        m_state       = State::Rests;

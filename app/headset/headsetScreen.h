@@ -54,6 +54,7 @@ public:
 	virtual void Shake(const std::array<float, 2>& strengths) = 0;
 	virtual void Show(const std::optional<Ray>& ray)          = 0; // from now on, with the pages
 	virtual void Pace(uint32_t title)                         = 0; // Headset::Pace
+	virtual void MayFollow(bool may)                          = 0; // Headset::MayFollow
 
 	[[nodiscard]] virtual PictureSize PagesSize() const   = 0; // in which they are to be made
 	[[nodiscard]] virtual Plane       PagesPlane() const  = 0; // where they hang, from the seat

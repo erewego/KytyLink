@@ -598,7 +598,8 @@ XRAPI_ATTR XrResult XRAPI_CALL LocateSpace(XrSpace what, XrSpace base, XrTime ti
 	const auto in_room = g->InRoom(*a);
 	const auto from    = g->InRoom(*b);
 	const bool ours    = (a->kind != Space::Kind::Hand && a->kind != Space::Kind::Gaze) || g->state == XR_SESSION_STATE_FOCUSED;
-	if (in_room && from && ours) {
+	const bool found   = g->wish.finds_room || (a->kind == Space::Kind::Room) == (b->kind == Space::Kind::Room);
+	if (in_room && from && ours && found) {
 		out->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT |
 		                     XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
 		out->pose = ToXr(Joined(Inverse(*from), *in_room));
@@ -1055,6 +1056,10 @@ void MadeUpHeadset::Head(const Pose& pose) {
 	m->head = pose;
 }
 
+void MadeUpHeadset::FindRoom(bool finds) {
+	m->wish.finds_room = finds;
+}
+
 void MadeUpHeadset::Recentre() {
 	m->local = Upright(Heading(m->head.orientation), m->head.position);
 	XrEventDataReferenceSpaceChangePending event {XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING};
@@ -1164,6 +1169,10 @@ std::array<float, 2> MadeUpHeadset::Find(size_t eye, const Vector3& place) const
 	const XrFovf  fov = m->Fov(eye);
 	return {(at[0] / -at[2] - std::tan(fov.angleLeft)) / (std::tan(fov.angleRight) - std::tan(fov.angleLeft)),
 	        (std::tan(fov.angleUp) - at[1] / -at[2]) / (std::tan(fov.angleUp) - std::tan(fov.angleDown))};
+}
+
+Vector3 MadeUpHeadset::InFront(float away) const {
+	return Joined(m->head, {{0, 0, 0, 1}, {0, 0, -away}}).position;
 }
 
 std::vector<MadeUpHeadset::Layer> MadeUpHeadset::Layers() const {

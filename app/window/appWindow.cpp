@@ -421,6 +421,7 @@ void AppWindow::Follow(uint64_t now_us) {
 	                                                     : ThisSystem::Network::Listens);
 	if (m_headset != nullptr) {
 		m_headset->Pace(m_data->ShowsTitle() ? std::max(status.agreed.rate, 1000u) : 0);
+		m_headset->MayFollow(!status.picture); // from its first picture on the title's room is where it is
 	}
 	if (m_data->TakeWantsReport()) {
 		MakeReport();
