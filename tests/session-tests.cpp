@@ -320,6 +320,13 @@ void Settling() {
 	CHECK(Settle(vr, any, 7, a) && !a.eyes && a.width == 1280 && a.colour == Colour::Sdr709);
 	any.two_eyes = any.hdr = true;
 	CHECK(Settle(vr, any, 7, a) && a.eyes && a.width == 4800 && a.height == 2040 && a.colour == Colour::Hdr10);
+	any.picture_bytes = 0;
+	vr.eyes_width     = 4800;
+	CHECK(Settle(vr, any, 7, a) && a.picture_bytes == 4800u * 2040 / 8 * 5 / 4); // HDR takes a quarter more; an app without it gets SDR, and as much as ever
+	any.hdr = false;
+	CHECK(Settle(vr, any, 7, a) && a.colour == Colour::Sdr709 && a.picture_bytes == 4800u * 2040 / 8);
+	any.hdr            = true;
+	vr.eyes_width      = 4801;
 	AppCan headset     = any; // which wants a flat picture smaller than its eyes
 	headset.width      = 1920;
 	headset.height     = 1080;
@@ -1010,6 +1017,71 @@ void ToldTheHost() {
 	CHECK(Until(SECOND, nothing));
 }
 
+// The title goes from SDR to HDR and back, and the app's window from one screen to another: the same connection all the time, and no picture is refused that was
+// on its way meanwhile.
+void Colours() {
+	HostOffer offer = Offer();
+	Rig       rig(offer);
+	rig.app.Connect(rig.relay.Door(), Secret(), {.hdr = true});
+	CHECK(Connected(rig.app) && Until(SECOND, [&] { return rig.host.Status().connection != 0; }));
+	const uint32_t connection = rig.host.Status().connection;
+	MadeUpPictures pictures;
+	PictureWanted  before; // an answer from before the last change, as a coder still has it in its hands
+	const auto     agreed = [&](Colour colour) { return Until(2 * SECOND, [&] { return rig.host.Status().agreed.colour == colour && rig.app.Status().agreed.colour == colour; }); };
+	const auto     comes  = [&](Colour colour, const PictureWanted* by = nullptr) { // the next one that is sent, whole and in this colour
+		const uint64_t until = NowUs() + 2 * SECOND;
+		while (NowUs() < until) {
+			auto wanted = rig.host.NextPicture(NowUs());
+			if (wanted.connection != 0) {
+				wanted                = by != nullptr ? *by : wanted;
+				const auto coded      = pictures.Next(wanted);
+				pictures.facts.colour = wanted.colour;
+				if (rig.host.SendPicture(NowUs(), wanted, pictures.facts, {}, coded) != PictureSent::Yes) {
+					return false; // the app has left
+				}
+				before = wanted;
+			}
+			Pause(8000);
+			if (const auto* p = rig.app.Player().TakePicture(NowUs(), NowUs()); p != nullptr && p->missing == 0 && p->facts.colour == colour) {
+				return MadeUpPictures::IsRight(p->facts.frame, p->packets);
+			}
+		}
+		return false;
+	};
+	CHECK(agreed(Colour::Sdr709) && comes(Colour::Sdr709));
+	const uint32_t bytes = rig.app.Status().agreed.picture_bytes;
+	offer.colour         = Colour::Hdr10;
+	rig.host.Offer(offer);
+	CHECK(agreed(Colour::Hdr10) && comes(Colour::Hdr10));
+	CHECK(rig.app.Status().agreed.picture_bytes == bytes + bytes / 4);
+	const auto hdr = before;
+	rig.app.Hdr(false); // to a screen without it
+	CHECK(agreed(Colour::Sdr709) && !rig.host.Status().app.hdr);
+	CHECK(comes(Colour::Hdr10, &hdr) && comes(Colour::Sdr709)); // the last one in the former colour is taken, too
+	rig.app.Hdr(true);
+	CHECK(agreed(Colour::Hdr10) && comes(Colour::Hdr10));
+	offer.colour = Colour::Sdr709;
+	rig.host.Offer(offer);
+	CHECK(agreed(Colour::Sdr709) && comes(Colour::Sdr709));
+	CHECK(rig.host.Status().connection == connection && rig.app.Status().link == LinkStep::Connected);
+
+	// An app that comes without it, and finds it later.
+	offer.colour = Colour::Hdr10;
+	rig.host.Offer(offer);
+	rig.app.Connect(rig.relay.Door(), Secret(), {});
+	CHECK(Until(5 * SECOND, [&] { return rig.host.Status().connection > connection; }) && Connected(rig.app));
+	CHECK(agreed(Colour::Sdr709) && comes(Colour::Sdr709));
+	const uint32_t second = rig.host.Status().connection;
+	rig.app.Hdr(true);
+	CHECK(agreed(Colour::Hdr10) && comes(Colour::Hdr10) && comes(Colour::Hdr10) && rig.host.Status().connection == second);
+	// And one that never said it: a host that sends it all the same is broken.
+	rig.app.Connect(rig.relay.Door(), Secret(), {});
+	CHECK(Until(5 * SECOND, [&] { return rig.host.Status().connection > connection + 1; }) && Connected(rig.app) && comes(Colour::Sdr709));
+	auto wrong   = before;
+	wrong.colour = Colour::Hdr10;
+	CHECK(!comes(Colour::Hdr10, &wrong));
+}
+
 // Both eyes with the tables that spread them out, and a way that is narrower than a home network's.
 void Eyes() {
 	HostOffer offer    = Offer();
@@ -1597,6 +1669,7 @@ int main(int argc, char** argv) {
 	run("v6", [] { Everything(Family::V6); });
 	run("news", News);
 	run("losses", Losses);
+	run("colours", Colours);
 	run("eyes", Eyes);
 	run("room", LittleRoom);
 	run("vanishing", Vanishing);

@@ -93,7 +93,7 @@ public:
 	[[nodiscard]] Address Door(size_t i) const;
 
 	[[nodiscard]] HostStatus Status();
-	// The title's size or speed changed. The app is told, and NextPicture says it from then on.
+	// The title's size, colour or speed changed. The app is told, and NextPicture says it from then on.
 	void Offer(const HostOffer& offer);
 	// The app goes, and may come again. Does not wait.
 	void SendAway(const Close& why);

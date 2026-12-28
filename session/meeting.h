@@ -48,6 +48,8 @@ struct AppCan {
 };
 size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out);
 bool   ReadAppGreeting(std::span<const uint8_t> message, AppCan& can);
+// Whether it is one at all. The app says it again when its screen has become another: then only its colours count.
+bool   IsGreeting(std::span<const uint8_t> message);
 
 // What the title gives. The host may change it at any time (HostSession::Offer), but for the sound.
 struct HostOffer {
@@ -55,13 +57,17 @@ struct HostOffer {
 	uint32_t height        = 0;
 	uint32_t eyes_width    = 0; // of both eyes side by side; 0: the title is not in VR
 	uint32_t eyes_height   = 0;
-	Colour   colour        = Colour::Sdr709; // an app that cannot show it gets Sdr709, and the emulator has to be able to make that
+	Colour   colour        = Colour::Sdr709; // may change with the title. An app that cannot show it gets Sdr709, and the emulator has to be able to make that
 	uint32_t rate          = 60000;          // pictures in 1000 s
-	uint32_t picture_bytes = 0;              // of one coded picture at its full size; 0: one bit a pixel
+	uint32_t picture_bytes = 0;              // of one coded picture at its full size; 0: as many as its colour needs, UsualBytes
 	std::optional<SoundFormat> sound = SoundFormat {.frames = 120}; // the pieces that go out: 2.5 ms
 
 	bool operator==(const HostOffer&) const = default;
 };
+
+// One bit a pixel, and a quarter more in HDR: with that PQ loses no more that can be seen (dE ITP, ITU-R BT.2124) than SDR does with one. It is the bright
+// daylight that needs it; in the dark PQ would do with less.
+uint64_t UsualBytes(Colour colour, uint64_t width, uint64_t height);
 
 // The best that both can do: the title's picture, made smaller in its own shape when the app's screen is, and never larger. False: they have no
 // codec, colour or kind of picture in common.

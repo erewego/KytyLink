@@ -78,6 +78,7 @@ struct HostSession::Inside {
 	bool Talk(Agreement& agreed, Close& last);
 	void Look();
 	void Said(const AppFigures& figures);
+	bool SeesOtherScreen(std::span<const uint8_t> message);
 	bool MayStay();
 	void Tell(HostNews what) const {
 		if (settings.tell != nullptr) {
@@ -235,6 +236,16 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 	return false;
 }
 
+// The app greets once more: what its screen can show has changed. True: other colours than before.
+bool HostSession::Inside::SeesOtherScreen(std::span<const uint8_t> message) {
+	AppCan now;
+	if (!IsGreeting(message) || !ReadAppGreeting(message, now) || !now.sdr || now.hdr == app.hdr) { // (one without SDR would end with no picture at all)
+		return false;
+	}
+	app.hdr = now.hdr;
+	return true;
+}
+
 // It may be taken off the list at any time.
 bool HostSession::Inside::MayStay() {
 	const PublicKey* const device = line->Way().Device();
@@ -264,14 +275,16 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 		if (const uint64_t theirs = line->TheirClock(now); theirs != 0) {
 			pads.ClocksAre(static_cast<int64_t>(now - theirs));
 		}
-		HostOffer another;
+		const bool other_screen = got == Line::Got::Message && SeesOtherScreen(message);
+		HostOffer  another;
 		{
 			const std::lock_guard lock(mutex);
 			if (over || send_away) {
 				last = why;
 				return true;
 			}
-			another = std::exchange(offered, false) ? offer : HostOffer {.width = 0};
+			another = std::exchange(offered, false) || other_screen ? offer : HostOffer {.width = 0};
+			status.app.hdr = app.hdr;
 		}
 		Agreement next;
 		if (Settle(another, app, agreed.session, next)) {

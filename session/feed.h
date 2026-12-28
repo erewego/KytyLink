@@ -36,6 +36,7 @@ public:
 	// Before the greeting: how many pieces the largest picture may have; 0: there is no memory at all.
 	uint32_t Prepare(uint32_t most_packets);
 	void     Begin(const Agreement& agreed, bool hdr);
+	void     MayBeHdr(); // from now on, too: said to the host next
 	void     End();
 	// Nothing came of it: what Prepare made goes again.
 	void     Forget();

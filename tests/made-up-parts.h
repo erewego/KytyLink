@@ -280,6 +280,7 @@ public:
 		pads.End();
 		status = {};
 	}
+	void                    Hdr(bool hdr) override { can.hdr = hdr; }
 	KytyLink::SessionStatus Status() override { return status; }
 	KytyLink::PlayerFeed&   Player() override { return feed; }
 	KytyLink::PadsLink&     Pads() override { return pads; }

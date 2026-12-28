@@ -30,6 +30,7 @@ public:
 
 	void          Connect(const Address& to, const Introduction& by, const PlayerCan& can, bool again = false) override;
 	void          Disconnect() override;
+	void          Hdr(bool can) override { m_hdr = can; }
 	SessionStatus Status() override;
 	PlayerFeed&   Player() override { return m_feed; }
 	PadsLink&     Pads() override { return m_pads; }
@@ -81,6 +82,7 @@ private:
 	Thread  m_line_thread;
 	Thread  m_media_thread;
 
+	std::atomic<bool>     m_hdr {false}; // PlayerCan::hdr as it is now
 	std::atomic<uint32_t> m_number {0}; // of the newest wish: Connect and Disconnect count on
 	std::mutex              m_mutex;    // for these
 	std::condition_variable m_changed;  // m_number did
@@ -100,6 +102,7 @@ private:
 	std::unique_ptr<MediaEnd>  m_media;
 	uint32_t                   m_connections = 0;
 	uint32_t                   m_now         = 0; // number of the target that is connected
+	AppCan                     m_said; // our last greeting
 	PictureSize                m_asked;
 	std::atomic<uint64_t>      m_heard_at {0}; // a datagram
 	std::atomic<bool>          m_media_over {false};

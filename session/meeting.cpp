@@ -86,6 +86,16 @@ bool ReadAppGreeting(std::span<const uint8_t> message, AppCan& can) {
 	return true;
 }
 
+bool IsGreeting(std::span<const uint8_t> message) {
+	ControlHead head;
+	return ReadControlHead(message, head) && head.kind == static_cast<uint16_t>(ControlKind::Greeting);
+}
+
+uint64_t UsualBytes(Colour colour, uint64_t width, uint64_t height) {
+	const uint64_t bytes = width * height / 8;
+	return colour == Colour::Hdr10 ? bytes + bytes / 4 : bytes;
+}
+
 bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement) {
 	const bool     eyes = can.two_eyes && offer.eyes_width != 0;
 	const uint64_t full_width = eyes ? offer.eyes_width : offer.width, full_height = eyes ? offer.eyes_height : offer.height;
@@ -111,7 +121,7 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 	if (width > most_width || height > most_height) {
 		return false;
 	}
-	const uint64_t full_bytes = offer.picture_bytes != 0 ? offer.picture_bytes : full_width * full_height / 8;
+	const uint64_t full_bytes = offer.picture_bytes != 0 ? offer.picture_bytes : UsualBytes(hdr ? Colour::Hdr10 : Colour::Sdr709, full_width, full_height);
 	uint64_t       bytes      = full_bytes * (width * height) / (full_width * full_height);
 	if (can.picture_bytes != 0) {
 		bytes = std::min<uint64_t>(bytes, can.picture_bytes);

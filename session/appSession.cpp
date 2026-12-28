@@ -64,6 +64,7 @@ void AppSession::Connect(const Address& to, const Introduction& by, const Player
 	{
 		const std::lock_guard lock(m_mutex);
 		m_target = {.number = ++m_number, .to = to, .by = by, .can = can, .again = again};
+		m_hdr    = can.hdr;
 		m_wanted = true;
 		m_status = {.link = LinkStep::Connecting};
 		m_error.Clear();
@@ -235,7 +236,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 	can.pieces   = m_feed.Prepare(target.can.most_packets);
 	can.pyrowave = true;
 	can.sdr      = true;
-	can.hdr      = target.can.hdr;
+	can.hdr      = m_hdr;
 	can.two_eyes = target.can.two_eyes;
 	can.sound    = target.can.sound;
 	can.pads     = MAX_PADS;
@@ -249,6 +250,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 		m_line->Finish(Closing(CloseReason::NoRoom));
 		return {.final = true, .problem = Problem::NoMemory};
 	}
+	m_said = can;
 	say(WriteAppGreeting(can, out));
 	const uint64_t until = NowUs() + MEETING_US;
 	bool           heard = false; // the host said something: we are past its door
@@ -370,6 +372,14 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 		if (says) {
 			std::array<uint8_t, 256> out;
 			m_line->Say(std::span<const uint8_t>(out).first(WriteAppFigures(*says, out)));
+		}
+		if (const bool hdr = m_hdr; hdr != m_said.hdr) { // said once more. A host that does not know this has no HDR either
+			std::array<uint8_t, MAX_CONTROL> out;
+			m_said.hdr = hdr;
+			if (hdr) {
+				m_feed.MayBeHdr();
+			}
+			m_line->Say(std::span<const uint8_t>(out).first(WriteAppGreeting(m_said, out)));
 		}
 		if (const uint64_t heard = m_heard_at; now > std::max(heard, began) + NO_MEDIA_US) {
 			Error error;

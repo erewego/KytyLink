@@ -20,7 +20,7 @@ enum class Codec : uint16_t {
 // Whichever it is, the picture's pixels are what a screen of that kind takes, not linear light.
 enum class Colour : uint16_t {
 	Sdr709 = 1, // 8 bits, BT.709, full range
-	Hdr10  = 2  // 10 bits, BT.2020, PQ; not sent by anyone yet
+	Hdr10  = 2  // 10 bits, BT.2020, PQ, full range; in light 1 is 10,000 nits
 };
 
 inline constexpr uint32_t MAX_PICTURE_SIZE = 16384; // one way, as coded: PyroWave has 14 bits for it

@@ -57,6 +57,11 @@ void Feed::Begin(const Agreement& agreed, bool hdr) {
 	m_overlay = OverlayReceiver();
 }
 
+void Feed::MayBeHdr() {
+	const std::lock_guard lock(m_picture_mutex);
+	m_hdr = true;
+}
+
 void Feed::Forget() {
 	const std::lock_guard lock(m_picture_mutex);
 	m_receiver.reset();
