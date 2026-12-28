@@ -119,6 +119,7 @@ private:
 	void Opened(); // another page or question is there
 	void NextTab(bool forward);
 	void Type(char c);
+	[[nodiscard]] int ToUnpair(char c) const; // the element that this character asks to unpair; -1: none
 	void EnterTyped();
 	void FindAt(const std::string& address);
 	void FocusEnter();

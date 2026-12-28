@@ -268,7 +268,8 @@ bool Pages::IsTooSoon(const PageEvent& e) {
 	// Whoever plays also steers, leaves menus, and has a use for the shoulder buttons and for the one that erases here.
 	const bool other = (ended || m_question == Question::NoAnswer || m_question == Question::Problem) && (e.kind == Kind::Move || e.kind == Kind::Back);
 	const bool turns = ended && (e.kind == Kind::Tab || (e.kind == Kind::Text && e.character == '\b'));
-	const bool early = press || other || turns;
+	const bool parts = e.kind == Kind::Text && ToUnpair(e.character) >= 0; // it was meant for the system that lay here
+	const bool early = press || other || turns || parts;
 	if (early && ended) {
 		m_settled     = std::max(m_settled, std::min(m_now + STILL_US, m_ended_most));
 		m_ended_until = m_settled;
@@ -478,13 +479,16 @@ void Pages::NextTab(bool forward) {
 	GoTo(static_cast<Page>(tab));
 }
 
+int Pages::ToUnpair(char c) const {
+	const int f = m_question == Question::None ? Focus() : -1;
+	// The key '\b' goes back everywhere, and whoever wants that may press it once too often.
+	return f >= 0 && m_elements[static_cast<size_t>(f)].unpairs && (c == DELETE_KEY || (c == '\b' && m_by == By::Pad)) ? f : -1;
+}
+
 void Pages::Type(char c) {
 	const bool code = m_page == Page::Code;
 	if (m_question != Question::None || (!code && m_page != Page::Address)) {
-		const int  f       = m_question == Question::None ? Focus() : -1;
-		const bool unpairs = f >= 0 && m_elements[static_cast<size_t>(f)].unpairs;
-		// The key '\b' goes back everywhere, and whoever wants that may press it once too often.
-		if (unpairs && (c == DELETE_KEY || (c == '\b' && m_by == By::Pad))) {
+		if (const int f = ToUnpair(c); f >= 0) {
 			SetFocus(f); // (now it is the player's choice, and stays on it)
 			AskUnpair(std::string(m_elements[static_cast<size_t>(f)].id));
 		} else if (c == '\b') {

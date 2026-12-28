@@ -1623,6 +1623,24 @@ void Unpairing() {
 		l.Press(l.Find(Act::Answer, 1));
 		CHECK(l.data.state.systems.size() == 7 && l.Focused()->id == std::to_string(row + 1));
 	}
+	for (const By way: {By::Pad, By::Keys}) {
+		g_where = std::string("the list changes just as it is pressed, ") + NameOf(way);
+		Player    c(way, [](MadeUpData& d) { d.Boxes(); });
+		PageEvent text;
+		text.kind      = Kind::Text;
+		text.by        = way;
+		text.character = way == By::Pad ? '\b' : DELETE_KEY;
+		CHECK(c.Focused()->id == "living");
+		c.data.state.systems.erase(c.data.state.systems.begin());
+		for (int i = 0; i < 2; i++) {
+			c.pages->Take(text);
+			c.Frame();
+			CHECK(c.pages->Asked() == Question::None && c.Focused()->id != "living" && c.Focused()->unpairs);
+		}
+		c.Settle();
+		c.Send(text);
+		CHECK(c.pages->Asked() == Question::Unpair);
+	}
 	g_where = "other buttons and keys";
 	for (const By way: {By::Pad, By::Keys}) {
 		Player o(way, [](MadeUpData& d) { d.Boxes(); });
