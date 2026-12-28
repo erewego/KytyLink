@@ -29,6 +29,7 @@ enum class CodeGone : uint8_t {
 	TooLate,    // nobody typed it in time
 	TurnedAway, // HostPairing::TurnAway
 	Left,       // the device does not want it any more, or is gone
+	NotSaved,   // the right code, but the list of devices could not be written: a full disk. Nothing has changed, and the device is not paired
 	Closed      // Allow(false), or the end
 };
 
@@ -84,7 +85,9 @@ public:
 	[[nodiscard]] uint64_t ShutUntil() const { return m_shut_until; }
 	// It is not let in any more, and a HostSession tells it so and ends its connection. One that is not there finds out when it comes. False: it was not there; or, with
 	// an error, it is still in the file. Then that is written later (Save), and only if it never can be the device is back with the next start.
-	bool                           Remove(const PublicKey& device, Error& error);
+	bool Remove(const PublicKey& device, Error& error);
+	// False: one that was taken off the list is still in the file (Remove). True again as soon as that is written.
+	[[nodiscard]] bool             IsRemovalSaved() const { return !m_still_in_file; }
 	[[nodiscard]] bool             IsKnown(const PublicKey& device) const;
 	[[nodiscard]] const PublicKey& Shown() const { return m_key.Shown(); } // MarkOf(it) is what Announcer says
 
@@ -93,6 +96,9 @@ public:
 	void Went(const PublicKey& device) { IsThere(device, false); }
 	// And of one that says that it has unpaired this host.
 	void Left(const PublicKey& device);
+	// Writes down what is still to be written: when a device was there, and who was taken off the list when the file could not be written just then. Step does it as
+	// well. False: it could not be done now either.
+	bool Save();
 
 	// ---- The thread that has the door
 
@@ -102,8 +108,6 @@ public:
 	void Take(Door::Asker asker, uint64_t now_us);
 	// To be called about ten times in a second. It waits for nobody, but for the one that has just had the right code: up to two seconds.
 	void Step(uint64_t now_us);
-	// Writes down when a device was there, if that is still to be done. Step does it as well, and again when the file could not be written just then.
-	bool Save();
 	// No more of it: what is on the screen goes. It may go on with the next Step.
 	void Close();
 
@@ -116,8 +120,9 @@ private:
 	void Hear(uint64_t now_us);
 	void Hear(const PairingMessage& message, uint64_t now_us);
 	void Broken(uint64_t now_us);
-	bool Swap(KnownDevice& device);
-	bool Keep(const PairingCard& card, KnownDevice& device, Error& error);
+	CodeGone Swap(KnownDevice& device);
+	bool     Store(const KnownDevices& devices, Error& error);
+	CodeGone Keep(const PairingCard& card, KnownDevice& device, Error& error);
 	void IsThere(const PublicKey& device, bool connected);
 	void Look();
 
@@ -136,6 +141,7 @@ private:
 	std::vector<KnownDevice> m_left; // for m_screen
 	std::atomic<uint32_t>    m_changes {0};
 	std::atomic<bool>        m_unsaved {false};
+	std::atomic<bool>        m_still_in_file {false}; // somebody whom Remove took off the list
 	std::atomic<bool>        m_has_left {false};
 
 	// The door's thread.

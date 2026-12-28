@@ -1026,7 +1026,7 @@ void Cards() {
 		CHECK(Until(5 * SECOND, [&] { host.Turn(); return host.screen.gone.size() > gone; }));
 		app.join();
 		const bool paired = what == Right;
-		CHECK(answered == paired && host.screen.gone.back() == (paired ? CodeGone::Paired : CodeGone::Left) && host.pairing.Devices().size() == before + (paired ? 1 : 0));
+		CHECK(answered == paired && host.screen.gone.back() == (paired ? CodeGone::Paired : what == NoFile ? CodeGone::NotSaved : CodeGone::Left) && host.pairing.Devices().size() == before + (paired ? 1 : 0));
 		CHECK(host.pairing.Admitted().devices->All().size() == host.pairing.Devices().size()); // the door knows it at once
 		CHECK(!paired || (back.key == host.pairing.Shown().bytes && std::strcmp(back.name.data(), "System") == 0 && host.screen.paired == std::vector<std::string> {"Caller"}));
 	}
@@ -1371,11 +1371,16 @@ void UnpairedLater() {
 	std::filesystem::rename(list, machine.folder.path / "aside");
 	std::filesystem::create_directory(list);
 	std::filesystem::create_directory(list / "full");
+	CHECK(machine.pairing.IsRemovalSaved());
 	CHECK(!machine.pairing.Remove(one.Shown(), error) && error.Any() && !machine.pairing.IsKnown(one.Shown()));
+	CHECK(!machine.pairing.IsRemovalSaved());
 	Sleeper().Until(NowUs() + SECOND / 2);
+	CHECK(!machine.pairing.IsRemovalSaved()); // (Step has tried it meanwhile)
 	std::filesystem::remove_all(list);
 	std::filesystem::rename(machine.folder.path / "aside", list); // as it was, with both
 	CHECK(Until(8 * SECOND, [&] { return Sleeper().Until(NowUs() + SECOND / 4), stored() == 1; }));
+	CHECK(Until(SECOND, [&] { return machine.pairing.IsRemovalSaved(); }));
+	CHECK(machine.pairing.Remove(two.Shown(), error) && machine.pairing.IsRemovalSaved() && stored() == 0);
 }
 
 // What the app says when it does not go well.

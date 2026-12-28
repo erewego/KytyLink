@@ -67,7 +67,7 @@ public:
 		std::fflush(stdout);
 	}
 	void TakeAway(CodeGone why) override {
-		constexpr std::array WORDS = {"it was right", "it was wrong", "nobody typed it", "it was turned away", "the device left", "it is over"};
+		constexpr std::array WORDS = {"it was right", "it was wrong", "nobody typed it", "it was turned away", "the device left", "it could not be saved", "it is over"};
 		std::printf("the code is gone: %s\n", WORDS[static_cast<size_t>(why)]);
 		std::fflush(stdout);
 	}

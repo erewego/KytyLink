@@ -63,6 +63,15 @@ bool HostPairing::IsKnown(const PublicKey& device) const {
 	return m_devices.Find(device) != nullptr;
 }
 
+// With m_file_mutex.
+bool HostPairing::Store(const KnownDevices& devices, Error& error) {
+	if (!devices.Store(m_files.devices, error)) {
+		return false;
+	}
+	m_still_in_file = false; // whoever was taken off is not in `devices` either
+	return true;
+}
+
 bool HostPairing::Remove(const PublicKey& device, Error& error) {
 	const std::lock_guard file(m_file_mutex);
 	KnownDevices          left;
@@ -74,8 +83,9 @@ bool HostPairing::Remove(const PublicKey& device, Error& error) {
 		left = m_devices;
 		m_changes++;
 	}
-	if (!left.Store(m_files.devices, error)) {
-		m_unsaved = true; // Step tries it again
+	if (!Store(left, error)) {
+		m_still_in_file = true;
+		m_unsaved       = true; // Step tries it again
 		return false;
 	}
 	return true;
@@ -122,8 +132,8 @@ bool HostPairing::Save() {
 		const std::lock_guard lock(m_mutex);
 		all = m_devices;
 	}
-	Error ignored; // until then the file has an older time
-	if (!all.Store(m_files.devices, ignored)) {
+	Error ignored; // (IsRemovalSaved; else the file only has an older time until then)
+	if (!Store(all, ignored)) {
 		m_unsaved = true;
 	}
 	return !m_unsaved;
@@ -272,10 +282,10 @@ void HostPairing::Hear(const PairingMessage& message, uint64_t now_us) {
 		KnownDevice device;
 		m_limits.Right(m_from);
 		Say(m_connection, {.kind = PairingKind::Proof, .proof = m_exchange.Proof()});
-		const bool paired = Swap(device);
+		const CodeGone how = Swap(device);
 		Look(); // it may be at the door before the next Step
-		End(paired ? CodeGone::Paired : CodeGone::Left);
-		if (paired) {
+		End(how);
+		if (how == CodeGone::Paired) {
 			m_screen->Paired(device);
 		}
 	} else {
@@ -284,7 +294,7 @@ void HostPairing::Hear(const PairingMessage& message, uint64_t now_us) {
 }
 
 // With one that had the right code, so it is worth waiting for.
-bool HostPairing::Swap(KnownDevice& device) {
+CodeGone HostPairing::Swap(KnownDevice& device) {
 	const uint64_t                    until = NowUs() + SWAP_US;
 	const std::unique_ptr<ControlWay> way(new (std::nothrow) ControlWay);
 	std::array<uint8_t, 256>          out;
@@ -294,17 +304,20 @@ bool HostPairing::Swap(KnownDevice& device) {
 	Error                             ignored;
 	if (way == nullptr || !m_exchange.Secret(secret) || !way->Answer(std::move(m_connection), secret, until, ignored) ||
 	    way->Receive(until, message, ignored) != ControlWay::Got::Message || !ReadCard(message, theirs) ||
-	    theirs.name != ReadPairingAsk(m_ask).name || !Keep(theirs, device, ignored)) { // on the list is the name that asked
-		return false;
+	    theirs.name != ReadPairingAsk(m_ask).name) { // on the list is the name that asked
+		return CodeGone::Left;
+	}
+	if (const CodeGone how = Keep(theirs, device, ignored); how != CodeGone::Paired) {
+		return how;
 	}
 	const size_t size = WriteCard({.key = m_key.Shown().bytes, .name = m_name}, out);
 	way->Send(std::span<const uint8_t>(out).first(size), ignored);
 	way->End(NowUs() + GOODBYE_US);
-	return true;
+	return CodeGone::Paired;
 }
 
 // Whole or not at all: a device that is only in the memory would be a stranger after the next start.
-bool HostPairing::Keep(const PairingCard& card, KnownDevice& device, Error& error) {
+CodeGone HostPairing::Keep(const PairingCard& card, KnownDevice& device, Error& error) {
 	const PublicKey       key {.bytes = card.key};
 	const std::lock_guard file(m_file_mutex);
 	KnownDevices          next;
@@ -312,15 +325,17 @@ bool HostPairing::Keep(const PairingCard& card, KnownDevice& device, Error& erro
 		const std::lock_guard lock(m_mutex);
 		next = m_devices;
 	}
-	if (!next.Add(key, std::span(card.name).first(static_cast<size_t>(std::find(card.name.begin(), card.name.end(), '\0') - card.name.begin())), WallSeconds(), error) ||
-	    !next.Store(m_files.devices, error)) {
-		return false;
+	if (!next.Add(key, std::span(card.name).first(static_cast<size_t>(std::find(card.name.begin(), card.name.end(), '\0') - card.name.begin())), WallSeconds(), error)) {
+		return CodeGone::Left; // no key, or the list is full
+	}
+	if (!Store(next, error)) {
+		return CodeGone::NotSaved;
 	}
 	device = *next.Find(key);
 	const std::lock_guard lock(m_mutex);
 	m_devices = next;
 	m_changes++;
-	return true;
+	return CodeGone::Paired;
 }
 
 } // namespace KytyLink
