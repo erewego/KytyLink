@@ -15,8 +15,8 @@ struct SystemInfo {
 	bool        paired = false;
 	bool        here   = true; // false: known from before, not found now; if paired, it is tried at its last address
 	std::string used_by;       // the other device that is connected to it; empty: free
-	// It says that it has unpaired this device. `paired` stays, because anybody could say so in its place: until the two are paired again, or it is
-	// unpaired here as well.
+	// It says that it has unpaired this device, or has another key than the one that was paired (Problem::OtherKey). `paired` stays, because anybody could
+	// say so in its place: until the two are paired again, or it is unpaired here as well.
 	bool        unpaired_there = false;
 	int         last_seen_days = -1; // so many midnights ago; 0: today, below that: not known
 	std::string address {};          // where it is, or was last; it is shown when another one has the same name. Empty: not known
@@ -24,6 +24,7 @@ struct SystemInfo {
 
 enum class LinkStep : uint8_t { None, Connecting, Connected };
 
+// Checking: from SendCode on. None after that: the code was right, and the new pairing has taken the place of the old one, if there was any.
 enum class PairingStep : uint8_t { None, Checking, WrongCode, TooManyTries };
 
 // OtherKey: the system is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
@@ -124,7 +125,7 @@ public:
 	virtual bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) = 0;
 
 	virtual void FindAt(const std::string& address) = 0; // the system there joins `systems`, or Problem::NotFound; `system` is as before
-	virtual void AskForCode(const std::string& system) = 0; // it shows one
+	virtual void AskForCode(const std::string& system) = 0; // it shows one. A pairing that is there stays until the code was right
 	virtual void SendCode(const std::string& code)  = 0;
 	virtual void StopPairing()                      = 0;
 	virtual void Connect(const std::string& system) = 0;

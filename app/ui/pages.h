@@ -207,7 +207,7 @@ private:
 	bool                                      m_alone    = false;
 	std::string                               m_picked_box;
 	std::string                               m_picked_name;
-	bool                                      m_unpaired = false; // the box whose code is asked for was seen without its pairing
+	bool                                      m_anew     = false; // the box whose code is asked for was seen without a pairing, or its code was right
 	uint64_t                                  m_gone_at  = 0;     // since then that box is missing; 0: it is there
 	std::string                               m_picked_title;
 	std::string                               m_typed;

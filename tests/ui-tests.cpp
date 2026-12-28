@@ -1473,20 +1473,41 @@ void BoxesThatAreNotThere() {
 		Player q(way, [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; });
 		CHECK(q.Says("System changed", true) && q.Focused()->text == "Back");
 		q.Press(q.Find(Act::Answer, 1));
-		const auto& w = q.data.wishes;
-		CHECK(w.size() == 3 && w[0] == "dismiss" && w[1] == "unpair living" && w[2] == "ask for code living");
+		CHECK(q.data.wishes.size() == 2 && q.data.wishes[0] == "dismiss" && q.data.wishes[1] == "ask for code living");
 		CHECK(q.pages->Where() == Page::Code && q.Says("Living room"));
+		g_where = std::string("whoever leaves then has the old pairing still, ") + NameOf(way);
+		q.Press(q.Find(Act::Leave));
+		CHECK(q.data.wishes.back() == "stop pairing" && q.pages->Where() == Page::Systems && q.data.state.systems[0].paired && q.FindId("living")->unpairs);
 	}
-	g_where = "its pairing goes a moment later";
-	Player s(By::Pad, [](MadeUpData& d) { d.Boxes(); d.follows = false; d.state.system = "living"; d.state.problem = Problem::OtherKey; });
-	s.Press(s.Find(Act::Answer, 1));
-	CHECK(s.data.state.systems[0].paired && s.pages->Where() == Page::Code);
-	s.data.state.systems[0].paired = false;
-	s.Settle();
-	CHECK(s.pages->Where() == Page::Code);
-	s.data.state.systems[0].paired = true; // the code was right
-	s.Settle();
-	CHECK(s.pages->Where() == Page::Systems);
+	for (const bool says: {false, true}) { // whether the list says that the old pairing is no good
+		g_where = std::string("its code was wrong, and then right, ") + (says ? "not paired" : "paired");
+		Player s(By::Keys, [&](MadeUpData& d) { d.Boxes(); d.state.systems[0].unpaired_there = says; d.state.system = "living"; d.state.problem = Problem::OtherKey; });
+		s.Press(s.Find(Act::Answer, 1));
+		s.Type("111111");
+		s.Press(s.Find(Act::Enter));
+		CHECK(s.data.state.pairing == PairingStep::Checking && s.pages->Where() == Page::Code);
+		s.data.Go();
+		s.Settle();
+		CHECK(s.pages->Where() == Page::Code && s.Says("Wrong code") && s.data.state.systems[0].paired);
+		s.Type(MadeUpData::CODE);
+		s.Press(s.Find(Act::Enter));
+		s.data.Go();
+		s.data.state.link = LinkStep::None; // (what follows by itself would end the page as well)
+		s.Settle();
+		CHECK(s.pages->Where() == Page::Systems && s.pages->Asked() == Question::None && s.FindId("living")->value == "Ready");
+		CHECK(s.data.wishes.back() == std::string("code ") + MadeUpData::CODE); // and it is not stopped
+	}
+	g_where = "the list knows of the new pairing a moment later";
+	Player l(By::Keys, [](MadeUpData& d) { d.Boxes(); d.state.systems[0].unpaired_there = true; d.follows = false; });
+	l.Press(l.FindId("living"));
+	l.data.state.pairing = PairingStep::Checking;
+	l.Settle();
+	l.data.state.pairing = PairingStep::None;
+	l.Settle();
+	CHECK(l.pages->Where() == Page::Code);
+	l.data.state.systems[0].unpaired_there = false;
+	l.Settle();
+	CHECK(l.pages->Where() == Page::Systems && l.data.wishes.size() == 1);
 
 	for (const bool listed: {false, true}) {
 		g_where = std::string("it is gone while its code is typed, ") + (listed ? "listed" : "off the list");

@@ -355,7 +355,6 @@ void Pages::Answer(Text answer) {
 	const std::string box      = State().system;
 	const std::string address  = IsSought() ? m_address : std::string();
 	const Question    question = m_question;
-	const Problem     problem  = State().problem;
 	m_ask                      = Question::None;
 	switch (question) {
 		case Question::None: break;
@@ -376,10 +375,6 @@ void Pages::Answer(Text answer) {
 			if (answer == Text::Again || answer == Text::SmallerPicture) {
 				m_data.Connect(box);
 			} else if (answer == Text::PairAgain) {
-				m_picked_name = BoxName(box);
-				if (problem == Problem::OtherKey) { // (else the old pairing stays until there is a new one: `unpaired_there` in data.h)
-					m_data.Unpair(box);
-				}
 				PairWith(box);
 			} else if (answer == Text::Unpair) {
 				AskUnpair(box);
@@ -446,7 +441,7 @@ void Pages::GoTo(Page page) {
 	}
 	if (m_page == Page::Code) {
 		const auto* box = FindBox(m_picked_box);
-		if (box == nullptr || !IsPaired(*box) || !m_unpaired) {
+		if (box == nullptr || !IsPaired(*box) || !m_anew) {
 			m_data.StopPairing();
 		}
 	}
@@ -556,8 +551,8 @@ void Pages::PickBox(const std::string& id) {
 
 void Pages::PairWith(const std::string& id) {
 	m_picked_box  = id;
-	m_picked_name = FindBox(id) != nullptr ? BoxName(id) : m_picked_name; // (one that was forgotten a moment ago may be off the list)
-	m_unpaired    = false;
+	m_picked_name = BoxName(id);
+	m_anew        = false;
 	m_gone_at     = 0;
 	m_address.clear();
 	m_data.AskForCode(id);
@@ -698,15 +693,16 @@ void Pages::FollowPairing() {
 	if (m_page == Page::Code) {
 		if (box != nullptr) {
 			m_picked_name = BoxName(m_picked_box);
-			m_unpaired    = m_unpaired || !IsPaired(*box); // (one that is paired anew is still paired for a moment)
+			m_anew        = m_anew || !IsPaired(*box); // (one that is paired again may be paired all the time)
 		}
+		m_anew = m_anew || (m_pairing == PairingStep::Checking && s.pairing == PairingStep::None);
 		if (box != nullptr && box->here) {
 			m_gone_at = 0;
 		} else if (m_gone_at == 0) {
 			m_gone_at = std::max<uint64_t>(m_now, 1);
 		}
 		const bool answered = s.pairing != m_pairing && (s.pairing == PairingStep::WrongCode || s.pairing == PairingStep::TooManyTries);
-		if (box != nullptr && IsPaired(*box) && m_unpaired) {
+		if (box != nullptr && IsPaired(*box) && m_anew) {
 			GoTo(Page::Systems);
 		} else if (m_gone_at != 0 && m_now - m_gone_at > GONE_US) {
 			GoTo(Page::Systems);
