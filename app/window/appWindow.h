@@ -140,6 +140,12 @@ private:
 	uint32_t    m_hdr_nits          = 0; // white of SDR on the screen, which shows HDR; 0: it does not
 	bool        m_hdr_runs          = false;
 	std::string m_hdr_why;
+	std::optional<ScreenLight> m_hdr_told;
+	// Of the screen that the window is on, and what it was asked for.
+	std::optional<ScreenLight> m_light;
+	uint32_t    m_light_of          = 0; // display; 0: none
+	float       m_light_room        = 0;
+	ScreenWish  m_screen_wish;
 	uint32_t    m_lost              = 0;
 	uint64_t    m_frames            = 0;
 	uint64_t    m_report_at         = 0;

@@ -171,11 +171,27 @@ VkResult Swapchain::Make(const Wish& wish, const VkSurfaceCapabilitiesKHR& can, 
 	if ((r = vkCreateSemaphore(m_gpu->Device(), &semaphore, nullptr, &m_acquired)) != VK_SUCCESS) {
 		return r;
 	}
+	m_told.reset();
+	m_made++;
 	m_wish   = wish;
 	m_format = format.format;
 	m_size   = size;
 	m_stale  = false;
 	return VK_SUCCESS;
+}
+
+bool Swapchain::Tell(const std::optional<ScreenLight>& light) {
+	if (light == m_told || !m_wish.hdr || !m_gpu->TellsLight() || m_swapchain == VK_NULL_HANDLE) {
+		return true;
+	}
+	if (light) {
+		const VkHdrMetadataEXT metadata = HdrScreen::Metadata(*light);
+		vkSetHdrMetadataEXT(m_gpu->Device(), 1, &m_swapchain, &metadata);
+		m_told = light;
+		return true;
+	}
+	m_stale = true;
+	return false;
 }
 
 bool Swapchain::Acquire(VkResult& result) {

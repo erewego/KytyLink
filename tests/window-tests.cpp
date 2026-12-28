@@ -6,6 +6,7 @@
 // "window_tests pictures FOLDER" writes what is on the screen, to be looked at.
 #include "app/window/appWindow.h"
 
+#include "app/system/thisSystem.h"
 #include "app/ui/pages.h"
 #include "session/announcer.h"
 #include "session/hostPairing.h"
@@ -201,6 +202,20 @@ void TheData() {
 	CHECK(session.wishes == before + 1 && session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
 	data.Connect(first);
 	CHECK(session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
+	// What its screen can goes with HDR, and with nothing else.
+	bright.light   = LightOfNits(800, 400, 0.01f);
+	session.status = {.connection = 6, .link = LinkStep::Connected, .picture = true};
+	look(bright);
+	CHECK(session.can.hdr && session.can.light == bright.light);
+	bright.light = LightOfNits(1200, 400, 0.01f);
+	look(bright);
+	CHECK(session.can.light == bright.light);
+	settings.hdr = false;
+	data.Set(settings);
+	look(bright);
+	CHECK(!session.can.hdr && !session.can.light);
+	settings.hdr = true;
+	data.Set(settings);
 	// Each step is the same part of the brightness, down to one end and up to the other.
 	const std::array<uint32_t, 11> whites = {300, 277, 257, 237, 219, 203, 176, 153, 133, 115, 100};
 	for (int i = -5; i <= 5; i++) {
@@ -469,6 +484,11 @@ bool Whole(const SessionSecret& secret) {
 	s.sends = false;
 	if (!s.Begin()) {
 		return false;
+	}
+	{
+		const auto light = ThisSystem::LightOf(SDL_GetPointerProperty(SDL_GetDisplayProperties(SDL_GetPrimaryDisplay()), SDL_PROP_DISPLAY_WINDOWS_HMONITOR_POINTER, nullptr));
+		std::printf("this screen: %.0f, %.0f and %.4f nits\n", light ? static_cast<double>(light->Peak()) : 0, light ? static_cast<double>(light->Frame()) : 0, light ? static_cast<double>(light->Least()) : 0);
+		CHECK((!light || IsRight(*light)) && !ThisSystem::LightOf(nullptr));
 	}
 	{
 		const VirtualPad pad;

@@ -280,7 +280,13 @@ bool ScreenVulkan::FitImage(VkResult& result) {
 // The window's images in the wanted colour, or, when the system does not give them after all, in SDR.
 bool ScreenVulkan::FitWindow(VkResult& result) {
 	const Swapchain::Wish wish {.showing = m_wish.showing, .hdr = m_target.hdr, .copies = m_wish.copies};
-	if (m_swapchain.Fit(wish, result)) {
+	const uint32_t made = m_swapchain.Made();
+	bool           fits = m_swapchain.Fit(wish, result);
+	if (fits && !m_swapchain.Tell(m_target.hdr ? m_wish.title_light : std::nullopt)) {
+		fits = m_swapchain.Fit(wish, result);
+	}
+	m_due = m_due || made != m_swapchain.Made(); // nothing is on these yet
+	if (fits) {
 		return true;
 	}
 	if (!wish.hdr || (result != VK_ERROR_FORMAT_NOT_SUPPORTED && result != VK_ERROR_INITIALIZATION_FAILED)) {
@@ -288,6 +294,7 @@ bool ScreenVulkan::FitWindow(VkResult& result) {
 	}
 	m_hdr_screen.Refused();
 	m_target.hdr = false;
+	m_due        = true;
 	return m_swapchain.Fit({.showing = m_wish.showing, .copies = m_wish.copies}, result);
 }
 
@@ -654,6 +661,8 @@ VkResult ScreenVulkan::Once(bool title, ImDrawData* pages) {
 	m_drawn_at  = NowUs();
 	m_due       = false;
 	m_had_pages = pages != nullptr;
+	m_figures.tells = m_gpu.TellsLight();
+	m_figures.told = m_window != nullptr ? m_swapchain.Told() : std::nullopt;
 	m_figures.hdr = title && HasTitle() && m_held.colour == Colour::Hdr10 && m_target.hdr;
 	m_figures.frames++;
 	if (m_unshown && title) {

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace KytyLink {
@@ -31,6 +32,8 @@ struct ScreenWish {
 	bool     memory_hdr    = false; // it is one that shows HDR, with this white for SDR in nits
 	float    memory_white  = 203;
 	bool     copies        = false; // PlayerScreen::Pixels, for tests
+	// What the title's HDR picture keeps to: for the screen, as HDR metadata. None: it is told nothing.
+	std::optional<ScreenLight> title_light = {};
 };
 
 struct ScreenFigures {
@@ -45,6 +48,8 @@ struct ScreenFigures {
 	uint64_t    missed    = 0; // refreshes for which nothing was ready in time. Only a headset tells
 	bool        hdr       = false; // the title's picture is, and the screen shows it so
 	const char* hdr_why   = "";    // what the screen can do about that, in a few words
+	bool        tells     = false; // the driver hands HDR metadata to the screen
+	std::optional<ScreenLight> told = {}; // the screen was, of the title's picture
 	float       sdr_nits  = 0;     // white of SDR on it; 0: it is no HDR screen
 	bool        looks     = false; // it is still being found out how this card unpacks best
 };

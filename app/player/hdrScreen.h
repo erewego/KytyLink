@@ -1,6 +1,8 @@
 #ifndef KYTYLINK_APP_PLAYER_HDRSCREEN_H_
 #define KYTYLINK_APP_PLAYER_HDRSCREEN_H_
 
+#include "protocol/screenLight.h"
+
 #include <volk.h>
 
 #include <cstdint>
@@ -20,6 +22,8 @@ class HdrScreen {
 public:
 	// The colour that the window's pictures have then.
 	static constexpr VkColorSpaceKHR SPACE          = VK_COLOR_SPACE_HDR10_ST2084_EXT;
+	// What the screen is told of a title that keeps to `light`: made for one with BT.2020's colours and so bright and dark, and with nothing in it that is brighter.
+	static VkHdrMetadataEXT          Metadata(const ScreenLight& light);
 	static constexpr float           USUAL_WHITE    = 203; // nits: ITU-R BT.2408
 	static constexpr bool            IsFormat(VkFormat f) { return f == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || f == VK_FORMAT_A2R10G10B10_UNORM_PACK32; }
 

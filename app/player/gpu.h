@@ -49,6 +49,7 @@ public:
 	[[nodiscard]] const std::string& Driver() const { return m_driver; } // whose it is, its version, and that of Vulkan
 	[[nodiscard]] uint32_t         MostSize() const { return m_properties.limits.maxImageDimension2D; }
 	[[nodiscard]] bool             KnowsWhenShown() const { return m_knows_when_shown; } // VK_KHR_present_wait
+	[[nodiscard]] bool             TellsLight() const { return m_tells_light; } // VK_EXT_hdr_metadata
 	// Of memory that has `need`, one that has `like` as well if there is one. UINT32_MAX: none.
 	[[nodiscard]] uint32_t MemoryType(uint32_t bits, VkMemoryPropertyFlags need, VkMemoryPropertyFlags like) const;
 
@@ -102,6 +103,7 @@ private:
 	bool                                  m_out        = false; // a frame is
 	bool                                  m_can_mark   = false;
 	bool                                  m_knows_when_shown = false;
+	bool                                  m_tells_light      = false;
 	bool                                  m_pretend_lost     = false;
 	bool                                  m_pretend_refuses  = false;
 

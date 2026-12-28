@@ -120,6 +120,10 @@ std::string Heat() {
 	return text;
 }
 
+std::optional<ScreenLight> LightOf(void* /*monitor*/) { // a headset's pictures are SDR
+	return std::nullopt;
+}
+
 std::string DeviceName() {
 	const std::string model = Property("ro.product.model");
 	return model.empty() ? "KytyLink" : model;

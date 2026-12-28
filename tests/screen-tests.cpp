@@ -864,6 +864,19 @@ void Window(MadeUpCoder& coder) {
 				s.screen->PretendHdr(true);
 				right += next(video) && !s.screen->HdrPixels(seen.rgb, seen.width, seen.height) ? 1 : 0;
 			}
+			// What the title keeps to is told to the screen: with the next pictures in HDR, once, and not with those in SDR.
+			const auto first = LightOfNits(1000, 600, 0.01f), second = LightOfNits(700, 300, 0.05f);
+			const auto told  = [&](const std::optional<ScreenLight>& light, const MadeUpVideo& what) {
+				s.wish.title_light = light;
+				s.screen->Set(s.wish);
+				s.feed.Put(s.Coded(what, ++frame, 150000));
+				CHECK(s.screen->Draw(true, nullptr, s.error) && s.screen->Draw(true, nullptr, s.error));
+				return s.screen->Figures().told;
+			};
+			const bool tells = told(first, pq) == first;
+			std::printf("HDR metadata: %s\n", tells ? "told" : "this driver takes none");
+			CHECK(tells == s.screen->Figures().tells);
+			CHECK(!tells || (told(second, pq) == second && !told(second, video) && told(second, pq) == second && !told({}, pq) && s.screen->Figures().hdr));
 			std::printf("HDR in the window: %d of 36 pictures right, SDR's white %.0f nits\n", right, static_cast<double>(s.screen->Figures().sdr_nits));
 			CHECK(right == 36);
 		}

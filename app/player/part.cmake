@@ -43,7 +43,7 @@ if (PROJECT_IS_TOP_LEVEL)
 	target_link_libraries(made_up_video PUBLIC kytylink_app_parts PRIVATE pyrowave_c)
 	# Without a graphics card: sums and sound. SDL's drivers that show and play nothing.
 	add_executable(player_tests tests/player-tests.cpp)
-	target_link_libraries(player_tests PRIVATE kytylink_player SDL3::SDL3-static)
+	target_link_libraries(player_tests PRIVATE kytylink_player volk SDL3::SDL3-static)
 	# With one, into memory and into a window that is not shown. Nothing to test with: skipped.
 	add_executable(screen_tests tests/screen-tests.cpp tests/by-fragment.h)
 	target_link_libraries(screen_tests PRIVATE kytylink_player pyrowave_c made_up_video imgui roboto SDL3::SDL3-static)

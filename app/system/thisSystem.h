@@ -1,7 +1,10 @@
 #ifndef KYTYLINK_APP_SYSTEM_THISSYSTEM_H_
 #define KYTYLINK_APP_SYSTEM_THISSYSTEM_H_
 
+#include "protocol/screenLight.h"
+
 #include <filesystem>
+#include <optional>
 #include <string>
 
 // What each system does in its own way: one file for each (thisSystemWindows.cpp and so on), and a new system needs no more than another one. All else
@@ -26,6 +29,8 @@ std::string Shown(const std::filesystem::path& file);
 std::string Model();
 std::string Version();
 std::string Heat(); // empty: the system does not say
+// Of a screen in HDR, how bright and how dark it goes. `monitor`: as the system has it (Windows: HMONITOR). None: the system does not say it, or what cannot be.
+std::optional<ScreenLight> LightOf(void* monitor);
 
 // The app cannot go on, and this is why.
 void ShowFault(const char* why);

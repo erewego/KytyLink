@@ -236,6 +236,9 @@ bool Gpu::MakeDevice(Error& error) {
 	m_knows_when_shown = may_know && m_present_id.presentId == VK_TRUE && m_present_wait.presentWait == VK_TRUE;
 	if (m_surface != VK_NULL_HANDLE) {
 		m_device_extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+		if (m_tells_light = Has(there, VK_EXT_HDR_METADATA_EXTENSION_NAME); m_tells_light) {
+			m_device_extensions.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
+		}
 	}
 	if (m_knows_when_shown) {
 		m_device_extensions.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
@@ -331,6 +334,7 @@ void Gpu::End() {
 	m_marked           = 0;
 	m_out              = false;
 	m_knows_when_shown = false;
+	m_tells_light      = false;
 	m_pretend_lost     = false;
 	m_wish             = {};
 }

@@ -56,7 +56,7 @@ std::string PagesData::AddSystem(const std::string& address) {
 void PagesData::Follow(const SessionStatus& status, const PlayerCan& can, uint64_t now_us) {
 	m_can              = can;
 	m_state.screen_hdr = can.hdr;
-	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look)) {
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light)) {
 		m_said = wish; // another screen, or another wish of the player's
 		m_session.Wish(wish);
 	}
@@ -127,6 +127,7 @@ PlayerCan PagesData::Wish() const {
 	const auto& s       = m_state.settings;
 	PlayerCan   can     = m_can;
 	can.hdr             = m_can.hdr && s.hdr;
+	can.light           = can.hdr ? m_can.light : std::nullopt;
 	can.ceiling_kbit    = s.most_mbit * 1000;
 	can.look.tone       = s.tone == ToneStyle::Highlights ? ToneMapping::Highlights : s.tone == ToneStyle::Contrast ? ToneMapping::Contrast : ToneMapping::Natural;
 	can.look.white_nits = WhiteOf(s.brightness);

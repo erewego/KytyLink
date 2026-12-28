@@ -35,6 +35,19 @@ bool Drives(const char* driver) {
 
 } // namespace
 
+VkHdrMetadataEXT HdrScreen::Metadata(const ScreenLight& light) {
+	VkHdrMetadataEXT m {VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
+	m.displayPrimaryRed         = {0.708f, 0.292f};
+	m.displayPrimaryGreen       = {0.170f, 0.797f};
+	m.displayPrimaryBlue        = {0.131f, 0.046f};
+	m.whitePoint                = {0.3127f, 0.3290f}; // D65
+	m.maxLuminance              = light.Peak();
+	m.minLuminance              = light.Least();
+	m.maxContentLightLevel      = light.Peak();
+	m.maxFrameAverageLightLevel = light.Frame();
+	return m;
+}
+
 void HdrScreen::Begin(const Gpu& gpu, SDL_Window* window) {
 	const auto pretended = m_pretended;
 	*this                = {};

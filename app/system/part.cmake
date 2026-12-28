@@ -5,7 +5,7 @@ add_library(kytylink_system STATIC app/system/thisSystem.cpp app/system/thisSyst
 target_include_directories(kytylink_system PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(kytylink_system PRIVATE SDL3::SDL3-static)
 if (WIN32)
-	target_link_libraries(kytylink_system PRIVATE advapi32)
+	target_link_libraries(kytylink_system PRIVATE advapi32 dxgi)
 endif()
 target_compile_options(kytylink_system PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4;/GR-,-Wall;-Wextra;-fno-exceptions;-fno-rtti>)
 

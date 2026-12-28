@@ -43,6 +43,11 @@ std::string Version() {
 	return uname(&kernel) == 0 ? name + ", kernel " + kernel.release : name; // (never kernel.nodename)
 }
 
+// (There is no one place that has all three: a Wayland compositor says the brightest at most.)
+std::optional<ScreenLight> LightOf(void* /*monitor*/) {
+	return std::nullopt;
+}
+
 std::string DeviceName() {
 	std::array<char, 64> name = {};
 	return gethostname(name.data(), name.size() - 1) == 0 && name[0] != '\0' ? name.data() : "KytyLink";

@@ -283,7 +283,8 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
 	}
 	if (m_headset == nullptr) {
-		m_screen = MakeScreen({.memory_width = options.width, .memory_height = options.height});
+		m_screen_wish = {.memory_width = options.width, .memory_height = options.height};
+		m_screen      = MakeScreen(m_screen_wish);
 	}
 	m_report.Step(m_headset != nullptr ? "the headset" : "the screen");
 	m_screen->Use(&m_report, m_folder);
@@ -395,6 +396,10 @@ void AppWindow::Leave() {
 	m_hdr_nits                              = 0;
 	m_hdr_runs                              = false;
 	m_hdr_why.clear();
+	m_hdr_told.reset();
+	m_light.reset();
+	m_light_of   = 0;
+	m_light_room = 0;
 	m_lost                                  = 0;
 	m_frames                                = 0;
 }
@@ -415,6 +420,10 @@ bool AppWindow::Step(Error& error) {
 	}
 	auto status        = m_session->Status();
 	status.figures.hdr = m_screen->Figures().hdr;
+	if (m_headset == nullptr && status.agreed.title_light != m_screen_wish.title_light) {
+		m_screen_wish.title_light = status.agreed.title_light;
+		m_screen->Set(m_screen_wish);
+	}
 	m_data->Follow(status, Can(), now);
 	int width  = static_cast<int>(m_options.width);
 	int height = static_cast<int>(m_options.height);
@@ -559,6 +568,20 @@ bool AppWindow::LookAround(Error& error) {
 PlayerCan AppWindow::Can() {
 	PlayerCan can = m_screen->Can();
 	can.sound     = m_plays;
+	if (can.hdr && m_headset == nullptr && m_window != nullptr) {
+		// Asked again when it is another screen, or the system has other numbers for it: these are SDL's, from the same place, and cost nothing.
+		const auto  display = SDL_GetDisplayForWindow(m_window);
+		const auto  about   = SDL_GetWindowProperties(m_window);
+		const float room    = SDL_GetFloatProperty(about, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 0) * SDL_GetFloatProperty(about, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 0);
+		if (display != m_light_of || room != m_light_room) {
+			m_light_of   = display;
+			m_light_room = room;
+			m_light      = ThisSystem::LightOf(SDL_GetPointerProperty(SDL_GetDisplayProperties(display), SDL_PROP_DISPLAY_WINDOWS_HMONITOR_POINTER, nullptr));
+		}
+		can.light = m_light;
+	} else {
+		m_light_of = 0;
+	}
 	return can;
 }
 
@@ -693,12 +716,21 @@ void AppWindow::Report(uint64_t now_us) {
 		return;
 	}
 	m_report_at = std::max(m_report_at + SECOND_US, now_us);
-	if (const auto nits = static_cast<uint32_t>(screen.sdr_nits + 0.5f); m_headset == nullptr && (nits != m_hdr_nits || screen.hdr != m_hdr_runs || screen.hdr_why != m_hdr_why)) {
+	if (const auto nits = static_cast<uint32_t>(screen.sdr_nits + 0.5f); m_headset == nullptr && (nits != m_hdr_nits || screen.hdr != m_hdr_runs || screen.told != m_hdr_told || screen.hdr_why != m_hdr_why)) {
 		m_hdr_nits = nits;
 		m_hdr_runs = screen.hdr;
 		m_hdr_why  = screen.hdr_why;
+		m_hdr_told = screen.told;
 		if (nits != 0) {
-			Say("HDR: %s, SDR's white has %u nits there; the title's picture is %s", screen.hdr_why, nits, screen.hdr ? "HDR" : "SDR");
+			const auto light = [](const std::optional<ScreenLight>& l) {
+				std::array<char, 80> text = {"not known"};
+				if (l) {
+					std::snprintf(text.data(), text.size(), "%.0f, %.0f and %.4f nits", static_cast<double>(l->Peak()), static_cast<double>(l->Frame()), static_cast<double>(l->Least()));
+				}
+				return text;
+			};
+			Say("HDR: %s, SDR's white has %u nits there; its brightest, all of it at once, its darkest: %s; the title's picture is %s and keeps to: %s", screen.hdr_why, nits, light(Can().light).data(),
+			    screen.hdr ? "HDR" : "SDR", light(screen.told).data());
 		} else {
 			Say("HDR: %s", screen.hdr_why);
 		}

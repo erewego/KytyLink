@@ -1,5 +1,6 @@
 // The player without a graphics card: where a picture lies, what its pixels are made of, the sound's store, and SDL's drivers that show and play nothing.
 #include "app/player/fit.h"
+#include "app/player/hdrScreen.h"
 #include "app/player/player.h"
 #include "app/player/soundStore.h"
 #include "transport/sleeper.h"
@@ -435,6 +436,14 @@ void Keys() {
 
 } // namespace
 
+// What a screen is told of an HDR title.
+void Metadata() {
+	const auto m = HdrScreen::Metadata(*LightOfNits(1500, 800, 0.01f));
+	CHECK(m.sType == VK_STRUCTURE_TYPE_HDR_METADATA_EXT && m.maxLuminance == 1500 && m.minLuminance == 0.01f && m.maxContentLightLevel == 1500 && m.maxFrameAverageLightLevel == 800);
+	CHECK(m.displayPrimaryRed.x == 0.708f && m.displayPrimaryRed.y == 0.292f && m.displayPrimaryGreen.x == 0.170f && m.displayPrimaryGreen.y == 0.797f && m.displayPrimaryBlue.x == 0.131f &&
+	      m.displayPrimaryBlue.y == 0.046f && m.whitePoint.x == 0.3127f && m.whitePoint.y == 0.3290f);
+}
+
 int main(int, char**) {
 	Fits();
 	Filters();
@@ -443,6 +452,7 @@ int main(int, char**) {
 	SoundWithoutClicks();
 	SoundThroughSdl();
 	Keys();
+	Metadata();
 	SDL_Quit();
 	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed);
 	return g_failed == 0 ? 0 : 1;
