@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_TRANSPORT_HANDSHAKE_H_
 #define KYTYLINK_TRANSPORT_HANDSHAKE_H_
 
+#include "protocol/pairing.h"
 #include "transport/devices.h"
 #include "transport/error.h"
 #include "transport/keys.h"
@@ -19,6 +20,20 @@ struct Admits {
 	const SessionSecret* secret  = nullptr;
 	const DeviceKey*     own     = nullptr; // with `devices`
 	const KnownDevices*  devices = nullptr;
+	const bool*          asks    = nullptr; // true: who asks for a code gets to HostPairing. That lets nobody in
+};
+
+// How an app comes in: by a secret, or by its own lasting key and that of the host that it is paired with.
+struct Introduction {
+	SessionSecret secret;
+	DeviceKey     own;
+	PublicKey     host;
+
+	Introduction() = default;
+	Introduction(const SessionSecret& by): secret(by) {} // (a secret is one: no word needed)
+	Introduction(const DeviceKey& mine, const PublicKey& theirs): own(mine), host(theirs) {}
+
+	[[nodiscard]] bool Is() const { return secret.Is() || own.Is(); }
 };
 
 // The first three messages of a connection, without a socket. Both ways are patterns of the Noise specification:
@@ -32,6 +47,9 @@ struct Admits {
 // of the two ways it is. They, and the protocol's name, are in the prologue: change them, and the two ends do not understand each other. The app says which
 // way, by what it was given, and there is no falling back to the other.
 //
+// There is a third first message, which asks for a code on the host's screen (protocol/pairing.h). It begins with the same two bytes, and that is all that
+// this class has to do with it.
+//
 // Nothing secret may ever go into the first message: whoever recorded it and steals the host's key, or the secret, years later can read it. For the other two
 // he would need the throwaway keys, and those are gone.
 //
@@ -39,13 +57,14 @@ struct Admits {
 // have to say it in the clear, or the host try all devices for each stranger. The rest is the same for both. docs/SECURITY.md says what they are good for.
 class Handshake {
 public:
-	enum class Way : uint8_t { None = 0, Secret = 1, Paired = 2 };
+	enum class Way : uint8_t { None = 0, Secret = 1, Paired = 2, Asks = 3 };
 
 	static constexpr uint8_t VERSION        = 1; // of all that goes over the connection and in datagrams, as far as greetings do not settle it
 	static constexpr size_t  HEAD_BYTES     = 2;
 	static constexpr size_t  SECRET_ASKS    = HEAD_BYTES + Noise::DH_BYTES + 1 + Noise::SEAL_BYTES;
 	static constexpr size_t  PAIRED_ASKS    = SECRET_ASKS + Noise::DH_BYTES + Noise::SEAL_BYTES;
 	static constexpr size_t  MOST_ASKED     = PAIRED_ASKS;
+	static_assert(PAIRING_ASK_BYTES <= MOST_ASKED);
 	static constexpr size_t  ANSWER_BYTES   = Noise::DH_BYTES + 1 + Noise::SEAL_BYTES;
 
 	using Answer = std::array<uint8_t, ANSWER_BYTES>;

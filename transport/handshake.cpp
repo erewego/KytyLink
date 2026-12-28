@@ -102,6 +102,8 @@ size_t Handshake::AskedBytes(std::span<const uint8_t, HEAD_BYTES> head, const Ad
 		return SECRET_ASKS;
 	} else if (way == Way::Paired && admits.own != nullptr && admits.own->Is() && admits.devices != nullptr) {
 		return PAIRED_ASKS;
+	} else if (way == Way::Asks && admits.asks != nullptr && *admits.asks) {
+		return PAIRING_ASK_BYTES;
 	} else {
 		error.Set("it wants to come in by a way that is not open");
 	}
@@ -112,7 +114,7 @@ bool Handshake::Asked(std::span<const uint8_t> asked, const Admits& admits, Ciph
 	const WipesStack wipes;
 	Forget();
 	const size_t wanted = asked.size() < HEAD_BYTES ? 0 : AskedBytes(asked.first<HEAD_BYTES>(), admits, error);
-	if (wanted == 0 || wanted != asked.size()) {
+	if (wanted == 0 || wanted != asked.size() || static_cast<Way>(asked[1]) == Way::Asks) {
 		if (!error.Any()) {
 			error.Set("that is no first message");
 		}

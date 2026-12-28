@@ -21,6 +21,7 @@ add_library(kytylink_protocol STATIC
 	protocol/overlayCode.cpp protocol/overlayCode.h
 	protocol/pads.cpp protocol/pads.h
 	protocol/padSound.cpp protocol/padSound.h
+	protocol/pairing.cpp protocol/pairing.h
 	protocol/pictureFacts.cpp protocol/pictureFacts.h
 	protocol/pictureMessages.cpp protocol/pictureMessages.h
 	protocol/pictureReceiver.cpp protocol/pictureReceiver.h
@@ -43,6 +44,7 @@ endif()
 # What puts its datagrams and messages on a real network, encrypted. Linux and Windows.
 add_library(kytylink_transport STATIC
 	transport/address.h
+	transport/codeExchange.cpp transport/codeExchange.h
 	transport/controlWay.cpp transport/controlWay.h
 	transport/cpace.cpp transport/cpace.h
 	transport/datagramBatch.h

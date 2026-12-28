@@ -16,6 +16,9 @@ struct Address {
 
 	static Address Loopback(Family family, uint16_t port);
 
+	// Whatever the ports are.
+	[[nodiscard]] bool IsSameMachine(const Address& other) const { return family == other.family && bytes == other.bytes && scope == other.scope; }
+
 	bool operator==(const Address&) const = default;
 };
 

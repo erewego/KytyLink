@@ -31,8 +31,8 @@ enum class ControlKind : uint16_t {
 	MediaWay  = 9, // each side: where its datagrams are to go (agreement.h)
 	Microphone = 10, // host: it listens to a pad's microphone, or no longer (padSound.h)
 	Overlay      = 11, // host: its menu or a message over the title's picture changed (overlay.h)
-	OverlayPiece = 12  // host: the pixels of that
-	// 32 to 47 are kept for pairing.
+	OverlayPiece = 12, // host: the pixels of that
+	Card         = 32  // each, only while they are paired: its lasting key and name (pairing.h). Up to 47 is kept for that
 };
 
 struct ControlHead {

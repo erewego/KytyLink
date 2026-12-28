@@ -10,6 +10,7 @@
 #include "protocol/overlayCode.h"
 #include "protocol/padSound.h"
 #include "protocol/pads.h"
+#include "protocol/pairing.h"
 #include "protocol/pictureFacts.h"
 #include "protocol/pictureMessages.h"
 #include "protocol/sound.h"
@@ -239,6 +240,43 @@ void Messages(const Document& d) {
 	const Bytes coded(30, 1);
 	Message(d, "OverlayPiece", ControlKind::OverlayPiece, [&](auto out) { return WriteOverlayPiece({1, 0, coded}, out); },
 	        [](auto in) { OverlayPiece p; return ReadOverlayPiece(in, p); });
+	Message(d, "Card", ControlKind::Card, [](auto out) { return WriteCard({.key = {1}, .name = {'A'}}, out); }, [](auto in) { PairingCard c; return ReadCard(in, c); });
+}
+
+// What is said before the handshake: "| Shown | host | 1 | ... (2) ...", and in brackets how many bytes each part has.
+void Pairing(const Document& d) {
+	const auto row = [&](const std::string& name) {
+		for (const Row& r: d.tables.at("?")) {
+			if (r.size() == 4 && r[0] == name) {
+				return r;
+			}
+		}
+		Check(false, name + " is not in the document");
+		return Row(4);
+	};
+	const auto bytes = [](const std::string& text) { // the first as well
+		size_t all = text.find("16 random bytes") != std::string::npos ? 17 : 1;
+		for (size_t at = 0; (at = text.find('(', at)) != std::string::npos; at++) {
+			all += std::strtoul(text.c_str() + at + 1, nullptr, 10);
+		}
+		return all;
+	};
+	const Row ask = row("Ask");
+	Check(ask[1] == "app" && ask[2].starts_with(std::to_string(Handshake::VERSION) + ",") && bytes(ask[3]) == PAIRING_ASK_BYTES &&
+	          ask[3].find("which is " + std::to_string(static_cast<int>(Handshake::Way::Asks))) != std::string::npos,
+	      "Ask");
+	size_t known = 0;
+	for (const auto& [name, kind]: {std::pair {"Shown", PairingKind::Shown}, {"NotNow", PairingKind::NotNow}, {"Over", PairingKind::Over}, {"Share", PairingKind::Share},
+	                                {"Proof", PairingKind::Proof}, {"Wrong", PairingKind::Wrong}}) {
+		const Row  r      = row(name);
+		const auto number = static_cast<uint8_t>(kind);
+		Check(r[2] == std::to_string(number) && bytes(r[3]) == PairingBytes(Side::Host, number) && PairingBytes(Side::App, number) == (r[1] == "both" ? bytes(r[3]) : 0), name);
+		known++;
+	}
+	for (int number = 0; number < 256; number++) {
+		known -= PairingBytes(Side::Host, static_cast<uint8_t>(number)) != 0 ? 1 : 0;
+	}
+	Check(known == 0, "the code knows no kind of message of pairing that is not in the document");
 }
 
 void Blocks(const Document& d) {
@@ -335,7 +373,8 @@ void Numbers(const Document& d) {
 #define IS(type, name) {#name, static_cast<int>(type::name)}
 	same("messages", d.messages, 1, 0,
 	     {IS(ControlKind, Greeting), IS(ControlKind, Agreement), IS(ControlKind, Pad), IS(ControlKind, PadGone), IS(ControlKind, Recentre), IS(ControlKind, Close),
-	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece)});
+	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece),
+	      IS(ControlKind, Card)});
 	const auto greeting = d.tables.find("Greeting");
 	Check(greeting != d.tables.end(), "Greeting is in the document");
 	if (greeting != d.tables.end()) {
@@ -536,8 +575,9 @@ int main(int argc, char** argv) {
 	}
 	const Document d = Read(argv[1]);
 	const Text     text(d.text);
-	Check(d.tables.size() == 16, "the document has the tables that are compared here, 15 of them, and those without numbers"); // a new one belongs here too
+	Check(d.tables.size() == 17, "the document has the tables that are compared here, 16 of them, and those without numbers"); // a new one belongs here too
 	Messages(d);
+	Pairing(d);
 	Blocks(d);
 	Numbers(d);
 	Greetings(d);

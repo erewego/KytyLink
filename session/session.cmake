@@ -9,6 +9,7 @@ add_library(kytylink_host STATIC
 	session/line.cpp session/line.h
 	session/mediaEnd.cpp session/mediaEnd.h
 	session/meeting.cpp session/meeting.h
+	session/pairingLimits.cpp session/pairingLimits.h
 	session/repeats.h
 	session/secretFile.cpp session/secretFile.h
 	session/thread.cpp session/thread.h)

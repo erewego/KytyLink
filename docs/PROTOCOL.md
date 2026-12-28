@@ -27,6 +27,43 @@ The app gives the host 5 seconds for steps 2 to 3, the host the app 2 for its gr
 hears nothing for 4 seconds, neither messages nor datagrams, takes the other for gone; so does an app that gets no datagram for 5. An app that lost its
 connection so comes back with the same Instance, and takes over its old one.
 
+## Pairing
+
+On the port of all connections, on one of its own. The app speaks first. Before the handshake each message is one of these, without a size, for each kind has only one; the
+first byte is the kind, but for Ask, which begins as every first message does ([SECURITY.md](SECURITY.md)).
+
+| Message | Who | First byte | Then |
+|---|---|---|---|
+| Ask | app | 1, the version | the way (1), which is 3; 16 random bytes; the app's name (64) |
+| Shown | host | 1 | 16 random bytes; for how many seconds the code is good (2); the host's name (64) |
+| NotNow | host | 2 | why (1): 1 another device's code is on the screen, 2 asked too soon after the last time, 3 too many wrong codes; for how many seconds (2) |
+| Over | host | 3 | why (1): 1 nobody typed it in time, 2 the player there does not want it, 3 no new devices |
+| Share | both | 4 | the share of CPace (32) |
+| Proof | both | 5 | that this end had the right code (64) |
+| Wrong | host | 6 | for how many seconds there is no other code (2); 0: ask again |
+
+Names are UTF-8 with zeros behind them, one at least.
+
+| Order | Who | What |
+|---|---|---|
+| 1 | app | Ask |
+| 2 | host | Shown, and the code is on its screen. Or NotNow, and the end |
+| 3 | host | Over, if the code goes before the app's Share |
+| 4 | app | Share, when the player has typed the code |
+| 5 | host | Share |
+| 6 | app | Proof |
+| 7 | host | Proof. Or Wrong, and the end |
+| 8 | both | the handshake by a secret, whole, with the secret that came of it |
+| 9 | app | Card, a message as below |
+| 10 | host | stores the app, then Card. Then both say that this is all |
+
+An app that does not want the code any more ends the connection.
+
+**CPace** is that of draft-irtf-cfrg-cpace-21, suite CPACE-RISTR255-SHA512, the app being the one who speaks first. PRS: the six digits as ASCII. sid: the random bytes of Ask, then
+those of Shown. CI: `lv_cat("KytyLink pairing", Ask, Shown)`, both whole as they were sent. ADa is `app` and ADb is `host`; they are not sent. **A Proof** is that of the draft's 10.4 with
+HMAC-SHA-512: `mac_key` = SHA-512 of `CPaceMac`, sid, ISK; over `lv_cat(share, AD)` of the end that says it. **The secret** is HKDF-SHA-512 with sid as salt, ISK as key and
+`KytyLink pairing: NNpsk0` as info, 32 bytes.
+
 ## Versions, and what is not known
 
 There is no version that has to match, but for the one byte in the handshake. **What an end does not know it skips**: a message of another kind by its size, an
@@ -58,8 +95,9 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 10 | Microphone | host |
 | 11 | Overlay | host |
 | 12 | OverlayPiece | host |
+| 32 | Card | both, only in pairing |
 
-32 to 47 are kept for pairing. What follows is a list of **entries**: id (16 bits), size of the value (16 bits), value. If an id is there twice, the first
+Up to 47 is kept for pairing. What follows is a list of **entries**: id (16 bits), size of the value (16 bits), value. If an id is there twice, the first
 counts. In the tables below a star means that it has to be there, and "each" so many bytes for each of several.
 
 ### Greeting
@@ -192,6 +230,13 @@ next rows. "Before" is the pixel to the left, or the end of the row above; outsi
 
 The table has 64 places, all 0 at first. A pixel, read as a number of 32 bits with red lowest, goes to the place `(pixel * 0x9e3779b1 mod 2^32) >> 26`, but only one
 that came alone and not from the table.
+
+### Card
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 32 | the lasting key, the half that others may see |
+| 2 | text | the name, the same as in Ask or Shown |
 
 ## Datagrams
 
