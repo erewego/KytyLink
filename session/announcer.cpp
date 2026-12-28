@@ -66,7 +66,14 @@ void Announcer::Look(uint64_t now_us) {
 		}
 		return;
 	}
-	auto now = Networks(m_settings.loopback);
+	auto       now  = Networks(m_settings.loopback);
+	const auto door = [&](const Address& a) { return std::any_of(m_settings.doors.begin(), m_settings.doors.end(), [&](const Address& d) { return d.IsSameMachine(a); }); };
+	if (m_settings.doors != decltype(m_settings.doors) {}) { // who is in none of these networks would be sent to an address where nobody listens
+		for (auto& network: now) {
+			std::erase_if(network.own, [&](const auto& own) { return !door(own.address); });
+		}
+		std::erase_if(now, [](const auto& network) { return network.own.empty(); });
+	}
 	if (now == m_seen && !m_missing) {
 		return;
 	}

@@ -2197,6 +2197,28 @@ void FindingBesideLiars() {
 	}
 }
 
+// A host whose doors are at some addresses only, on a machine that has more of them.
+void FindingTheDoor() {
+	constexpr uint16_t PORT = 15354;
+	Error              error;
+	const auto         places = [&](std::array<Address, 2> doors, size_t networks) {
+		AnnouncerSettings settings {.key = Noise::KeyPair::Generate().shown, .port = 1001, .doors = doors, .group_port = PORT, .loopback = true};
+		Announcer         announcer;
+		Finder            finder;
+		std::strcpy(settings.name.data(), "One");
+		CHECK(announcer.Begin(settings, error));
+		CHECK(networks == 0 ? !Until(SECOND / 4, [&] { return announcer.All().networks != 0; }) : Until(SECOND, [&] { return announcer.All().networks == networks; }));
+		CHECK(finder.Begin({.group_port = PORT, .loopback = true}, error));
+		return Until(networks == 0 ? SECOND / 2 : 3 * SECOND, [&] { return finder.Found().size() == 1; }) ? finder.Found()[0].at.family : Family::None;
+	};
+	const auto v4 = Address::Loopback(Family::V4, 1001), v6 = Address::Loopback(Family::V6, 1001);
+	Address    away;
+	CHECK(ReadAddress("192.0.2.7:1001", away));
+	CHECK(places({v4}, 1) == Family::V4);
+	CHECK(places({Address {}, v6}, 1) != Family::V4); // (not every system has a group of IPv6 on its loopback)
+	CHECK(places({v4, v6}, 2) != Family::None && places({}, 2) != Family::None && places({away}, 0) == Family::None);
+}
+
 // With the group, on the loopback: several hosts on one machine, IPv4 and IPv6, beside a program that has the port already.
 void FindingInGroup() {
 	constexpr uint16_t PORT = 15353;
@@ -2366,6 +2388,7 @@ int main(int argc, char** argv) {
 #ifdef __linux__
 	run("beside liars", FindingBesideLiars);
 	run("group", FindingInGroup);
+	run("door", FindingTheDoor);
 #endif
 	run("found", FindingWhole);
 	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed.load());

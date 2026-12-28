@@ -20,6 +20,8 @@ struct AnnouncerSettings {
 	PublicKey            key;             // HostPairing::Shown
 	std::array<char, 64> name       = {}; // what the player calls this machine. Everybody in the network can read it: not the name of a person
 	uint16_t             port       = 0;  // of the doors, TCP
+	std::array<Address, 2> doors    = {}; // where they are (HostSession::Door), when they are not at all of this machine's addresses: nobody else is told anything. None:
+	                                      // at all of them
 	uint16_t             group_port = FINDING_PORT;
 	bool                 loopback   = false; // only there: for tests
 	Address              only       = {};    // no group, but exactly this address: for tests on a machine that lets no program listen

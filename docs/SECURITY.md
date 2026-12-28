@@ -127,7 +127,7 @@ So that apps find it, a host answers questions in the home network: that it is a
 in the network can ask. It says nothing of who the user is or what is played, but the name is what the program gives: it should not be a person's. By the mark a host can be recognised
 again, also under another name.
 
-It answers only machines in the same network, 50 times in a second at most and five to one address, with 512 bytes at most. The app believes none of it: an answer can only
+It answers only machines in the same network, and when its doors are at some of its addresses only, in the networks of these; 50 times in a second at most and five to one address, with 512 bytes at most. The app believes none of it: an answer can only
 bring up a line in the list, 32 of them at most and four from one address, and names nobody but the machine that it came from. Whether it is the system that this device is paired
 with shows in the handshake. A liar with many addresses, or who floods the network, can keep an app from finding a new system, not get between them. An address that is typed needs none of this.
 
