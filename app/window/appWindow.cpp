@@ -33,6 +33,7 @@ const char* NameOf(Problem problem) {
 		case Problem::Lost: return "the connection is lost";
 		case Problem::NotStarted: return "it does not start";
 		case Problem::Ended: return "the title has ended";
+		case Problem::Unpaired: return "the host has unpaired this device";
 	}
 	return "none";
 }
