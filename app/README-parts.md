@@ -52,7 +52,7 @@ goes on between two refreshes while the pages are seen, is kept in `decoder.txt`
 - Menu: straight colours of the screen, already multiplied by alpha: blend with ONE, ONE_MINUS_SRC_ALPHA, not as sRGB.
 - HDR: the window's images are PQ while the title's picture is and the screen shows it (`HdrScreen` finds that out), else SDR. The menu and the pages are always SDR: over PQ their colours are
   turned into it in the last step (`shaders/shown.glsl`), with the white that Windows has for SDR beside HDR, else 203 nits, and mixed as the screen's numbers, as the emulator does it on its own.
-  What a picture is, its facts say, each for itself. `Session::Hdr` tells the host when the screen has become another; what comes in PQ all the same is turned into SDR here.
+  What a picture is, its facts say, each for itself. `Session::Wish` tells the host when the screen has become another; what comes in PQ all the same is turned into SDR here.
   How bright and dark the window's screen goes (`ThisSystem::LightOf`, on Windows) goes to the host, which gives it to the title in place of what was adjusted for the TV. What the title was told
   last comes back (`Agreement::title_light`) and is handed to the screen as HDR metadata; when it has not asked, nothing is.
 - What is pressed goes to one of two: to the title while `Pages::Alone()`, and then the pages do not even get the events; else to the pages. From them to the title it takes
