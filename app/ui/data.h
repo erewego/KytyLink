@@ -91,6 +91,11 @@ enum class Show : uint8_t {
 	Panel,   // the state of the connection over it
 };
 
+// This app in the player's Steam library. Moved: it is there, but starts another copy of it.
+enum class SteamEntry : uint8_t { NotHere /* no such library on this system: no row */, NoSteam, Missing, Moved, There };
+// After a press. CloseFirst: done by itself as soon as Steam has ended. Asked: Steam runs and was asked to do it.
+enum class SteamStep : uint8_t { None, CloseFirst, Asked, Failed };
+
 struct AppState {
 	Show                   show    = Show::Pages;
 	bool                   headset      = false; // the pages are a plane in one
