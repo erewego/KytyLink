@@ -1,0 +1,358 @@
+# How the two ends talk
+
+For whoever wants to write another end. The **host** has the title and sends pictures, sound and its menu; the **app** shows them and sends pads. All numbers
+here have their lowest byte first; floats are IEEE's with 32 bits; text is UTF-8 without a zero at its end. `document_tests` compares the tables below with what
+the code writes and reads, so they are what is spoken. The reasons for it all stand in the headers of `protocol/`.
+
+## Two ways between them
+
+1. **One TCP connection**, from the app to the host's port (47800 if nothing else is said). It keeps order and carries messages: greetings, pads that come and
+   go, the menu.
+2. **UDP datagrams**, both ways, between two ports that the ends tell each other over the first. They carry what is of no use when it is late.
+
+Both are always encrypted. How a connection begins, who may, and how its messages are sealed is in [SECURITY.md](SECURITY.md); two things of it are needed here.
+Behind the handshake each record of the connection says what it is: 0 a message as below, 1 the end, 2 keys for datagrams (their number, 64 bits, and 32 random
+bytes), 3 "I am here". And an end that is **cut off** (TCP reset) at the door had to make room for others and may try again, while one whose connection is
+**ended** there was refused.
+
+| Order | Who | What |
+|---|---|---|
+| 1 | both | the handshake |
+| 2 | app | Greeting: what it can do |
+| 3 | host | keys for datagrams, Greeting, Agreement, MediaWay; or Close, when nothing comes of it or another app is there |
+| 4 | app | MediaWay. Then both send datagrams at once, so that firewalls take the other end's for an answer |
+| 5 | both | all else, in any order, until one says Close |
+
+The app gives the host 5 seconds for steps 2 to 3, the host the app 2 for its greeting and 3 for its MediaWay. Each end sends a Ping twice a second. One that
+hears nothing for 4 seconds, neither messages nor datagrams, takes the other for gone; so does an app that gets no datagram for 5. An app that lost its
+connection so comes back with the same Instance, and takes over its old one.
+
+## Versions, and what is not known
+
+There is no version that has to match, but for the one byte in the handshake. **What an end does not know it skips**: a message of another kind by its size, an
+entry with another id by its size, a datagram of another channel or kind. What is not there means "no", "cannot", or "as before". An id keeps its meaning and
+its size for ever; what changes gets a new one.
+
+But what is known has to be right: with a wrong size, a number that cannot be, or without an entry that has to be there (a star in the tables), the message is
+**refused**: it counts as if it had not come. For most that is all. An end that cannot go on without it says Close: the host for a first message that is no
+Greeting (5), a Greeting with which there is no picture (4), and when no right MediaWay came in time (5); the app for the first Agreement (4), its MediaWay, the
+menu and a picture's facts (5). What does not even begin as a message, or is too large, ends the connection.
+
+The host sends no codec, colour or sound that the app's Greeting did not name. The menu and what pads are to do come unasked; who has no use for them skips them.
+
+## Messages
+
+Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (16 bits). At most 4,096 in all.
+
+| Number | Message | Who |
+|---|---|---|
+| 1 | Greeting | both, first |
+| 2 | Agreement | host; again when the title's size or speed changes |
+| 3 | Pad | app: one is there, or something about it changed |
+| 4 | PadGone | app |
+| 5 | Recentre | app: where the head is now is straight ahead. No entries |
+| 6 | Close | both, last |
+| 7 | Ping | both |
+| 8 | Pong | both, the answer |
+| 9 | MediaWay | both |
+| 10 | Microphone | host |
+| 11 | Overlay | host |
+| 12 | OverlayPiece | host |
+
+32 to 47 are kept for pairing. What follows is a list of **entries**: id (16 bits), size of the value (16 bits), value. If an id is there twice, the first
+counts. In the tables below a star means that it has to be there, and "each" so many bytes for each of several.
+
+### Greeting
+
+A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
+so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9 and 10, and nothing in it has to be there.
+
+| Id | Name | What |
+|---|---|---|
+| 0 | Padding | zeros |
+| 1 | Name | text: of the device |
+| 2* | Codecs | list |
+| 3* | Colours | list |
+| 4 | PictureWidth | the most that the app can use; 0: whatever the title has |
+| 5 | PictureHeight | |
+| 6 | PictureRate | refreshes in 1000 seconds |
+| 7* | PicturePieces | not 0: of the largest picture that there is room for |
+| 8 | PictureBytes | wanted for one picture at most; 0: no wish |
+| 9 | SoundFormats | list. From the host: of microphones |
+| 10 | Pads | so many at once |
+| 11 | Head | not 0: it is a headset and says where the head is |
+| 12 | Eyes | not 0: and where they look |
+| 13 | TwoEyes | not 0: it can show a picture for each eye |
+| 14 | Instance | 16 random bytes, new each time the app starts |
+
+### Agreement
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | session: in every datagram, the one that belongs to the keys |
+| 2 | 4 | codec (2), colour (2) |
+| 3* | 8 | width, height of what is shown; both eyes side by side |
+| 4 | 1 | 1: both eyes |
+| 5 | 4 | pictures in 1000 seconds |
+| 6* | 4 | bytes of a coded picture at most |
+| 7* | 4 | pieces of a picture at most |
+| 8 | 9 | the title's sound: coding (2), samples a second (4), channels (1), frames in a piece (2). Not there: silent |
+
+### Pad
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 1 | its number, 0 to 15 |
+| 2 | 4 | USB: maker (2), product (2) |
+| 3 | 2 | type, as `SDL_GamepadType` |
+| 4 | 4 | what it can, a bit each, see below |
+| 5 | text | its name |
+| 6 | text | of a headset's controller: its OpenXR interaction profile |
+| 7 | 2 | 0 not known, 1 directly, 2 through Steam Input |
+
+What it can, from the lowest bit on: 0 touchpad, 1 gyro and acceleration, 2 trigger effects, 3 strength and frequency for each side, 4 light bar, 5 battery,
+6 motors, 7 plays a sound with its actuators, 8 speaker, 9 headphones are plugged in, 10 lights for the player, 11 light of the mute button, 12 microphone that
+the player allows.
+
+### PadGone
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 1 | its number |
+
+### Close
+
+| Id | Size | What |
+|---|---|---|
+| 1 | 2 | the reason; one that is not known counts as 0 |
+| 2 | text | a few words for the player |
+
+### Pong
+
+A Ping has only the first.
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 8 | the asker's number, given back: its clock in microseconds |
+| 2 | 8 | the clock of the one who answers |
+
+### MediaWay
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | session |
+| 2* | 2 | its UDP port |
+| 3* | 16 each | the addresses where it is, 1 to 8, the likeliest first; IPv4 as ::ffff:a.b.c.d. An end may send to the address of the TCP connection instead, as these two do, because that one is known to work |
+
+### Microphone
+
+Said again each second while the title listens; without a word for 3 seconds the app stops.
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 1 | the pad |
+| 2* | 1 | 1: listens |
+
+### Overlay
+
+The emulator's menu over the picture, as it changes: red, green, blue, alpha with 8 bits each, already multiplied by alpha. This message, then its coded bytes
+in as many OverlayPieces as it takes; no other change comes in between. The first change of a connection, and each with a new size, is the whole. When there is
+nothing to show 1 alone is enough, and the others are 0 if they are there.
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the change, from 1 |
+| 2* | 8 | width, height of the whole, 4096 at most; 0: there is nothing to show |
+| 3* | 16 | what changed: x, y, width, height |
+| 4* | 4 | how many coded bytes come |
+| 5 | 1 | 1: the pads are for the menu now and not for the title |
+
+### OverlayPiece
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the change |
+| 2 | 4 | where in the coded bytes it belongs |
+| 3* | bytes | up to 4064 |
+
+The first coded byte is 0 when the pixels follow as they are, row after row, and 1 when they follow in steps, each for one pixel or for a run that may go on into the
+next rows. "Before" is the pixel to the left, or the end of the row above; outside the part everything is 0. Differences wrap.
+
+| Step | What |
+|---|---|
+| `00iiiiii` | the pixel in place i of the table |
+| `01rrggbb` | before, with r, g, b changed by -2 to 1: the bits less 2 |
+| `10gggggg rrrrbbbb` | before, with g changed by -32 to 31, and r and b by that and -8 to 7 more |
+| `110aaaaa` | before, with only alpha changed by -16 to 15 |
+| `1110nnnn` | n + 1 pixels as the ones above them; n = 15: and as many more as follow, 7 bits a byte, the lowest first, the top bit: goes on |
+| `1111nnnn` | n + 1 pixels as the one before; the same with n = 11, which is the last |
+| `11111100 r g b` | that colour, alpha as before |
+| `11111101 r g b a` | that pixel |
+| `11111110 d` | before, with all four changed by d |
+
+The table has 64 places, all 0 at first. A pixel, read as a number of 32 bits with red lowest, goes to the place `(pixel * 0x9e3779b1 mod 2^32) >> 26`, but only one
+that came alone and not from the table.
+
+## Datagrams
+
+16 bytes that anyone can read: session (4), who sends (1), channel (1), kind (1), 0 (1), number (8). Then the body, encrypted, and a seal of 16 bytes that also
+covers the 16 in front. 1,452 bytes at most, and none has to be cut on its way: each end finds out how much gets through (channel 0) and until then sends no
+more than 1,200.
+
+- **Number**: each end counts its datagrams from 1, over all channels, and uses none twice. The other end takes each once, and none that is over 8,192 behind
+  the newest.
+- **Keys**: `all` = BLAKE2b with 32 bytes, its key the 32 random bytes, over: `KLOF`, cipher (1), three zeros, the number of the keys (8), the handshake's hash
+  (64). From it, with libsodium's `crypto_kdf_derive_from_key` and `KLdatagr`: 1 the host's key, 2 the app's, 3 sixteen bytes whose first four are the session
+  (1 if they are 0). Datagram *n* is sealed with a key made in the same way from the sender's, with `KLrounds` and *n* / 2^26 as its number. The nonce is who
+  sends (4 bytes) and *n* (8).
+
+| Name | Number | |
+|---|---|---|
+| Host | 0 | who sends |
+| App | 1 | |
+| Control | 0 | channel: how much gets through |
+| Picture | 1 | channel |
+| Sound | 2 | channel |
+| Input | 3 | channel, from the app |
+| Effects | 4 | channel, from the host |
+
+**Control**: kind 1 tries a size: a number (4), filled up with zeros to that size. Kind 2 is the answer with the same number. 0 as number only asks whether
+anyone is there.
+
+### Pictures
+
+A picture is a row of **pieces**, one to a datagram: first its facts, cut into pieces of one size, then the coder's packets, the coarse parts first. Each can be
+unpacked without the others, so a picture with holes in its fine parts can be shown. A packet that is too large for a datagram goes as several; the facts say
+which belong together.
+
+| Name | Number | |
+|---|---|---|
+| First | 1 | kind: in order, each once, spread over about two thirds of the time to the next picture |
+| Second | 2 | kind: facts and coarse packets once more |
+| Again | 3 | kind: asked for |
+| Ask | 16 | kind, from the app |
+| Report | 17 | kind, from the app |
+
+In front of each piece 28 bytes: number of the picture from 1 (4), of the piece from 0, the facts' first (2), how many packets the picture has (2), of these coarse
+(2), pieces sent for the first time so far (2), then in 32 bits the size of all facts (the lowest 20) and of each of their pieces but the last (12; 1024 to 1392),
+when the picture began (4), when this datagram was sent (4), and the app's stamp (4). Times are microseconds, the lowest 32 bits.
+**A stamp** is the sender's clock; the other end gives back the last one it got, advanced by how long it had it (0: none yet), and so both know the time there and
+back.
+
+**Mind the counts**: "packets" and "coarse" are without the facts' pieces. All others here, in questions and in reports count pieces, the facts' included. A picture has
+as many pieces as its facts and its packets together. Its facts take their size divided by that of each piece, rounded up.
+
+**Asking again**: the app sees by the first-time count, or because nothing comes any more, that something is missing, and asks: its stamp (4), the host's stamp
+(4), picture (4), how many ranges (1), then for each its first piece (2) and count (2), in order and not overlapping. The host sends again what it had sent
+before the moment that the app's answer speaks of. It answers for the newest picture only. The app should send each question twice, the second 0.7 ms after the
+first: one can be lost too.
+
+**Reports**: when a picture is whole or given up the app says how it fared; each report goes out four times, with the ones after it. The host sets its size and
+pace by them. Its stamp (4), the host's (4), the room for a picture in pieces (2), how many reports (1, up to 4), bytes of each (1, now 33), then each: picture
+(4), 1 whole + 2 can be shown (1), pieces (2), arrived (2), lost at first (2), asked for (2), then 4 bytes each: time from first piece to last, waited at its
+end, waited at its beginning, time between first and last arrival, bytes that came in that time.
+
+A picture count that falls while the datagrams' number rises means another sender: begin anew. The same holds for sound.
+
+### Picture's facts
+
+2 bytes with the size of the entries, the entries, then the tables of entry 9 with 2 bytes for each place. What is shown begins in the upper left corner of the
+coded picture, so 4 and 5 need 3. With neither of the two there is nothing to show: black.
+
+| Id | Size | What |
+|---|---|---|
+| 1 | 8 | the emulator's count of pictures |
+| 2 | 4 | codec (2), colour (2) |
+| 3 | 8 | width, height as coded, 16384 at most |
+| 4 | 8 | width, height of a picture for a screen |
+| 5 | 8 | or of one eye; both lie side by side |
+| 6 | 8 | number of the headset's state that the eyes were drawn for |
+| 7 | 28 | and its head: a pose |
+| 8 | 20 | and its lenses |
+| 9 | 8 | places in the tables for one eye's columns (4) and rows (4), which spread out a picture that was squeezed at its edges: left columns, left rows, right columns, right rows |
+| 10 | 4 | microseconds that coding took |
+| 11 | 2 each | packets (from 0, as pieces without the facts') that belong to the one before them |
+
+A **pose**: a quaternion x, y, z, w and a place x, y, z in metres, right-handed, y up, -z forward. **Lenses**: tangents of the left eye's view outwards,
+inwards, up, down, and the distance from the middle to an eye in metres.
+
+| Name | Number | |
+|---|---|---|
+| PyroWave1 | 1 | codec: PyroWave's bitstream 1, 4:2:0 |
+| Sdr709 | 1 | colour: 8 bits, BT.709, full range |
+| Hdr10 | 2 | colour: 10 bits, BT.2020, PQ. Nobody sends it yet |
+| Pcm16 | 1 | sound: samples of 16 bits, the channels in turn |
+
+### Sound
+
+Kind 1, the title's: number of the piece from 1 (4), its size (2), the size of the one before (2), the piece, and the one before once more: so one that is lost
+is not heard. The host sends 2.5 ms in each.
+
+Kind 16 + pad is what a pad's two actuators do as a sound of two channels, 32 + pad its speaker, 48 + pad its microphone (from the app). Silence is not sent. 2
+bytes with the size of the entries, then:
+
+### Pad's sound
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | number of the piece, from 1 |
+| 2* | 10 | the sender's clock (8), and how much later the piece's time is (2), in microseconds |
+| 3* | 9 | coding (2), samples a second (4), channels (1), frames (2) |
+| 4* | bytes | the piece, 640 at most |
+| 5 | bytes | pieces before it: how much earlier each was (2), and the piece, the latest first |
+
+### Pads and headset
+
+On Input with kind 1 + pad its state, with kind 64 the headset's; on Effects with kind 1 + pad what the pad is to do. Each is the **whole state**: the newest
+counts and a lost one is made up for by the next. So it is sent at each change, soon once more, and at least each tenth of a second; an end that hears nothing
+for a second lets go of all. A state of a pad that no message described is thrown away. 2 bytes with the size of the entries, then:
+
+### Pad's state
+
+| Id | Size | What |
+|---|---|---|
+| 1 | 4 | buttons that are held, a bit each, numbered as `SDL_GamepadButton` |
+| 2 | 32 | how often each was pressed since the pad was described; after 255 comes 0. So no short press is lost |
+| 3 | 8 | sticks: left x, y, right x, y, signed; right and down are positive |
+| 4 | 4 | triggers left, right, 0 to 32767 |
+| 5 | 4 | the same for a headset's grips |
+| 6 | 12 | two fingers on the touchpad, each: 1 down (1), count of touches (1), x (2), y (2), 65535 being right and bottom |
+| 7 | 28 | clock (4), turning x, y, z in radians a second, acceleration x, y, z in m/s2 with gravity |
+| 8 | 2 | battery: percent (1), 1 charging (1) |
+
+### Pad's effects
+
+| Id | Size | What |
+|---|---|---|
+| 1 | 4 | the low and the high motor, 65535 all they can |
+| 2 | 16 | left, then right: strength 0 to 1, frequency in Hz (0: as the pad likes) |
+| 3 | bytes | the left trigger's effect as the pad takes it, 16 at most. Empty: none, the trigger moves freely |
+| 4 | bytes | the right one's |
+| 5 | 3 | light: red, green, blue |
+| 6 | 1 | the five lights for the player, a bit each |
+| 7 | 1 | light of the mute button: 0 off, 1 on, 2 breathing |
+
+### Headset's state
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 8 | its number, from 1 |
+| 2 | 1 | 1: it is worn |
+| 3 | 28 | the head's pose when the picture will be seen, from the seat |
+| 4 | 28 | the seat in the room |
+| 5 | 28 | the left hand |
+| 6 | 28 | the right hand |
+| 7 | 12 | where the eyes look, as the head sees it: a direction x, y, z of length 1 |
+| 8 | 20 | the lenses |
+
+## Reasons to close
+
+| Name | Number | |
+|---|---|---|
+| Other | 0 | |
+| Left | 1 | the player did it |
+| TitleEnded | 2 | |
+| NoRoom | 3 | no memory for what was asked for |
+| NoneShared | 4 | no picture that both can: no codec or colour in common, no room for one, or an entry for it was missing |
+| Broken | 5 | the other end sent what cannot be, or not what was needed in time |
+| Busy | 6 | another app is there |

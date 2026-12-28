@@ -1,0 +1,444 @@
+#include "session/hostSession.h"
+
+#include "session/hostSound.h"
+#include "session/line.h"
+#include "session/mediaEnd.h"
+#include "session/thread.h"
+#include "transport/door.h"
+#include "transport/sleeper.h"
+
+#include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <new>
+#include <optional>
+#include <utility>
+
+namespace KytyLink {
+
+namespace {
+
+constexpr uint64_t DOOR_US     = 100000;  // so long an app may wait at a door until somebody looks, half of it with two doors
+constexpr uint64_t GREETING_US = 2000000; // for the first word of an app that was let in
+constexpr uint64_t MEETING_US  = 3000000; // for the rest of what is said before the first picture
+constexpr uint64_t LISTEN_US   = 10000;   // so late may go out what the pads, the menu and the emulator want of the connection
+constexpr uint64_t SECOND_US   = 1000000;
+
+constexpr bool IsSet(const Address& a) {
+	return a.family != Family::None;
+}
+
+} // namespace
+
+struct HostSession::Inside {
+	// The emulator's side.
+	HostPictures pictures;
+	HostSound    sound;
+	HostOverlay  overlay;
+	HostPads     pads;
+
+	HostSettings                  settings; // the doors look at its secret
+	FirstMessages                 answered; // stays from one Begin to the next
+	std::array<KytyLink::Door, 2> doors;
+	std::atomic<bool>             over {false}; // for all threads
+
+	std::mutex mutex; // for these
+	HostStatus status;
+	HostOffer  offer;
+	bool       offered = false; // another one than was agreed on
+	Close      why;             // the app is to go, or all of it is over
+	bool       send_away = false;
+
+	// One app's. The door's thread fills them in before the connection's thread begins, and looks at them again after it has ended.
+	std::unique_ptr<Line>     line;
+	std::unique_ptr<MediaEnd> media;
+	Address                   app_address;
+	Address                   local;
+	AppCan                    app;
+	uint32_t                  connections = 0;
+	std::atomic<bool>         there {false}; // the connection's thread runs
+	std::atomic<bool>         leaving {false};  // it has only its goodbye to say
+	std::atomic<bool>         replaced {false};
+	std::atomic<bool>         media_over {false};
+
+	Thread door_thread;
+	Thread line_thread;
+	Thread media_thread;
+
+	void Wait();
+	void LetIn(std::unique_ptr<Line> caller, const Address& from);
+	void Connection();
+	void Datagrams();
+	bool Agree(Agreement& agreed, Close& last);
+	bool Talk(Agreement& agreed, Close& last);
+	void Look();
+};
+
+// ---- The door's thread
+
+void HostSession::Inside::Wait() {
+	const uint64_t        each = IsSet(settings.doors[0]) && IsSet(settings.doors[1]) ? DOOR_US / 2 : DOOR_US;
+	Sleeper               sleeper;
+	std::unique_ptr<Line> caller; // the next one
+	while (!over) {
+		for (size_t i = 0; i < doors.size() && !over; i++) {
+			if (!IsSet(settings.doors[i])) {
+				continue;
+			}
+			if (caller == nullptr) {
+				caller.reset(new (std::nothrow) Line);
+			}
+			if (caller == nullptr) {
+				sleeper.Until(NowUs() + each);
+				continue;
+			}
+			Address    from;
+			Error      error;
+			const auto got = doors[i].Next(NowUs() + each, caller->Way(), from, error);
+			{
+				const std::lock_guard lock(mutex);
+				status.refused = static_cast<uint32_t>(doors[0].SentAway() + doors[1].SentAway());
+			}
+			if (got == KytyLink::Door::Got::App) {
+				LetIn(std::move(caller), from);
+			} else if (got == KytyLink::Door::Got::Nothing && error.Any()) { // too many files open, for instance: that does not get better by asking at once
+				sleeper.Until(NowUs() + each);
+			}
+		}
+	}
+	line_thread.Join();
+}
+
+void HostSession::Inside::LetIn(std::unique_ptr<Line> caller, const Address& from) {
+	const Address            at    = caller->Way().Local();
+	const uint64_t           until = NowUs() + GREETING_US;
+	std::span<const uint8_t> message;
+	AppCan                   can;
+	caller->Begin();
+	if (caller->Hear(until, message) != Line::Got::Message || !ReadAppGreeting(message, can)) {
+		caller->Finish(Closing(CloseReason::Broken, "No greeting"));
+		return;
+	}
+	if (there && !leaving) {
+		if (can.instance == AppInstance {} || can.instance != app.instance) {
+			{
+				const std::lock_guard lock(mutex);
+				status.sent_away++;
+			}
+			caller->Finish(Closing(CloseReason::Busy));
+			return;
+		}
+		replaced = true; // the same app lost its connection, and is back before we noticed
+	}
+	line_thread.Join();
+	replaced    = false;
+	leaving     = false;
+	line        = std::move(caller);
+	app         = can;
+	app_address = from;
+	local       = at;
+	there       = line_thread.Start<&Inside::Connection>(*this, "link line");
+	if (!there) {
+		line->Finish(Closing(CloseReason::NoRoom));
+		line.reset();
+	}
+}
+
+// ---- The connection's thread
+
+// False: nothing comes of it, and `last` says why.
+bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
+	std::array<uint8_t, MAX_CONTROL> out;
+	std::span<const uint8_t>         message;
+	Error                            error;
+	HostOffer                        now;
+	{
+		const std::lock_guard lock(mutex);
+		now       = offer;
+		offered   = false;
+		send_away = false;
+	}
+	SessionKeys keys = line->TakeKeys();
+	if (!Settle(now, app, keys.Session(), agreed)) {
+		last = Closing(CloseReason::NoneShared, "No picture for it");
+		return false;
+	}
+	media.reset(new (std::nothrow) MediaEnd);
+	if (media == nullptr) {
+		last = Closing(CloseReason::NoRoom);
+		return false;
+	}
+	if (!media->Open(local, settings.datagram_port, error)) {
+		last = Closing(CloseReason::Other, "No port");
+		return false;
+	}
+	const auto say = [&](size_t size) { return line->Say(std::span<const uint8_t>(out).first(size)); };
+	last = Closing(CloseReason::Broken, "No way for datagrams"); // unless it ends otherwise
+	if (!say(WriteHostGreeting(settings.name, out)) || !say(WriteAgreement(agreed, out)) || !say(WriteWay(local, media->Port(), agreed.session, out))) {
+		return false;
+	}
+	Address to = app_address;
+	for (const uint64_t until = NowUs() + MEETING_US; !over && !replaced;) {
+		const auto got = line->Hear(std::min(until, NowUs() + LISTEN_US), message);
+		if (got == Line::Got::Message && ReadWay(message, agreed.session, to.port)) {
+			if (media->Begin(std::move(keys), to, error)) {
+				return true;
+			}
+			break;
+		}
+		if (got == Line::Got::Closed) {
+			last = line->Word();
+			break;
+		}
+		if ((got == Line::Got::Nothing && NowUs() >= until) || got == Line::Got::Lost) {
+			break;
+		}
+	}
+	if (over) {
+		const std::lock_guard lock(mutex);
+		last = why;
+	}
+	return false;
+}
+
+// Until one of the two ends it. False: without a word, so that there is nobody to say goodbye to.
+bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
+	std::array<uint8_t, MAX_CONTROL> out;
+	bool                             more = false;
+	while (!replaced) {
+		std::span<const uint8_t> message;
+		const auto               got = line->Hear(more ? 0 : NowUs() + LISTEN_US, message);
+		if (got == Line::Got::Lost) {
+			return false;
+		}
+		if (got == Line::Got::Closed) {
+			last = line->Word();
+			return true;
+		}
+		if (got == Line::Got::Message) { // one that nobody knows is from a later build
+			pads.Message(message);
+		}
+		HostOffer another;
+		{
+			const std::lock_guard lock(mutex);
+			if (over || send_away) {
+				last = why;
+				return true;
+			}
+			another = std::exchange(offered, false) ? offer : HostOffer {.width = 0};
+		}
+		Agreement next;
+		if (Settle(another, app, agreed.session, next)) {
+			next.sound = agreed.sound;
+			if (next != agreed && line->Say(std::span<const uint8_t>(out).first(WriteAgreement(next, out)))) {
+				agreed = next;
+				pictures.Change(agreed);
+				const std::lock_guard lock(mutex);
+				status.agreed = agreed;
+			}
+		}
+		if (pictures.Hopeless(NowUs())) {
+			last = Closing(CloseReason::NoRoom);
+			return true;
+		}
+		pads.Send(NowUs(), *line);
+		more = overlay.Send(*line);
+	}
+	return false;
+}
+
+void HostSession::Inside::Connection() {
+	Agreement agreed;
+	Close     last;
+	bool      goodbye = true;
+	if (Agree(agreed, last)) {
+		const uint32_t number = ++connections;
+		{
+			const std::lock_guard lock(mutex);
+			status.app    = app;
+			status.agreed = agreed;
+		}
+		overlay.Begin();
+		pads.Begin(*media);
+		sound.Begin(*media, agreed.sound);
+		pictures.Begin(number, *media, agreed);
+		media_over = false;
+		last       = {}; // lost, unless it ends otherwise
+		if (media_thread.Start<&Inside::Datagrams>(*this, "link media")) {
+			{
+				const std::lock_guard lock(mutex);
+				status.connection = number;
+			}
+			goodbye = Talk(agreed, last);
+		} else {
+			last = Closing(CloseReason::NoRoom);
+		}
+		{
+			const std::lock_guard lock(mutex);
+			leaving = true; // first: who sees that nobody is there may knock at once
+			status  = {.last = last, .sent_away = status.sent_away, .refused = status.refused};
+		}
+		// First those who use the datagrams, then their thread, then the port.
+		pictures.End();
+		sound.End();
+		pads.End();
+		overlay.End();
+		media_over = true;
+		media_thread.Join();
+	}
+	{
+		const std::lock_guard lock(mutex);
+		status.last = last;
+	}
+	leaving = true;
+	if (goodbye && !replaced) {
+		line->Finish(last);
+	}
+	media.reset();
+	line.reset();
+	there = false;
+}
+
+// ---- The datagrams' thread
+
+void HostSession::Inside::Look() {
+	const auto            f = pictures.TakeFigures();
+	const std::lock_guard lock(mutex);
+	if (status.connection == 0) { // it is going
+		return;
+	}
+	status.pictures  = f.begun;
+	status.left_out  = f.left_out;
+	status.not_whole = f.not_whole;
+	status.kbit      = static_cast<uint32_t>(f.bytes * 8 * 1000 / SECOND_US);
+	status.trip_us   = line->TripUs();
+	status.rate      = f.rate;
+}
+
+void HostSession::Inside::Datagrams() {
+	Sleeper  sleeper;
+	uint64_t look_at = NowUs() + SECOND_US;
+	while (!media_over) {
+		const bool     something = media->Wait(sleeper, std::min(pictures.NextDue(NowUs()), pads.NextDue()));
+		const uint64_t now       = NowUs();
+		if (something && media->Receive(now, [&](const Opened& opened) {
+			    if (opened.header.channel == Channel::Picture) {
+				    pictures.Receive(now, opened);
+			    } else {
+				    pads.Receive(now, opened);
+			    }
+		    })) {
+			line->Heard(now);
+		}
+		pads.Repeat(now);
+		while (pictures.Fill(now, *media)) {
+			media->Flush(now);
+		}
+		media->Flush(now);
+		if (now >= look_at) {
+			look_at += SECOND_US;
+			Look();
+		}
+	}
+}
+
+// ---- The emulator's calls
+
+HostSession::HostSession(): m_inside(std::make_unique<Inside>()) {}
+
+HostSession::~HostSession() {
+	End();
+}
+
+bool HostSession::Begin(const HostSettings& settings, const HostOffer& offer, Error& error) {
+	End();
+	auto& in = *m_inside;
+	if (!settings.secret.Is()) {
+		error.Set("there is no secret: nobody could be let in");
+		return false;
+	}
+	if (!IsSet(settings.doors[0]) && !IsSet(settings.doors[1])) {
+		error.Set("there is no address to listen at");
+		return false;
+	}
+	in.settings = settings;
+	for (size_t i = 0; i < in.doors.size(); i++) {
+		if (IsSet(settings.doors[i]) && !in.doors[i].Open(settings.doors[i], {.secret = &in.settings.secret}, in.answered, error)) {
+			in.doors[0].Close();
+			in.settings.secret = {};
+			return false;
+		}
+	}
+	in.offer  = offer;
+	in.status = {};
+	in.over   = false;
+	if (!in.door_thread.Start<&Inside::Wait>(in, "link door")) {
+		error.Set("the system has no thread for it");
+		for (auto& door: in.doors) {
+			door.Close();
+		}
+		in.settings.secret = {};
+		return false;
+	}
+	return true;
+}
+
+void HostSession::End(const Close& why) {
+	if (!m_inside->door_thread.IsThere()) {
+		return;
+	}
+	{
+		const std::lock_guard lock(m_inside->mutex);
+		m_inside->why = why;
+	}
+	m_inside->over = true;
+	m_inside->door_thread.Join();
+	for (auto& door: m_inside->doors) {
+		door.Close();
+	}
+	m_inside->settings.secret = {};
+}
+
+Address HostSession::Door(size_t i) const {
+	return i < m_inside->doors.size() ? m_inside->doors[i].Local() : Address {};
+}
+
+HostStatus HostSession::Status() {
+	const std::lock_guard lock(m_inside->mutex);
+	return m_inside->status;
+}
+
+void HostSession::Offer(const HostOffer& offer) {
+	const std::lock_guard lock(m_inside->mutex);
+	m_inside->offered = m_inside->offered || offer != m_inside->offer;
+	m_inside->offer   = offer;
+}
+
+void HostSession::SendAway(const Close& why) {
+	const std::lock_guard lock(m_inside->mutex);
+	m_inside->why       = why;
+	m_inside->send_away = m_inside->status.connection != 0;
+}
+
+PictureWanted HostSession::NextPicture(uint64_t now_us) {
+	return m_inside->pictures.Next(now_us);
+}
+
+PictureSent HostSession::SendPicture(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,
+                                     const CoderOutput& coded) {
+	return m_inside->pictures.Send(now_us, wanted, facts, tables, coded);
+}
+
+void HostSession::SendSound(std::span<const uint8_t> samples) {
+	m_inside->sound.Send(samples);
+}
+
+OverlayTaken HostSession::SetOverlay(const OverlayPicture& picture) {
+	return m_inside->overlay.Set(picture);
+}
+
+HostPads& HostSession::Pads() {
+	return m_inside->pads;
+}
+
+} // namespace KytyLink

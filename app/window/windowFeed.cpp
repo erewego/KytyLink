@@ -1,0 +1,65 @@
+#include "app/window/windowFeed.h"
+
+#include "transport/sleeper.h"
+
+#include <SDL3/SDL_events.h>
+
+#include <algorithm>
+#include <cinttypes>
+
+namespace KytyLink {
+
+namespace {
+constexpr uint64_t LOOK_US = 2000;
+constexpr uint64_t MEND_US = 4000; // there and back in a home network, and some room
+} // namespace
+
+bool WindowFeed::Trace(const std::filesystem::path& path) {
+	m_trace = OpenToWrite(path);
+	return m_trace != nullptr;
+}
+
+bool WindowFeed::Wait(uint64_t until_us) {
+	while (m_looks) {
+		SDL_PumpEvents(); // the pads' part sees them as they come, and the window's loop takes them later
+		const uint64_t next = NowUs() + LOOK_US;
+		if (m_feed.Wait(std::min(until_us, next))) {
+			return true;
+		}
+		if (next >= until_us) {
+			return false;
+		}
+	}
+	return m_feed.Wait(until_us);
+}
+
+const PictureToShow* WindowFeed::TakePicture(uint64_t now_us, uint64_t next_us) {
+	// When the screen really takes the next picture nobody knows here, so this moment is not to the millisecond the last one. A picture that lacks a piece
+	// which is just being sent again gets a little longer: else it depends on how the two clocks happen to lie whether one in thirty has holes or one in three.
+	const uint64_t mended  = now_us + std::min(MEND_US, (next_us - std::min(now_us, next_us)) / 2);
+	const auto*    picture = m_feed.TakePicture(now_us, mended);
+	if (picture == nullptr) {
+		Wait(mended);
+		now_us  = NowUs();
+		picture = m_feed.TakePicture(now_us, std::max(next_us, now_us));
+	}
+	if (picture != nullptr) {
+		m_counts.taken++;
+		m_counts.holes += picture->missing != 0 ? 1 : 0;
+		m_counts.passed += m_number != 0 && picture->number > m_number ? picture->number - m_number - 1 : 0;
+		m_number  = picture->number;
+		m_frame   = picture->facts.frame;
+		m_taken   = now_us;
+		m_missing = picture->missing;
+	}
+	return picture;
+}
+
+void WindowFeed::Shown(uint32_t number, uint64_t at_us) {
+	m_feed.Shown(number, at_us);
+	if (m_trace != nullptr && number == m_number) {
+		std::fprintf(m_trace.get(), "%" PRIu64 " %" PRIu64 " %" PRIu64 " %u\n", m_frame, m_taken, at_us, m_missing);
+	}
+}
+
+} // namespace KytyLink

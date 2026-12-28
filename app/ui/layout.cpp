@@ -1,0 +1,744 @@
+// What is where on each page.
+#include "app/ui/look.h"
+#include "app/ui/pages.h"
+#include "app/ui/sizes.h"
+
+#include <imgui_internal.h> // ImTextCharFromUtf8
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace KytyLink {
+
+namespace {
+constexpr float VIEW_TOP    = 8;  // above and below what scrolls
+constexpr float TAB_Y       = 22;
+constexpr float TAB_HEIGHT  = 44;
+constexpr float TAB_PAD     = 22;
+constexpr float SHOULDER    = 46; // room for the pad's button beside the tabs
+constexpr float GAP         = 12;
+constexpr float CARD_HEIGHT = 84;
+constexpr float ROW_HEIGHT  = 76;
+constexpr float ARROW       = 48;
+constexpr float VALUE_WIDTH = 320; // with the arrows
+constexpr float BUTTON      = 56;
+constexpr float BUTTON_PAD  = 28;
+constexpr float BUTTON_LEAST = 132;
+constexpr float BAND_GAP    = 16;
+
+// Names come from outside: a line break or a tab in one would tear the page, and what is no UTF-8 would show as a mark that says nothing.
+std::string Clean(std::string_view text) {
+	std::string       clean;
+	const char* const end = text.data() + text.size();
+	clean.reserve(text.size());
+	for (const char* at = text.data(); at < end;) {
+		if (const auto c = static_cast<unsigned char>(*at); c < 0x80) {
+			clean += c < ' ' ? ' ' : *at;
+			at++;
+			continue;
+		}
+		unsigned int c      = 0;
+		const int    length = std::max(ImTextCharFromUtf8(&c, at, end), 1);
+		if (c != IM_UNICODE_CODEPOINT_INVALID && c <= IM_UNICODE_CODEPOINT_MAX) {
+			clean.append(at, static_cast<size_t>(length));
+		}
+		at += length;
+	}
+	return clean;
+}
+
+// Whether the space under what lies above `room` ends between two rows, or in a picture so that it is seen that it goes on: never in a name.
+bool IsClean(float room, int rows, float side, float height, float step) {
+	const float whole = std::floor(room / step);
+	const float left  = room - whole * step;
+	return whole < 0 || whole >= static_cast<float>(rows) || left >= height || left <= Style::TILE_PAD ||
+		(left >= Style::TILE_PAD + 0.15f * side && left <= Style::TILE_PAD + 0.9f * side);
+}
+
+// As a player looks for them: part 2 before part 10, and capitals or not does not matter.
+int CompareNames(std::string_view a, std::string_view b) {
+	const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+	const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 'a' - 'A') : c; };
+	while (!a.empty() && !b.empty()) {
+		if (digit(a[0]) && digit(b[0])) {
+			const auto take = [&](std::string_view& text) { // one number, without the zeros before it
+				text.remove_prefix(std::min(text.find_first_not_of('0'), text.size()));
+				const auto end    = static_cast<size_t>(std::find_if_not(text.begin(), text.end(), digit) - text.begin());
+				const auto number = text.substr(0, end);
+				text.remove_prefix(end);
+				return number;
+			};
+			const auto one   = take(a);
+			const auto other = take(b);
+			if (one.size() != other.size()) {
+				return one.size() < other.size() ? -1 : 1;
+			}
+			if (const int order = one.compare(other); order != 0) {
+				return order;
+			}
+			continue;
+		}
+		const auto one   = static_cast<unsigned char>(lower(a[0]));
+		const auto other = static_cast<unsigned char>(lower(b[0]));
+		if (one != other) {
+			return one < other ? -1 : 1;
+		}
+		a.remove_prefix(1);
+		b.remove_prefix(1);
+	}
+	return a.empty() && b.empty() ? 0 : a.empty() ? -1 : 1;
+}
+
+Text StepText(TitleStep step) {
+	switch (step) {
+		case TitleStep::None: return Text::None;
+		case TitleStep::Starting: return Text::Starting;
+		case TitleStep::Loading: return Text::Loading;
+		case TitleStep::Running: return Text::Running;
+		case TitleStep::Closing: return Text::Closing;
+		case TitleStep::NoAnswer: return Text::NoAnswer;
+	}
+	return Text::None;
+}
+
+Text ProblemText(Problem problem) {
+	switch (problem) {
+		case Problem::None: return Text::None;
+		case Problem::NotFound: return Text::NotFound;
+		case Problem::OtherKey: return Text::BoxChanged;
+		case Problem::Busy: return Text::Busy;
+		case Problem::NoMemory: return Text::NoMemory;
+		case Problem::Lost: return Text::ConnectionLost;
+		case Problem::NotStarted: return Text::NotStarted;
+		case Problem::Ended: return Text::GameEnded;
+	}
+	return Text::None;
+}
+
+std::string Number(uint32_t value, const char* unit) {
+	char out[32];
+	std::snprintf(out, sizeof(out), "%u%s", value, unit);
+	return out;
+}
+} // namespace
+
+uint64_t KeyOf(Act act, int which, std::string_view id) {
+	uint64_t   hash = 14695981039346656037ull; // FNV-1a
+	const auto add  = [&hash](uint8_t byte) { hash = (hash ^ byte) * 1099511628211ull; };
+	add(static_cast<uint8_t>(act));
+	add(static_cast<uint8_t>(which));
+	for (const char c: id) {
+		add(static_cast<uint8_t>(c));
+	}
+	return hash != 0 ? hash : 1;
+}
+
+// The name without the letters that are in no font; or the id when there is none, or little of it is left.
+std::string Pages::NameOf(std::string_view name, std::string_view id) const {
+	constexpr unsigned int LAST_OF_OURS = 0x52F; // Cyrillic: looking up each letter of 300 names takes too long
+	int                    letters      = 0;
+	int                    missing      = 0;
+	std::string            kept;
+	const char* const      end          = name.data() + name.size();
+	for (const char* at = name.data(); at < end;) {
+		unsigned int c       = 0;
+		const int    length  = std::max(ImTextCharFromUtf8(&c, at, end), 1);
+		const bool   unknown = c > LAST_OF_OURS && (c == IM_UNICODE_CODEPOINT_INVALID || c > IM_UNICODE_CODEPOINT_MAX || !m_font->IsGlyphInFont(static_cast<ImWchar>(c)));
+		letters += c > ' ' ? 1 : 0;
+		missing += unknown ? 1 : 0;
+		if (!unknown) {
+			kept.append(at, static_cast<size_t>(length));
+		}
+		at += length;
+	}
+	return Clean(letters == 0 || 2 * missing > letters ? id : std::string_view(kept));
+}
+
+std::string Pages::TitleName(const std::string& id) const {
+	const auto* title = FindTitle(id);
+	return NameOf(title != nullptr ? std::string_view(title->name) : std::string_view(), id);
+}
+
+std::string Pages::BoxName(const std::string& id) const {
+	const auto* box = FindBox(id);
+	return box != nullptr ? NameOf(box->name, id) : std::string();
+}
+
+bool Pages::IsNew(uint64_t key) {
+	const auto at = std::lower_bound(m_keys.begin(), m_keys.end(), key);
+	if (at != m_keys.end() && *at == key) {
+		return false;
+	}
+	m_keys.insert(at, key);
+	return true;
+}
+
+Element& Pages::Add(Look look, const Rect& rect, std::string_view text) {
+	auto& e = m_elements.emplace_back();
+	e.look  = look;
+	e.rect  = rect;
+	e.text  = Clean(text);
+	e.top   = m_question == Question::None;
+	return e;
+}
+
+Element& Pages::AddAct(Look look, const Rect& rect, std::string_view text, Act act, int which, std::string_view id) {
+	auto& e = Add(look, rect, text);
+	e.act   = act;
+	e.which = which;
+	e.id    = id;
+	e.key   = KeyOf(act, which, id);
+	return e;
+}
+
+Rect Pages::Column(float widest) const {
+	const float w = std::min(m_width - 2 * Style::MARGIN, widest);
+	return {(m_width - w) / 2, Style::TOP, w, m_height - Style::TOP - Style::BOTTOM};
+}
+
+std::string Pages::SizeText(const PictureSize& size) const {
+	return size.width == 0 ? Say(Text::Automatic) : Number(size.width, "x") + Number(size.height, "");
+}
+
+void Pages::Build() {
+	Follow();
+	m_elements.clear();
+	m_view    = {0, Style::TOP, m_width, m_height - Style::TOP - Style::BOTTOM};
+	m_content = 0;
+	m_rows    = 0;
+	m_keys.clear();
+	switch (m_page) {
+		case Page::Boxes:
+			BuildTabs();
+			BuildBoxes();
+			break;
+		case Page::Library:
+			BuildTabs();
+			BuildLibrary();
+			break;
+		case Page::Settings:
+			BuildTabs();
+			BuildSettings();
+			break;
+		case Page::Code:
+		case Page::Address: BuildTyping(); break;
+		case Page::Panel: BuildPanel(); break;
+		case Page::Count: break;
+	}
+	if (m_question != Question::None) {
+		BuildQuestion();
+	}
+	for (auto& e: m_elements) {
+		e.start = e.enabled ? e.start : 0;
+	}
+	KeepFocus();
+	KeepPlaces();
+}
+
+void Pages::BuildTabs() {
+	float x = Style::MARGIN + SHOULDER;
+	for (const auto [page, text]: {std::pair {Page::Boxes, Text::Boxes}, {Page::Library, Text::Library}, {Page::Settings, Text::Settings}}) {
+		const float w = m_painter.Width(Say(text), Style::TEXT) + 2 * TAB_PAD;
+		auto&       e = AddAct(Look::Tab, {x, TAB_Y, w, TAB_HEIGHT}, text, Act::GoTo, static_cast<int>(page));
+		e.marked      = page == m_page;
+		e.start       = e.marked ? 1 : 0;
+		e.enabled     = TabOpen(page);
+		x += w + 8;
+	}
+	constexpr float NEXT = 110; // the other button beside the tabs, and the dot
+	const float     room = m_width - Style::MARGIN - x - NEXT;
+	if (State().link == LinkStep::Connected && FindBox(State().box) != nullptr && room > 0) {
+		const std::string name  = BoxName(State().box);
+		const float       w     = std::min(m_painter.Width(name, Style::TEXT_SMALL) + 1, room);
+		const float       right = m_width - Style::MARGIN;
+		Add(Look::Dot, {right - w - 24, TAB_Y, 12, TAB_HEIGHT});
+		Add(Look::Note, {right - w, TAB_Y, w, TAB_HEIGHT}, name);
+	}
+}
+
+void Pages::BuildBoxes() {
+	const auto& s      = State();
+	const Rect  column = Column(Style::COLUMN);
+	float       y      = column.y + VIEW_TOP;
+	uint8_t     start  = 200;
+	for (const auto& box: s.boxes) {
+		if (!IsNew(KeyOf(Act::PickBox, 0, box.id))) {
+			continue;
+		}
+		auto& e     = AddAct(Look::Card, {column.x, y, column.w, CARD_HEIGHT}, NameOf(box.name, box.id), Act::PickBox, 0, box.id);
+		e.scrolls   = true;
+		e.marked    = s.link == LinkStep::Connected && s.box == box.id;
+		const bool busy = !e.marked && !box.used_by.empty();
+		e.enabled   = e.marked || (!busy && (box.here || box.paired)); // (one that was not found may be there, in a network that hides it)
+		e.warns     = busy;
+		e.faint     = !e.marked && !box.here;
+		e.value     = Say(e.marked ? Text::Connected : !box.here ? Text::Away : busy ? Text::Busy : box.paired ? Text::Paired : Text::New);
+		e.note      = busy ? Clean(box.used_by) : std::string();
+		e.verb      = e.marked ? Text::Library : box.paired ? Text::Connect : Text::Pair;
+		// The first that can be used; the last one that was, before all others.
+		e.start     = s.box == box.id ? 255 : start;
+		start       = static_cast<uint8_t>(std::max(start - 1, 4));
+		y += CARD_HEIGHT + GAP;
+	}
+	if (s.boxes.empty()) {
+		constexpr float MARK = 104;
+		Add(Look::Mark, {column.CentreX() - MARK / 2, y + 28, MARK, MARK});
+		y += 28 + MARK + 8;
+		auto& e   = Add(s.searching ? Look::Spinner : Look::Head, {column.x, y, column.w, CARD_HEIGHT}, s.searching ? Text::Searching : Text::NoBoxes);
+		e.centred = true;
+		y += CARD_HEIGHT + GAP;
+	}
+	const float w  = std::max(m_painter.Width(Say(Text::Address), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST);
+	auto&       at = AddAct(Look::Button, {s.boxes.empty() ? column.CentreX() - w / 2 : column.x, y, w, BUTTON}, Text::Address, Act::TypeAddress);
+	at.scrolls     = true;
+	at.start       = 3;
+	if (s.searching && !s.boxes.empty()) {
+		Add(Look::Spinner, {column.x + w + 24, y, column.w - w - 24, BUTTON}, Text::Searching).scrolls = true;
+	}
+	m_content = y + BUTTON + VIEW_TOP - Style::TOP;
+}
+
+void Pages::BuildTyping() {
+	constexpr float LEFT    = 530;
+	constexpr float BETWEEN = 90;
+	constexpr float KEY_W   = 116;
+	constexpr float KEY_H   = 92;
+	constexpr float CELL    = 78;
+	constexpr float CELL_H  = 96;
+
+	const auto& s    = State();
+	const bool  code = m_page == Page::Code;
+	const float w    = m_painter.Width(Say(Text::Back), Style::TEXT) + 2 * TAB_PAD + 20;
+	AddAct(Look::Tab, {Style::MARGIN, TAB_Y, w, TAB_HEIGHT}, Text::Back, Act::Leave).verb = Text::Back; // the first, and so the focus is here when nothing can be typed
+
+	const float keys_w = 3 * KEY_W + 2 * GAP;
+	const float keys_h = 4 * KEY_H + 3 * GAP;
+	const float left   = (m_width - LEFT - BETWEEN - keys_w) / 2;
+	const float top    = m_view.y + (m_view.h - keys_h) / 2;
+	const bool  full   = m_typed.size() >= (code ? CODE_DIGITS : MOST_ADDRESS);
+	const bool  shut   = code && (s.pairing == PairingStep::Checking || s.pairing == PairingStep::TooManyTries);
+
+	float y = top + 40;
+	Add(Look::Head, {left, y, LEFT, 44}, code ? Text::CodeOnTv : Text::Address);
+	y += 50;
+	if (code) {
+		Add(Look::Note, {left, y, LEFT, 30}, m_picked_name);
+	}
+	y += 56;
+	if (code) {
+		for (int i = 0; i < static_cast<int>(CODE_DIGITS); i++) {
+			const auto at = static_cast<size_t>(i);
+			auto&      e  = Add(Look::Cell, {left + static_cast<float>(i) * (CELL + GAP), y, CELL, CELL_H}, at < m_typed.size() ? std::string_view(m_typed).substr(at, 1) : std::string_view());
+			e.marked      = at == m_typed.size() && !shut;
+		}
+	} else {
+		Add(Look::Cell, {left, y, LEFT, CELL_H}, m_typed).marked = true;
+	}
+	y += CELL_H + 20;
+	if (code && m_gone_at != 0) {
+		Add(Look::Spinner, {left, y, LEFT, 40}, Text::Searching);
+	} else if (code && s.pairing == PairingStep::Checking) {
+		Add(Look::Spinner, {left, y, LEFT, 40}, Text::Checking);
+	} else if (code && s.pairing != PairingStep::None && m_typed.empty()) {
+		Add(Look::Label, {left, y, LEFT, 40}, s.pairing == PairingStep::WrongCode ? Text::WrongCode : Text::TooManyTries).warns = true;
+	}
+
+	const float keys_x = left + LEFT + BETWEEN;
+	const auto  place  = [&](int column, int row) { return Rect {keys_x + static_cast<float>(column) * (KEY_W + GAP), top + static_cast<float>(row) * (KEY_H + GAP), KEY_W, KEY_H}; };
+	const auto  key    = [&](int column, int row, char c) {
+		auto& e   = AddAct(Look::Key, place(column, row), std::string_view(&c, 1), Act::Type, c);
+		e.enabled = !shut && !full;
+		e.start   = c == '5' ? 3 : 2; // the shortest way to all others
+	};
+	for (int i = 0; i < 9; i++) {
+		key(i % 3, i / 3, static_cast<char>('1' + i));
+	}
+	const float half = (KEY_W - GAP) / 2;
+	Rect        r    = place(0, 3);
+	if (!code) { // an address needs its point: beside the erasing key
+		auto& point   = AddAct(Look::Key, {r.x, r.y, half, r.h}, ".", Act::Type, '.');
+		point.enabled = !full;
+		r             = {r.x + half + GAP, r.y, half, r.h};
+	}
+	auto& erase   = AddAct(Look::Key, r, "", Act::Type, '\b');
+	erase.enabled = !shut && !m_typed.empty();
+	erase.verb    = Text::Erase;
+	key(1, 3, '0');
+	auto& enter   = AddAct(Look::Key, place(2, 3), Text::Ok, Act::Enter);
+	enter.enabled = !shut && (code ? full : !m_typed.empty());
+	enter.marked  = enter.enabled;
+	enter.verb    = Text::Ok;
+	enter.start   = m_by == By::Keys ? 4 : 0; // the digits are typed, not picked
+}
+
+void Pages::BuildRunning(float& y) {
+	constexpr float HEIGHT  = Style::BAND;
+	constexpr float PAD     = 12;
+	constexpr float PICTURE = HEIGHT - 2 * PAD;
+
+	const auto&       s      = State();
+	const Rect        column = Column(100000);
+	const Rect        r      = {column.x, y, column.w, HEIGHT};
+	const std::string name   = TitleName(s.title);
+	const bool        open   = s.step == TitleStep::Running;
+	Add(Look::Panel, r).scrolls = true;
+
+	auto& picture   = Add(Look::Picture, {r.x + PAD, r.y + PAD, PICTURE, PICTURE}, name);
+	picture.scrolls = true;
+	picture.id      = s.title;
+
+	const Text  beside   = s.may_start ? Text::Close : s.has_service ? Text::WatchOnly : Text::None;
+	const float close_w  = beside == Text::None ? 0 : std::max(m_painter.Width(Say(beside), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST);
+	const float go_w     = std::max(m_painter.Width(Say(Text::Continue), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST);
+	const float button_y = r.y + (HEIGHT - BUTTON) / 2;
+	const float close_x  = r.Right() - 24 - close_w;
+	const float go_x     = close_x - (close_w != 0 ? GAP : 0) - go_w;
+	auto&       go       = AddAct(Look::Button, {go_x, button_y, go_w, BUTTON}, Text::Continue, Act::Continue);
+	go.scrolls           = true;
+	go.enabled           = open;
+	go.marked            = open;
+	go.start             = 255;
+	go.verb              = Text::Continue;
+	const Rect last      = {close_x, button_y, close_w, BUTTON};
+	if (s.may_start) {
+		auto& close   = AddAct(Look::Button, last, Text::Close, Act::AskClose);
+		close.scrolls = true;
+		close.enabled = s.step != TitleStep::Closing;
+		close.start   = 4; // while it loads
+		close.verb    = Text::Close;
+	} else if (s.has_service) {
+		auto& only   = Add(Look::Label, last, Text::WatchOnly);
+		only.scrolls = true;
+		only.centred = true;
+		only.warns   = true;
+	}
+
+	const float text_x = r.x + PAD + PICTURE + 24;
+	const float text_w = go_x - 24 - text_x;
+	const bool  two    = m_painter.Width(name, Style::TEXT_NAME) > text_w; // lines
+	Add(Look::Name, {text_x, r.y + (two ? 9.0f : 20.0f), text_w, two ? 64.0f : 40.0f}, name).scrolls = true;
+	auto& step   = Add(open ? Look::Label : Look::Spinner, {text_x, r.y + (two ? 77.0f : 64.0f), text_w, 32}, StepText(s.step));
+	step.scrolls = true;
+	y += HEIGHT + BAND_GAP;
+}
+
+// The size of the tiles, and where their rows lie. Wherever a pad can bring the page to rest, the line of help must not cut through a name; for that
+// the pictures become a little smaller, or the rows lie a little further apart.
+Pages::Tiles Pages::PlaceTiles(const Rect& column, float first, int count) {
+	constexpr float LEAST     = 160; // a tile's width, before it is fitted
+	constexpr float BETWEEN   = 8;
+	constexpr float LEAST_GAP = 6;
+	constexpr float MOST_GAP  = 24;
+	constexpr float MOST_LESS = 0.1f;
+
+	Tiles t;
+	t.columns          = std::max(static_cast<int>((column.w + BETWEEN) / (LEAST + BETWEEN)), 1);
+	const int   rows   = (count + t.columns - 1) / t.columns;
+	const float widest = (column.w + BETWEEN) / static_cast<float>(t.columns) - BETWEEN;
+	const auto  height = [](float width) { return width - Style::TILE_PAD + Style::TILE_BELOW; };
+	t.width            = widest;
+	m_row_step         = height(widest) + LEAST_GAP;
+	bool found         = false;
+	for (float less = 0; less <= MOST_LESS * widest && !found; less += 1) {
+		for (float gap = LEAST_GAP; gap <= MOST_GAP && !found; gap += 1) {
+			const float width = widest - less;
+			const float side  = width - 2 * Style::TILE_PAD;
+			const float step  = height(width) + gap;
+			// At the page's beginning, and with any row at the top.
+			if (IsClean(m_view.Bottom() - first, rows, side, height(width), step) && IsClean(m_view.h - VIEW_TOP, rows, side, height(width), step)) {
+				found      = true;
+				t.width    = width;
+				m_row_step = step;
+			}
+		}
+	}
+	t.across     = t.columns > 1 ? (column.w - t.width) / static_cast<float>(t.columns - 1) : 0;
+	m_rows       = rows;
+	m_row_first  = first;
+	m_row_height = height(t.width);
+	return t;
+}
+
+// Where the page rests so that the row is seen whole: at its beginning, or with a whole row at the top. The nearest one to where it is.
+float Pages::RestFor(int row, float now) const {
+	const auto  top    = [this](int i) { return m_row_first + static_cast<float>(i) * m_row_step - VIEW_TOP - m_view.y; };
+	const float needed = top(row) + VIEW_TOP + m_row_height + Style::FOCUS_LINE - m_view.h;
+	if (needed <= 0 && (row == 0 || now < top(0) / 2)) {
+		return 0;
+	}
+	const int least = std::clamp(static_cast<int>(std::ceil((needed - top(0)) / m_row_step)), 0, row);
+	const int near  = static_cast<int>(std::lround((now - top(0)) / m_row_step));
+	return std::max(top(std::clamp(near, least, row)), 0.0f);
+}
+
+void Pages::BuildLibrary() {
+	const auto& s      = State();
+	const Rect  column = Column(100000);
+	float       y      = column.y + VIEW_TOP;
+	m_order.clear();
+	for (size_t i = 0; i < s.titles.size(); i++) {
+		const auto& id = s.titles[i].id;
+		if (!(Runs() && id == s.title) && IsNew(KeyOf(Act::PickTitle, 0, id))) {
+			m_order.push_back(i);
+		}
+	}
+	std::sort(m_order.begin(), m_order.end(), [&](size_t a, size_t b) {
+		const auto& one   = s.titles[a];
+		const auto& other = s.titles[b];
+		if (one.last_played != other.last_played) {
+			return one.last_played > other.last_played;
+		}
+		const int by_name = CompareNames(one.name, other.name);
+		return by_name != 0 ? by_name < 0 : a < b;
+	});
+	if (Runs()) {
+		BuildRunning(y);
+	} else {
+		if (!m_order.empty()) { // as high as the card of one that runs: nothing moves when it starts
+			auto& band   = Add(Look::Band, {column.x, y, column.w, Style::BAND}, TitleName(!m_backdrop.Title().empty() ? m_backdrop.Title() : FirstTitle()));
+			band.scrolls = true;
+		}
+		const bool only_watches = !s.may_start && s.has_service;
+		if (only_watches) {
+			auto& only   = Add(Look::Label, {column.x + Style::TILE_PAD, y + (m_order.empty() ? 0 : Style::BAND - 32), column.w - Style::TILE_PAD, 32}, Text::WatchOnly);
+			only.scrolls = true;
+			only.warns   = true;
+		}
+		y += m_order.empty() ? (only_watches ? 40.0f : 0.0f) : Style::BAND + BAND_GAP;
+	}
+	if (m_order.empty()) {
+		const Rect all = {column.x, y, column.w, 3 * CARD_HEIGHT};
+		if (!Runs() && s.titles_known) {
+			Add(Look::Head, all, Text::NoTitles).centred = true;
+		} else if (!Runs()) {
+			Add(Look::Spinner, all, Text::Loading).centred = true;
+		}
+		return;
+	}
+	const Tiles tiles = PlaceTiles(column, y, static_cast<int>(m_order.size()));
+	int         count = 0;
+	for (const size_t i: m_order) {
+		const auto& title  = s.titles[i];
+		const auto  across = static_cast<float>(count % tiles.columns);
+		const auto  down   = static_cast<float>(count / tiles.columns);
+		auto&       e      = AddAct(Look::Tile, {column.x + across * tiles.across, y + down * m_row_step, tiles.width, m_row_height}, NameOf(title.name, title.id), Act::PickTitle, 0, title.id);
+		e.scrolls          = true;
+		e.enabled          = s.may_start && s.step != TitleStep::Closing;
+		e.marked           = title.vr;
+		e.start            = count == 0 ? 3 : 2;
+		e.verb             = Text::Start;
+		count++;
+	}
+	const float end = y + static_cast<float>(m_rows - 1) * m_row_step + m_row_height + Style::FOCUS_LINE - Style::TOP;
+	m_content       = std::max(end, RestFor(m_rows - 1, 0) + m_view.h);
+}
+
+void Pages::AddSetting(float& y, int which, Text name, std::string_view value, std::string_view note, bool warns, bool enabled) {
+	const Rect column = Column(Style::COLUMN);
+	const Rect r      = {column.x, y, column.w, ROW_HEIGHT};
+	auto&      row    = AddAct(Look::Row, r, name, Act::Change, which);
+	row.scrolls       = true;
+	row.value         = value;
+	row.note          = note;
+	row.verb          = Text::Change;
+	row.start         = which == 0 ? 3 : 2;
+	row.warns         = warns;
+	row.enabled       = enabled;
+	const uint64_t key = row.key;
+	const float    x   = r.Right() - 16 - VALUE_WIDTH;
+	for (const bool forward: {false, true}) {
+		auto& arrow      = AddAct(Look::Arrow, {forward ? x + VALUE_WIDTH - ARROW : x, r.y + (r.h - ARROW) / 2, ARROW, ARROW}, "", forward ? Act::Change : Act::ChangeBack, which);
+		arrow.scrolls    = true;
+		arrow.by_pointer = true;
+		arrow.enabled    = enabled;
+		arrow.key        = key;
+	}
+	y += ROW_HEIGHT + GAP;
+}
+
+void Pages::BuildSettings() {
+	const auto& s = State();
+	float       y = Style::TOP + VIEW_TOP;
+	const bool  steam = s.settings.controllers == Controllers::SteamInput;
+	AddSetting(y, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), steam ? Say(Text::AsXboxPad) : "", true);
+	const bool other = s.link == LinkStep::Connected && s.figures.shown.width != 0 && s.figures.shown != s.settings.picture;
+	AddSetting(y, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
+	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
+	AddSetting(y, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
+
+	const Rect  column = Column(Style::COLUMN);
+	const auto* box    = FindBox(s.box);
+	const bool  known  = box != nullptr && box->paired;
+	auto&       forget = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::ForgetBox, Act::AskForget);
+	forget.scrolls     = true;
+	forget.enabled     = known;
+	forget.value       = known ? BoxName(s.box) : std::string(Say(Text::NoBox));
+	forget.verb        = Text::Forget;
+	y += ROW_HEIGHT + GAP;
+	auto& quit   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Quit, Act::Quit);
+	quit.scrolls = true;
+	quit.verb    = Text::Quit;
+	m_content    = y + ROW_HEIGHT + VIEW_TOP - Style::TOP;
+}
+
+void Pages::BuildPanel() {
+	constexpr float WIDTH = 440;
+	constexpr float PAD   = 24;
+	constexpr float LINE  = 38;
+
+	const auto& s     = State();
+	const auto& f     = s.figures;
+	const bool  other = f.shown != f.asked && f.asked.width != 0;
+	const float lines = 5 + (other ? 1.0f : 0.0f);
+	const Rect  r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 72 + lines * LINE + 16 + BUTTON + PAD + 40};
+	const float x     = r.x + PAD;
+	const float w     = WIDTH - 2 * PAD;
+	m_view            = r;
+	Add(Look::Panel, r).marked = true;
+	const Text quality = f.quality == Quality::Good ? Text::Good : f.quality == Quality::Weak ? Text::Weak : Text::Lost;
+	Add(Look::Dot, {x, r.y + PAD, 14, 34}).warns = f.quality != Quality::Good;
+	Add(Look::Name, {x + 26, r.y + PAD, w - 26, 34}, quality);
+	Add(Look::Note, {x, r.y + PAD + 36, w, 26}, BoxName(s.box));
+
+	float      y      = r.y + PAD + 72;
+	const auto figure = [&](Text name, const std::string& value, bool warns = false) {
+		auto& e = Add(Look::Figure, {x, y, w, LINE}, name);
+		e.value = value;
+		e.warns = warns;
+		y += LINE;
+	};
+	char lost[32];
+	std::snprintf(lost, sizeof(lost), "%u.%u %%", f.lost_per_mille / 10, f.lost_per_mille % 10);
+	figure(Text::Picture, SizeText(f.shown), other);
+	if (other) {
+		figure(Text::Asked, SizeText(f.asked));
+	}
+	figure(Text::Frames, Number(f.frames_per_second, "/s"));
+	figure(Text::Delay, Number(f.delay_ms, " ms"));
+	figure(Text::Network, Number(f.mbit_per_second, " Mbit/s"));
+	figure(Text::LostData, lost, f.lost_per_mille >= 10);
+	y += 16;
+	const float half = (w - GAP) / 2;
+	auto&       go   = AddAct(Look::Button, {x, y, half, BUTTON}, Text::Continue, Act::Continue);
+	go.marked        = true;
+	go.start         = 2;
+	go.verb          = Text::Continue;
+	AddAct(Look::Button, {x + half + GAP, y, half, BUTTON}, Text::Library, Act::ToPages).verb = Text::Library;
+}
+
+void Pages::Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone, Text advice) {
+	constexpr float PAD   = 36;
+	constexpr float LEAST = 600;
+	constexpr float LINE  = 38;
+
+	std::vector<float> widths;
+	float              all = -GAP;
+	for (const auto& c: choices) {
+		widths.push_back(std::max(m_painter.Width(Say(c.text), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST));
+		all += widths.back() + GAP;
+	}
+	const bool  turning = tone == Tone::Waits;
+	const float w       = std::min(std::max(all + 2 * PAD, LEAST), m_width);
+	const float h       = PAD + 44 + (note.empty() ? 0 : LINE) + (advice == Text::None ? 0 : LINE) + 32 + BUTTON + PAD;
+	const Rect  r       = {(m_width - w) / 2, (m_height - h) / 2, w, h};
+	Add(Look::Shade, {0, 0, m_width, m_height}).top = true;
+	Add(Look::Panel, r).top                         = true;
+	auto& first = Add(Look::Head, {r.x + PAD, r.y + PAD, w - 2 * PAD - (turning ? 60 : 0), 44}, head);
+	first.top   = true;
+	first.warns = tone == Tone::Fault;
+	if (turning) {
+		Add(Look::Spinner, {r.Right() - PAD - 44, r.y + PAD, 44, 44}).top = true;
+	}
+	float y = r.y + PAD + 48;
+	if (!note.empty()) {
+		Add(Look::Note, {r.x + PAD, y, w - 2 * PAD, 30}, note).top = true;
+		y += LINE;
+	}
+	if (advice != Text::None) {
+		auto& e = Add(Look::Label, {r.x + PAD, y, w - 2 * PAD, 30}, advice);
+		e.top   = true;
+		e.warns = true;
+	}
+	float x = r.x + PAD;
+	for (size_t i = 0; i < choices.size(); i++) {
+		const Text text = choices[i].text;
+		auto&      e    = AddAct(Look::Button, {x, r.Bottom() - PAD - BUTTON, widths[i], BUTTON}, text, Act::Answer, static_cast<int>(i));
+		e.key           = KeyOf(Act::Answer, static_cast<int>(text));
+		e.top           = true;
+		e.enabled       = choices[i].enabled;
+		// When the first cannot be pressed, one that changes nothing.
+		e.start = i == 0 ? 3 : text == Text::Cancel || text == Text::Back ? 2 : 1;
+		x += widths[i] + GAP;
+	}
+	m_choices = std::move(choices);
+}
+
+// Under the title's picture, which is shown whole.
+void Pages::BuildStarting() {
+	constexpr float HEIGHT = Style::START_BAR;
+
+	const float w     = std::max(m_painter.Width(Say(Text::Back), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST);
+	const float y     = m_height - Style::BOTTOM - HEIGHT;
+	const float right = m_width - Style::MARGIN - w;
+	const float room  = right - 24 - Style::MARGIN;
+	Add(Look::Bar, {0, y, m_width, m_height - y}).top                                 = true;
+	Add(Look::Name, {Style::MARGIN, y + 10, room, 38}, TitleName(State().title)).top   = true;
+	Add(Look::Spinner, {Style::MARGIN, y + 48, room, 30}, StepText(State().step)).top = true;
+	auto& back = AddAct(Look::Button, {right, y + (HEIGHT - BUTTON) / 2, w, BUTTON}, Text::Back, Act::Answer);
+	back.key   = KeyOf(Act::Answer, static_cast<int>(Text::Back));
+	back.top   = true;
+	back.start = 3;
+	m_choices  = {{Text::Back}};
+}
+
+void Pages::BuildQuestion() {
+	const auto&       s     = State();
+	const auto*       box   = FindBox(s.box);
+	const std::string title = TitleName(s.title);
+	switch (m_question) {
+		case Question::None: break;
+		case Question::Problem: {
+			std::vector<Choice> choices = {{Text::Back}};
+			if (IsSought()) {
+				Ask(Text::NotFound, m_address, {{Text::Again}, {Text::Back}}, Tone::Fault);
+				break;
+			}
+			if (box != nullptr && (s.problem == Problem::NotFound || s.problem == Problem::Lost || s.problem == Problem::Busy)) {
+				choices = {{Text::Again}, {Text::Back}};
+				if (s.problem == Problem::NotFound && box->paired) {
+					choices.push_back({Text::Forget});
+				}
+			} else if (box != nullptr && s.problem == Problem::OtherKey) {
+				if (s.has_service) { // without one there is nobody to pair with
+					choices.push_back({Text::PairAgain});
+				}
+			} else if (box != nullptr && s.problem == Problem::NoMemory) {
+				const bool smaller = SmallerThan(s.settings.picture) != s.settings.picture;
+				choices            = {{Text::SmallerPicture, smaller}, {Text::Back}};
+			}
+			const bool of_title = s.problem == Problem::NotStarted || s.problem == Problem::Ended;
+			Ask(ProblemText(s.problem), !s.problem_note.empty() ? s.problem_note : of_title ? title : BoxName(s.box), std::move(choices), Tone::Fault);
+			break;
+		}
+		case Question::NoAnswer: Ask(Text::NoAnswer, title, {{Text::Wait}, {Text::EndGame}}, Tone::Fault); break;
+		case Question::Connecting: Ask(Text::Connecting, BoxName(s.box), {{Text::Cancel}}, Tone::Waits); break;
+		case Question::Starting: BuildStarting(); break;
+		case Question::CloseGame: Ask(Text::CloseGame, title, {{Text::Cancel}, {Text::Close}}, Tone::Asks, Text::SaveFirst); break;
+		case Question::CloseFirst:
+			Ask(Text::CloseGame, title, {{Text::BackToGame, s.step == TitleStep::Running}, {Text::CloseAndStart}, {Text::Cancel}}, Tone::Asks, Text::SaveFirst);
+			break;
+		case Question::HowToPlay: {
+			std::vector<Choice> choices = {{Text::OnScreen}, {Text::InVr}, {Text::Cancel}};
+			if (s.headset) {
+				std::swap(choices[0], choices[1]);
+			}
+			Ask(Text::HowToPlay, TitleName(m_picked_title), std::move(choices));
+			break;
+		}
+		case Question::BoxGone: Ask(Text::NotFound, m_picked_name, {{Text::Back}}, Tone::Fault); break;
+		case Question::Forget: Ask(Text::ForgetThis, BoxName(m_picked_box), {{Text::Cancel}, {Text::Forget}}); break;
+	}
+}
+
+} // namespace KytyLink

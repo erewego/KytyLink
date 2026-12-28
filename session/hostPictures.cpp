@@ -1,0 +1,203 @@
+#include "session/hostPictures.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace KytyLink {
+
+namespace {
+
+constexpr size_t   AROUND_PIECE    = MAX_DATAGRAM - PIECE_BYTES; // what a datagram takes besides
+static_assert(PathSize::LEAST - AROUND_PIECE >= LEAST_FACTS_PIECE);
+constexpr uint32_t LEAST_BYTES     = 60000;                      // of a picture for a screen, below which it is not worth sending
+constexpr size_t   MOST_FACTS      = MAX_FACTS_BYTES;
+constexpr size_t   FACTS_ENTRIES   = 1024 + MAX_JOINED * 2; // all but the tables
+constexpr uint64_t NO_ROOM_US      = 5000000; // so long without any memory, and the session ends
+constexpr uint64_t IDLE_US         = 100000;  // the title stands still, or draws no picture of its own
+constexpr uint64_t LOOK_US         = 500;     // how late a picture may begin because the thread that sends sleeps
+constexpr uint64_t LOOK_IDLE_US    = 2000;
+constexpr uint32_t PACKET_BYTES    = 1000; // as long as no picture has shown it
+
+} // namespace
+
+RateSettings HostPictures::Rate(const Agreement& agreed) {
+	return {.least_bytes = std::min(LEAST_BYTES, std::max(agreed.picture_bytes / 4, 1u)),
+	        .most_bytes  = agreed.picture_bytes,
+	        .period_us   = static_cast<uint32_t>(1000000000ull / std::max(agreed.rate, 1u))};
+}
+
+void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed) {
+	const std::lock_guard lock(m_mutex);
+	const uint32_t        packets = std::min(agreed.picture_pieces, MAX_PACKETS);
+	m_sender.emplace(PictureSenderSettings {.most_packets = packets, .app_room = agreed.picture_pieces});
+	m_rate.emplace(Rate(agreed));
+	// So that a lack of memory shows before the first picture. What it means then is the same as later: smaller ones.
+	m_sender->Reserve(agreed.picture_bytes / 1024 + 1, 1);
+	m_most_packets = packets;
+	m_packet_bytes = PACKET_BYTES;
+	m_agreed       = agreed;
+	m_media        = &media;
+	m_next_at      = 0;
+	m_begun_at     = 0;
+	m_no_room_at   = 0;
+	m_figures      = {};
+	m_bytes_before = 0;
+	m_connection   = connection;
+}
+
+void HostPictures::Change(const Agreement& agreed) {
+	const std::lock_guard lock(m_mutex);
+	if (m_rate) {
+		m_agreed = agreed;
+		m_rate->Change(Rate(agreed));
+	}
+}
+
+void HostPictures::End() {
+	const std::lock_guard lock(m_mutex);
+	m_connection = 0;
+	m_media      = nullptr;
+	m_sender.reset();
+	m_rate.reset();
+	m_facts.Release();
+	m_cut.Release();
+}
+
+// Packets that are too large into several pieces each; there will be so many in all. False: no memory for it, or more than anybody could mean.
+bool HostPictures::Cut(uint32_t most, size_t pieces, CoderOutput& coded) {
+	if (pieces - coded.packets.size() > m_joined.size() || !m_cut.AtLeast(WithSpare(pieces, m_most_packets))) {
+		return false;
+	}
+	uint32_t count  = 0;
+	uint32_t coarse = 0;
+	for (size_t i = 0; i < coded.packets.size(); i++) {
+		const auto& p = coded.packets[i];
+		for (uint32_t at = 0; at == 0 || at < p.size; at += most) {
+			if (at != 0) {
+				m_joined[m_joined_count++] = static_cast<uint16_t>(count);
+			}
+			m_cut[count++] = {p.offset + at, std::min(most, p.size - at)};
+		}
+		coarse = i < coded.coarse ? count : coarse;
+	}
+	coded.packets = {m_cut.Data(), count};
+	coded.coarse  = coarse;
+	return true;
+}
+
+PictureWanted HostPictures::Next(uint64_t now_us) {
+	const std::lock_guard lock(m_mutex);
+	const uint64_t        period = 1000000000ull / std::max(m_agreed.rate, 1u);
+	if (m_connection == 0 || now_us + period / 4 < m_next_at) { // titles do not draw evenly: a little early is not too many
+		return {};
+	}
+	const auto room = m_sender->RoomNow();
+	m_no_room_at    = room.bytes != 0 ? 0 : m_no_room_at != 0 ? m_no_room_at : now_us;
+	m_rate->RoomIs(room);
+	m_next_at = std::max(m_next_at + period, now_us - std::min(now_us, period / 4));
+	if (m_rate->LeaveOut(now_us)) {
+		m_figures.left_out++;
+		return {};
+	}
+	const uint64_t fit = uint64_t {m_most_packets} * m_packet_bytes; // PictureSender's room does not know of the most packets
+	return {.connection  = m_connection,
+	        .width       = m_agreed.width,
+	        .height      = m_agreed.height,
+	        .eyes        = m_agreed.eyes,
+	        .colour      = m_agreed.colour,
+	        .bytes       = static_cast<uint32_t>(std::min<uint64_t>(m_rate->Bytes(), fit - fit / 16)),
+	        .most_packet = MostPiece()};
+}
+
+uint32_t HostPictures::MostPiece() const {
+	return static_cast<uint32_t>(std::min(m_media->PathBytes() - AROUND_PIECE, PIECE_BYTES));
+}
+
+PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,
+                               const CoderOutput& output) {
+	const std::lock_guard lock(m_mutex);
+	if (m_connection == 0 || wanted.connection != m_connection) {
+		return PictureSent::Nobody;
+	}
+	if (!m_facts.AtLeast(std::min(FACTS_ENTRIES + tables.size() * 2, MOST_FACTS))) {
+		return PictureSent::NoRoom;
+	}
+	CoderOutput coded  = output;
+	uint64_t    bytes  = 0;
+	size_t      pieces = 0;
+	for (const auto& p: coded.packets) {
+		if (p.size > MOST_PACKET || wanted.most_packet == 0) {
+			return PictureSent::Wrong;
+		}
+		bytes += p.size;
+		pieces += std::max((p.size + wanted.most_packet - 1) / wanted.most_packet, 1u);
+	}
+	if (pieces != 0) { // the least counts at once, and is forgotten slowly
+		const auto mean = static_cast<uint32_t>(std::min<uint64_t>(bytes / pieces, PIECE_BYTES));
+		m_packet_bytes  = std::max(mean < m_packet_bytes ? mean : m_packet_bytes + (mean - m_packet_bytes) / 16, 1u);
+	}
+	m_joined_count = 0;
+	if (pieces > m_most_packets || (pieces != coded.packets.size() && !Cut(wanted.most_packet, pieces, coded))) {
+		return PictureSent::NoRoom;
+	}
+	const size_t facts_bytes = WritePictureFacts(facts, tables, {m_facts.Data(), m_facts.Count()}, std::span(m_joined).first(m_joined_count));
+	if (facts_bytes == 0) {
+		return PictureSent::Wrong;
+	}
+	const CodedPicture picture {
+	    .facts = {m_facts.Data(), facts_bytes}, .bytes = coded.bytes, .packets = coded.packets, .coarse = coded.coarse, .facts_piece = MostPiece()};
+	switch (m_sender->Begin(picture, now_us, m_rate->NextPace())) {
+		case Begun::Yes: break;
+		case Begun::BreaksLimit: return PictureSent::Wrong;
+		case Begun::NoRoom:
+		case Begun::AppNoRoom: return PictureSent::NoRoom;
+	}
+	m_rate->Sent(now_us, m_sender->Number(), static_cast<uint32_t>(bytes), static_cast<uint32_t>(facts_bytes));
+	m_begun_at = now_us;
+	m_figures.begun++;
+	return PictureSent::Yes;
+}
+
+void HostPictures::Receive(uint64_t now_us, const Opened& message) {
+	const std::lock_guard lock(m_mutex);
+	if (!m_sender) {
+		return;
+	}
+	m_sender->Receive(now_us, message);
+	for (PictureReport report; m_sender->TakeReport(report);) {
+		m_rate->Reported(now_us, report);
+		m_figures.not_whole += report.whole ? 0 : 1;
+	}
+}
+
+uint64_t HostPictures::NextDue(uint64_t now_us) {
+	const std::lock_guard lock(m_mutex);
+	const uint64_t        look = now_us + (now_us < m_begun_at + IDLE_US ? LOOK_US : LOOK_IDLE_US);
+	return m_sender ? std::min(m_sender->NextDue(), look) : look;
+}
+
+bool HostPictures::Fill(uint64_t now_us, MediaEnd& media) {
+	const std::lock_guard lock(m_mutex);
+	while (m_sender && media.Put([&](std::span<uint8_t> room) { return m_sender->Next(now_us, media.Way(), room); })) {
+	}
+	return media.Full();
+}
+
+bool HostPictures::Hopeless(uint64_t now_us) {
+	const std::lock_guard lock(m_mutex);
+	return m_no_room_at != 0 && now_us > m_no_room_at + NO_ROOM_US;
+}
+
+HostPictures::Figures HostPictures::TakeFigures() {
+	const std::lock_guard lock(m_mutex);
+	Figures               f = std::exchange(m_figures, {});
+	if (m_sender) {
+		const auto&    c     = m_sender->Counts();
+		const uint64_t bytes = c.first_bytes + c.second_bytes + c.again_bytes;
+		f.bytes              = bytes - std::exchange(m_bytes_before, bytes);
+		m_rate->Describe(f.rate);
+	}
+	return f;
+}
+
+} // namespace KytyLink

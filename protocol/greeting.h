@@ -1,0 +1,78 @@
+#ifndef KYTYLINK_PROTOCOL_GREETING_H_
+#define KYTYLINK_PROTOCOL_GREETING_H_
+
+#include "protocol/bytes.h"
+#include "protocol/control.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+// The first message of each side is its greeting: what it can do, as a list of (id, value). There is no version that has to match:
+// an id that the other side does not know is skipped by its size, and one that is not there means "cannot". An id keeps its
+// meaning for ever; what changes gets a new one.
+namespace KytyLink {
+
+// Numbers unless something else is said.
+enum class Capability : uint16_t {
+	Padding        = 0,  // zeros that say nothing (GreetingWriter::Finish)
+	Name           = 1,  // text, for the log and the list of devices
+	Codecs         = 2,  // list of 16-bit numbers (Codec), the best first
+	Colours        = 3,  // list (Colour)
+	PictureWidth   = 4,  // the most the app can use: the host sends no more
+	PictureHeight  = 5,
+	PictureRate    = 6,  // in thousandths of a second^-1
+	PicturePieces  = 7,  // of the largest picture that the app has room for, its facts' included: PictureReceiver::RoomNow
+	PictureBytes   = 8,  // wanted for one picture at most
+	SoundFormats   = 9,  // list (SoundCoding)
+	Pads           = 10, // so many at once
+	Head           = 11, // not 0: it has a head pose
+	Eyes           = 12, // not 0: it follows the eyes
+	TwoEyes        = 13, // not 0: it shows a picture for each eye
+	Instance       = 14  // 16 bytes, random and new each time the app starts: the same one again is an app that is back before the host noticed that it was gone
+};
+
+// Every greeting is as long as this, or twice or three times that: whoever listens would else see by its size how long the device's name is.
+inline constexpr size_t GREETING_BYTES = 512;
+
+// Writes a greeting into the caller's memory, which has room for whole GREETING_BYTES.
+class GreetingWriter {
+public:
+	explicit GreetingWriter(std::span<uint8_t> out);
+
+	void Number(Capability id, uint64_t value);
+	void Text(Capability id, std::span<const char> value);
+	void List(Capability id, std::span<const uint16_t> values);
+	void Bytes(Capability id, std::span<const uint8_t> value);
+
+	// The greeting's size, or 0: something did not fit.
+	size_t Finish();
+
+private:
+	ByteWriter m_writer;
+	bool       m_ok = true;
+};
+
+// Reads one. The bytes must stay for as long as the reader is used.
+class GreetingReader {
+public:
+	// False: broken or something else, and nothing can be read from it.
+	bool Read(std::span<const uint8_t> greeting);
+
+	// Of an id that is there twice the first one counts.
+	[[nodiscard]] bool Find(Capability id, std::span<const uint8_t>& value) const;
+	[[nodiscard]] bool Has(Capability id) const;
+	// `otherwise` also when the value is not a number of 1 to 8 bytes.
+	[[nodiscard]] uint64_t Number(Capability id, uint64_t otherwise) const;
+	// As PlainText has it.
+	size_t Text(Capability id, std::span<char> text) const;
+	// How many entries were written.
+	size_t List(Capability id, std::span<uint16_t> values) const;
+
+private:
+	std::span<const uint8_t> m_entries;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_PROTOCOL_GREETING_H_

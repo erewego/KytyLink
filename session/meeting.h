@@ -1,0 +1,79 @@
+#ifndef KYTYLINK_SESSION_MEETING_H_
+#define KYTYLINK_SESSION_MEETING_H_
+
+#include "protocol/agreement.h"
+#include "protocol/greeting.h"
+#include "transport/address.h"
+#include "transport/keys.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+// What the two ends say to each other before anything is shown:
+//
+//   app   Greeting                        what it can do
+//   host  Greeting, Agreement, MediaWay   what will come and where its datagrams go; or Close, when nothing comes of it
+//   app   MediaWay
+//
+// The keys for the datagrams are those of the connection itself, one TakeKeys at each end.
+namespace KytyLink {
+
+// Made up anew each time the app starts. The same one again is an app that lost its connection and is back before the host noticed.
+using AppInstance = std::array<uint8_t, 16>;
+
+// What the app said in its greeting. Nothing in it is believed further than it has to be: numbers are limited where they are used.
+struct AppCan {
+	std::array<char, 64> name          = {};
+	AppInstance          instance      = {};
+	uint32_t             width         = 0; // of the picture, at most; 0: whatever the title has. With two eyes both side by side
+	uint32_t             height        = 0;
+	uint32_t             rate          = 60000; // refreshes in 1000 s
+	uint32_t             pieces        = 0;     // of the largest picture
+	uint32_t             picture_bytes = 0;     // 0: it has no wish
+	bool                 pyrowave      = false;
+	bool                 sdr           = false;
+	bool                 hdr           = false;
+	bool                 two_eyes      = false;
+	bool                 sound         = false;
+	bool                 head          = false;
+	bool                 eyes          = false; // it follows them
+	uint8_t              pads          = 0;     // so many at once
+
+	bool operator==(const AppCan&) const = default;
+};
+size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out);
+bool   ReadAppGreeting(std::span<const uint8_t> message, AppCan& can);
+
+// What the title gives. The host may change it at any time (HostSession::Offer), but for the sound.
+struct HostOffer {
+	uint32_t width         = 0; // of the picture for a screen; 0: there is none
+	uint32_t height        = 0;
+	uint32_t eyes_width    = 0; // of both eyes side by side; 0: the title is not in VR
+	uint32_t eyes_height   = 0;
+	Colour   colour        = Colour::Sdr709; // an app that cannot show it gets Sdr709, and the emulator has to be able to make that
+	uint32_t rate          = 60000;          // pictures in 1000 s
+	uint32_t picture_bytes = 0;              // of one coded picture at its full size; 0: one bit a pixel
+	std::optional<SoundFormat> sound = SoundFormat {.frames = 120}; // the pieces that go out: 2.5 ms
+
+	bool operator==(const HostOffer&) const = default;
+};
+
+// The best that both can do: the title's picture, made smaller in its own shape when the app's screen is, and never larger. False: they have no
+// codec, colour or kind of picture in common.
+bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement);
+
+size_t WriteHostGreeting(std::span<const char> name, std::span<uint8_t> out);
+
+// `local`: this end of the connection. The other end needs only the port, since the address that the connection goes to is one that works.
+size_t WriteWay(const Address& local, uint16_t port, uint32_t session, std::span<uint8_t> out);
+// False: not such a message, or another session.
+bool ReadWay(std::span<const uint8_t> message, uint32_t session, uint16_t& port);
+
+AppInstance NewInstance();
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_SESSION_MEETING_H_

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=KytyLink
+GenericName=Game streaming
+Comment=Shows a game that runs on another machine
+Exec=kytylink
+Icon=kytylink
+Terminal=false
+Categories=Game;
+StartupWMClass=kytylink

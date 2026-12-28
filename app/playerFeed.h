@@ -1,0 +1,73 @@
+#ifndef KYTYLINK_APP_PLAYERFEED_H_
+#define KYTYLINK_APP_PLAYERFEED_H_
+
+#include "protocol/agreement.h"
+#include "protocol/overlay.h"
+#include "protocol/pictureFacts.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+// What the session gives to those who show and play. All times are NowUs() (transport/sleeper.h).
+namespace KytyLink {
+
+// What the player's side can use: goes into the greeting, and the host sends no more than that.
+struct PlayerCan {
+	uint32_t width        = 0;     // of the picture; 0: whatever the title has
+	uint32_t height       = 0;
+	uint32_t rate         = 60000; // of the screen, refreshes in 1000 s
+	uint32_t most_packets = 2048;  // of one picture
+	bool     hdr          = false;
+	bool     two_eyes     = false;
+	bool     sound        = true;
+};
+
+// One coded picture. What it points to stays until TakePicture gives the next one.
+struct PictureToShow {
+	uint32_t                                  number = 0; // begins anew with each connection; what is left out was never shown
+	PictureFacts                              facts;
+	std::span<const uint8_t>                  tables;  // PictureFacts::Tables() places, for TablePlace
+	std::span<const std::span<const uint8_t>> packets; // for the decoder, in order and as the coder made them. An empty one is missing
+	uint32_t                                  coarse  = 0; // so many of the first are the coarse parts, and these are all here
+	uint32_t                                  missing = 0; // so many are not; 0: it is whole
+};
+
+struct SoundToPlay {
+	uint32_t                 number  = 0;
+	uint32_t                 missing = 0; // so many pieces of this size before it never came: the player fills the gap
+	SoundFormat              format;      // may change from one connection to the next
+	uint64_t                 at_us = 0;   // when it came. Playing it at a steady distance from that is the player's
+	std::span<const uint8_t> bytes;       // until the next call
+};
+
+// The session makes one, and it is there for as long as the app is, also while nothing is connected: then nothing comes. No call waits for the network, and
+// none takes long: they share a lock with the network's thread, which holds it for some microseconds.
+//
+// In a test: MadeUpFeed (tests/made-up-parts.h) gives pictures, sound and a menu that the test puts in.
+class PlayerFeed {
+public:
+	virtual ~PlayerFeed() = default;
+
+	// The thread that draws, and no other:
+
+	// Until there is something to take that was not there at the last call, or until then. False: there is nothing new.
+	virtual bool Wait(uint64_t until_us) = 0;
+	// At the last moment for the next refresh, `next_us` being when it will be asked again. The newest whole picture, or when there is none and none is to be
+	// expected by then, one with holes. Each once. Null: the last one stays on the screen, also after the end of the connection.
+	virtual const PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) = 0;
+	// It was handed to the screen then; for the delay that the player is told.
+	virtual void Shown(uint32_t number, uint64_t at_us) = 0;
+	// The emulator's own menu and messages, over the picture, as OverlayReceiver::Take: only the part that changed, copied into `room`, which may be memory
+	// of the graphics card. After the end of a connection and at the beginning of one it says once that there is nothing to show.
+	virtual bool TakeOverlay(std::span<uint8_t> room, OverlayChange& change) = 0;
+	// The graphics card was lost with all that was on it: the next change is the whole.
+	virtual void TakeOverlayAgain() = 0;
+
+	// The thread that plays, and no other. False: nothing is here now.
+	virtual bool TakeSound(uint64_t now_us, SoundToPlay& piece) = 0;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_PLAYERFEED_H_

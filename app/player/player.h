@@ -1,0 +1,82 @@
+#ifndef KYTYLINK_APP_PLAYER_PLAYER_H_
+#define KYTYLINK_APP_PLAYER_PLAYER_H_
+
+#include "app/parts.h"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+struct ImGuiContext;
+union SDL_Event;
+
+// What this folder makes for the window: parts.h, and what only it can do.
+namespace KytyLink {
+
+enum class Showing : uint8_t {
+	Newest, // whole pictures, and at each refresh the newest there is
+	AtOnce, // also in the middle of a refresh: a little sooner, and the picture may be torn
+	InOrder // each for one refresh. What is left where a system has nothing else; the next one is drawn only when the last is on the screen
+};
+
+struct ScreenWish {
+	Showing  showing       = Showing::Newest;
+	uint32_t memory_width  = 1280;  // without a window
+	uint32_t memory_height = 720;
+	uint32_t memory_rate   = 60000; // refreshes in 1000 s; 0: as fast as it goes
+	bool     copies        = false; // PlayerScreen::Pixels, for tests
+};
+
+struct ScreenFigures {
+	const char* card      = "";
+	uint32_t    decode_us = 0; // what the graphics card needed for the last picture, and for drawing the last frame. 0: not known
+	uint32_t    draw_us   = 0;
+	uint64_t    frames    = 0; // drawn
+	uint64_t    pictures  = 0; // of the title, shown
+	uint64_t    holes     = 0; // of these, with pieces missing
+	uint64_t    refused   = 0; // could not be shown
+	uint32_t    lost      = 0; // how often the graphics card was
+};
+
+class PlayerScreen: public Screen {
+public:
+	// Any time, also before Begin. In the thread of all else.
+	virtual void                        Set(const ScreenWish& wish) = 0;
+	[[nodiscard]] virtual ScreenFigures Figures() const             = 0;
+	// What was drawn last, red, green, blue and alpha. False: nothing, or not asked for.
+	virtual bool Pixels(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height) = 0;
+	virtual void PretendLost()                                                         = 0; // for a test: the graphics card, at the next frame
+};
+std::unique_ptr<PlayerScreen> MakeScreen(const ScreenWish& wish = {});
+
+// Once for the pages' context, before their first Frame: ImGui wants to know what its renderer can do. End the screen before the pages.
+void ReadyForPages(ImGuiContext& context);
+
+struct SoundFigures {
+	uint32_t rate       = 0;
+	float    waiting_ms = 0; // in the store, on average: with the sound card's own part this is the sound's delay here
+	uint64_t pieces     = 0;
+	uint64_t missing    = 0; // never came, and were filled
+	uint32_t dry        = 0; // times that the store was empty
+	uint32_t cut        = 0; // times that something was left out, because too much was waiting
+};
+
+class PlayerSound: public SoundOut {
+public:
+	[[nodiscard]] virtual SoundFigures Figures() const = 0; // any thread
+};
+std::unique_ptr<PlayerSound> MakeSound();
+
+// Full screen by F11 or Alt and Enter, and on a pad by View (Create, Select) held and the left stick pressed. Escape is the pages'.
+class FullscreenKeys {
+public:
+	// True: it is about that, and nobody else is to get it. `window` is changed.
+	bool Take(const SDL_Event& event, SDL_Window* window);
+
+private:
+	uint32_t m_holds = 0; // the pad whose View is down; 0: none
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_PLAYER_PLAYER_H_

@@ -1,0 +1,105 @@
+#ifndef KYTYLINK_SESSION_APPSESSION_H_
+#define KYTYLINK_SESSION_APPSESSION_H_
+
+#include "app/session.h"
+#include "session/feed.h"
+#include "session/line.h"
+#include "session/mediaEnd.h"
+#include "session/meeting.h"
+#include "session/padsEnd.h"
+#include "session/thread.h"
+
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+
+namespace KytyLink {
+
+// The app's end of KytyLink (app/session.h says what it is to the app). It looks for a host for a few seconds. When a connection that worked is lost without
+// a word, it tries to come back for half a minute, first quickly and then every two seconds; when the host said why it ended, it does not.
+class AppSession final: public Session {
+public:
+	explicit AppSession(const char* name); // of this device, for the host's log and menu; UTF-8
+	~AppSession() override;                // ends what there is: some hundred ms, two seconds when it is just looking for a host
+	AppSession(const AppSession&)            = delete;
+	AppSession& operator=(const AppSession&) = delete;
+
+	void          Connect(const Address& to, const SessionSecret& secret, const PlayerCan& can) override;
+	void          Disconnect() override;
+	SessionStatus Status() override;
+	PlayerFeed&   Player() override { return m_feed; }
+	PadsLink&     Pads() override { return m_pads; }
+
+	// For a headset, any thread: where it is, with each picture it shows, and that the player wants to look straight ahead from here on. That it
+	// has one and follows the eyes has to be said before Connect.
+	void HasHeadset(bool eyes);
+	void Headset(const HeadsetState& state) { m_pads.Headset(state); }
+	void Recentre() { m_pads.Recentre(); }
+
+	// The last thing that went wrong, for a log: more than the player is told. The window's thread.
+	Error LastError();
+
+private:
+	struct Target {
+		uint32_t      number = 0; // of the call of Connect
+		Address       to;
+		SessionSecret secret;
+		PlayerCan     can;
+	};
+	// How one try ended.
+	struct Outcome {
+		bool        final   = false; // trying again is of no use
+		bool        unless  = false; // unless it has worked with this host before
+		bool        ran     = false; // it was a connection, and something came over it
+		uint64_t    ran_us  = 0;
+		Problem     problem = Problem::NotFound;
+		const char* note    = "";
+	};
+
+	void               Run();
+	void               Pursue(const Target& target);
+	Outcome            Try(const Target& target);
+	Outcome            Meet(const Target& target, const Address& local, Agreement& agreed);
+	Outcome            Talk(const Target& target, Agreement& agreed);
+	void               Datagrams();
+	void               Look(uint64_t now_us);
+	Outcome            Said(const Close& word);
+	[[nodiscard]] bool Is(const Target& target) const { return m_number == target.number; } // still wanted
+	void               Note(const Error& error);
+	template <typename Change>
+	void Tell(uint32_t number, Change change); // the window, unless it wants something else by now
+
+	Feed    m_feed;
+	PadsEnd m_pads;
+	Thread  m_line_thread;
+	Thread  m_media_thread;
+
+	std::atomic<uint32_t> m_number {0}; // of the newest wish: Connect and Disconnect count on
+	std::mutex              m_mutex;    // for these
+	std::condition_variable m_changed;  // m_number did
+	bool                    m_running = false;
+	bool                    m_wanted  = false;
+	Target                  m_target;
+	SessionStatus           m_status;
+	Error                   m_error;
+	bool                    m_head = false;
+	bool                    m_eyes = false;
+
+	// The connection's thread fills them in before the datagrams' thread begins.
+	const std::array<char, 64> m_name;
+	const AppInstance          m_instance;
+	std::unique_ptr<Line>      m_line;
+	std::unique_ptr<MediaEnd>  m_media;
+	uint32_t                   m_connections = 0;
+	uint32_t                   m_now         = 0; // number of the target that is connected
+	PictureSize                m_asked;
+	std::atomic<uint64_t>      m_heard_at {0}; // a datagram
+	std::atomic<bool>          m_media_over {false};
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_SESSION_APPSESSION_H_

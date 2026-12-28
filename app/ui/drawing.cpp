@@ -1,0 +1,385 @@
+// How the pages look.
+#include "app/ui/focus.h"
+#include "app/ui/look.h"
+#include "app/ui/pages.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace KytyLink {
+
+namespace {
+using namespace Style;
+
+std::string_view FirstLetter(std::string_view name) {
+	size_t length = name.empty() ? 0 : 1;
+	while (length < name.size() && (static_cast<unsigned char>(name[length]) & 0xC0) == 0x80) {
+		length++;
+	}
+	return name.substr(0, length);
+}
+
+constexpr float FADE        = 6; // no more than lies below a name at rest
+constexpr ImU32 WHOLE       = IM_COL32_WHITE;
+constexpr ImU32 PICTURE_DIM = IM_COL32(255, 255, 255, 90); // of one that cannot be started
+} // namespace
+
+void Pages::Draw() {
+	if (m_page != Page::Panel) {
+		m_painter.Fill({0, 0, m_width, m_height}, GROUND);
+	}
+	if (m_page == Page::Library) {
+		DrawBackdrop();
+	}
+	const int focus = Focus();
+	bool      clips = false;
+	m_tile_cut      = false;
+	for (size_t i = 0; i < m_elements.size(); i++) {
+		const auto& e = m_elements[i];
+		const Rect  r = Shown(e);
+		if (m_question == Question::Starting && !e.top) { // nothing is before the picture
+			continue;
+		}
+		if (e.scrolls && (r.Bottom() <= m_view.y || r.y >= m_view.Bottom())) {
+			continue;
+		}
+		if (e.scrolls != clips) {
+			clips = e.scrolls;
+			if (clips) {
+				m_painter.Clip(m_view);
+			} else {
+				m_painter.EndClip();
+			}
+		}
+		Draw(e, static_cast<int>(i) == focus);
+	}
+	if (clips) {
+		m_painter.EndClip();
+	}
+	if (const float hidden = m_content - m_view.h; hidden > 1 && m_question == Question::None) {
+		const float length = std::max(m_view.h * m_view.h / m_content, 40.0f);
+		const Rect  bar    = {m_width - (MARGIN + SCROLL_BAR) / 2, m_view.y, SCROLL_BAR, m_view.h};
+		m_painter.Fill(bar, RAISED, SCROLL_BAR / 2);
+		m_painter.Fill({bar.x, bar.y + (bar.h - length) * m_scroll / hidden, bar.w, length}, GREY, SCROLL_BAR / 2);
+	}
+	DrawHelp();
+	if (m_pointer && m_dot && m_by == By::Pointer) {
+		m_painter.Disc(m_px, m_py, 8, SHADE);
+		m_painter.Disc(m_px, m_py, 5.5f, WHITE);
+	}
+}
+
+void Pages::Draw(const Element& e, bool focused) {
+	auto&       p     = m_painter;
+	const Rect  r     = Shown(e);
+	const ImU32 text  = !e.enabled ? DIM : e.faint ? GREY : WHITE;
+	const Align align = e.centred ? Align::Middle : Align::Left;
+	switch (e.look) {
+		case Look::Label: p.Write(r, e.text, TEXT_SMALL, e.warns ? AMBER : ACCENT, align); break;
+		case Look::Note: p.Write(r, e.text, TEXT_SMALL, GREY, align); break;
+		case Look::Name: p.Write(r, e.text, TEXT_NAME, WHITE, align, r.h > 2 * TEXT_NAME ? 2 : 1); break;
+		case Look::Head: p.Write(r, e.text, TEXT_HEAD, e.warns ? AMBER : WHITE, align); break;
+		case Look::Shade: p.Fill(r, SHADE); break;
+		case Look::Bar:
+			p.Fill(r, GROUND);
+			p.Line(r.x, r.y, r.Right(), r.y, LINE, 1);
+			break;
+		case Look::Band: DrawBand(e); break;
+		case Look::Mark: p.Mark(r); break;
+		case Look::Dot: p.Disc(r.x + r.w / 2, r.CentreY(), r.w / 2, e.warns ? AMBER : ACCENT); break;
+		case Look::Picture: DrawPicture(e.id, e.text, r, true); break;
+		case Look::Panel:
+			p.Fill(r, e.marked ? PANEL_CLEAR : PANEL, ROUND);
+			p.Outline(r, LINE, 1, ROUND);
+			break;
+		case Look::Spinner: {
+			constexpr float RADIUS = 11;
+			const float     width  = 2 * RADIUS + (e.text.empty() ? 0.0f : 14 + p.Width(e.text, TEXT_SMALL));
+			const float     x      = e.centred || e.text.empty() ? r.CentreX() - width / 2 : r.x;
+			p.Turning(x + RADIUS, r.CentreY(), RADIUS, m_now);
+			p.Write({x + 2 * RADIUS + 14, r.y, r.Right() - x - 2 * RADIUS - 14, r.h}, e.text, TEXT_SMALL, GREY);
+			break;
+		}
+		case Look::Tab: {
+			const float round = r.h / 2;
+			if (e.marked) {
+				p.Fill(r, RAISED, round);
+			}
+			if (focused) {
+				p.Fill(r, FOCUS, round);
+				p.Outline(r, ACCENT, FOCUS_LINE, round);
+			}
+			Rect inside = r;
+			if (e.act == Act::Leave) {
+				p.Line(r.x + 26, r.CentreY() - 7, r.x + 19, r.CentreY(), WHITE, 2.4f);
+				p.Line(r.x + 19, r.CentreY(), r.x + 26, r.CentreY() + 7, WHITE, 2.4f);
+				inside.x += 16;
+				inside.w -= 16;
+			}
+			p.Write(inside, e.text, TEXT, !e.enabled ? DIM : e.marked || focused || e.act == Act::Leave ? WHITE : GREY, Align::Middle);
+			break;
+		}
+		case Look::Card: {
+			p.Fill(r, PANEL, ROUND);
+			if (focused) {
+				p.Fill(r, FOCUS, ROUND);
+				p.Outline(r, ACCENT, FOCUS_LINE, ROUND);
+			}
+			const float value = p.Width(e.value, TEXT) + 1;
+			const Rect  left  = {r.x + 28, r.y, r.w - 56 - value - 24, r.h};
+			if (e.note.empty()) {
+				p.Write(left, e.text, TEXT_NAME, text);
+			} else {
+				p.Write({left.x, r.y + 12, left.w, 34}, e.text, TEXT_NAME, text);
+				p.Write({left.x, r.y + 48, left.w, 24}, e.note, TEXT_SMALL, GREY);
+			}
+			const ImU32 colour = e.warns ? AMBER : !e.enabled ? DIM : e.marked ? ACCENT : e.faint ? GREY : VALUE;
+			p.Write({r.Right() - 28 - value, r.y, value, r.h}, e.value, TEXT, colour, Align::Right);
+			break;
+		}
+		case Look::Row: {
+			p.Fill(r, PANEL, ROUND);
+			if (focused) {
+				p.Fill(r, FOCUS, ROUND);
+				p.Outline(r, ACCENT, FOCUS_LINE, ROUND);
+			}
+			const bool  turns = e.act == Act::Change;
+			const float right = turns ? 64.0f : 28.0f;
+			const float width = turns ? 320 - 2 * 48 : r.w / 2;
+			const Rect  left  = {r.x + 28, r.y, r.w - 28 - 24 - width - (turns ? 112 : 28), r.h};
+			if (e.note.empty()) {
+				p.Write(left, e.text, TEXT, text);
+			} else {
+				p.Write({left.x, r.y + 11, left.w, 30}, e.text, TEXT, text);
+				p.Write({left.x, r.y + 42, left.w, 24}, e.note, TEXT_SMALL, e.warns ? AMBER : GREY);
+			}
+			p.Write({r.Right() - right - width, r.y, width, r.h}, e.value, TEXT, !e.enabled ? DIM : turns ? VALUE : GREY, turns ? Align::Middle : Align::Right);
+			break;
+		}
+		case Look::Arrow: {
+			const float side = e.act == Act::Change ? 1.0f : -1.0f;
+			const float x    = r.CentreX();
+			const float y    = r.CentreY();
+			p.Line(x - side * 4, y - 8, x + side * 4, y, e.enabled ? GREY : DIM, 2.4f);
+			p.Line(x + side * 4, y, x - side * 4, y + 8, e.enabled ? GREY : DIM, 2.4f);
+			break;
+		}
+		case Look::Button:
+		case Look::Key: {
+			const bool key = e.look == Look::Key;
+			p.Fill(r, e.marked ? ACCENT : key && !e.enabled ? PANEL : RAISED, ROUND);
+			if (focused) {
+				p.Fill(r, FOCUS, ROUND);
+				p.Outline(r, e.marked ? WHITE : ACCENT, FOCUS_LINE, ROUND);
+			}
+			const ImU32 colour = !e.enabled ? DIM : e.marked ? ON_ACCENT : WHITE;
+			if (e.act == Act::Type && e.which == '\b') {
+				const float x = r.CentreX();
+				const float y = r.CentreY();
+				p.Line(x - 18, y, x - 8, y - 11, colour, 2.4f);
+				p.Line(x - 18, y, x - 8, y + 11, colour, 2.4f);
+				p.Line(x - 8, y - 11, x + 16, y - 11, colour, 2.4f);
+				p.Line(x - 8, y + 11, x + 16, y + 11, colour, 2.4f);
+				p.Line(x + 16, y - 11, x + 16, y + 11, colour, 2.4f);
+				p.Line(x - 1, y - 4, x + 8, y + 4, colour, 2.4f);
+				p.Line(x - 1, y + 4, x + 8, y - 4, colour, 2.4f);
+			} else if (e.act == Act::Type && e.which == '.') { // the letter would be a speck
+				p.Disc(r.CentreX(), r.CentreY() + 8, 3.5f, colour);
+			} else {
+				p.Write(r, e.text, key ? TEXT_HEAD : TEXT, colour, Align::Middle);
+			}
+			break;
+		}
+		case Look::Cell: {
+			p.Fill(r, PANEL, ROUND);
+			p.Outline(r, e.marked ? ACCENT : LINE, e.marked ? 2.0f : 1.0f, ROUND);
+			if (m_page == Page::Code) {
+				p.Write(r, e.text, 46, WHITE, Align::Middle);
+				break;
+			}
+			// The end is what is being typed, so it is the beginning that gives way.
+			const Rect inside = r.Inside(20);
+			p.Clip(inside);
+			const float width = p.Width(e.text, TEXT_NAME);
+			const float x     = inside.x - std::max(width + 4 - inside.w, 0.0f);
+			p.Write({x, r.y, width + 4, r.h}, e.text, TEXT_NAME, WHITE);
+			p.Line(x + width + 2, r.CentreY() - 15, x + width + 2, r.CentreY() + 15, ACCENT, 2);
+			p.EndClip();
+			break;
+		}
+		case Look::Figure:
+			p.Write({r.x, r.y, r.w / 2 - 8, r.h}, e.text, TEXT, GREY);
+			p.Write({r.x + r.w / 2 - 8, r.y, r.w / 2 + 8, r.h}, e.value, TEXT, e.warns ? AMBER : VALUE, Align::Right);
+			break;
+		case Look::Tile:
+			if (focused) {
+				p.Fill(r, FOCUS, ROUND);
+				p.Outline(r, ACCENT, FOCUS_LINE, ROUND);
+			}
+			DrawTile(e, r);
+			break;
+	}
+}
+
+// The background of the title in focus, over that of the one before, over GROUND. Behind the library it fills the page and is dark; while a title
+// starts, it is all there and as it is.
+void Pages::DrawBackdrop() {
+	const float whole = m_whole * m_whole * (3 - 2 * m_whole);
+	const float bar   = BOTTOM + START_BAR;
+	const auto  place = [&](float shape) { // width by height
+		const float inside  = std::min(m_width, (m_height - bar) * shape); // the bar hides nothing of it
+		const float outside = std::max(m_width, m_height * shape);
+		const float w       = outside + (inside - outside) * whole;
+		const float h       = w / shape;
+		return Rect {(m_width - w) / 2, (m_height - bar * whole - h) / 2, w, h};
+	};
+	const auto clear = [](float seen) { return (WHOLE & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround(seen * 255)) << IM_COL32_A_SHIFT; };
+	for (const auto* side: {&m_backdrop.Before(), &m_backdrop.Here()}) {
+		if (side->picture != nullptr && side->seen > 0) {
+			m_painter.Picture(place(static_cast<float>(side->picture->Width) / static_cast<float>(side->picture->Height)), side->picture->GetTexRef(), clear(side->seen));
+		}
+	}
+	if (m_backdrop.IsSeen() && whole < 1) {
+		DrawDark(1 - whole);
+	}
+	if (const auto& here = m_backdrop.Here(); here.logo != nullptr && whole > 0) { // where the title has it
+		const Rect layer = place(here.layer_shape);
+		const Rect r     = {layer.x + here.logo_at.x * layer.w, layer.y + here.logo_at.y * layer.h, here.logo_at.w * layer.w, here.logo_at.h * layer.h};
+		m_painter.Picture(r, here.logo->GetTexRef(), clear(whole * here.logo_seen));
+	}
+}
+
+// GROUND over it all, as much as the text needs that stands there. From left to right it is the same: anything else looks like a smear.
+void Pages::DrawDark(float dark) {
+	constexpr int   STEPS = 16;
+	constexpr float FROM  = TOP + BAND / 2;
+	constexpr float TO    = TOP + 2 * BAND;
+
+	const auto strip = [&](float y0, float y1, float share0, float share1) {
+		const auto  colour = [&](float share) { return (GROUND & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround((1 - share) * dark * 255)) << IM_COL32_A_SHIFT; };
+		const ImU32 above  = colour(share0);
+		const ImU32 below  = colour(share1);
+		m_painter.Blend({0, y0, m_width, y1 - y0}, {above, above, below, below});
+	};
+	const auto share = [](float t) { return EDGES_SHARE + (NAMES_SHARE - EDGES_SHARE) * t * t * (3 - 2 * t); };
+	strip(0, FROM, EDGES_SHARE, EDGES_SHARE);
+	for (int i = 0; i < STEPS; i++) {
+		const float t0 = static_cast<float>(i) / STEPS;
+		const float t1 = static_cast<float>(i + 1) / STEPS;
+		strip(FROM + (TO - FROM) * t0, FROM + (TO - FROM) * t1, share(t0), share(t1));
+	}
+	strip(TO, m_height - BOTTOM, NAMES_SHARE, NAMES_SHARE);
+	strip(m_height - BOTTOM, m_height, EDGES_SHARE, EDGES_SHARE);
+}
+
+// The logo of the title that the library is about, or its name.
+void Pages::DrawBand(const Element& e) {
+	const Rect  band  = Shown(e);
+	const float below = State().may_start || !State().has_service ? 0.0f : 32.0f; // "Watch only"
+	const Rect  r     = {band.x + TILE_PAD, band.y, band.w - 2 * TILE_PAD, band.h - below};
+	const auto  clear = [](ImU32 colour, float seen) { return (colour & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround(seen * 255)) << IM_COL32_A_SHIFT; };
+	for (const auto* side: {&m_backdrop.Before(), &m_backdrop.Here()}) {
+		if (side->title.empty() || side->words <= 0) {
+			continue;
+		}
+		if (side->logo != nullptr) {
+			const auto  w   = static_cast<float>(side->logo->Width);
+			const auto  h   = static_cast<float>(side->logo->Height);
+			const float fit = std::min({LOGO_WIDTH / w, (r.h - 12) / h, 1.5f / m_scale});
+			m_painter.Picture({r.x, r.CentreY() - h * fit / 2, w * fit, h * fit}, side->logo->GetTexRef(), clear(WHOLE, side->words * side->logo_seen));
+		}
+		if (side->logo_seen < 1) {
+			const std::string name  = TitleName(side->title);
+			const float       wide  = std::min(r.w, LOGO_WIDTH * 1.35f);
+			const float       lines = m_painter.Width(name, TEXT_HEAD) > wide ? 2.0f : 1.0f;
+			const float       high  = lines * 1.2f * TEXT_HEAD;
+			m_painter.Write({r.x, r.CentreY() - high / 2, wide, high}, name, TEXT_HEAD, clear(WHITE, side->words * (1 - side->logo_seen)), Align::Left, static_cast<int>(lines));
+		}
+	}
+}
+
+void Pages::DrawPicture(const std::string& title, std::string_view name, const Rect& r, bool enabled) {
+	auto* texture = m_pictures.Get(m_data, title, static_cast<int>(std::ceil(r.w * m_scale)), static_cast<int>(std::ceil(r.h * m_scale)));
+	if (texture == nullptr || texture->Width != texture->Height) {
+		m_painter.Fill(r, RAISED, TILE_ROUND);
+	} else if (!enabled) { // it is dimmed, and what is behind the page would shine through
+		m_painter.Fill(r, GROUND, TILE_ROUND);
+	}
+	if (texture != nullptr) {
+		m_painter.Image(r, texture->GetTexRef(), static_cast<float>(texture->Width), static_cast<float>(texture->Height), TILE_ROUND, enabled ? WHOLE : PICTURE_DIM);
+	} else {
+		m_painter.Write(r, FirstLetter(name), r.w * 0.45f, DIM, Align::Middle);
+	}
+}
+
+void Pages::DrawTile(const Element& e, const Rect& r) {
+	const Rect picture = {r.x + TILE_PAD, r.y + TILE_PAD, r.w - 2 * TILE_PAD, r.w - 2 * TILE_PAD};
+	const Rect name    = {picture.x + 2, picture.Bottom() + TILE_GAP, picture.w - 4, TILE_NAME};
+	DrawPicture(e.id, e.text, picture, e.enabled);
+	if (e.marked) {
+		const float w     = m_painter.Width(Say(Text::Vr), TEXT_SMALL) + 16;
+		const Rect  badge = {picture.Right() - w - 8, picture.y + 8, w, 26};
+		m_painter.Fill(badge, SHADE, 13);
+		m_painter.Write(badge, Say(Text::Vr), TEXT_SMALL, e.enabled ? WHITE : GREY, Align::Middle);
+	}
+	// While the page moves, names fade before its edge cuts through them.
+	const float over  = std::max(name.Bottom() - m_view.Bottom(), m_view.y - name.y);
+	const float shown = std::clamp(-over / FADE, 0.0f, 1.0f);
+	const ImU32 clear = static_cast<ImU32>(shown * 255) << IM_COL32_A_SHIFT;
+	const bool  whole = shown > 0 && m_painter.Write(name, e.text, TEXT_SMALL, (WHITE & ~IM_COL32_A_MASK) | clear, Align::Left, 2);
+	m_tile_cut        = m_tile_cut || (!whole && e.key == m_focus);
+}
+
+void Pages::DrawHelp() {
+	struct Hint {
+		Control control;
+		Text    text;
+	};
+	const int   f     = Focus();
+	const auto* e     = f >= 0 ? &m_elements[static_cast<size_t>(f)] : nullptr;
+	const bool  panel = m_page == Page::Panel;
+	const bool  tabs  = m_page == Page::Boxes || m_page == Page::Library || m_page == Page::Settings;
+	const bool  asked = m_question != Question::None;
+	const float y     = panel && !asked ? m_view.Bottom() - 32 : m_height - BOTTOM / 2;
+	float       x     = panel && !asked ? m_view.x + 24 : MARGIN;
+	if (!panel) {
+		m_painter.Line(0, m_height - BOTTOM, m_width, m_height - BOTTOM, LINE, 1);
+	}
+	if (m_by == By::Pad && tabs && !asked) { // beside what they turn
+		float right = 0;
+		for (const auto& t: m_elements) {
+			right = t.act == Act::GoTo ? std::max(right, t.rect.Right()) : right;
+		}
+		const float middle = m_elements[0].rect.CentreY();
+		m_painter.Button(m_elements[0].rect.x - 10 - m_painter.ButtonWidth(Control::TabBefore, m_by, m_pad), middle, Control::TabBefore, m_by, m_pad);
+		m_painter.Button(right + 10, middle, Control::TabNext, m_by, m_pad);
+	}
+	if (m_by != By::Pointer) {
+		std::vector<Hint> hints;
+		if (e != nullptr && e->enabled && e->act != Act::Leave) { // (which "Back" says already)
+			hints.push_back(e->act == Act::Change ? Hint {Control::Sideways, Text::Change} : Hint {Control::Press, e->verb});
+		}
+		if (m_page != Page::Boxes || asked) {
+			hints.push_back({Control::Back, Text::Back});
+		}
+		if (m_by == By::Pad && !m_typed.empty() && !asked) {
+			hints.push_back({Control::Erase, Text::Erase});
+		}
+		if (m_by == By::Keys && tabs && !asked) {
+			hints.push_back({Control::TabNext, Text::Tabs});
+		}
+		for (const auto& h: hints) {
+			x += m_painter.Button(x, y, h.control, m_by, m_pad) + 10;
+			const float w = m_painter.Width(Say(h.text), TEXT_SMALL) + 1;
+			m_painter.Write({x, y - 14, w, 28}, Say(h.text), TEXT_SMALL, GREY);
+			x += w + 30;
+		}
+	}
+	const auto* band = !asked && m_page == Page::Library && m_scroll < 1 && !Runs() ? &m_backdrop.Here() : nullptr;
+	const bool  said = band != nullptr && band->logo == nullptr && e != nullptr && band->title == e->id; // above the titles, and larger
+	if (m_tile_cut && e != nullptr && !said) {
+		m_painter.Write({x, y - 14, m_width - MARGIN - x, 28}, e->text, TEXT_SMALL, WHITE, Align::Right);
+	}
+}
+
+} // namespace KytyLink

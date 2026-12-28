@@ -1,0 +1,38 @@
+#ifndef KYTYLINK_APP_WINDOW_OPTIONS_H_
+#define KYTYLINK_APP_WINDOW_OPTIONS_H_
+
+#include "transport/address.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+namespace KytyLink {
+
+inline constexpr uint16_t DEFAULT_PORT = 47800; // where a host waits if nothing else is said
+
+struct Options {
+	std::string           connect; // empty: the player types it on the page
+	std::filesystem::path secret;
+	std::filesystem::path log;
+	std::filesystem::path trace;
+	bool                  fullscreen     = false;
+	bool                  hidden         = false;
+	uint32_t              width          = 1280; // of the window
+	uint32_t              height         = 720;
+	uint32_t              picture_width  = 0; // of the title; 0: automatic
+	uint32_t              picture_height = 0;
+	uint32_t              seconds        = 0; // 0: until it is closed
+};
+
+extern const char USAGE[];
+
+// `args` without the program's name, UTF-8. False: something in it is not understood.
+bool ReadOptions(int count, const char* const* args, Options& options);
+
+// As ReadAddress, and also without a port: then it is DEFAULT_PORT.
+bool ReadHost(const std::string& text, Address& address);
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_WINDOW_OPTIONS_H_

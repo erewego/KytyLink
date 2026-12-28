@@ -1,0 +1,182 @@
+#include "app/pads/gamepad.h"
+
+#include "app/pads/padEvents.h"
+
+#include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_stdinc.h>
+
+#include <algorithm>
+#include <new>
+
+namespace KytyLink {
+
+namespace {
+
+// The protocol's numbers are SDL's.
+static_assert(static_cast<int>(PadButton::South) == SDL_GAMEPAD_BUTTON_SOUTH && static_cast<int>(PadButton::Guide) == SDL_GAMEPAD_BUTTON_GUIDE &&
+              static_cast<int>(PadButton::LeftShoulder) == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && static_cast<int>(PadButton::Right) == SDL_GAMEPAD_BUTTON_DPAD_RIGHT &&
+              static_cast<int>(PadButton::Touchpad) == SDL_GAMEPAD_BUTTON_TOUCHPAD && static_cast<int>(PadButton::Misc6) == SDL_GAMEPAD_BUTTON_MISC6 &&
+              SDL_GAMEPAD_BUTTON_COUNT <= PAD_BUTTONS);
+
+constexpr uint16_t NEW_MOTORS_FIRMWARE = 0x0224;
+constexpr uint16_t EDGE                = 0x0df2;
+
+uint16_t Place(float x) {
+	return static_cast<uint16_t>(std::clamp(x, 0.0f, 1.0f) * 65535.0f + 0.5f);
+}
+
+} // namespace
+
+std::unique_ptr<Gamepad> Gamepad::Open(SDL_JoystickID id) {
+	SDL_Gamepad*             pad = SDL_OpenGamepad(id);
+	std::unique_ptr<Gamepad> made(pad != nullptr ? new (std::nothrow) Gamepad(pad, id) : nullptr);
+	if (made == nullptr && pad != nullptr) {
+		SDL_CloseGamepad(pad);
+	}
+	return made;
+}
+
+Gamepad::Gamepad(SDL_Gamepad* pad, SDL_JoystickID id): m_pad(pad), m_id(id) {
+	const PadSeen what = Seen();
+	// A report that changes nothing shows whether SDL can send it one: another driver than its own cannot.
+	static constexpr std::array<uint8_t, DUALSENSE_EFFECT> NOTHING = {};
+	if (what.way == PadWay::Direct && KytyLink::IsDualSense(what.maker, what.product) &&
+	    SDL_SendGamepadEffect(m_pad, NOTHING.data(), static_cast<int>(NOTHING.size()))) {
+		m_dualsense.emplace(what.product == EDGE || SDL_GetGamepadFirmwareVersion(m_pad) >= NEW_MOTORS_FIRMWARE, SDL_GetGamepadPlayerIndex(m_pad));
+	}
+}
+
+Gamepad::~Gamepad() {
+	SDL_CloseGamepad(m_pad);
+}
+
+PadSeen Gamepad::Seen() const {
+	PadSeen seen {.maker = SDL_GetGamepadVendor(m_pad), .product = SDL_GetGamepadProduct(m_pad)};
+	if (SDL_GetGamepadSteamHandle(m_pad) != 0 || (seen.maker == VALVE && seen.product == STEAM_VIRTUAL_PAD)) {
+		seen.way = PadWay::SteamInput;
+	}
+	return seen;
+}
+
+PadIdentity Gamepad::Identity() const {
+	PadIdentity   who  = {};
+	const PadSeen seen = Seen();
+	const char*   text = SDL_GetGamepadSerial(m_pad);
+	text               = text != nullptr && *text != '\0' ? text : SDL_GetGamepadPath(m_pad);
+	if (text == nullptr) {
+		text = SDL_GetGamepadName(m_pad);
+	}
+	SDL_snprintf(who.data(), who.size(), "%d %04x:%04x %s", static_cast<int>(seen.way), seen.maker, seen.product, text != nullptr ? text : "");
+	return who;
+}
+
+PadDescription Gamepad::Describe(uint8_t number) {
+	const PadSeen          seen = Seen();
+	const SDL_PropertiesID has  = SDL_GetGamepadProperties(m_pad);
+	const char*            name = SDL_GetGamepadName(m_pad);
+	PadDescription         d {.pad = number, .maker = seen.maker, .product = seen.product, .type = static_cast<uint16_t>(SDL_GetGamepadType(m_pad)), .way = seen.way};
+	SDL_utf8strlcpy(d.name.data(), name != nullptr ? name : "", d.name.size());
+	const auto can = [&](uint32_t what, bool it_can) { d.can |= it_can ? what : 0; };
+	m_surfaces     = SDL_GetNumGamepadTouchpads(m_pad);
+	can(PAD_TOUCHPAD, m_surfaces > 0);
+	can(PAD_GYRO, SDL_GamepadHasSensor(m_pad, SDL_SENSOR_GYRO) && SDL_GamepadHasSensor(m_pad, SDL_SENSOR_ACCEL));
+	can(PAD_BATTERY, Battery().has_value());
+	can(PAD_MOTORS | PAD_HAPTICS, SDL_GetBooleanProperty(has, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false) || IsDualSense());
+	can(PAD_LIGHT_BAR, SDL_GetBooleanProperty(has, SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false) || IsDualSense());
+	can(PAD_TRIGGER_EFFECTS | PAD_PLAYER_LIGHTS | PAD_MUTE_LIGHT, IsDualSense());
+	return d;
+}
+
+void Gamepad::ListenToMotion(bool listen) {
+	if (listen != m_listens) {
+		m_listens = listen;
+		for (const SDL_SensorType sensor: {SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL}) {
+			if (SDL_GamepadHasSensor(m_pad, sensor)) {
+				SDL_SetGamepadSensorEnabled(m_pad, sensor, listen);
+			}
+		}
+	}
+}
+
+void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
+	switch (e.kind) {
+		case PadEvent::Kind::Button: to.Button(static_cast<PadButton>(e.code), e.down); break;
+		case PadEvent::Kind::Touch:
+			// Two of them side by side, one for each thumb, are the two halves of a title's one.
+			if (m_surfaces < 2) {
+				to.Touch(e.finger, e.down, Place(e.x), Place(e.y));
+			} else if (e.finger == 0 && e.code < 2) {
+				to.Touch(e.code, e.down, Place((static_cast<float>(e.code) + e.x) / 2), Place(e.y));
+			}
+			break;
+		case PadEvent::Kind::Gyro:
+			m_motion.at_us = e.at_us;
+			m_motion.gyro  = {e.x, e.y, e.z};
+			to.Moved(m_motion);
+			break;
+		case PadEvent::Kind::Acceleration:
+			m_motion.at_us        = e.at_us;
+			m_motion.acceleration = {e.x, e.y, e.z};
+			to.Moved(m_motion);
+			break;
+		default: break;
+	}
+}
+
+void Gamepad::LookAtAll(PadForTitle& to) {
+	for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
+		to.Button(static_cast<PadButton>(b), SDL_GetGamepadButton(m_pad, static_cast<SDL_GamepadButton>(b)));
+	}
+	for (int surface = 0; surface < m_surfaces; surface++) {
+		for (int finger = 0; finger < SDL_GetNumGamepadTouchpadFingers(m_pad, surface); finger++) {
+			PadEvent e {.kind = PadEvent::Kind::Touch, .finger = static_cast<uint8_t>(finger), .code = static_cast<uint16_t>(surface)};
+			if (SDL_GetGamepadTouchpadFinger(m_pad, surface, finger, &e.down, &e.x, &e.y, nullptr)) {
+				Take(e, to);
+			}
+		}
+	}
+}
+
+void Gamepad::Look(PadForTitle& to) {
+	const auto axis = [&](SDL_GamepadAxis a) { return SDL_GetGamepadAxis(m_pad, a); };
+	const auto pull = [&](SDL_GamepadAxis a) { return static_cast<uint16_t>(std::max<Sint16>(axis(a), 0)); };
+	to.Sticks({axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY), axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY)});
+	to.Triggers({pull(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), pull(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)});
+}
+
+std::optional<PadState::Battery> Gamepad::Battery() const {
+	int  percent = -1;
+	auto state   = SDL_GetGamepadPowerInfo(m_pad, &percent);
+	return BatteryOf(state, percent);
+}
+
+std::optional<PadState::Battery> BatteryOf(SDL_PowerState state, int percent) {
+	if (state != SDL_POWERSTATE_ON_BATTERY && state != SDL_POWERSTATE_CHARGING && state != SDL_POWERSTATE_CHARGED) {
+		return std::nullopt;
+	}
+	return PadState::Battery {.percent = static_cast<uint8_t>(std::clamp(percent, 0, 100)), .charging = state == SDL_POWERSTATE_CHARGING};
+}
+
+void Gamepad::Do(uint64_t now_us, const PadEffects& effects, bool waveform, PadSoundTo sound) {
+	const Motors motors = MotorsFor(effects, !waveform);
+	if (m_dualsense) {
+		std::array<uint8_t, DUALSENSE_EFFECT> report;
+		const DualSenseWish                   wish {motors, effects.triggers, effects.light, effects.player_lights, effects.mute_light, sound};
+		while (m_dualsense->Next(now_us, wish, report)) {
+			SDL_SendGamepadEffect(m_pad, report.data(), static_cast<int>(report.size()));
+		}
+		return;
+	}
+	if (motors != m_turns || (motors != Motors {} && now_us >= m_turned_at + AGAIN_US)) {
+		m_turns     = motors;
+		m_turned_at = now_us;
+		SDL_RumbleGamepad(m_pad, motors.low, motors.high, TURN_MS);
+	}
+	if (effects.light != m_light) {
+		m_light         = effects.light;
+		const auto rgb = m_light.value_or(PlayerColour(SDL_GetGamepadPlayerIndex(m_pad)));
+		SDL_SetGamepadLED(m_pad, rgb[0], rgb[1], rgb[2]);
+	}
+}
+
+} // namespace KytyLink

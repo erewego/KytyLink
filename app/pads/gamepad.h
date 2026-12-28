@@ -1,0 +1,75 @@
+#ifndef KYTYLINK_APP_PADS_GAMEPAD_H_
+#define KYTYLINK_APP_PADS_GAMEPAD_H_
+
+#include "app/pads/dualSense.h"
+#include "app/pads/motors.h"
+#include "app/pads/padForTitle.h"
+#include "app/pads/padNumbers.h"
+#include "app/pads/whichPads.h"
+#include "protocol/pads.h"
+
+#include <SDL3/SDL_gamepad.h>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+
+namespace KytyLink {
+
+struct PadEvent;
+
+// One pad that SDL has opened. The pads' thread, and no other.
+class Gamepad {
+public:
+	static std::unique_ptr<Gamepad> Open(SDL_JoystickID id); // null: it is gone already, or SDL cannot
+	~Gamepad();
+	Gamepad(const Gamepad&)            = delete;
+	Gamepad& operator=(const Gamepad&) = delete;
+
+	[[nodiscard]] SDL_JoystickID Id() const { return m_id; }
+	[[nodiscard]] bool           IsThere() const { return SDL_GamepadConnected(m_pad); }
+	[[nodiscard]] PadSeen        Seen() const;
+	[[nodiscard]] PadIdentity    Identity() const;
+	// A DualSense that SDL talks to itself; its sound devices are looked for when it is on a cable.
+	[[nodiscard]] bool IsDualSense() const { return m_dualsense.has_value(); }
+	[[nodiscard]] bool IsWireless() const { return SDL_GetGamepadConnectionState(m_pad) == SDL_JOYSTICK_CONNECTION_WIRELESS; }
+
+	// All it can but for what a sound device does for it.
+	[[nodiscard]] PadDescription Describe(uint8_t number);
+
+	void ListenToMotion(bool listen); // costs a wireless pad some of its battery
+	void Take(const PadEvent& event, PadForTitle& to);
+	// Where sticks and triggers are now.
+	void Look(PadForTitle& to);
+	// Buttons and fingers as they are now: only when events were lost, because this can be ahead of those that are still to be taken.
+	void                                           LookAtAll(PadForTitle& to);
+	[[nodiscard]] std::optional<PadState::Battery> Battery() const;
+
+	// To be called often, also with nothing new. `waveform`: it plays that itself, so strength and frequency are not made into motors.
+	void Do(uint64_t now_us, const PadEffects& effects, bool waveform, PadSoundTo sound);
+
+private:
+	static constexpr uint32_t TURN_MS  = 1000; // SDL ends it then by itself, should this thread not be able to
+	static constexpr uint64_t AGAIN_US = 400000;
+
+	Gamepad(SDL_Gamepad* pad, SDL_JoystickID id);
+
+	SDL_Gamepad*                          m_pad;
+	SDL_JoystickID                        m_id;
+	bool                                  m_listens  = false;
+	int                                   m_surfaces = 0; // touchpads
+	PadState::Motion                      m_motion;
+	std::optional<DualSenseEffects>       m_dualsense; // it takes its reports
+	Motors                                m_turns;
+	uint64_t                              m_turned_at = 0;
+	std::optional<std::array<uint8_t, 3>> m_light;
+};
+
+// What SDL says about it as the protocol has it. None: it has no battery, or does not tell.
+std::optional<PadState::Battery> BatteryOf(SDL_PowerState state, int percent);
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_PADS_GAMEPAD_H_

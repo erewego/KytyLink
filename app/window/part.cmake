@@ -1,0 +1,46 @@
+# The program: the window, and in it all the other parts. Without the player there is none.
+if (NOT TARGET kytylink_player)
+	return()
+endif()
+add_library(kytylink_window STATIC
+	app/window/appWindow.cpp app/window/appWindow.h
+	app/window/log.cpp app/window/log.h
+	app/window/options.cpp app/window/options.h
+	app/window/pagesData.cpp app/window/pagesData.h
+	app/window/windowFeed.cpp app/window/windowFeed.h)
+target_link_libraries(kytylink_window PUBLIC kytylink_app_session kytylink_player kytylink_pads kytylink_ui_sdl)
+# (WIN32: no console window beside it.)
+add_executable(kytylink WIN32 app/main.cpp)
+target_link_libraries(kytylink PRIVATE kytylink_window)
+kytylink_icon(kytylink)
+foreach (target kytylink_window kytylink)
+	target_compile_options(${target} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4;/GR-,-Wall;-Wextra;-Wno-missing-field-initializers;-fno-exceptions;-fno-rtti>)
+endforeach()
+
+# What is handed on: the program, PyroWave's library, and the notices of all who have a part in it. On Windows in one folder, on Linux as the system has it.
+set(KYTYLINK_NOTICES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/THIRD-PARTY.md" "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/Roboto-LICENSE.txt")
+add_custom_command(TARGET kytylink POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${KYTYLINK_NOTICES} "$<TARGET_FILE_DIR:kytylink>" VERBATIM)
+if (WIN32)
+	install(TARGETS kytylink pyrowave-shared RUNTIME DESTINATION . COMPONENT kytylink)
+	install(FILES ${KYTYLINK_NOTICES} DESTINATION . COMPONENT kytylink)
+else()
+	include(GNUInstallDirs)
+	set_target_properties(kytylink PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}/kytylink")
+	install(TARGETS kytylink RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT kytylink)
+	install(TARGETS pyrowave-shared LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/kytylink" NAMELINK_SKIP COMPONENT kytylink)
+	install(FILES ${KYTYLINK_NOTICES} DESTINATION "${CMAKE_INSTALL_DOCDIR}" COMPONENT kytylink)
+endif()
+
+if (PROJECT_IS_TOP_LEVEL)
+	# All of it, hidden, against a host in the same program or in another one.
+	add_executable(window_tests tests/window-tests.cpp tests/made-up-parts.h tests/made-up-title.h tests/pads-check.h)
+	target_link_libraries(window_tests PRIVATE kytylink_window made_up_video)
+	# A bad network between two programs on one machine.
+	add_executable(bad_network tests/bad-network.cpp tests/relay.h)
+	target_link_libraries(bad_network PRIVATE kytylink_transport Threads::Threads)
+	foreach (program window_tests bad_network)
+		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
+	endforeach()
+	add_test(NAME window_tests COMMAND window_tests)
+	set_tests_properties(window_tests PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics)
+endif()

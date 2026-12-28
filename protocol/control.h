@@ -1,0 +1,89 @@
+#ifndef KYTYLINK_PROTOCOL_CONTROL_H_
+#define KYTYLINK_PROTOCOL_CONTROL_H_
+
+#include "protocol/bytes.h"
+#include "protocol/entries.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+// Every message on the connection that keeps order begins with the same 8 bytes: "KYLK", its kind, and how many bytes follow. So
+// one of a kind that this build does not know is skipped by its size. Then come entries of (id, value), as entries.h has them.
+namespace KytyLink {
+
+inline constexpr uint32_t CONTROL_MAGIC      = 0x4b4c594bu;
+inline constexpr size_t   CONTROL_HEAD_BYTES = 8;
+inline constexpr size_t   MAX_CONTROL        = 4096; // the head included
+
+enum class ControlKind : uint16_t {
+	Greeting  = 1, // each side, first (greeting.h)
+	Agreement = 2, // host: what will come (agreement.h)
+	Pad       = 3, // app: a pad is there, or something about it changed (pads.h)
+	PadGone   = 4, // app
+	Recentre  = 5, // either: where the player's head is now is straight ahead of the seat
+	Close     = 6, // either: the last message
+	Ping      = 7, // either: is the other one still there; it answers with a Pong of the same number
+	Pong      = 8,
+	MediaWay  = 9, // each side: where its datagrams are to go (agreement.h)
+	Microphone = 10, // host: it listens to a pad's microphone, or no longer (padSound.h)
+	Overlay      = 11, // host: its menu or a message over the title's picture changed (overlay.h)
+	OverlayPiece = 12  // host: the pixels of that
+	// 32 to 47 are kept for pairing.
+};
+
+struct ControlHead {
+	uint16_t kind = 0;
+	size_t   size = 0; // of the whole message
+};
+
+// False: fewer than CONTROL_HEAD_BYTES, too big, or not this protocol: then nothing after it can be read either.
+bool ReadControlHead(std::span<const uint8_t> first_bytes, ControlHead& head);
+
+// A message of this kind, whole and nothing after it. What is in it.
+bool ReadControl(std::span<const uint8_t> message, ControlKind kind, std::span<const uint8_t>& entries);
+
+// The message's size, or 0: it did not fit.
+template <typename Fill>
+size_t WriteControl(ControlKind kind, std::span<uint8_t> out, Fill fill) {
+	ByteWriter w(out.first(std::min(out.size(), MAX_CONTROL)));
+	w.U32(CONTROL_MAGIC);
+	w.U16(static_cast<uint16_t>(kind));
+	w.U16(0);
+	fill(w);
+	w.SetU16(CONTROL_HEAD_BYTES - 2, w.Written() - std::min(w.Written(), CONTROL_HEAD_BYTES));
+	return w.Ok() ? w.Written() : 0;
+}
+
+enum class CloseReason : uint16_t {
+	Other      = 0, // also one that this build does not know
+	Left       = 1, // the player did it
+	TitleEnded = 2,
+	NoRoom     = 3, // no memory for what was asked for
+	NoneShared = 4, // no codec or colour that both have
+	Broken     = 5, // the other side sent what cannot be
+	Busy       = 6  // another app is there
+};
+
+struct Close {
+	CloseReason           reason = CloseReason::Other;
+	std::array<char, 128> text   = {}; // more about it, for the player; UTF-8 up to a zero
+
+	bool operator==(const Close&) const = default;
+};
+
+// Each writes a whole message, or gives 0: something in it cannot be, or it does not fit. Reading refuses the same, and leaves an empty one.
+size_t WriteClose(const Close& close, std::span<uint8_t> out);
+bool   ReadClose(std::span<const uint8_t> message, Close& close);
+// `clock_us`: of a Pong, the clock of the one who answers, when it does. One without it is as good for all but BestWay.
+size_t WritePing(ControlKind ping_or_pong, uint64_t number, std::span<uint8_t> out, std::optional<uint64_t> clock_us = {});
+bool   ReadPing(std::span<const uint8_t> message, ControlKind ping_or_pong, uint64_t& number, std::optional<uint64_t>* clock_us = nullptr);
+size_t WriteRecentre(std::span<uint8_t> out);
+bool   ReadRecentre(std::span<const uint8_t> message);
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_PROTOCOL_CONTROL_H_

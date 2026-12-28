@@ -1,0 +1,1285 @@
+// Both ends of a connection against each other on this machine: directly, and through a network that is made bad (relay.h).
+#ifdef _WIN32
+#define _CRT_SECURE_NO_WARNINGS // for strcpy
+#endif
+#include "made-up-title.h"
+#include "relay.h"
+#include "some-of-them.h"
+#include "session/appSession.h"
+#include "session/hostSession.h"
+#include "session/hostSound.h"
+#include "session/line.h"
+#include "session/mediaEnd.h"
+#include "session/secretFile.h"
+#include "transport/door.h"
+#include "transport/sleeper.h"
+#include "transport/tcpSocket.h"
+
+#ifdef __linux__
+#include <malloc.h>
+#endif
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <random>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace KytyLink;
+
+namespace {
+
+std::atomic<int> g_failed {0};
+
+void Check(bool ok, const char* what, int line) {
+	if (!ok) {
+		std::printf("FAILED line %d: %s\n", line, what);
+		std::fflush(stdout);
+		g_failed++;
+	}
+}
+#define CHECK(x) Check((x), #x, __LINE__)
+
+constexpr uint64_t SECOND = 1000000;
+constexpr SoundFormat SOUND {.frames = 120};
+
+void Pause(uint64_t us) {
+	thread_local Sleeper sleeper; // the standard's sleeps up to 15 ms longer on Windows
+	sleeper.Until(NowUs() + us);
+}
+
+// Until it is so, or for so long. False: it did not become so.
+template <typename Is>
+bool Until(uint64_t most_us, Is is) {
+	for (const uint64_t until = NowUs() + most_us; !is();) {
+		if (NowUs() >= until) {
+			return false;
+		}
+		Pause(1000);
+	}
+	return true;
+}
+
+SessionSecret Secret(uint8_t which = 1) {
+	std::array<uint8_t, KEY_BYTES> bytes;
+	SessionSecret                  secret;
+	Error                          error;
+	bytes.fill(which);
+	secret.Set(bytes, error);
+	return secret;
+}
+
+HostSettings At(Family family, uint16_t datagram_port = 0) {
+	HostSettings s {.datagram_port = datagram_port, .secret = Secret()};
+	s.doors[family == Family::V4 ? 0 : 1] = Address::Loopback(family, 0);
+	std::strcpy(s.name.data(), "Host");
+	return s;
+}
+
+HostOffer Offer(uint32_t width = 1280, uint32_t height = 720) {
+	return {.width = width, .height = height, .sound = SOUND};
+}
+
+// The longest that a call has taken.
+class Longest {
+public:
+	template <typename Call>
+	auto operator()(Call call) {
+		const uint64_t before = NowUs();
+		auto           result = call();
+		const uint64_t took   = NowUs() - before;
+		for (uint64_t now = m_us; took > now && !m_us.compare_exchange_weak(now, took);) {
+		}
+		return result;
+	}
+	[[nodiscard]] uint64_t Us() const { return m_us; }
+
+private:
+	std::atomic<uint64_t> m_us {0};
+};
+
+// The emulator with a title: a thread that draws, one for the sound.
+class Title {
+public:
+	std::atomic<uint32_t> begun {0};
+	std::atomic<uint32_t> bytes {0}; // of the last one
+	std::atomic<bool>     picture_wrong {false};
+	Longest               picture_calls, sound_calls;
+
+	explicit Title(HostSession& host, uint32_t rate = 60): m_host(host), m_rate(rate) {
+		m_draws = std::thread([this] { Draw(); });
+		m_plays = std::thread([this] { Play(); });
+	}
+	~Title() {
+		m_over = true;
+		m_draws.join();
+		m_plays.join();
+	}
+
+private:
+	void Draw() {
+		Sleeper        sleeper;
+		MadeUpPictures pictures;
+		for (uint64_t at = NowUs(); !m_over; at += 1000000 / m_rate) {
+			const uint64_t now    = sleeper.Until(at);
+			const auto     wanted = picture_calls([&] { return m_host.NextPicture(now); });
+			if (wanted.connection == 0) {
+				continue;
+			}
+			const auto coded = pictures.Next(wanted);
+			const auto sent  = picture_calls([&] { return m_host.SendPicture(NowUs(), wanted, pictures.facts, {}, coded); });
+			if (sent == PictureSent::Yes) {
+				begun++;
+				bytes = static_cast<uint32_t>(coded.bytes.size());
+			} else if (sent != PictureSent::Nobody) {
+				picture_wrong = true;
+			}
+		}
+	}
+	// Blocks of 512 frames, as titles have them, each sample one more than the one before.
+	void Play() {
+		Sleeper                   sleeper;
+		std::array<uint16_t, 1024> block;
+		uint32_t                  sample = 0;
+		for (uint64_t at = NowUs(); !m_over; at += 512 * SECOND / 48000) {
+			sleeper.Until(at);
+			for (size_t i = 0; i < 512; i++, sample++) {
+				block[i * 2]     = static_cast<uint16_t>(sample);
+				block[i * 2 + 1] = static_cast<uint16_t>(~sample);
+			}
+			sound_calls([&] {
+				m_host.SendSound({reinterpret_cast<const uint8_t*>(block.data()), sizeof(block)});
+				return 0;
+			});
+		}
+	}
+
+	HostSession&      m_host;
+	uint32_t          m_rate;
+	std::atomic<bool> m_over {false};
+	std::thread       m_draws, m_plays;
+};
+
+// The app's screen and sound: a thread that refreshes, one that plays.
+class Watcher {
+public:
+	std::atomic<uint32_t> pictures {0}, whole {0}, wrong {0}, still_wrong {0};
+	std::atomic<uint32_t> sounds {0}, sounds_missing {0}, sounds_wrong {0};
+	std::atomic<uint32_t> width {0};
+	Longest               calls;
+
+	explicit Watcher(PlayerFeed& feed, uint32_t rate = 60): m_feed(feed), m_rate(rate) {
+		m_draws = std::thread([this] { Draw(); });
+		m_plays = std::thread([this] { Play(); });
+	}
+	~Watcher() {
+		m_over = true;
+		m_draws.join();
+		m_plays.join();
+	}
+	// The menu as it is on the screen.
+	[[nodiscard]] std::vector<uint8_t> Menu() {
+		const std::lock_guard lock(m_mutex);
+		return m_menu;
+	}
+	[[nodiscard]] bool WantsInput() const { return m_wants_input; }
+
+private:
+	void Draw() {
+		Sleeper              sleeper;
+		const PictureToShow* last = nullptr;
+		std::vector<uint8_t> room;
+		const uint64_t       period = SECOND / m_rate;
+		for (uint64_t at = NowUs(); !m_over; at += period) {
+			while (!m_over && NowUs() + 1000 < at) { // as one who shows a picture as soon as it is there
+				m_feed.Wait(at);
+			}
+			const uint64_t now     = sleeper.Until(at);
+			const auto*    picture = calls([&] { return m_feed.TakePicture(now, now + period); });
+			if (picture != nullptr) {
+				last = picture;
+				pictures++;
+				whole += picture->missing == 0 ? 1 : 0;
+				wrong += picture->number <= m_number && m_number - picture->number < 1000000 && picture->facts.frame <= m_frame ? 1 : 0;
+				wrong += MadeUpPictures::IsRight(picture->facts.frame, picture->packets) ? 0 : 1;
+				wrong += picture->coarse == picture->packets.size() / MadeUpPictures::COARSE_PART ? 0 : 1; // also when some of them were cut on the way
+				const auto gone = std::count_if(picture->packets.begin(), picture->packets.end(), [](const auto& p) { return p.empty(); });
+				wrong += static_cast<uint32_t>(gone) == picture->missing ? 0 : 1;
+				m_number = picture->number;
+				m_frame  = picture->facts.frame;
+				width    = picture->facts.flat_width;
+				m_feed.Shown(picture->number, NowUs());
+			} else if (last != nullptr) { // it stays, also when the connection ends
+				still_wrong += MadeUpPictures::IsRight(last->facts.frame, last->packets) ? 0 : 1;
+			}
+			OverlayChange change;
+			if (calls([&] { return m_feed.TakeOverlay(room, change); })) {
+				if (room.size() < change.Bytes()) {
+					room.resize(change.Bytes());
+					if (!m_feed.TakeOverlay(room, change)) {
+						continue;
+					}
+				}
+				Paste(room, change);
+			}
+		}
+	}
+	void Paste(const std::vector<uint8_t>& room, const OverlayChange& c) {
+		if (room.size() < c.Bytes()) { // it grew meanwhile
+			return;
+		}
+		const std::lock_guard lock(m_mutex);
+		const size_t          row = size_t {c.width} * 4;
+		m_menu.resize(row * c.height);
+		for (uint32_t y = 0; y < c.part_height; y++) {
+			std::memcpy(m_menu.data() + row * (c.y + y) + size_t {c.x} * 4, room.data() + size_t {c.part_width} * 4 * y, size_t {c.part_width} * 4);
+		}
+		m_wants_input = c.wants_input;
+	}
+	void Play() {
+		std::optional<uint16_t> next;
+		uint32_t                last = 0;
+		while (!m_over) {
+			SoundToPlay piece;
+			while (m_feed.TakeSound(NowUs(), piece)) {
+				if (piece.format != SOUND || piece.bytes.size() != size_t {SOUND.frames} * 4) {
+					sounds_wrong++;
+					continue;
+				}
+				std::array<uint16_t, SOUND.frames * 2> samples;
+				std::memcpy(samples.data(), piece.bytes.data(), sizeof(samples));
+				if (next && piece.number > last && samples[0] != static_cast<uint16_t>(*next + piece.missing * SOUND.frames)) {
+					sounds_wrong++;
+				}
+				for (size_t i = 0; i < SOUND.frames; i++) {
+					if (samples[i * 2] != static_cast<uint16_t>(samples[0] + i) || samples[i * 2 + 1] != static_cast<uint16_t>(~samples[i * 2])) {
+						sounds_wrong++;
+						break;
+					}
+				}
+				next = static_cast<uint16_t>(samples[0] + SOUND.frames);
+				last = piece.number; // another connection counts anew
+				sounds++;
+				sounds_missing += piece.missing;
+			}
+			Pause(2000);
+		}
+	}
+
+	PlayerFeed&          m_feed;
+	uint32_t             m_rate;
+	uint32_t             m_number = 0;
+	uint64_t             m_frame  = 0;
+	std::atomic<bool>    m_over {false};
+	std::atomic<bool>    m_wants_input {false};
+	std::mutex           m_mutex;
+	std::vector<uint8_t> m_menu;
+	std::thread          m_draws, m_plays;
+};
+
+bool Connected(AppSession& app, uint64_t most_us = 5 * SECOND) {
+	const bool is = Until(most_us, [&] { return app.Status().link == LinkStep::Connected; });
+	if (!is) {
+		const auto s = app.Status();
+		std::printf("  not connected: link %d, problem %d, \"%s\"; %s\n", static_cast<int>(s.link), static_cast<int>(s.problem), s.note.data(), app.LastError().Text());
+	}
+	return is;
+}
+
+// ---- What the two agree on
+
+void Settling() {
+	const AppCan deck {.width = 1280, .height = 800, .pieces = 2000, .pyrowave = true, .sdr = true, .sound = true};
+	Agreement    a;
+	CHECK(Settle(Offer(3840, 2160), deck, 7, a) && a.session == 7 && a.width == 1280 && a.height == 720 && !a.eyes && a.colour == Colour::Sdr709);
+	CHECK(a.picture_bytes == 1280 * 720 / 8 && a.picture_pieces == 2000 && a.rate == 60000 && a.sound == SOUND);
+	CHECK(Settle(Offer(1280, 1024), deck, 7, a) && a.width == 1000 && a.height == 800);
+	CHECK(Settle(Offer(640, 480), deck, 7, a) && a.width == 640 && a.height == 480); // never larger
+	AppCan any = deck;
+	any.width = any.height = 0;
+	any.sound              = false;
+	any.rate               = 30000;
+	any.picture_bytes      = 50000;
+	CHECK(Settle(Offer(3840, 2160), any, 7, a) && a.width == 3840 && a.height == 2160 && a.rate == 30000 && a.picture_bytes == 50000 && !a.sound);
+
+	HostOffer vr = Offer();
+	vr.eyes_width  = 4801;
+	vr.eyes_height = 2040;
+	vr.colour      = Colour::Hdr10;
+	CHECK(Settle(vr, any, 7, a) && !a.eyes && a.width == 1280 && a.colour == Colour::Sdr709);
+	any.two_eyes = any.hdr = true;
+	CHECK(Settle(vr, any, 7, a) && a.eyes && a.width == 4800 && a.height == 2040 && a.colour == Colour::Hdr10);
+	vr.width = vr.height = 0;
+	any.two_eyes         = false;
+	CHECK(!Settle(vr, any, 7, a)); // only eyes, and the app has one picture
+
+	for (void (*spoil)(AppCan&): {+[](AppCan& c) { c.pyrowave = false; },
+	                              +[](AppCan& c) { c.sdr = false; }, +[](AppCan& c) { c.pieces = 0; }, +[](AppCan& c) { c.width = 3; }}) {
+		AppCan c = deck;
+		spoil(c);
+		CHECK(!Settle(Offer(), c, 7, a));
+	}
+	// Whatever comes, the result is one that can be written, within what both said.
+	std::minstd_rand           random;
+	std::array<uint8_t, 4096>  out;
+	for (int i = 0; i < 20000; i++) {
+		const auto some = [&]() -> uint32_t { return random() % 4 == 0 ? static_cast<uint32_t>(random()) * 2 : static_cast<uint32_t>(random() % 5000); };
+		AppCan    c {.width = some(), .height = some(), .rate = some(), .pieces = some(), .picture_bytes = some(),
+		              .pyrowave = true, .sdr = true, .two_eyes = random() % 2 == 0};
+		HostOffer o {.width = some() % 17000, .height = some() % 17000,
+		             .eyes_width = some() % 17000, .eyes_height = some() % 17000, .rate = some(), .picture_bytes = some()};
+		if (Settle(o, c, 1, a)) {
+			CHECK(WriteAgreement(a, out) != 0 && (c.width == 0 || a.width <= c.width) && (c.height == 0 || a.height <= c.height));
+			CHECK(a.width <= (a.eyes ? o.eyes_width : o.width) && a.height <= (a.eyes ? o.eyes_height : o.height) && a.width % (a.eyes ? 4 : 2) == 0);
+		}
+	}
+
+	AppCan read, full = deck;
+	std::strcpy(full.name.data(), "Deck");
+	full.instance = NewInstance();
+	full.hdr = full.head = full.eyes = full.two_eyes = true;
+	full.pads                                        = 16;
+	size_t size                                      = WriteAppGreeting(full, out);
+	CHECK(size != 0 && ReadAppGreeting(std::span(out).first(size), read) && read == full);
+	CHECK(NewInstance() != NewInstance());
+	for (int i = 0; i < 20000; i++) {
+		auto spoilt = out;
+		for (int k = 0; k < 3; k++) {
+			spoilt[8 + random() % (size - 8)] = static_cast<uint8_t>(random());
+		}
+		if (ReadAppGreeting(std::span(spoilt).first(size), read)) {
+			CHECK(read.pads <= MAX_PADS);
+			Settle(Offer(), read, 1, a);
+		}
+	}
+
+	uint16_t port = 0;
+	size         = WriteWay(Address::Loopback(Family::V4, 1), 500, 9, out);
+	CHECK(size != 0 && ReadWay(std::span(out).first(size), 9, port) && port == 500 && !ReadWay(std::span(out).first(size), 8, port));
+	size = WriteWay(Address::Loopback(Family::V6, 1), 501, 9, out);
+	CHECK(size != 0 && ReadWay(std::span(out).first(size), 9, port) && port == 501);
+}
+
+void SecretFiles() {
+	const auto    file = std::filesystem::temp_directory_path() / ("kytylink-secret-" + std::to_string(NowUs()));
+	SessionSecret secret;
+	Error         error;
+	const auto    write = [&](const std::string& text) {
+		std::ofstream(file, std::ios::binary) << text;
+		std::filesystem::permissions(file, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+	};
+	CHECK(!ReadSecretFile(file, secret, error) && error.Any() && !secret.Is());
+	write(std::string(64, 'a') + "\n");
+	CHECK(ReadSecretFile(file, secret, error) && secret.Is());
+#ifndef _WIN32
+	std::filesystem::permissions(file, std::filesystem::perms::others_read, std::filesystem::perm_options::add);
+	CHECK(!ReadSecretFile(file, secret, error) && !secret.Is());
+#endif
+	for (const auto& text: {std::string(63, 'a'), std::string(63, 'a') + "x", std::string(64, '0'), std::string()}) {
+		write(text);
+		CHECK(!ReadSecretFile(file, secret, error) && !secret.Is());
+	}
+	std::filesystem::remove(file);
+}
+
+// ---- All that there is, over a network that is as it should be
+
+void Pads(HostSession& host, AppSession& app) {
+	PadsLink&      link = app.Pads();
+	HostPad        pad;
+	PadState       state;
+	PadDescription about {.pad = 3, .maker = 0x54c, .product = 0xce6,
+	                      .can = PAD_MOTORS | PAD_WAVEFORM | PAD_SPEAKER | PAD_MICROPHONE, .name = {"A pad"}, .way = PadWay::Direct};
+	const uint32_t connection = link.Connection();
+	CHECK(connection != 0 && !host.Pads().Look(NowUs(), 3, pad) && pad.plugged == 0);
+	state.Set(PadButton::South, true); // before the host knows it
+	state.Set(PadButton::South, false);
+	link.State(3, state);
+	link.Describe(about);
+	link.State(3, state);
+	CHECK(Until(SECOND, [&] { return host.Pads().Look(NowUs(), 3, pad) && PressesBetween({}, pad.state, PadButton::South) == 1; }));
+	CHECK(pad.about == about && !pad.state.IsHeld(PadButton::South));
+	const uint32_t plugged = pad.plugged, described = pad.described;
+
+	// So long it takes until the host has a press.
+	uint64_t most = 0, all = 0;
+	for (int i = 0; i < 50; i++) {
+		state.Set(PadButton::East, i % 2 == 0);
+		const uint64_t before = NowUs();
+		link.State(3, state);
+		while (host.Pads().Look(NowUs(), 3, pad) && pad.state != state && NowUs() < before + SECOND) {
+			std::this_thread::yield();
+		}
+		most = std::max(most, NowUs() - before);
+		all += NowUs() - before;
+		Pause(1000 + static_cast<uint64_t>(i) * 100);
+	}
+	std::printf("  a press is with the host after %.2f ms, %.2f at most\n", static_cast<double>(all) / 50000, static_cast<double>(most) / 1000);
+	CHECK(most < SECOND && pad.plugged == plugged);
+
+	// Something about it changes: it is the same pad.
+	about.can |= PAD_HEADPHONES;
+	link.Describe(about);
+	CHECK(Until(SECOND, [&] { return host.Pads().Look(NowUs(), 3, pad) && pad.described != described; }) && pad.plugged == plugged && pad.about == about);
+
+	PadEffects effects {.low_motor = 40000, .player_lights = uint8_t {4}}, got;
+	CHECK(!link.TakeEffects(3, got));
+	CHECK(host.Pads().SetEffects(NowUs(), 3, effects) && !host.Pads().SetEffects(NowUs(), 4, effects));
+	CHECK(Until(SECOND, [&] { return link.TakeEffects(3, got); }) && got == effects);
+	Pause(1500000); // longer than what the app waits for a word of the host
+	CHECK(!link.TakeEffects(3, got));
+	CHECK(host.Pads().SetEffects(NowUs(), 3, {}) && Until(SECOND, [&] { return link.TakeEffects(3, got); }) && got == PadEffects {});
+
+	// Sound for the pad, and its microphone.
+	std::vector<uint8_t> waveform(64, 5), speaker(512, 6), said(512, 7), room(MAX_PAD_SOUND_BYTES);
+	uint32_t             waveforms = 0, speakers = 0, heard = 0;
+	bool                 right = true;
+	CHECK(!link.ListensTo(3));
+	host.Pads().Listen(3, true);
+	CHECK(Until(SECOND, [&] { return link.ListensTo(3); }));
+	for (int i = 0; i < 400; i++) { // 1.6 ms or more each
+		if (i < 300 && i % 3 == 0) {
+			host.Pads().SendSound(NowUs(), 3, PadSound::Waveform, PAD_WAVEFORM_FORMAT, waveform);
+			host.Pads().SendSound(NowUs(), 3, PadSound::Speaker, PAD_SPEAKER_FORMAT, speaker);
+			link.Heard(3, PAD_MICROPHONE_FORMAT, said);
+		}
+		Pause(1600);
+		PadSoundPiece piece;
+		while (link.TakeSound(3, PadSound::Waveform, NowUs(), piece)) {
+			waveforms++;
+			right = right && std::equal(piece.bytes.begin(), piece.bytes.end(), waveform.begin(), waveform.end());
+		}
+		while (link.TakeSound(3, PadSound::Speaker, NowUs(), piece)) {
+			speakers++;
+			right = right && std::equal(piece.bytes.begin(), piece.bytes.end(), speaker.begin(), speaker.end());
+		}
+		while (host.Pads().TakeMicrophone(NowUs(), 3, piece, room)) {
+			heard++;
+			right = right && std::equal(piece.bytes.begin(), piece.bytes.end(), said.begin(), said.end());
+		}
+	}
+	std::printf("  of 100 pieces each: waveform %u, speaker %u, microphone %u\n", waveforms, speakers, heard);
+	CHECK(right && waveforms > 50 && speakers > 50 && heard > 50);
+	host.Pads().Listen(3, false);
+	CHECK(Until(SECOND, [&] { return !link.ListensTo(3); }));
+
+	// Nobody holds a button of a pad whose app says nothing any more. (Here it is only late: the whole state comes ten times a second.)
+	state.Set(PadButton::West, true);
+	link.State(3, state);
+	CHECK(Until(SECOND, [&] { return host.Pads().Look(NowUs(), 3, pad) && pad.state.IsHeld(PadButton::West); }));
+	CHECK(host.Pads().Look(NowUs() + 2 * SECOND, 3, pad) && !pad.state.IsHeld(PadButton::West) && pad.state.presses == state.presses);
+	Pause(1500000);
+	CHECK(host.Pads().Look(NowUs(), 3, pad) && pad.state.IsHeld(PadButton::West));
+
+	// Another one with the same number.
+	host.Pads().SetEffects(NowUs(), 3, effects);
+	CHECK(Until(SECOND, [&] { return link.TakeEffects(3, got); }));
+	link.Gone(3);
+	CHECK(Until(SECOND, [&] { return !host.Pads().Look(NowUs(), 3, pad); }));
+	link.Describe({.pad = 3, .maker = 1});
+	link.State(3, PadState {});
+	CHECK(Until(SECOND, [&] { return host.Pads().Look(NowUs(), 3, pad); }) && pad.plugged != plugged && pad.about.maker == 1 && pad.state == PadState {});
+	link.Gone(3); // and at once the next
+	link.Describe({.pad = 3, .maker = 2});
+	const uint32_t before = pad.plugged;
+	CHECK(Until(SECOND, [&] { return host.Pads().Look(NowUs(), 3, pad) && pad.about.maker == 2; }) && pad.plugged != before);
+
+	// Wrong numbers do nothing.
+	PadSoundPiece piece;
+	link.Describe({.pad = MAX_PADS});
+	link.Gone(MAX_PADS);
+	link.State(200, state);
+	CHECK(!link.TakeEffects(200, got) && !link.TakeSound(200, PadSound::Waveform, NowUs(), piece) && !link.ListensTo(200) && !host.Pads().Look(NowUs(), 200, pad));
+
+	HostHeadset headset;
+	CHECK(!host.Pads().Look(NowUs(), headset) && headset.recentred == 0);
+	app.Headset({.number = 5, .worn = true, .head = Pose {}});
+	CHECK(Until(SECOND, [&] { return host.Pads().Look(NowUs(), headset); }) && headset.state.number == 5);
+	CHECK( headset.state.worn && headset.state.head && headset.age_us < SECOND);
+	app.Recentre();
+	CHECK(Until(SECOND, [&] { return host.Pads().Look(NowUs(), headset) && headset.recentred == 1; }));
+	link.Gone(3);
+}
+
+void Menu(HostSession& host, AppSession& app, Watcher& watcher) {
+	MadeUpMenu menu;
+	const auto set = [&](const OverlayPicture& p) {
+		OverlayTaken taken = OverlayTaken::Later;
+		Until(SECOND, [&] { return (taken = host.SetOverlay(p)) != OverlayTaken::Later; });
+		return taken;
+	};
+	const auto same = [&] { return watcher.Menu() == menu.Rgba(); };
+	CHECK(set(menu.Bar(true)) == OverlayTaken::Whole);
+	CHECK(set(menu.Whole(true)) == OverlayTaken::Yes && Until(SECOND, same) && watcher.WantsInput() && app.Status().wants_pads);
+	for (int i = 0; i < 60; i++) {
+		menu.Step();
+		CHECK(set(menu.Bar(true)) == OverlayTaken::Yes);
+		Pause(static_cast<uint64_t>(i) * 300);
+	}
+	CHECK(Until(SECOND, same));
+	auto quiet       = menu.Bar(false);
+	quiet.part_width = quiet.part_height = quiet.x = quiet.y = 0;
+	CHECK(set(quiet) == OverlayTaken::Yes && Until(SECOND, [&] { return !app.Status().wants_pads && !watcher.WantsInput(); }) && same());
+	auto wrong = menu.Whole(true);
+	wrong.x    = 1;
+	CHECK(set(wrong) == OverlayTaken::Wrong);
+	wrong        = menu.Whole(true);
+	wrong.stride = 4;
+	CHECK(set(wrong) == OverlayTaken::Wrong);
+	CHECK(set({}) == OverlayTaken::Yes && Until(SECOND, [&] { return watcher.Menu().empty(); }));
+	CHECK(set(menu.Bar(true)) == OverlayTaken::Whole);
+	// Two changes far apart, faster than they can be told.
+	std::vector<uint8_t> big(size_t {1920} * 1080 * 4);
+	std::minstd_rand     random;
+	OverlayPicture       p {.rgba = big.data(), .stride = 1920 * 4, .width = 1920, .height = 1080, .part_width = 1920, .part_height = 1080};
+	for (auto& b: big) {
+		b = static_cast<uint8_t>(random()); // that nothing can be saved of
+	}
+	uint32_t later = 0;
+	uint64_t most  = 0;
+	for (int i = 0; i < 40; i++) {
+		big[(static_cast<size_t>(i) * 1920 + 7) * 4] ^= 1;
+		big[(static_cast<size_t>(1079 - i) * 1920 + 1900) * 4] ^= 1;
+		const uint64_t before = NowUs();
+		const auto     taken  = host.SetOverlay(p);
+		most                  = std::max(most, NowUs() - before);
+		later += taken == OverlayTaken::Later ? 1 : 0;
+		CHECK(taken == OverlayTaken::Yes || taken == OverlayTaken::Later);
+		Pause(5000);
+	}
+	CHECK(later != 0); // else the call has waited
+	CHECK(set(p) == OverlayTaken::Yes);
+	for (uint32_t i = 0; i < 40; i++) { // while that is on its way: all that changed until the next one is one change
+		for (const uint32_t y: {100 + i, 1000 - i}) {
+			auto one        = p;
+			one.x           = y;
+			one.y           = y;
+			one.part_width  = 3;
+			one.part_height = 1;
+			big[(size_t {y} * 1920 + y + 1) * 4] ^= 0xff;
+			CHECK(set(one) == OverlayTaken::Yes);
+		}
+	}
+	CHECK(Until(20 * SECOND, [&] { return watcher.Menu() == big; }));
+	std::printf("  a menu of 1920x1080 of noise 40 times: %u times the last one was still being coded; the longest call %.1f ms\n", later,
+	            static_cast<double>(most) / 1000);
+	CHECK(set({}) == OverlayTaken::Yes && Until(SECOND, [&] { return watcher.Menu().empty(); }));
+}
+
+void Everything(Family family) {
+	std::printf("everything, %s\n", family == Family::V4 ? "IPv4" : "IPv6");
+	HostSession host;
+	AppSession  app("App");
+	Error       error;
+	CHECK(host.Begin(At(family), Offer(), error));
+	if (error.Any()) {
+		std::printf("  %s\n", error.Text());
+		return;
+	}
+	Title   title(host);
+	Watcher watcher(app.Player());
+	CHECK(host.SetOverlay({}) == OverlayTaken::Nobody && host.NextPicture(NowUs()).connection == 0);
+	CHECK(app.Status().link == LinkStep::None && app.Pads().Connection() == 0);
+	app.HasHeadset(true);
+	app.Connect(host.Door(family == Family::V4 ? 0 : 1), Secret(), {.width = 1000, .height = 1000});
+	CHECK(app.Status().link == LinkStep::Connecting && Connected(app));
+	CHECK(Until(3 * SECOND, [&] { return watcher.whole > 30; }));
+	Pause(2 * SECOND);
+	const auto s = app.Status();
+	const auto h = host.Status();
+	std::printf("  %u pictures begun, %u shown, %u of them whole; %u pieces of sound, %u missing\n", title.begun.load(),
+	            watcher.pictures.load(), watcher.whole.load(), watcher.sounds.load(), watcher.sounds_missing.load());
+	std::printf("  app: %u pictures/s, %u ms, %u Mbit/s, lost %u in 1000. Host: %u pictures/s, %u kbit/s, trip %u us, %s\n",
+	            s.figures.frames_per_second, s.figures.delay_ms, s.figures.mbit_per_second, s.figures.lost_per_mille, h.pictures, h.kbit, h.trip_us, h.rate.data());
+	CHECK(watcher.wrong == 0 && watcher.sounds_wrong == 0 && watcher.width == 1000 && watcher.sounds > 500 && !title.picture_wrong);
+	CHECK(s.connection == app.Pads().Connection() && s.problem == Problem::None && s.picture && !s.wants_pads && s.agreed == h.agreed);
+	CHECK(s.agreed.width == 1000 && s.agreed.height == 562 && s.figures.asked == (PictureSize {1000, 1000}) && s.figures.shown == (PictureSize {1000, 562}));
+	CHECK(s.figures.frames_per_second > 20 && s.figures.delay_ms > 1 && s.figures.delay_ms < 100 && s.figures.mbit_per_second > 0);
+	CHECK(std::strcmp(h.app.name.data(), "App") == 0 && h.app.head && h.app.eyes && h.connection == 1);
+
+	Pads(host, app);
+	Menu(host, app, watcher);
+
+	// The title changes its size.
+	host.Offer(Offer(640, 480));
+	CHECK(Until(SECOND, [&] { return app.Status().agreed.width == 640; }) && Until(SECOND, [&] { return watcher.width == 640; }));
+	CHECK(Until(SECOND, [&] { return host.Status().agreed == app.Status().agreed; }));
+
+	// It ends, and says why.
+	host.Pads().SetEffects(NowUs(), 0, {});
+	host.End(Closing(CloseReason::TitleEnded, "Out of memory"));
+	CHECK(Until(SECOND, [&] { return app.Status().link == LinkStep::None; }));
+	CHECK(app.Status().problem == Problem::Ended && std::strcmp(app.Status().note.data(), "Out of memory") == 0 && app.Pads().Connection() == 0);
+	CHECK(watcher.wrong == 0 && watcher.still_wrong == 0 && watcher.sounds_wrong == 0);
+	std::printf("  longest calls: pictures %.2f ms, sound %.2f, app's %.2f\n", static_cast<double>(title.picture_calls.Us()) / 1000,
+	            static_cast<double>(title.sound_calls.Us()) / 1000, static_cast<double>(watcher.calls.Us()) / 1000);
+}
+
+// ---- A bad network
+
+struct Rig { // host, relay, app
+	HostSession host;
+	Relay       relay;
+	AppSession  app {"App"};
+
+	explicit Rig(const HostOffer& offer = Offer()) {
+		Error error;
+		CHECK(relay.Listen(error) && host.Begin(At(Family::V4, relay.DatagramPort()), offer, error));
+		if (error.Any()) {
+			std::printf("  %s\n", error.Text());
+		}
+		relay.Begin(host.Door(0));
+	}
+	void Connect() { app.Connect(relay.Door(), Secret(), {}); }
+};
+
+void Losses() {
+	struct How {
+		const char* what;
+		uint32_t    lose, run, delay_us, uneven_us, least_whole; // of 100 shown. How many are depends on where in a refresh the pictures begin
+	};
+	for (const How& how: {How {"1 % lost, 2 ms each way", 10, 1, 2000, 0, 75},
+	                      How {"2 % lost in runs of 12, 1 ms each way and up to 1 ms uneven", 20, 12, 1000, 1000, 75},
+	                      How {"10 % lost", 100, 1, 1000, 0, 0}}) {
+		Rig rig;
+		rig.relay.lose      = how.lose;
+		rig.relay.lose_run  = how.run;
+		rig.relay.delay_us  = how.delay_us;
+		rig.relay.uneven_us = how.uneven_us;
+		Title   title(rig.host);
+		Watcher watcher(rig.app.Player());
+		rig.Connect();
+		CHECK(Connected(rig.app));
+		// Presses, some of them short, while all else is going on.
+		PadsLink& link = rig.app.Pads();
+		PadState  state, before;
+		HostPad   pad;
+		uint32_t  pressed = 0;
+		link.Describe({.pad = 0});
+		for (int i = 0; i < 400; i++) {
+			state.Set(PadButton::South, i % 2 == 0);
+			link.State(0, state);
+			Pause(i % 7 == 0 ? 30000 : 5000);
+			if (rig.host.Pads().Look(NowUs(), 0, pad)) {
+				pressed += PressesBetween(before, pad.state, PadButton::South);
+				before = pad.state;
+			}
+		}
+		Pause(300000);
+		if (rig.host.Pads().Look(NowUs(), 0, pad)) {
+			pressed += PressesBetween(before, pad.state, PadButton::South);
+		}
+		const auto s = rig.app.Status();
+		std::printf("%s: %u begun, %u shown, %u whole; sound %u, missing %u; presses %u of 200; %u Mbit/s, %u of 1000 lost, quality %d; relay lost %llu of %llu\n",
+		            how.what, title.begun.load(), watcher.pictures.load(), watcher.whole.load(), watcher.sounds.load(), watcher.sounds_missing.load(), pressed,
+		            s.figures.mbit_per_second, s.figures.lost_per_mille, static_cast<int>(s.figures.quality), static_cast<unsigned long long>(rig.relay.Lost()),
+		            static_cast<unsigned long long>(rig.relay.Lost() + rig.relay.Passed()));
+		CHECK(pressed == 200 && pad.state == state);
+		CHECK(watcher.wrong == 0 && watcher.sounds_wrong == 0 && watcher.pictures > 60 && watcher.whole * 100 >= watcher.pictures * how.least_whole);
+		CHECK(rig.relay.Lost() != 0 && watcher.sounds_missing * 20 < watcher.sounds && s.link == LinkStep::Connected);
+	}
+}
+
+// Both eyes with the tables that spread them out, and a way that is narrower than a home network's.
+void Eyes() {
+	HostOffer offer    = Offer();
+	offer.eyes_width   = 1600;
+	offer.eyes_height  = 800;
+	PlayerCan can {.two_eyes = true};
+	for (const size_t narrow: {MAX_DATAGRAM, size_t {1300}}) {
+		Rig rig(offer);
+		rig.relay.narrow = narrow;
+		rig.app.Connect(rig.relay.Door(), Secret(), can);
+		CHECK(Connected(rig.app) && rig.app.Status().agreed.eyes && rig.app.Status().agreed.width == 1600);
+		MadeUpPictures        pictures;
+		std::vector<uint16_t> tables((1000 + 900) * 2);
+		uint32_t              sent = 0, came = 0, holes = 0, most_packet = 0;
+		bool                  right = true;
+		for (size_t i = 0; i < tables.size(); i++) {
+			tables[i] = static_cast<uint16_t>(i * 17);
+		}
+		for (int i = 0; i < 120; i++) {
+			const auto wanted = rig.host.NextPicture(NowUs());
+			if (wanted.connection != 0) {
+				const bool with_tables = i % 2 == 0;
+				const auto coded       = pictures.Next(wanted);
+				if (with_tables) {
+					pictures.facts.columns = 1000;
+					pictures.facts.rows    = 900;
+				}
+				const auto with        = std::span<const uint16_t>(tables).first(with_tables ? tables.size() : 0);
+				const auto how         = rig.host.SendPicture(NowUs(), wanted, pictures.facts, with, coded);
+				sent += how == PictureSent::Yes ? 1 : 0;
+				right       = right && how == PictureSent::Yes;
+				most_packet = std::max(most_packet, wanted.most_packet);
+				auto broken = pictures.facts;
+				broken.rows++;
+				right = right && rig.host.SendPicture(NowUs(), wanted, broken, {}, coded) == PictureSent::Wrong;
+			}
+			Pause(16667);
+			if (const auto* p = rig.app.Player().TakePicture(NowUs(), NowUs()); p != nullptr) {
+				came++;
+				holes += p->missing != 0 ? 1 : 0;
+				right = right && MadeUpPictures::IsRight(p->facts.frame, p->packets) && p->facts.eye_width == 800 && p->tables.size() == p->facts.Tables() * 2;
+				for (size_t k = 0; k < p->facts.Tables(); k++) {
+					right = right && TablePlace(p->tables, k) == tables[k];
+				}
+			}
+		}
+		std::printf("two eyes, datagrams of %zu: %u sent, %u came, %u with holes, packets of %u at most\n", narrow, sent, came, holes, most_packet);
+		CHECK(right);
+		CHECK(came > sent * 8 / 10 && sent > 50 && holes < 5 && most_packet <= narrow - 60 && most_packet > narrow - 80);
+	}
+}
+
+// An app that has room for few packets only, and a title that would like to send more.
+void LittleRoom() {
+	HostOffer offer     = Offer();
+	offer.picture_bytes = 400000;
+	Rig            rig(offer);
+	MadeUpPictures pictures;
+	Watcher        watcher(rig.app.Player());
+	size_t         most = 0;
+	uint32_t       sent = 0, too_large = 0;
+	rig.app.Connect(rig.relay.Door(), Secret(), {.most_packets = 100});
+	CHECK(Connected(rig.app) && rig.app.Status().agreed.picture_pieces == 100);
+	for (int i = 0; i < 120; i++) {
+		if (const auto wanted = rig.host.NextPicture(NowUs()); wanted.connection != 0) {
+			auto coded = pictures.Next(wanted);
+			std::vector<PacketPlace> halves; // from the middle on the coder fills them half as well
+			for (const auto& p: coded.packets) {
+				halves.push_back({p.offset, (p.size + 1) / 2});
+				if (p.size > 1) {
+					halves.push_back({p.offset + (p.size + 1) / 2, p.size / 2});
+				}
+			}
+			if (i > 60) {
+				coded.packets = halves;
+			}
+			const auto how = rig.host.SendPicture(NowUs(), wanted, pictures.facts, {}, coded);
+			CHECK(how == PictureSent::Yes || how == PictureSent::NoRoom);
+			sent += how == PictureSent::Yes ? 1 : 0;
+			too_large += how == PictureSent::NoRoom ? 1 : 0;
+			most = std::max(most, how == PictureSent::Yes ? coded.packets.size() : 0);
+		}
+		Pause(16667);
+	}
+	std::printf("room for 100 packets: %u pictures sent, %zu packets at most, %u were too large, %u came\n", sent, most, too_large, watcher.pictures.load());
+	CHECK(sent > 100 && most <= 100 && most > 70 && too_large < 10 && watcher.pictures * 10 > sent * 8);
+}
+
+// ---- Ends that vanish
+
+void Vanishing() {
+	Rig        rig;
+	Title      title(rig.host);
+	Watcher    watcher(rig.app.Player());
+	MadeUpMenu menu;
+	rig.Connect();
+	CHECK(Connected(rig.app));
+	auto&          link  = rig.app.Pads();
+	const uint32_t first = link.Connection();
+	PadEffects     effects;
+	HostPad        pad;
+	link.Describe({.pad = 1, .maker = 9, .can = PAD_MICROPHONE});
+	CHECK(Until(SECOND, [&] { return rig.host.Pads().Look(NowUs(), 1, pad); }));
+	CHECK(rig.host.Pads().SetEffects(NowUs(), 1, {.low_motor = 9}) && Until(SECOND, [&] { return link.TakeEffects(1, effects); }));
+	CHECK(rig.host.SetOverlay(menu.Whole(true)) == OverlayTaken::Yes && Until(SECOND, [&] { return !watcher.Menu().empty(); }));
+	Pause(500000);
+
+	// A short gap ends nothing.
+	rig.relay.cut = true;
+	Pause(1500000);
+	rig.relay.cut = false;
+	Pause(SECOND);
+	CHECK(rig.app.Status().link == LinkStep::Connected && link.Connection() == first && rig.host.Status().connection == 1);
+
+	// The network is gone for good, but a new connection works: the app comes back by itself, maybe before the host has noticed.
+	const uint32_t shown = watcher.pictures;
+	rig.relay.Vanish();
+	CHECK(Until(10 * SECOND, [&] { return rig.app.Status().link == LinkStep::Connecting; }));
+	CHECK(rig.app.Status().problem == Problem::None && rig.app.Status().picture && link.Connection() == 0);
+	CHECK(Until(SECOND, [&] { return link.TakeEffects(1, effects); }) && effects == PadEffects {} && !link.TakeEffects(1, effects));
+	CHECK(Until(SECOND, [&] { return watcher.Menu().empty(); }));
+	CHECK(Connected(rig.app, 10 * SECOND) && link.Connection() != first && link.Connection() != 0);
+	CHECK(Until(3 * SECOND, [&] { return watcher.pictures > shown + 30; }));
+	CHECK(rig.host.Status().connection == 2 && rig.host.Status().sent_away == 0 && !rig.host.Pads().Look(NowUs(), 1, pad)); // the pads are described again
+	link.Describe({.pad = 1, .maker = 10, .can = PAD_MICROPHONE});
+	link.State(1, {.held = 1});
+	CHECK(Until(SECOND, [&] { return rig.host.Pads().Look(NowUs(), 1, pad) && pad.state.held == 1; }) && pad.about.maker == 10 && !link.TakeEffects(1, effects));
+	const std::vector<uint8_t> said(512, 3);
+	std::vector<uint8_t>       room(MAX_PAD_SOUND_BYTES);
+	PadSoundPiece              piece;
+	rig.host.Pads().Listen(1, true);
+	CHECK(Until(SECOND, [&] {
+		link.Heard(1, PAD_MICROPHONE_FORMAT, said);
+		return rig.host.Pads().TakeMicrophone(NowUs(), 1, piece, room);
+	}));
+	OverlayTaken taken = OverlayTaken::Later;
+	CHECK(Until(SECOND, [&] { return (taken = rig.host.SetOverlay(menu.Bar(true))) != OverlayTaken::Later; }) && taken == OverlayTaken::Whole);
+
+	// The player is quicker than both: the host still believes in the old connection, and does not say that somebody else is there.
+	rig.relay.Vanish();
+	rig.Connect();
+	const uint64_t again = NowUs();
+	CHECK(Until(3 * SECOND, [&] { return rig.app.Status().link == LinkStep::Connected; }));
+	std::printf("back after %.2f s\n", static_cast<double>(NowUs() - again) / 1e6);
+	CHECK(rig.host.Status().sent_away == 0 && Until(SECOND, [&] { return rig.host.Status().connection == 3; }));
+	CHECK(Until(SECOND, [&] { return (taken = rig.host.SetOverlay(menu.Whole(true))) == OverlayTaken::Yes; }));
+
+	// The host's program is killed while the menu is large and all calls go on, and later there is one again.
+	std::vector<uint8_t> noise(size_t {1920} * 1080 * 4);
+	std::minstd_rand     random;
+	for (auto& b: noise) {
+		b = static_cast<uint8_t>(random());
+	}
+	rig.host.SetOverlay({.rgba = noise.data(), .stride = 1920 * 4, .width = 1920, .height = 1080, .part_width = 1920, .part_height = 1080});
+	rig.relay.cut = true;
+	Longest        calls;
+	uint64_t       freed = 0;
+	const uint64_t cut   = NowUs();
+	while (NowUs() < cut + 6 * SECOND) {
+		calls([&] { return rig.host.SetOverlay({.rgba = noise.data(), .stride = 1920 * 4, .width = 1920, .height = 1080, .part_width = 1920, .part_height = 1}); });
+		calls([&] { return rig.host.Pads().SetEffects(NowUs(), 1, {}); });
+		calls([&] { return rig.host.Status().connection; });
+		calls([&] { return link.Connection(); });
+		freed = freed == 0 && rig.host.Status().connection == 0 ? NowUs() - cut : freed;
+		Pause(1000);
+	}
+	std::printf("vanished: the host noticed after %.1f s; longest calls meanwhile: pictures %.2f ms, sound %.2f, others %.2f, app's %.2f\n",
+	            static_cast<double>(freed) / 1e6, static_cast<double>(title.picture_calls.Us()) / 1000, static_cast<double>(title.sound_calls.Us()) / 1000,
+	            static_cast<double>(calls.Us()) / 1000, static_cast<double>(watcher.calls.Us()) / 1000);
+	CHECK(freed > 3 * SECOND && freed < 6 * SECOND && rig.app.Status().link == LinkStep::Connecting);
+	CHECK(rig.host.Status().last == Close {}); // it was lost, and the host says nothing else
+	const uint32_t before = watcher.pictures;
+	rig.relay.cut         = false;
+	CHECK(Connected(rig.app, 5 * SECOND) && Until(3 * SECOND, [&] { return watcher.pictures > before + 30; }));
+	CHECK(watcher.wrong == 0);
+	CHECK(watcher.still_wrong == 0);
+	CHECK(watcher.sounds_wrong == 0);
+
+	// The player leaves: the host hears it at once, and the last picture is still there.
+	const uint64_t left = NowUs();
+	rig.app.Disconnect();
+	CHECK(NowUs() < left + 50000 && rig.app.Status().link == LinkStep::None && rig.app.Status().problem == Problem::None);
+	CHECK(Until(SECOND, [&] { return rig.host.Status().connection == 0; }) && rig.host.Status().last.reason == CloseReason::Left);
+	Pause(200000);
+	CHECK(watcher.still_wrong == 0);
+}
+
+// It takes more than half a minute, so it runs beside the others.
+void LostForGood() {
+	Rig rig;
+	rig.Connect();
+	CHECK(Connected(rig.app));
+	Pause(200000);
+	rig.relay.cut         = true;
+	const uint64_t before = NowUs();
+	CHECK(Until(60 * SECOND, [&] { return rig.app.Status().link == LinkStep::None; }));
+	std::printf("lost for good: given up after %.1f s\n", static_cast<double>(NowUs() - before) / 1e6);
+	CHECK(rig.app.Status().problem == Problem::Lost && NowUs() > before + 30 * SECOND && NowUs() < before + 42 * SECOND && rig.app.LastError().Any());
+}
+
+void Firewall() {
+	Rig rig;
+	rig.relay.no_datagrams = true;
+	rig.Connect();
+	CHECK(Connected(rig.app));
+	CHECK(Until(10 * SECOND, [&] { return rig.app.Status().link == LinkStep::None; }));
+	CHECK(rig.app.Status().problem == Problem::NotStarted && std::strcmp(rig.app.Status().note.data(), "Firewall?") == 0 && !rig.app.Status().picture);
+	CHECK(Until(SECOND, [&] { return rig.host.Status().connection == 0; }));
+}
+
+// ---- Who is let in
+
+void Doors() {
+	HostSession host;
+	Error       error;
+	AppSession  app("One"), second("Two");
+	CHECK(!host.Begin({.secret = Secret()}, Offer(), error) && error.Any()); // no door
+	HostSettings open = At(Family::V4);
+	open.secret       = {};
+	CHECK(!host.Begin(open, Offer(), error) && host.Door(0) == Address {}); // no secret, no host
+	HostSettings both = At(Family::V4);
+	both.doors[1]     = Address::Loopback(Family::V6, 0);
+	CHECK(host.Begin(both, Offer(), error) && host.Door(0).port != 0 && host.Door(1).port != 0);
+	HostSession  other;
+	HostSettings taken = At(Family::V4);
+	taken.doors[0]     = host.Door(0);
+	CHECK(!other.Begin(taken, Offer(), error) && error.Any());
+
+	app.Connect(host.Door(0), SessionSecret {}, {});
+	CHECK(Until(SECOND, [&] { return app.Status().link == LinkStep::None; }) && app.Status().problem == Problem::OtherKey);
+	app.Connect(host.Door(0), Secret(2), {});
+	CHECK(Until(3 * SECOND, [&] { return app.Status().link == LinkStep::None; }) && app.Status().problem == Problem::OtherKey && app.LastError().Any());
+	CHECK(Until(SECOND, [&] { return host.Status().refused == 2; }) && host.Status().connection == 0);
+
+	app.Connect(host.Door(0), Secret(), {});
+	CHECK(Connected(app));
+	Title   title(host);
+	Watcher watcher(app.Player());
+	second.Connect(host.Door(1), Secret(), {});
+	CHECK(Until(3 * SECOND, [&] { return second.Status().link == LinkStep::None; }));
+	CHECK(second.Status().problem == Problem::Busy && host.Status().sent_away == 1);
+
+	// Those who knock with rubbish, or say nothing, at the port for datagrams too.
+	std::minstd_rand       random;
+	std::vector<TcpSocket> silent(3);
+	for (auto& s: silent) {
+		CHECK(s.Connect(host.Door(0), NowUs() + SECOND, error));
+	}
+	for (int i = 0; i < 20; i++) {
+		TcpSocket                rubbish;
+		std::array<uint8_t, 300> bytes;
+		std::generate(bytes.begin(), bytes.end(), [&] { return static_cast<uint8_t>(random()); });
+		if (rubbish.Connect(host.Door(0), NowUs() + SECOND, error)) {
+			Error ignored;
+			rubbish.Send(std::span(bytes).first(1 + random() % bytes.size()), NowUs() + SECOND, ignored);
+		}
+	}
+	CHECK(Until(3 * SECOND, [&] { return host.Status().refused == 2 + 20 + 3; })); // nobody was waited for without end
+	silent.clear();
+	CHECK(Until(3 * SECOND, [&] { return watcher.pictures > 100; }) && app.Status().link == LinkStep::Connected && watcher.wrong == 0);
+
+	// The first one leaves, and the second one gets in, by the other door.
+	app.Disconnect();
+	CHECK(Until(SECOND, [&] { return host.Status().connection == 0; }));
+	second.Connect(host.Door(1), Secret(), {});
+	CHECK(Connected(second) && Until(SECOND, [&] { return host.Status().connection != 0; }));
+	host.SendAway(Closing(CloseReason::Other, "Someone else wants it"));
+	CHECK(Until(SECOND, [&] { return second.Status().link == LinkStep::None; }) && second.Status().problem == Problem::Ended);
+	CHECK(std::strcmp(second.Status().note.data(), "Someone else wants it") == 0 && Until(SECOND, [&] { return host.Status().connection == 0; }));
+	app.Connect(host.Door(0), Secret(), {});
+	CHECK(Connected(app));
+
+	// One that has nothing to show for it.
+	host.End();
+	CHECK(Until(SECOND, [&] { return app.Status().problem == Problem::Ended; }));
+	CHECK(host.Begin(At(Family::V4), HostOffer {.width = 0}, error));
+	app.Connect(host.Door(0), Secret(), {});
+	CHECK(Until(3 * SECOND, [&] { return app.Status().problem == Problem::NotStarted; }) && app.Status().note[0] != '\0');
+	CHECK(host.Status().refused == 0); // those of the time before are not counted again
+}
+
+// What an app is told when it does not get past the door: only who refuses it has another secret.
+void AtTheDoor() {
+	Error     error;
+	TcpSocket door; // of a made-up host
+	CHECK(door.Listen(Address::Loopback(Family::V4, 0), error));
+	enum class Does : uint8_t { CutsAtOnce, CutsAfterTheFirstMessage, Refuses };
+	std::atomic<Does> does {Does::CutsAtOnce};
+	std::atomic<bool> over {false};
+	std::atomic<int>  came {0};
+	std::thread       thread([&] {
+		while (!over) {
+			TcpSocket               caller;
+			Address                 from;
+			Error                   ignored;
+			std::array<uint8_t, 99> asked;
+			if (!door.Accept(NowUs() + 20000, caller, from, ignored)) {
+				continue;
+			}
+			came++;
+			if (does != Does::CutsAtOnce) {
+				caller.Receive(asked, NowUs() + SECOND, ignored);
+			}
+			does == Does::Refuses ? caller.Close() : caller.Cut();
+		}
+	});
+	AppSession app("App");
+	for (const auto how: {Does::CutsAtOnce, Does::CutsAfterTheFirstMessage}) {
+		does                = how;
+		came                = 0;
+		const uint64_t from = NowUs();
+		app.Connect(door.Local(), Secret(), {});
+		CHECK(Until(10 * SECOND, [&] { return app.Status().link == LinkStep::None; }) && app.Status().problem == Problem::Busy);
+		CHECK(NowUs() > from + 3 * SECOND && came > 3 && app.LastError().Any()); // it goes on trying meanwhile
+	}
+	does = Does::Refuses;
+	app.Connect(door.Local(), Secret(), {});
+	CHECK(Until(3 * SECOND, [&] { return app.Status().link == LinkStep::None; }) && app.Status().problem == Problem::OtherKey);
+	over = true;
+	thread.join();
+}
+
+void Finding() {
+	// Nobody is there; then a host begins while the app is looking.
+	Error     error;
+	TcpSocket free_port;
+	CHECK(free_port.Listen(Address::Loopback(Family::V4, 0), error));
+	const Address at = free_port.Local();
+	free_port.Close();
+	AppSession     app("App");
+	const uint64_t before = NowUs();
+	app.Connect(at, Secret(), {});
+	CHECK(Until(10 * SECOND, [&] { return app.Status().link == LinkStep::None; }) && app.Status().problem == Problem::NotFound);
+	CHECK(NowUs() > before + 3 * SECOND && NowUs() < before + 8 * SECOND);
+	app.Connect(at, Secret(), {});
+	Pause(SECOND);
+	HostSession  host;
+	HostSettings settings = At(Family::V4);
+	settings.doors[0]     = at;
+	CHECK(host.Begin(settings, Offer(), error) && Connected(app));
+
+	// It changes its mind, and nobody waits for that.
+	TcpSocket deaf; // takes connections and says nothing
+	CHECK(deaf.Listen(Address::Loopback(Family::V4, 0), error));
+	uint64_t most = 0;
+	for (int i = 0; i < 10; i++) {
+		const uint64_t start = NowUs();
+		app.Connect(i % 2 == 0 ? deaf.Local() : at, Secret(), {});
+		app.Disconnect();
+		app.Connect(i % 2 == 0 ? deaf.Local() : at, Secret(), {});
+		most = std::max(most, NowUs() - start);
+		CHECK(app.Status().link == LinkStep::Connecting);
+		Pause(static_cast<uint64_t>(i) * 20000);
+	}
+	CHECK(Connected(app) && most < 100000);
+	app.Connect(deaf.Local(), Secret(), {});
+	Pause(100000);
+	const uint64_t start = NowUs();
+	{
+		AppSession gone("Gone");
+		gone.Connect(deaf.Local(), Secret(), {});
+		Pause(50000);
+	}
+	std::printf("the end of an app that is just looking: %.2f s\n", static_cast<double>(NowUs() - start) / 1e6);
+	CHECK(NowUs() < start + 4 * SECOND);
+}
+
+// ---- More sound at once than goes out in a moment
+
+// What found no room is told to the app as missing: each piece that comes has the number of its place in the title's sound.
+void TooMuchSound() {
+	constexpr uint32_t AT_ONCE = 200; // MediaEnd has room for 128
+	const auto         secret  = Secret();
+	Door               door;
+	FirstMessages      answered;
+	Line               host_line, app_line;
+	Error              error, app_error;
+	Address            from;
+	TcpSocket          connection;
+	const uint64_t     until = NowUs() + 5 * SECOND;
+	CHECK(door.Open(Address::Loopback(Family::V4, 0), {.secret = &secret}, answered, error) && connection.Connect(door.Local(), until, error));
+	std::thread beside([&] { CHECK(app_line.Begin(std::move(connection), secret, until, app_error)); });
+	CHECK(door.Next(until, host_line.Way(), from, error) == Door::Got::App);
+	beside.join();
+	host_line.Begin();
+	std::array<uint8_t, MAX_CONTROL> out;
+	std::span<const uint8_t>         message;
+	SessionKeys                      host_keys = host_line.TakeKeys();
+	CHECK(host_line.Say(std::span<const uint8_t>(out).first(WriteRecentre(out))) && app_line.Hear(until, message) == Line::Got::Message);
+
+	const auto host = std::make_unique<MediaEnd>(), app = std::make_unique<MediaEnd>();
+	const auto here = Address::Loopback(Family::V4, 0);
+	CHECK(host->Open(here, 0, error) && app->Open(here, 0, error));
+	CHECK(host->Begin(std::move(host_keys), Address::Loopback(Family::V4, app->Port()), error) &&
+	      app->Begin(app_line.TakeKeys(), Address::Loopback(Family::V4, host->Port()), error));
+	HostSound                                        sound;
+	std::vector<std::array<uint16_t, SOUND.frames * 2>> pieces(AT_ONCE + 1);
+	for (size_t i = 0; i < pieces.size(); i++) {
+		pieces[i].fill(static_cast<uint16_t>(i + 1));
+	}
+	const auto send = [&](size_t first, size_t count) {
+		sound.Send({reinterpret_cast<const uint8_t*>(pieces[first].data()), count * sizeof(pieces[0])});
+		host->Flush(NowUs());
+	};
+	sound.Begin(*host, SOUND);
+	send(0, AT_ONCE);
+	Sleeper       sleeper;
+	SoundReceiver receiver(1000);
+	uint32_t      came = 0, last = 0, told = 0;
+	bool          right = true;
+	const auto    hear  = [&] {
+		app->Wait(sleeper, NowUs() + 1000);
+		app->Receive(NowUs(), [&](const Opened& opened) { receiver.Receive(NowUs(), opened); });
+		for (SoundPiece piece; receiver.Take(NowUs(), piece); came++) {
+			uint16_t is = 0;
+			std::memcpy(&is, piece.bytes.data(), sizeof(is));
+			right = right && is == piece.number;
+			last  = piece.number;
+			told += piece.missing;
+		}
+		return last;
+	};
+	CHECK(Until(SECOND, [&] { return hear() != 0; }));
+	send(AT_ONCE, 1);
+	CHECK(Until(SECOND, [&] { return hear() == AT_ONCE + 1; }) && right && came + told == AT_ONCE + 1 && told >= AT_ONCE - 128 - 1);
+	sound.End();
+}
+
+// ---- Often
+
+size_t InUse() {
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) && !defined(KYTYLINK_NO_MALLINFO)
+	const auto m = mallinfo2();
+	return m.uordblks + m.hblkhd;
+#else
+	return 0;
+#endif
+}
+
+void Often() {
+	HostSession host;
+	Error       error;
+	CHECK(host.Begin(At(Family::V4), Offer(), error));
+	AppSession app("App");
+	Title      title(host);
+	MadeUpMenu menu;
+	size_t     first = 0, last = 0;
+	for (int i = 0; i < 50; i++) {
+		app.Connect(host.Door(0), Secret(), {});
+		CHECK(Connected(app));
+		app.Pads().Describe({.pad = static_cast<uint8_t>(i % MAX_PADS)});
+		app.Pads().State(static_cast<uint8_t>(i % MAX_PADS), {});
+		host.SetOverlay(menu.Whole(true));
+		CHECK(Until(3 * SECOND, [&] { return app.Player().TakePicture(NowUs(), NowUs()) != nullptr; })); // so the host knows of it too
+		if (i % 3 == 0) {
+			host.SendAway(Closing(CloseReason::Other, "Again"));
+			CHECK(Until(SECOND, [&] { return app.Status().link == LinkStep::None; }));
+		}
+		app.Disconnect();
+		CHECK(Until(SECOND, [&] { return host.Status().connection == 0; }));
+		Pause(20000);
+		last  = InUse();
+		first = i == 4 ? last : first;
+	}
+	std::printf("50 connections: memory in use after the 5th %zu KB, after the last %zu KB\n", first / 1024, last / 1024);
+	CHECK(last <= first + 512 * 1024);
+}
+
+// The emulator's threads and the app's, all at once, while connections come and go.
+void AllAtOnce() {
+	HostSession host;
+	Error       error;
+	CHECK(host.Begin(At(Family::V4), Offer(320, 200), error));
+	AppSession               app("App");
+	Title                    title(host, 120);
+	Watcher                  watcher(app.Player(), 120);
+	std::atomic<bool>        over {false};
+	std::vector<std::thread> threads;
+	threads.emplace_back([&] {
+		MadeUpMenu menu;
+		for (uint32_t i = 0; !over; i++) {
+			menu.Step();
+			if (host.SetOverlay(menu.Bar(i % 2 == 0)) == OverlayTaken::Whole) {
+				host.SetOverlay(menu.Whole(true));
+			}
+			if (i % 50 == 49) {
+				host.SetOverlay({});
+			}
+			CHECK(host.Status().refused == 0);
+			Pause(1500);
+		}
+	});
+	threads.emplace_back([&] {
+		std::vector<uint8_t> waveform(64, 5), room(MAX_PAD_SOUND_BYTES);
+		PadSoundPiece        piece;
+		HostPad              pad;
+		HostHeadset          headset;
+		for (uint32_t i = 0; !over; i++) {
+			for (uint8_t n = 0; n < 4; n++) {
+				host.Pads().Look(NowUs(), n, pad);
+				host.Pads().SetEffects(NowUs(), n, {.low_motor = static_cast<uint16_t>(i)});
+				host.Pads().SendSound(NowUs(), n, PadSound::Waveform, PAD_WAVEFORM_FORMAT, waveform);
+				host.Pads().Listen(n, i % 100 < 50);
+				host.Pads().TakeMicrophone(NowUs(), n, piece, room);
+			}
+			host.Pads().Look(NowUs(), headset);
+			host.Offer(Offer(320 + i / 100 % 2 * 64, 200));
+			Pause(1000);
+		}
+	});
+	threads.emplace_back([&] { // the pads' thread
+		auto&                link = app.Pads();
+		uint32_t             connection = 0;
+		PadState             state;
+		PadEffects           effects;
+		PadSoundPiece        piece;
+		std::vector<uint8_t> said(512, 1);
+		for (uint32_t i = 0; !over; i++) {
+			for (uint8_t n = 0; n < 4; n++) {
+				if (connection != link.Connection() || i % 500 == n) {
+					link.Gone(n);
+					link.Describe({.pad = n, .can = PAD_WAVEFORM | PAD_MICROPHONE});
+				}
+				state.Set(PadButton::South, i % 2 == 0);
+				link.State(n, state);
+				link.TakeEffects(n, effects);
+				link.TakeSound(n, PadSound::Waveform, NowUs(), piece);
+				if (link.ListensTo(n)) {
+					link.Heard(n, PAD_MICROPHONE_FORMAT, said);
+				}
+			}
+			connection = link.Connection();
+			app.Headset({.number = i + 1});
+			Pause(1000);
+		}
+	});
+	for (int i = 0; i < 12; i++) {
+		app.Connect(host.Door(0), Secret(), {});
+		CHECK(Connected(app));
+		Pause(100000 + static_cast<uint64_t>(i) * 30000);
+		if (i % 2 == 0) {
+			app.Disconnect();
+		} else {
+			host.SendAway({});
+		}
+	}
+	over = true;
+	for (auto& t: threads) {
+		t.join();
+	}
+	std::printf("12 connections with all threads at once: %u pictures, wrong %u, held and wrong %u, sounds wrong %u, wrong at the host %d\n", watcher.pictures.load(),
+	            watcher.wrong.load(), watcher.still_wrong.load(), watcher.sounds_wrong.load(), title.picture_wrong ? 1 : 0);
+	CHECK(watcher.wrong == 0 && watcher.still_wrong == 0 && watcher.sounds_wrong == 0 && watcher.pictures > 50 && !title.picture_wrong);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+	SomeOfThem  some(argc, argv);
+	std::thread beside;
+	const auto  run = [&](const char* name, auto test) {
+		if (some.Next(name)) {
+			const uint64_t before = NowUs();
+			test();
+			std::printf("%s: %.1f s\n", name, static_cast<double>(NowUs() - before) / 1e6);
+			std::fflush(stdout);
+		}
+	};
+	run("settling", Settling);
+	run("secret", SecretFiles);
+	run("often", Often); // first, while nothing else takes memory
+	if (some.Next("lost")) {
+		beside = std::thread(LostForGood);
+	}
+	run("v4", [] { Everything(Family::V4); });
+	run("v6", [] { Everything(Family::V6); });
+	run("losses", Losses);
+	run("eyes", Eyes);
+	run("room", LittleRoom);
+	run("vanishing", Vanishing);
+	run("firewall", Firewall);
+	run("doors", Doors);
+	run("at the door", AtTheDoor);
+	run("finding", Finding);
+	run("all", AllAtOnce);
+	run("too much sound", TooMuchSound);
+	if (beside.joinable()) {
+		beside.join();
+	}
+	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed.load());
+	return g_failed == 0 ? 0 : 1;
+}

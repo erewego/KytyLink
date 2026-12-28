@@ -1,0 +1,45 @@
+#ifndef KYTYLINK_APP_UI_EVENTS_H_
+#define KYTYLINK_APP_UI_EVENTS_H_
+
+#include <cstdint>
+
+// What the pages take, whatever it came from: sdlEvents.h makes it for a window, ray.h for a headset.
+namespace KytyLink {
+
+enum class By : uint8_t { Keys, Pad, Pointer };
+
+// How its buttons are named.
+enum class PadLook : uint8_t { Xbox, PlayStation, Nintendo, Steam };
+
+enum class Direction : uint8_t { Left, Right, Up, Down };
+
+struct PageEvent {
+	enum class Kind : uint8_t {
+		Move,         // `direction` is held (`down`) or let go; held, it repeats
+		Press,        // what has the focus
+		Back,
+		Tab,          // to the next page (`down`) or the one before
+		Scroll,       // by `y` heights of the page, down is positive
+		ScrollSpeed,  // `y` heights in a second, until the next one of these
+		Point,        // the pointer is at x, y
+		PointerPress, // at x, y
+		PointerGone,  // it points past the page
+		Digit,        // `character`
+		Text,         // `character`; '\b' erases one
+		LetGo,        // nothing is held any more: the window lost the keyboard, or a pad went
+	};
+
+	Kind      kind      = Kind::LetGo;
+	By        by        = By::Keys;
+	PadLook   pad       = PadLook::Xbox; // with By::Pad
+	Direction direction = Direction::Down;
+	bool      down      = false;
+	bool      dot       = false; // the pages draw the pointer: a headset has none of its own
+	char      character = 0;
+	float     x         = 0; // 0 to 1, from the page's left
+	float     y         = 0; // and from its top
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_UI_EVENTS_H_

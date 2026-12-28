@@ -1,0 +1,127 @@
+#include "app/ui/texts.h"
+
+#include <array>
+#include <cstddef>
+
+namespace KytyLink {
+
+namespace {
+constexpr size_t COUNT = static_cast<size_t>(Text::Count);
+
+struct Entry {
+	Text        text;
+	const char* english;
+};
+
+constexpr std::array<Entry, COUNT> ENGLISH = {{
+	{Text::None, ""},
+	{Text::Boxes, "Boxes"},
+	{Text::Library, "Library"},
+	{Text::Settings, "Settings"},
+	{Text::New, "New"},
+	{Text::Paired, "Paired"},
+	{Text::Connected, "Connected"},
+	{Text::Busy, "Busy"},
+	{Text::Away, "Not found"},
+	{Text::NoBoxes, "No boxes"},
+	{Text::Searching, "Searching"},
+	{Text::Address, "Address"},
+	{Text::CodeOnTv, "Code on the TV"},
+	{Text::Checking, "Checking"},
+	{Text::WrongCode, "Wrong code"},
+	{Text::TooManyTries, "Too many tries"},
+	{Text::Ok, "OK"},
+	{Text::Erase, "Erase"},
+	{Text::NoTitles, "No titles"},
+	{Text::WatchOnly, "Watch only"},
+	{Text::Vr, "VR"},
+	{Text::Running, "Running"},
+	{Text::Starting, "Starting"},
+	{Text::Loading, "Loading"},
+	{Text::Closing, "Closing"},
+	{Text::Continue, "Continue"},
+	{Text::Close, "Close"},
+	{Text::Controllers, "Controllers"},
+	{Text::Direct, "Direct"},
+	{Text::SteamInput, "Steam Input"},
+	{Text::AsXboxPad, "As Xbox pad"},
+	{Text::PictureSize, "Picture size"},
+	{Text::Automatic, "Automatic"},
+	{Text::Now, "Now"},
+	{Text::Sound, "Sound"},
+	{Text::SoundHere, "Here"},
+	{Text::SoundTv, "TV"},
+	{Text::SoundBoth, "Here and TV"},
+	{Text::ForgetBox, "Forget box"},
+	{Text::NoBox, "None"},
+	{Text::Quit, "Quit"},
+	{Text::CloseGame, "Close game?"},
+	{Text::SaveFirst, "Save first"},
+	{Text::ForgetThis, "Forget box?"},
+	{Text::BackToGame, "Back to game"},
+	{Text::CloseAndStart, "Close and start"},
+	{Text::HowToPlay, "How to play?"},
+	{Text::InVr, "In VR"},
+	{Text::OnScreen, "On screen"},
+	{Text::NoAnswer, "No answer"},
+	{Text::EndGame, "End game"},
+	{Text::Wait, "Wait"},
+	{Text::Connecting, "Connecting"},
+	{Text::Cancel, "Cancel"},
+	{Text::Back, "Back"},
+	{Text::Forget, "Forget"},
+	{Text::NotFound, "Not found"},
+	{Text::BoxChanged, "Box changed"},
+	{Text::NoMemory, "No memory"},
+	{Text::ConnectionLost, "Connection lost"},
+	{Text::NotStarted, "Not started"},
+	{Text::GameEnded, "Game ended"},
+	{Text::Again, "Try again"},
+	{Text::PairAgain, "Pair again"},
+	{Text::SmallerPicture, "Smaller picture"},
+	{Text::Good, "Good"},
+	{Text::Weak, "Weak"},
+	{Text::Lost, "No connection"},
+	{Text::Picture, "Picture"},
+	{Text::Asked, "Asked"},
+	{Text::Frames, "Frames"},
+	{Text::Delay, "Delay"},
+	{Text::Network, "Network"},
+	{Text::LostData, "Lost"},
+	{Text::Select, "Select"},
+	{Text::Connect, "Connect"},
+	{Text::Pair, "Pair"},
+	{Text::Start, "Start"},
+	{Text::Change, "Change"},
+	{Text::Tabs, "Tabs"},
+	{Text::KeyEnter, "Enter"},
+	{Text::KeyEscape, "Esc"},
+	{Text::KeyTab, "Tab"},
+}};
+
+constexpr bool InOrder() {
+	for (size_t i = 0; i < COUNT; i++) {
+		if (ENGLISH[i].text != static_cast<Text>(i) || ENGLISH[i].english == nullptr) {
+			return false;
+		}
+	}
+	return true;
+}
+static_assert(InOrder());
+
+std::span<const char* const> g_texts;
+} // namespace
+
+const char* Say(Text text) {
+	const auto i = static_cast<size_t>(text);
+	if (i >= COUNT) {
+		return "";
+	}
+	return i < g_texts.size() && g_texts[i] != nullptr ? g_texts[i] : ENGLISH[i].english;
+}
+
+void SetTexts(std::span<const char* const> texts) {
+	g_texts = texts;
+}
+
+} // namespace KytyLink

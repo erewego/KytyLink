@@ -1,0 +1,742 @@
+// The player with a graphics card, into memory: what was coded by the made-up host is looked for on the screen, pixel by pixel. And in a window that is not
+// shown. Without a graphics card that can code and show it is skipped (77). With VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation Vulkan's own checks run along,
+// where they are there.
+#include "app/player/player.h"
+#include "transport/sleeper.h"
+
+#include "made-up-video.h"
+
+#include <SDL3/SDL.h>
+#include <imgui.h>
+#include <imgui_internal.h> // for a texture of one's own, as the pages have them
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <random>
+#include <string_view>
+#include <vector>
+
+extern const unsigned char ROBOTO[]; // the pages' letters (cmake/imgui.cmake)
+extern const size_t        ROBOTO_BYTES;
+
+using namespace KytyLink;
+
+namespace {
+
+int g_failed = 0;
+
+void Check(bool ok, const char* what, int line) {
+	if (!ok) {
+		std::printf("FAILED line %d: %s\n", line, what);
+		std::fflush(stdout);
+		g_failed++;
+	}
+}
+#define CHECK(x) Check((x), #x, __LINE__)
+
+constexpr size_t MUCH = size_t {32} << 20u; // bytes for a picture: nothing is left out for lack of them
+
+struct Seen {
+	std::vector<uint8_t> rgba;
+	uint32_t             width  = 0;
+	uint32_t             height = 0;
+
+	[[nodiscard]] const uint8_t* At(uint32_t x, uint32_t y) const { return &rgba[(size_t {y} * width + x) * 4]; }
+	[[nodiscard]] bool           Is(uint32_t x, uint32_t y, int r, int g, int b, int off = 2) const {
+		const auto* p  = At(x, y);
+		const bool  ok = std::abs(p[0] - r) <= off && std::abs(p[1] - g) <= off && std::abs(p[2] - b) <= off;
+		if (!ok) {
+			std::printf("at %u, %u: %d %d %d and not %d %d %d\n", x, y, p[0], p[1], p[2], r, g, b);
+		}
+		return ok;
+	}
+};
+
+struct Stage {
+	MadeUpCoder&                  coder;
+	MadeUpFeed                    feed;
+	ScreenWish                    wish {.memory_rate = 0, .copies = true};
+	std::unique_ptr<PlayerScreen> screen = MakeScreen(wish);
+	Error                         error;
+
+	explicit Stage(MadeUpCoder& c, uint32_t width, uint32_t height, SDL_Window* window = nullptr): coder(c) {
+		Size(width, height);
+		if (!screen->Begin(window, feed, error)) {
+			std::printf("FAILED the screen does not begin: %s\n", error.Text());
+			g_failed++;
+		}
+	}
+	void Size(uint32_t width, uint32_t height) {
+		wish.memory_width  = width;
+		wish.memory_height = height;
+		screen->Set(wish);
+	}
+	MadeUpPicture Coded(const MadeUpVideo& video, uint32_t frame, size_t bytes = MUCH) {
+		MadeUpPicture picture;
+		if (!coder.Make(video, frame, bytes, picture)) {
+			std::printf("FAILED no picture was coded\n");
+			g_failed++;
+		}
+		return picture;
+	}
+	Seen Draw(ImDrawData* pages = nullptr, bool title = true) {
+		Seen seen;
+		if (!screen->Draw(title, pages, error)) {
+			std::printf("FAILED not drawn: %s\n", error.Text());
+			g_failed++;
+		}
+		if (!screen->Pixels(seen.rgba, seen.width, seen.height)) {
+			std::printf("FAILED no pixels\n");
+			g_failed++;
+			seen = {std::vector<uint8_t>(size_t {wish.memory_width} * wish.memory_height * 4), wish.memory_width, wish.memory_height};
+		}
+		return seen;
+	}
+};
+
+using Colour3 = std::array<float, 3>;
+
+// How near a part of the screen comes to a function of the place in it: dB. `edge`: so many pixels at its border do not count.
+double Near(const Seen& seen, uint32_t left, uint32_t top, uint32_t width, uint32_t height, const std::function<Colour3(float, float)>& want, uint32_t edge = 0) {
+	double sum = 0;
+	double all = 0;
+	for (uint32_t y = edge; y + edge < height; y++) {
+		for (uint32_t x = edge; x + edge < width; x++) {
+			const auto  c = want((static_cast<float>(x) + 0.5f) / static_cast<float>(width), (static_cast<float>(y) + 0.5f) / static_cast<float>(height));
+			const auto* p = seen.At(left + x, top + y);
+			for (size_t k = 0; k < 3; k++) {
+				const double off = p[k] - static_cast<double>(c[k]) * 255;
+				sum += off * off;
+				all++;
+			}
+		}
+	}
+	return 10 * std::log10(255.0 * 255.0 / std::max(sum / all, 1e-6));
+}
+
+double Near(const Seen& seen, const std::vector<uint8_t>& rgba) {
+	double sum = 0;
+	for (size_t i = 0; i < rgba.size() && i < seen.rgba.size(); i++) {
+		const double off = i % 4 == 3 ? 0 : static_cast<double>(seen.rgba[i]) - rgba[i];
+		sum += off * off;
+	}
+	return 10 * std::log10(255.0 * 255.0 / std::max(sum / (static_cast<double>(rgba.size()) * 0.75), 1e-6));
+}
+
+bool Black(const Seen& seen, uint32_t left, uint32_t top, uint32_t width, uint32_t height) {
+	for (uint32_t y = top; y < top + height; y++) {
+		for (uint32_t x = left; x < left + width; x++) {
+			const auto* p = seen.At(x, y);
+			if (p[0] != 0 || p[1] != 0 || p[2] != 0) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+// ---- The title
+
+void Sizes(MadeUpCoder& coder) {
+	Stage s(coder, 640, 360);
+	CHECK(Black(s.Draw(), 0, 0, 640, 360)); // nothing has come yet
+	const MadeUpVideo marked {.width = 640, .height = 360};
+	s.feed.Put(s.Coded(marked, 1234));
+	auto         seen = s.Draw();
+	const double same = Near(seen, MadeUpPixels(marked, 1234));
+	std::printf("pixel for pixel: %.1f dB, number %u\n", same, ReadMadeUpNumber(seen.rgba, 640, 360));
+	CHECK(same > 38 && ReadMadeUpNumber(seen.rgba, 640, 360) == 1234);
+	const auto shown = s.feed.AllShown();
+	CHECK(shown.size() == 1 && shown[0].first == 1 && shown[0].second <= NowUs());
+
+	// The same picture, the screen another one.
+	s.Size(800, 800);
+	seen = s.Draw();
+	CHECK(Black(seen, 0, 0, 800, 175) && Black(seen, 0, 625, 800, 175) && !Black(seen, 0, 175, 800, 1) && !Black(seen, 0, 624, 800, 1));
+	CHECK(s.feed.AllShown().size() == 1);
+	s.Size(1000, 360);
+	seen = s.Draw();
+	CHECK(Black(seen, 0, 0, 180, 360) && Black(seen, 820, 0, 180, 360) && !Black(seen, 180, 0, 1, 360) && !Black(seen, 819, 0, 1, 360));
+	CHECK(ReadMadeUpNumber(MadeUpPixels(marked, 77), 640, 360) == 77);
+
+	struct Case {
+		uint32_t from_width, from_height, to_width, to_height;
+	};
+	for (const auto& c: {Case {1920, 1080, 1280, 720}, Case {640, 360, 1920, 1080}, Case {1280, 720, 1281, 721}, Case {1920, 1080, 320, 180}, Case {1921, 1081, 1366, 769}}) {
+		const MadeUpVideo soft {.width = c.from_width, .height = c.from_height, .marks = false};
+		s.feed.Put(s.Coded(soft, 40));
+		s.Size(c.to_width, c.to_height);
+		const double near = Near(s.Draw(), 0, 0, c.to_width, c.to_height, [&](float x, float y) { return MadeUpColour(soft, 40, 0, x, y); });
+		std::printf("%ux%u on %ux%u: %.1f dB\n", c.from_width, c.from_height, c.to_width, c.to_height, near);
+		CHECK(near > 40);
+	}
+	// Stripes of one pixel, half the size: an even grey, as bright as the stripes are from afar.
+	std::vector<uint8_t> stripes(size_t {1920} * 1080 * 4, 255);
+	for (size_t i = 0; i < stripes.size(); i++) {
+		stripes[i] = i % 4 == 3 || i / 4 % 1920 % 2 == 0 ? 255 : 0;
+	}
+	MadeUpPicture striped;
+	CHECK(coder.Code(stripes, {.coded_width = 1920, .coded_height = 1080, .flat_width = 1920, .flat_height = 1080}, {}, MUCH, striped));
+	s.feed.Put(striped);
+	s.Size(960, 540);
+	seen = s.Draw();
+	CHECK(seen.Is(480, 270, 180, 180, 180, 4) && seen.Is(481, 271, 180, 180, 180, 4) && seen.Is(100, 500, 180, 180, 180, 4));
+	s.Size(1111, 625);
+	seen     = s.Draw();
+	int least = 255;
+	int most  = 0;
+	for (uint32_t x = 50; x < 1000; x++) {
+		least = std::min<int>(least, seen.At(x, 300)[1]);
+		most  = std::max<int>(most, seen.At(x, 300)[1]);
+	}
+	std::printf("stripes of one pixel, 1920 on 1111: from %d to %d\n", least, most);
+	CHECK(least > 160 && most < 205);
+	std::mt19937 random(4);
+	for (int i = 0; i < 40; i++) {
+		s.Size(random() % 3000 + 1, random() % 2000 + 1);
+		seen = s.Draw();
+		CHECK(seen.width == s.wish.memory_width && seen.height == s.wish.memory_height);
+	}
+	s.Size(1, 1);
+	s.Draw();
+	CHECK(s.screen->Figures().refused == 0);
+}
+
+void NewestCounts(MadeUpCoder& coder) {
+	Stage             s(coder, 640, 360);
+	const MadeUpVideo video {.width = 640, .height = 360};
+	const MadeUpVideo other {.width = 960, .height = 540};
+	for (uint32_t frame = 1; frame <= 5; frame++) {
+		s.feed.Put(s.Coded(video, frame, 60000));
+	}
+	CHECK(ReadMadeUpNumber(s.Draw().rgba, 640, 360) == 5 && s.feed.AllShown().size() == 1 && s.feed.AllShown()[0].first == 5);
+	for (uint32_t frame = 6; frame <= 20; frame++) { // now and then of another size, as when the network gives less
+		s.feed.Put(s.Coded(frame % 5 < 2 ? other : video, frame, 60000));
+		CHECK(ReadMadeUpNumber(s.Draw().rgba, 640, 360) == frame);
+	}
+	const auto before = s.screen->Figures().frames;
+	s.Draw();
+	s.Draw();
+	CHECK(s.screen->Figures().frames == before); // nothing new: nothing is drawn
+	s.Draw(nullptr, false);
+	CHECK(s.screen->Figures().frames == before + 1);
+	const auto black = s.Draw(nullptr, false);
+	CHECK(Black(black, 0, 0, 640, 360)); // the title is not to be seen
+	s.feed.Put(s.Coded(video, 21));
+	s.Draw(nullptr, false);
+	CHECK(s.feed.AllShown().size() == 16);
+	CHECK(ReadMadeUpNumber(s.Draw().rgba, 640, 360) == 21 && s.feed.AllShown().size() == 17);
+}
+
+void Holes(MadeUpCoder& coder) {
+	Stage             s(coder, 1280, 720);
+	const MadeUpVideo video {.width = 1280, .height = 720};
+	const auto        whole  = s.Coded(video, 9, 1280 * 720 / 8);
+	const auto        pixels = MadeUpPixels(video, 9);
+	s.feed.Put(whole);
+	const double all = Near(s.Draw(), pixels);
+	std::mt19937 random(5);
+	auto         some = whole;
+	size_t       gone = 0;
+	for (size_t i = some.coarse; i < some.packets.size(); i++) {
+		if (random() % 10 < 3) {
+			some.packets[i].clear();
+			gone++;
+		}
+	}
+	s.feed.Put(some);
+	const double less   = Near(s.Draw(), pixels);
+	auto         coarse = whole;
+	for (size_t i = coarse.coarse; i < coarse.packets.size(); i++) {
+		coarse.packets[i].clear();
+	}
+	s.feed.Put(coarse);
+	const double least = Near(s.Draw(), pixels);
+	std::printf("%zu packets, %u of them coarse, 1 bit a pixel: whole %.1f dB, %zu missing %.1f dB, the coarse ones alone %.1f dB\n", whole.packets.size(), whole.coarse, all, gone,
+	            less, least);
+	CHECK(whole.coarse > 0 && whole.coarse < whole.packets.size() && gone > 0 && all > 36 && less > 28 && least > 20);
+	CHECK(s.screen->Figures().holes == 2 && s.screen->Figures().refused == 0);
+
+	// What cannot be shown leaves the last one where it is.
+	s.feed.Put(whole);
+	const auto good = s.Draw();
+	auto       bad  = whole;
+	bad.packets[0].assign(1392, 0xff);
+	s.feed.Put(bad);
+	CHECK(s.Draw().rgba == good.rgba);
+	bad = whole;
+	bad.packets[0].resize(100);
+	s.feed.Put(bad);
+	CHECK(s.Draw().rgba == good.rgba);
+	bad              = whole;
+	bad.facts.colour = Colour::Hdr10;
+	s.feed.Put(bad);
+	CHECK(s.Draw().rgba == good.rgba);
+	bad             = whole;
+	bad.facts.codec = static_cast<Codec>(99);
+	s.feed.Put(bad);
+	CHECK(s.Draw().rgba == good.rgba);
+	bad = whole;
+	for (auto& packet: bad.packets) {
+		packet.clear();
+	}
+	s.feed.Put(bad);
+	CHECK(s.Draw().rgba == good.rgba && s.screen->Figures().refused == 5);
+	CHECK(s.feed.AllShown().size() == 4);
+	bad                    = whole;
+	bad.facts.coded_width  = bad.facts.flat_width = 16384; // too large: refused before any memory is taken
+	bad.facts.coded_height = bad.facts.flat_height = 16384;
+	s.feed.Put(bad);
+	CHECK(s.Draw().rgba == good.rgba);
+	bad                   = whole; // another size than the packets say
+	bad.facts.coded_width = 1300;
+	s.feed.Put(bad);
+	CHECK(Black(s.Draw(), 0, 0, 1280, 720));
+	s.feed.Put(whole);
+	CHECK(s.Draw().rgba == good.rgba && s.screen->Figures().refused == 7);
+}
+
+// Which picture lies where after one that was refused, and after one that says that there is nothing to show.
+void WhatIsHeld(MadeUpCoder& coder) {
+	Stage             s(coder, 640, 360);
+	const MadeUpVideo video {.width = 640, .height = 360};
+	const auto        whole = s.Coded(video, 5);
+	auto              large = whole; // too large
+	large.facts.coded_width = large.facts.flat_width = 16384;
+	large.facts.coded_height = large.facts.flat_height = 16384;
+	auto broken = whole; // of the same size in memory, only a corner of it is said to be shown, and it cannot be unpacked
+	broken.facts.flat_width = broken.facts.flat_height = 100;
+	broken.packets[0].assign(1392, 0xff);
+	for (const auto* bad: {&large, &broken}) {
+		s.Size(640, 360);
+		s.feed.Put(whole);
+		const auto good = s.Draw();
+		s.Size(1000, 360);
+		const auto wide = s.Draw();
+		s.feed.Put(*bad);
+		CHECK(s.Draw().rgba == wide.rgba);
+		s.Size(640, 360);
+		CHECK(s.Draw().rgba == good.rgba);
+	}
+	// The same with both eyes, whose tables have to be kept as well.
+	const MadeUpVideo eyes {.width = 401, .height = 351, .eyes = true, .columns = 600, .rows = 500, .marks = false};
+	s.Size(600, 500);
+	s.feed.Put(s.Coded(eyes, 30));
+	s.Draw();
+	s.feed.Put(large);
+	s.Draw();
+	s.Size(300, 250);
+	const auto held = s.Draw();
+	s.feed.Put(s.Coded(eyes, 30));
+	CHECK(s.Draw().rgba == held.rgba && !Black(held, 0, 0, 300, 250));
+
+	MadeUpPicture nothing;
+	s.feed.Put(nothing);
+	CHECK(Black(s.Draw(), 0, 0, 300, 250));
+	s.Size(640, 360);
+	CHECK(Black(s.Draw(), 0, 0, 640, 360));
+	s.feed.Put(large);
+	CHECK(Black(s.Draw(), 0, 0, 640, 360));
+	s.feed.Put(whole);
+	CHECK(ReadMadeUpNumber(s.Draw().rgba, 640, 360) == 5 && s.screen->Figures().refused == 4);
+}
+
+void LeftEye(MadeUpCoder& coder) {
+	Stage             s(coder, 1200, 1000);
+	const MadeUpVideo even {.width = 600, .height = 500, .eyes = true, .marks = false};
+	s.feed.Put(s.Coded(even, 30));
+	double near = Near(s.Draw(), 0, 0, 1200, 1000, [&](float x, float y) { return MadeUpColour(even, 30, 0, x, y); });
+	std::printf("an even left eye: %.1f dB\n", near);
+	CHECK(near > 40);
+	// Squeezed 1200 x 1000 into 800 x 700, and the screen has another shape.
+	const MadeUpVideo squeezed {.width = 801, .height = 701, .eyes = true, .columns = 1200, .rows = 1000, .marks = false};
+	s.feed.Put(s.Coded(squeezed, 30));
+	s.Size(1500, 1000);
+	const auto want = [&](float x, float y) { return MadeUpColour(squeezed, 30, 0, x, y); };
+	auto       seen = s.Draw();
+	near            = Near(seen, 150, 0, 1200, 1000, want);
+	const double rim = Near(seen, 1340, 0, 10, 1000, [&](float x, float y) { return want((1190 + x * 10) / 1200, y); });
+	std::printf("a squeezed one, spread out: %.1f dB, its right edge %.1f dB\n", near, rim);
+	CHECK(near > 38 && rim > 32 && Black(seen, 0, 0, 150, 1000) && Black(seen, 1350, 0, 150, 1000));
+	s.Size(480, 400); // small
+	near = Near(s.Draw(), 0, 0, 480, 400, want);
+	CHECK(near > 38);
+	auto broken = s.Coded(squeezed, 31);
+	broken.tables.resize(10); // the session has checked them, and still
+	s.feed.Put(broken);
+	s.Draw();
+	std::mt19937 random(6);
+	broken = s.Coded(squeezed, 31);
+	for (auto& byte: broken.tables) {
+		byte = static_cast<uint8_t>(random());
+	}
+	s.feed.Put(broken);
+	s.Draw();
+	s.feed.Put(s.Coded(squeezed, 30));
+	CHECK(Near(s.Draw(), 0, 0, 480, 400, want) > 38);
+}
+
+// ---- What lies over it
+
+std::vector<uint8_t> MenuPixels(uint32_t width, uint32_t height) { // clear, with a half dark box and a red one that is whole
+	std::vector<uint8_t> rgba(size_t {width} * height * 4);
+	for (uint32_t y = 0; y < height; y++) {
+		for (uint32_t x = 0; x < width; x++) {
+			uint8_t* p = &rgba[(size_t {y} * width + x) * 4];
+			if (x >= width / 4 && x < width / 2 && y >= height / 4 && y < height / 2) {
+				p[0] = 10, p[1] = 20, p[2] = 30, p[3] = 128;
+			} else if (x >= width / 2 && x < width * 3 / 4 && y >= height / 2 && y < height * 3 / 4) {
+				p[0] = 200, p[3] = 255;
+			}
+		}
+	}
+	return rgba;
+}
+
+void Menu(MadeUpCoder& coder) {
+	Stage             s(coder, 640, 360);
+	const MadeUpVideo video {.width = 640, .height = 360, .marks = false};
+	s.feed.Put(s.Coded(video, 3));
+	const auto plain = s.Draw();
+	const auto over  = [&](const Seen& seen, uint32_t x, uint32_t y, int r, int g, int b, int a) {
+		const auto* p = plain.At(x, y);
+		return seen.Is(x, y, r + p[0] * (255 - a) / 255, g + p[1] * (255 - a) / 255, b + p[2] * (255 - a) / 255);
+	};
+	auto menu = MenuPixels(640, 360);
+	s.feed.PutOverlay(menu.data(), 640, 360, true);
+	auto seen = s.Draw();
+	CHECK(over(seen, 10, 10, 0, 0, 0, 0) && over(seen, 160, 90, 10, 20, 30, 128) && over(seen, 319, 179, 10, 20, 30, 128) && over(seen, 320, 180, 200, 0, 0, 255) &&
+	      over(seen, 159, 90, 0, 0, 0, 0) && over(seen, 480, 200, 0, 0, 0, 0));
+	for (uint32_t y = 50; y < 60; y++) { // only a part of it
+		for (uint32_t x = 20; x < 40; x++) {
+			menu[(size_t {y} * 640 + x) * 4 + 1] = menu[(size_t {y} * 640 + x) * 4 + 3] = 255;
+		}
+	}
+	s.feed.PutOverlayPart(menu.data(), {.width = 640, .height = 360, .x = 20, .y = 50, .part_width = 20, .part_height = 10, .wants_input = true});
+	seen = s.Draw();
+	CHECK(over(seen, 20, 50, 0, 255, 0, 255) && over(seen, 39, 59, 0, 255, 0, 255) && over(seen, 40, 59, 0, 0, 0, 0) && over(seen, 160, 90, 10, 20, 30, 128));
+	s.feed.Put(s.Coded(video, 3)); // under it the title goes on
+	CHECK(s.Draw().rgba == seen.rgba);
+	s.screen->PretendLost();
+	s.feed.PutOverlayPart(menu.data(), {.width = 640, .height = 360, .x = 20, .y = 50, .part_width = 20, .part_height = 10, .wants_input = true});
+	CHECK(s.Draw().rgba == seen.rgba && s.screen->Figures().lost == 1);
+
+	// Larger than the screen, and of the same shape: it lies where it lay.
+	const auto large = MenuPixels(1920, 1080);
+	s.feed.PutOverlay(large.data(), 1920, 1080, true);
+	seen = s.Draw();
+	CHECK(over(seen, 10, 10, 0, 0, 0, 0) && over(seen, 170, 100, 10, 20, 30, 128) && over(seen, 310, 170, 10, 20, 30, 128) && over(seen, 330, 190, 200, 0, 0, 255) &&
+	      over(seen, 150, 90, 0, 0, 0, 0));
+	s.Size(960, 540);
+	seen = s.Draw();
+	CHECK(seen.Is(500, 300, 200, 0, 0));
+	s.Size(640, 360);
+	s.feed.PutOverlay(nullptr, 0, 0, false);
+	CHECK(s.Draw().rgba == plain.rgba);
+	s.feed.PutOverlay(large.data(), 1920, 1080, true); // and at once again, with the title hidden
+	CHECK(Black(s.Draw(nullptr, false), 0, 0, 640, 360));
+	CHECK(s.Draw().Is(330, 190, 200, 0, 0));
+}
+
+struct Pages {
+	ImGuiContext* context = ImGui::CreateContext();
+
+	Pages() {
+		ImGui::SetCurrentContext(context);
+		ImGui::GetIO().IniFilename = nullptr;
+		ImFontConfig config;
+		config.FontDataOwnedByAtlas = false;
+		ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(ROBOTO), static_cast<int>(ROBOTO_BYTES), 20, &config);
+		ReadyForPages(*context);
+	}
+	~Pages() { ImGui::DestroyContext(context); }
+	// A blue box that covers all, a clear one with an edge, and a texture of the pages' own.
+	ImDrawData* Frame(uint32_t width, uint32_t height, ImTextureData* picture) {
+		ImGui::SetCurrentContext(context);
+		ImGui::GetIO().DisplaySize = {static_cast<float>(width), static_cast<float>(height)};
+		ImGui::GetIO().DeltaTime   = 0.016f;
+		ImGui::NewFrame();
+		auto* list = ImGui::GetBackgroundDrawList();
+		list->AddRectFilled({100, 50}, {200, 150}, IM_COL32(20, 60, 220, 255));
+		list->AddRectFilled({300, 50}, {400, 150}, IM_COL32(0, 0, 0, 128));
+		list->AddText({102, 52}, IM_COL32(255, 255, 255, 255), "Hello");
+		list->AddImage(picture->GetTexRef(), {300, 200}, {364, 264});
+		ImGui::Render();
+		return ImGui::GetDrawData();
+	}
+};
+
+void PagesOver(MadeUpCoder& coder) {
+	Pages         pages; // ends after the screen
+	ImTextureData picture;
+	picture.Create(ImTextureFormat_RGBA32, 64, 64);
+	for (int i = 0; i < 64 * 64; i++) {
+		const uint8_t colour[4] {30, static_cast<uint8_t>(i % 64 < 32 ? 200 : 0), 90, 255};
+		std::copy_n(colour, 4, static_cast<uint8_t*>(picture.GetPixels()) + i * 4);
+	}
+	picture.SetStatus(ImTextureStatus_WantCreate);
+	ImGui::RegisterUserTexture(&picture);
+	{
+		Stage             s(coder, 640, 360);
+		const MadeUpVideo video {.width = 640, .height = 360, .marks = false};
+		s.feed.Put(s.Coded(video, 3));
+		const auto plain = s.Draw();
+		const auto right = [&](const Seen& seen) {
+			const auto* p = plain.At(350, 100);
+			const auto* q = plain.At(10, 10);
+			int white = 0;
+			for (uint32_t x = 102; x < 130; x++) {
+				white += seen.At(x, 63)[0] > 200 ? 1 : 0;
+			}
+			return white >= 4 && seen.Is(150, 100, 20, 60, 220) && seen.Is(350, 100, p[0] * 127 / 255, p[1] * 127 / 255, p[2] * 127 / 255) && seen.Is(10, 10, q[0], q[1], q[2], 0) &&
+			       seen.Is(310, 210, 30, 200, 90) && seen.Is(350, 210, 30, 0, 90);
+		};
+		CHECK(right(s.Draw(pages.Frame(640, 360, &picture))));
+		CHECK(right(s.Draw(pages.Frame(640, 360, &picture))));
+		s.screen->PretendLost();
+		CHECK(right(s.Draw(pages.Frame(640, 360, &picture))) && s.screen->Figures().lost == 1);
+		const auto alone = s.Draw(pages.Frame(640, 360, &picture), false);
+		CHECK(alone.Is(150, 100, 20, 60, 220) && alone.Is(10, 10, 0, 0, 0, 0) && alone.Is(310, 210, 30, 200, 90));
+		CHECK(s.Draw().rgba == plain.rgba);
+		s.screen->End(); // and once more, with the same pages
+		CHECK(s.screen->Begin(nullptr, s.feed, s.error));
+		CHECK(s.Draw(pages.Frame(640, 360, &picture), false).Is(310, 210, 30, 200, 90));
+	}
+	ImGui::UnregisterUserTexture(&picture);
+}
+
+void LostCard(MadeUpCoder& coder) {
+	Stage             s(coder, 640, 360);
+	const MadeUpVideo video {.width = 1280, .height = 720};
+	s.feed.Put(s.Coded(video, 500));
+	const auto before = s.Draw();
+	for (int i = 0; i < 3; i++) {
+		s.screen->PretendLost();
+		s.Size(641 + i, 360);
+		s.Draw();
+		s.Size(640, 360);
+		CHECK(s.Draw().rgba == before.rgba); // nobody has sent it again
+	}
+	CHECK(s.screen->Figures().lost == 3 && s.feed.AllShown().size() == 1);
+	s.screen->PretendLost();
+	s.Size(700, 360);
+	CHECK(!s.screen->Draw(true, nullptr, s.error) && s.error.Any()); // the fourth within a minute is too much
+	s.screen->End();
+	CHECK(!s.screen->Draw(true, nullptr, s.error));
+	CHECK(s.screen->Begin(nullptr, s.feed, s.error));
+	s.feed.Put(s.Coded(video, 501));
+	s.Size(640, 360);
+	CHECK(ReadMadeUpNumber(s.Draw().rgba, 640, 360) == 501);
+}
+
+// In a window that nobody sees.
+void Window(MadeUpCoder& coder) {
+	if (!SDL_Init(SDL_INIT_VIDEO)) {
+		std::printf("no window: %s\n", SDL_GetError());
+		return;
+	}
+	SDL_Window* window = SDL_CreateWindow("KytyLink test", 800, 450, SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
+	if (window == nullptr) {
+		std::printf("no window for Vulkan: %s\n", SDL_GetError());
+		SDL_QuitSubSystem(SDL_INIT_VIDEO);
+		return;
+	}
+	{
+		{
+			MadeUpFeed feed;
+			Error      error;
+			const auto tried = MakeScreen({});
+			if (!tried->Begin(window, feed, error)) {
+				std::printf("no window by '%s' on this graphics card: %s\n", SDL_GetCurrentVideoDriver(), error.Text());
+				tried->End();
+				SDL_DestroyWindow(window);
+				SDL_QuitSubSystem(SDL_INIT_VIDEO);
+				return;
+			}
+		}
+		Stage      s(coder, 0, 0, window);
+		const auto can = s.screen->Can();
+		std::printf("window by '%s', the screen: %ux%u, %.3f Hz\n", SDL_GetCurrentVideoDriver(), can.width, can.height, can.rate / 1000.0);
+		CHECK(can.width >= 640 && can.height >= 400 && can.rate >= 20000 && !can.hdr);
+		const MadeUpVideo video {.width = 1280, .height = 720};
+		uint32_t          frame = 0;
+		int               read  = 0;
+		const auto        play  = [&](int count) {
+			for (int i = 0; i < count; i++) {
+				s.feed.Put(s.Coded(video, ++frame, 100000));
+				CHECK(s.screen->Draw(true, nullptr, s.error));
+				Seen seen;
+				if (s.screen->Pixels(seen.rgba, seen.width, seen.height)) {
+					const uint32_t high = seen.width * 9 / 16; // every size here has bars above and below, or none
+					const uint32_t top  = (seen.height - high) / 2;
+					read += ReadMadeUpNumber(std::span(seen.rgba).subspan(size_t {top} * seen.width * 4), seen.width, high) == frame ? 1 : 0;
+				}
+				SDL_PumpEvents();
+			}
+		};
+		play(20);
+		const auto counts = [&] { return s.feed.AllShown().size(); };
+		std::printf("20 pictures into the window: %zu shown, %d read back\n", counts(), read);
+		CHECK(counts() == 20 && read == 20);
+		for (int i = 0; i < 12; i++) {
+			SDL_SetWindowSize(window, 640 + i * 32, 400 + i * 18);
+			SDL_SyncWindow(window);
+			play(2);
+		}
+		std::printf("12 sizes: %zu shown, %d read back\n", counts(), read);
+		CHECK(counts() == 44 && read == 44);
+		s.wish.showing = Showing::AtOnce;
+		s.screen->Set(s.wish);
+		play(3);
+		std::printf("tearing: %zu shown, %d read back\n", counts(), read);
+		s.screen->PretendLost();
+		play(3);
+		CHECK(counts() == 50 && read == 50 && s.screen->Figures().lost == 1);
+		s.wish.showing = Showing::InOrder;
+		s.screen->Set(s.wish);
+		play(30);
+		std::printf("in order: %zu shown, %d read back\n", counts(), read);
+		CHECK(counts() == 80 && read == 80);
+		s.wish.showing = Showing::Newest;
+		s.screen->Set(s.wish);
+		// The pace: nothing new comes, and a frame is waited for all the same.
+		const uint64_t began = NowUs();
+		for (int i = 0; i < 30; i++) {
+			CHECK(s.screen->Draw(true, nullptr, s.error));
+		}
+		const double took = static_cast<double>(NowUs() - began) / 1000;
+		std::printf("30 refreshes without anything new: %.1f ms, by the screen %.1f\n", took, 30e6 / can.rate);
+		CHECK(took > 28e6 / can.rate && took < 45e6 / can.rate + 30 * 16); // (Windows wakes MadeUpFeed::Wait only every 16 ms while the window is hidden)
+	}
+	SDL_DestroyWindow(window);
+	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+// Kilobytes that this program has now; 0: not known here.
+size_t Memory() {
+	size_t pages = 0;
+#ifdef __linux__
+	if (FILE* f = std::fopen("/proc/self/statm", "r")) {
+		size_t all = 0;
+		if (std::fscanf(f, "%zu %zu", &all, &pages) != 2) {
+			pages = 0;
+		}
+		std::fclose(f);
+	}
+#endif
+	return pages * 4;
+}
+
+void KeepsNoMore(MadeUpCoder& coder) {
+	Stage         s(coder, 640, 360);
+	const auto    menu  = MenuPixels(1280, 720);
+	const auto    large = s.Coded({.width = 1920, .height = 1080}, 1, 250000);
+	const auto    small = s.Coded({.width = 1280, .height = 720}, 1, 100000);
+	size_t        before = 0;
+	for (int i = 0; i < 240; i++) {
+		if (i == 40) {
+			before = Memory();
+		}
+		s.feed.Put(i % 2 == 0 ? large : small);
+		s.feed.PutOverlay(i % 2 == 0 ? menu.data() : nullptr, i % 2 == 0 ? 1280 : 0, i % 2 == 0 ? 720 : 0, false);
+		s.Size(640 + static_cast<uint32_t>(i % 7) * 100, 480);
+		CHECK(s.screen->Draw(true, nullptr, s.error));
+	}
+	const size_t after = Memory();
+	std::printf("200 times another size of all: from %zu to %zu KB\n", before, after);
+	CHECK(after < before + 20000 || before == 0);
+}
+
+void Pace(MadeUpCoder& coder) {
+	Stage s(coder, 640, 360);
+	s.wish.memory_rate = 50000;
+	s.screen->Set(s.wish);
+	const auto picture = s.Coded({.width = 640, .height = 360}, 1, 60000);
+	s.Draw();
+	uint64_t began = NowUs();
+	for (int i = 0; i < 50; i++) {
+		s.screen->Draw(false, nullptr, s.error);
+	}
+	double took = static_cast<double>(NowUs() - began) / 1000;
+	std::printf("50 refreshes of 20 ms: %.1f ms\n", took);
+	CHECK(took > 960 && took < 1100);
+	// What comes in between is drawn at once.
+	s.feed.Put(picture);
+	s.Draw();
+	s.Draw();
+	std::thread later([&] {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		s.feed.Put(picture);
+	});
+	began = NowUs();
+	s.screen->Draw(true, nullptr, s.error);
+	took = static_cast<double>(NowUs() - began) / 1000;
+	later.join();
+	std::printf("a picture 5 ms after the last refresh: handed on after %.1f ms\n", took);
+	CHECK(s.feed.AllShown().size() == 2 && took < 18);
+}
+
+// Bytes that were changed on the way, although they are sealed: nothing may break. Only when asked for, because a graphics card's driver may not take it well.
+void Damaged(MadeUpCoder& coder) {
+	Stage             s(coder, 640, 360);
+	const MadeUpVideo video {.width = 640, .height = 360};
+	const auto        whole = s.Coded(video, 8, 60000);
+	std::mt19937      random(7);
+	for (int i = 0; i < 400; i++) {
+		auto bad = whole;
+		for (uint32_t k = random() % 20 + 1; k != 0; k--) {
+			auto& packet = bad.packets[random() % bad.packets.size()];
+			if (!packet.empty()) {
+				packet[random() % packet.size()] = static_cast<uint8_t>(random());
+			}
+		}
+		if (random() % 4 == 0) {
+			auto& packet = bad.packets[random() % bad.packets.size()];
+			packet.resize(random() % (packet.size() + 1));
+		}
+		s.feed.Put(bad);
+		s.Draw();
+	}
+	s.feed.Put(whole);
+	CHECK(ReadMadeUpNumber(s.Draw().rgba, 640, 360) == 8);
+	std::printf("400 damaged pictures: %llu refused\n", static_cast<unsigned long long>(s.screen->Figures().refused));
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+	std::setvbuf(stdout, nullptr, _IONBF, 0); // what was said last is seen when something breaks
+	MadeUpCoder coder;
+	{
+		MadeUpFeed feed;
+		Error      error;
+		const auto screen = MakeScreen({});
+		if (!coder.Begin() || !screen->Begin(nullptr, feed, error)) {
+			std::printf("skipped: %s\n", error.Any() ? error.Text() : "no graphics card can code");
+			return 77;
+		}
+		std::printf("%s\n", screen->Figures().card);
+	}
+	Sizes(coder);
+	NewestCounts(coder);
+	Holes(coder);
+	WhatIsHeld(coder);
+	LeftEye(coder);
+	Menu(coder);
+	PagesOver(coder);
+	LostCard(coder);
+	KeepsNoMore(coder);
+	Pace(coder);
+	for (int i = 1; i < argc; i++) {
+		if (std::string_view(argv[i]) == "damaged") {
+			Damaged(coder);
+		}
+	}
+	Window(coder);
+	SDL_Quit();
+	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed);
+	return g_failed == 0 ? 0 : 1;
+}

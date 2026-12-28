@@ -1,0 +1,143 @@
+#ifndef KYTYLINK_APP_UI_DATA_H_
+#define KYTYLINK_APP_UI_DATA_H_
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// What the pages show and what they ask for. The app fills it from the service, the tests with made-up data. All of it in the thread that draws.
+namespace KytyLink {
+
+struct BoxInfo {
+	std::string id; // stays when its name or address changes
+	std::string name;
+	bool        paired = false;
+	bool        here   = true; // false: known from before, not found now; if paired, it is tried at its last address
+	std::string used_by;       // the other device that is connected to it; empty: free
+};
+
+enum class LinkStep : uint8_t { None, Connecting, Connected };
+
+enum class PairingStep : uint8_t { None, Checking, WrongCode, TooManyTries };
+
+// OtherKey: the box is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
+enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended };
+
+struct TitleInfo {
+	std::string id;
+	std::string name;
+	uint64_t    last_played = 0; // greater is later; 0: never
+	bool        vr          = false; // can also be played in a headset
+};
+
+enum class TitleStep : uint8_t { None, Starting, Loading, Running, Closing, NoAnswer };
+
+enum class Controllers : uint8_t { Direct, SteamInput };
+
+enum class SoundAt : uint8_t { Here, Tv, Both };
+
+struct PictureSize {
+	uint32_t width  = 0; // 0: automatic
+	uint32_t height = 0;
+
+	bool operator==(const PictureSize&) const = default;
+};
+
+struct Settings {
+	Controllers controllers = Controllers::Direct;
+	PictureSize picture;
+	SoundAt     sound = SoundAt::Here;
+};
+
+enum class Quality : uint8_t { Good, Weak, Lost };
+
+struct Figures {
+	Quality     quality = Quality::Good;
+	PictureSize asked;
+	PictureSize shown;
+	uint32_t    frames_per_second = 0;
+	uint32_t    delay_ms          = 0;
+	uint32_t    mbit_per_second   = 0;
+	uint32_t    lost_per_mille    = 0;
+};
+
+enum class Show : uint8_t {
+	Pages,
+	Nothing, // the title's picture alone; what must be said (Pages::Alone) is shown all the same
+	Panel,   // the state of the connection over it
+};
+
+struct AppState {
+	Show                   show    = Show::Pages;
+	bool                   headset = false; // the pages are a plane in one
+
+	std::vector<BoxInfo>   boxes;
+	bool                   searching = false;
+	LinkStep               link      = LinkStep::None;
+	std::string            box; // the one of `link`, or the last that was
+	PairingStep            pairing = PairingStep::None;
+	uint32_t               wrong_codes = 0; // since AskForCode: two in a row may come between two frames, and are then one step
+	Problem                problem = Problem::None;
+	std::string            problem_note; // why, in a word or two, if known
+
+	std::vector<TitleInfo> titles;
+	bool                   titles_known  = false; // false: the list is still on its way
+	bool                   may_start     = true;  // what the box lets this device do: start and close titles
+	bool                   has_service   = true;  // false: nobody at the box starts and closes titles for anyone, so that this device is not the one that may not
+	TitleStep              step          = TitleStep::None;
+	std::string            title; // the one of `step`
+
+	Settings               settings;
+	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
+	Figures                figures;
+};
+
+// The title's own pictures, as they are, from its folder sce_sys.
+enum class Art : uint8_t {
+	Icon,       // icon0: square, 512 * 512. One of another shape is shown whole within a square
+	Background, // pic0: 3840 * 2160 or 1920 * 1080
+	Logo,       // pic2: a layer over the background and as large, clear but for the logo. In some titles nothing is on it
+};
+
+struct TitlePicture {
+	int                  width  = 0;
+	int                  height = 0;
+	std::vector<uint8_t> rgba; // width * height * 4; not multiplied by alpha
+};
+
+class AppData {
+public:
+	virtual ~AppData() = default;
+
+	virtual const AppState& State() = 0;
+	// Icons are asked for at the size of their place, the others at one of two sizes: 1280 * 720 for a small screen, 1920 * 1080 for all others. The
+	// shape is the picture's own. A greater one is made smaller here, but one of 3840 * 2160 holds up the page for some frames: better before, in
+	// another thread. False: not there yet, or there is none; it is asked for again in the next frame. When it is to be shown much larger than
+	// before, it is asked for once more.
+	virtual bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) = 0;
+
+	virtual void FindAt(const std::string& address) = 0; // the box there joins `boxes`, or Problem::NotFound; `box` is as before
+	virtual void AskForCode(const std::string& box) = 0; // the box shows one
+	virtual void SendCode(const std::string& code)  = 0;
+	virtual void StopPairing()                      = 0;
+	virtual void Connect(const std::string& box)    = 0;
+	virtual void Disconnect()                       = 0;
+	virtual void Forget(const std::string& box)     = 0;
+	virtual void DismissProblem()                   = 0;
+
+	// `running`: the title that the player saw running and agreed to end; empty: none ran. When another one runs by now, none of these three may do
+	// anything.
+	virtual void Start(const std::string& title, bool in_vr, const std::string& running) = 0;
+	virtual void CloseTitle(const std::string& running) = 0;
+	virtual void EndTitle(const std::string& running)   = 0; // from outside, after TitleStep::NoAnswer
+
+	virtual void Continue()   = 0; // to the title's picture
+	virtual void ShowPages()  = 0; // from there; the title goes on
+	virtual void WaitLonger() = 0; // after TitleStep::NoAnswer
+	virtual void Set(const Settings& settings) = 0;
+	virtual void Quit()       = 0;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_UI_DATA_H_

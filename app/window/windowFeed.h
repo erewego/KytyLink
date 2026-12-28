@@ -1,0 +1,51 @@
+#ifndef KYTYLINK_APP_WINDOW_WINDOWFEED_H_
+#define KYTYLINK_APP_WINDOW_WINDOWFEED_H_
+
+#include "app/playerFeed.h"
+#include "app/window/log.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <span>
+
+namespace KytyLink {
+
+// The session's feed on its way to the screen, for two things that only the window can do. All but the sound is in the window's thread.
+class WindowFeed final: public PlayerFeed {
+public:
+	// How many pictures came to the screen, for the log.
+	struct Counts {
+		uint64_t taken  = 0;
+		uint64_t holes  = 0;
+		uint64_t passed = 0; // numbers that were left out between two of them
+	};
+
+	explicit WindowFeed(PlayerFeed& feed): m_feed(feed) {}
+
+	// Keyboard and mouse are the title's: while the screen waits for a picture SDL is asked for them every few milliseconds. Else they would wait as long.
+	void LooksAtKeys(bool looks) { m_looks = looks; }
+	// A line for each picture: the title's number of it, when it was taken and when shown (NowUs), and how many pieces were missing.
+	bool                 Trace(const std::filesystem::path& path);
+	[[nodiscard]] Counts All() const { return m_counts; }
+
+	bool                 Wait(uint64_t until_us) override;
+	const PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) override;
+	void                 Shown(uint32_t number, uint64_t at_us) override;
+	bool                 TakeOverlay(std::span<uint8_t> room, OverlayChange& change) override { return m_feed.TakeOverlay(room, change); }
+	void                 TakeOverlayAgain() override { m_feed.TakeOverlayAgain(); }
+	bool                 TakeSound(uint64_t now_us, SoundToPlay& piece) override { return m_feed.TakeSound(now_us, piece); }
+
+private:
+	PlayerFeed& m_feed;
+	bool        m_looks = false;
+	Counts      m_counts;
+	uint32_t    m_number = 0; // of the last one
+	File        m_trace;
+	uint64_t    m_frame   = 0;
+	uint64_t    m_taken   = 0;
+	uint32_t    m_missing = 0;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_WINDOW_WINDOWFEED_H_

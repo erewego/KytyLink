@@ -1,0 +1,94 @@
+#include "app/player/pictureDecoder.h"
+
+namespace KytyLink {
+
+namespace {
+
+// 10 bits need more than 8; what else HDR needs is a screen's surface for it (Swapchain) and somebody who sends it.
+VkFormat PlaneFormat(Colour colour) {
+	return colour == Colour::Hdr10 ? VK_FORMAT_R16_UNORM : VK_FORMAT_R8_UNORM;
+}
+
+} // namespace
+
+void PictureDecoder::End() {
+	if (m_decoder != nullptr) {
+		pyrowave_decoder_destroy(m_decoder);
+		m_decoder = nullptr;
+	}
+	for (auto& plane: m_planes) {
+		plane.Release();
+	}
+	m_width  = 0;
+	m_height = 0;
+	m_filled = false;
+}
+
+// Planes of this size.
+PictureDecoder::Got PictureDecoder::Fit(const PictureFacts& f, VkResult& result) {
+	const uint32_t shown = f.flat_width != 0 ? f.flat_width : f.eye_width;
+	if (f.codec != Codec::PyroWave1 || f.colour != Colour::Sdr709 || shown == 0 || f.coded_width % 2 != 0 || f.coded_height % 2 != 0 ||
+	    f.coded_width > m_gpu->MostSize() || f.coded_height > m_gpu->MostSize() || uint64_t {f.coded_width} * f.coded_height > MOST_CODED_PIXELS) {
+		return Got::Refused;
+	}
+	const VkFormat format = PlaneFormat(f.colour);
+	if (m_decoder != nullptr && m_width == f.coded_width && m_height == f.coded_height && m_planes[0].Format() == format) {
+		return Got::Picture;
+	}
+	End();
+	const pyrowave_decoder_create_info info {m_gpu->Pyro(), static_cast<int>(f.coded_width), static_cast<int>(f.coded_height), PYROWAVE_CHROMA_SUBSAMPLING_420,
+	                                         false};
+	if (pyrowave_decoder_create(&info, &m_decoder) != PYROWAVE_SUCCESS) {
+		m_decoder = nullptr;
+		return Got::Refused;
+	}
+	for (size_t i = 0; i < m_planes.size(); i++) {
+		const uint32_t half = i == 0 ? 1 : 2;
+		result = m_planes[i].Make(*m_gpu, f.coded_width / half, f.coded_height / half, format, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+		if (result != VK_SUCCESS) {
+			End();
+			return result == VK_ERROR_DEVICE_LOST ? Got::Failed : Got::Refused; // no room for one of this size: the next may be smaller
+		}
+	}
+	m_width  = f.coded_width;
+	m_height = f.coded_height;
+	return Got::Picture;
+}
+
+PictureDecoder::Got PictureDecoder::Prepare(const PictureToShow& picture, VkResult& result) {
+	result = VK_SUCCESS;
+	if (const auto got = Fit(picture.facts, result); got != Got::Picture) {
+		return got;
+	}
+	pyrowave_decoder_clear(m_decoder);
+	bool any = false;
+	for (const auto packet: picture.packets) {
+		if (!packet.empty()) {
+			if (pyrowave_decoder_push_packet(m_decoder, packet.data(), packet.size()) != PYROWAVE_SUCCESS) {
+				return Got::Refused;
+			}
+			any = true;
+		}
+	}
+	return any ? Got::Picture : Got::Refused;
+}
+
+PictureDecoder::Got PictureDecoder::Record() {
+	pyrowave_gpu_buffers to {};
+	for (size_t i = 0; i < m_planes.size(); i++) {
+		const auto& plane = m_planes[i];
+		Barrier(m_gpu->Commands(), plane.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+		to.planes[i] = {plane.Image(), plane.Width(), plane.Height(), plane.Format(), plane.Format(), 0, 0, VK_IMAGE_ASPECT_COLOR_BIT, VK_COMPONENT_SWIZZLE_IDENTITY,
+		                VK_IMAGE_LAYOUT_GENERAL};
+	}
+	pyrowave_device_set_command_buffer(m_gpu->Pyro(), m_gpu->Commands());
+	const auto done = pyrowave_decoder_decode_gpu_buffer(m_decoder, nullptr, nullptr, &to);
+	pyrowave_device_set_command_buffer(m_gpu->Pyro(), VK_NULL_HANDLE);
+	for (const auto& plane: m_planes) {
+		Barrier(m_gpu->Commands(), plane.Image(), VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+	}
+	m_filled = done == PYROWAVE_SUCCESS;
+	return m_filled ? Got::Picture : Got::Refused;
+}
+
+} // namespace KytyLink

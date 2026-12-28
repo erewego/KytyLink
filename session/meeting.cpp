@@ -1,0 +1,160 @@
+#include "session/meeting.h"
+
+#include "protocol/pads.h"
+#include "protocol/pictureMessages.h"
+
+#include <algorithm>
+#include <sodium.h>
+
+namespace KytyLink {
+
+namespace {
+
+constexpr uint32_t LEAST_RATE = 1000;
+constexpr uint32_t MOST_RATE  = 1000000;
+constexpr uint32_t LEAST_SIZE = 16;
+constexpr uint32_t MOST_BYTES = MAX_PACKETS * static_cast<uint32_t>(PIECE_BYTES);
+
+uint32_t Number(const GreetingReader& r, Capability id, uint32_t otherwise) {
+	return static_cast<uint32_t>(std::min<uint64_t>(r.Number(id, otherwise), UINT32_MAX));
+}
+
+bool Has(const GreetingReader& r, Capability list, uint16_t value) {
+	std::array<uint16_t, 16> values = {};
+	const size_t             count  = r.List(list, values);
+	return std::find(values.begin(), values.begin() + static_cast<ptrdiff_t>(count), value) != values.begin() + static_cast<ptrdiff_t>(count);
+}
+
+} // namespace
+
+size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
+	constexpr std::array CODECS  = {static_cast<uint16_t>(Codec::PyroWave1)};
+	constexpr std::array COLOURS = {static_cast<uint16_t>(Colour::Hdr10), static_cast<uint16_t>(Colour::Sdr709)};
+	constexpr std::array SOUNDS  = {static_cast<uint16_t>(SoundCoding::Pcm16)};
+	GreetingWriter       w(out);
+	w.Text(Capability::Name, std::span(can.name).first(static_cast<size_t>(std::find(can.name.begin(), can.name.end(), '\0') - can.name.begin())));
+	w.Bytes(Capability::Instance, can.instance);
+	if (can.pyrowave) {
+		w.List(Capability::Codecs, CODECS);
+	}
+	w.List(Capability::Colours, std::span(COLOURS).subspan(can.hdr ? 0 : 1, (can.hdr ? 1 : 0) + (can.sdr ? 1 : 0)));
+	w.Number(Capability::PictureWidth, can.width);
+	w.Number(Capability::PictureHeight, can.height);
+	w.Number(Capability::PictureRate, can.rate);
+	w.Number(Capability::PicturePieces, can.pieces);
+	w.Number(Capability::PictureBytes, can.picture_bytes);
+	if (can.sound) {
+		w.List(Capability::SoundFormats, SOUNDS);
+	}
+	w.Number(Capability::Pads, can.pads);
+	w.Number(Capability::Head, can.head ? 1 : 0);
+	w.Number(Capability::Eyes, can.eyes ? 1 : 0);
+	w.Number(Capability::TwoEyes, can.two_eyes ? 1 : 0);
+	return w.Finish();
+}
+
+bool ReadAppGreeting(std::span<const uint8_t> message, AppCan& can) {
+	GreetingReader r;
+	can = {};
+	if (!r.Read(message)) {
+		return false;
+	}
+	std::span<const uint8_t> instance;
+	r.Text(Capability::Name, can.name);
+	if (r.Find(Capability::Instance, instance) && instance.size() == can.instance.size()) {
+		std::copy(instance.begin(), instance.end(), can.instance.begin());
+	}
+	can.width         = Number(r, Capability::PictureWidth, 0);
+	can.height        = Number(r, Capability::PictureHeight, 0);
+	can.rate          = Number(r, Capability::PictureRate, can.rate);
+	can.pieces        = Number(r, Capability::PicturePieces, 0);
+	can.picture_bytes = Number(r, Capability::PictureBytes, 0);
+	can.pyrowave      = Has(r, Capability::Codecs, static_cast<uint16_t>(Codec::PyroWave1));
+	can.sdr           = Has(r, Capability::Colours, static_cast<uint16_t>(Colour::Sdr709));
+	can.hdr           = Has(r, Capability::Colours, static_cast<uint16_t>(Colour::Hdr10));
+	can.sound         = Has(r, Capability::SoundFormats, static_cast<uint16_t>(SoundCoding::Pcm16));
+	can.two_eyes      = Number(r, Capability::TwoEyes, 0) != 0;
+	can.head          = Number(r, Capability::Head, 0) != 0;
+	can.eyes          = Number(r, Capability::Eyes, 0) != 0;
+	can.pads          = static_cast<uint8_t>(std::min<uint32_t>(Number(r, Capability::Pads, 0), MAX_PADS));
+	return true;
+}
+
+bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement) {
+	const bool     eyes = can.two_eyes && offer.eyes_width != 0;
+	const uint64_t full_width = eyes ? offer.eyes_width : offer.width, full_height = eyes ? offer.eyes_height : offer.height;
+	const bool     hdr = offer.colour == Colour::Hdr10 && can.hdr;
+	agreement          = {};
+	if (!can.pyrowave || (!hdr && !can.sdr) || full_width < LEAST_SIZE || full_height < LEAST_SIZE || can.pieces == 0) {
+		return false;
+	}
+	const uint64_t most_width  = std::min<uint64_t>(can.width != 0 ? can.width : full_width, MAX_PICTURE_SIZE);
+	const uint64_t most_height = std::min<uint64_t>(can.height != 0 ? can.height : full_height, MAX_PICTURE_SIZE);
+	uint64_t       width       = std::min(full_width, most_width);
+	uint64_t       height      = full_height * width / full_width;
+	if (height > most_height) {
+		height = most_height;
+		width  = full_width * height / full_height;
+	}
+	// The colour has half the size each way, and each eye has to have a whole number of that.
+	width  = std::max<uint64_t>(width, LEAST_SIZE) & ~(eyes ? uint64_t {3} : uint64_t {1});
+	height = std::max<uint64_t>(height, LEAST_SIZE) & ~uint64_t {1};
+	if (width > most_width || height > most_height) {
+		return false;
+	}
+	const uint64_t full_bytes = offer.picture_bytes != 0 ? offer.picture_bytes : full_width * full_height / 8;
+	uint64_t       bytes      = full_bytes * (width * height) / (full_width * full_height);
+	if (can.picture_bytes != 0) {
+		bytes = std::min<uint64_t>(bytes, can.picture_bytes);
+	}
+	agreement.session        = session;
+	agreement.colour         = hdr ? Colour::Hdr10 : Colour::Sdr709;
+	agreement.width          = static_cast<uint32_t>(width);
+	agreement.height         = static_cast<uint32_t>(height);
+	agreement.eyes           = eyes;
+	agreement.rate           = std::clamp(std::min(offer.rate, can.rate), LEAST_RATE, MOST_RATE);
+	agreement.picture_bytes  = static_cast<uint32_t>(std::clamp<uint64_t>(bytes, 1000, MOST_BYTES));
+	agreement.picture_pieces = std::min(can.pieces, MAX_FACTS_PIECES + MAX_PACKETS);
+	agreement.sound          = can.sound ? offer.sound : std::nullopt;
+	return true;
+}
+
+size_t WriteHostGreeting(std::span<const char> name, std::span<uint8_t> out) {
+	constexpr std::array SOUNDS = {static_cast<uint16_t>(SoundCoding::Pcm16)};
+	GreetingWriter       w(out);
+	w.Text(Capability::Name, name.first(static_cast<size_t>(std::find(name.begin(), name.end(), '\0') - name.begin())));
+	w.List(Capability::SoundFormats, SOUNDS); // of microphones
+	w.Number(Capability::Pads, MAX_PADS);
+	return w.Finish();
+}
+
+size_t WriteWay(const Address& local, uint16_t port, uint32_t session, std::span<uint8_t> out) {
+	MediaWay way {.session = session, .port = port, .count = 1};
+	auto&    address = way.addresses[0];
+	if (local.family == Family::V4) {
+		address[10] = address[11] = 0xff;
+		std::copy_n(local.bytes.begin(), 4, address.begin() + 12);
+	} else {
+		address = local.bytes;
+	}
+	return WriteMediaWay(way, out);
+}
+
+bool ReadWay(std::span<const uint8_t> message, uint32_t session, uint16_t& port) {
+	MediaWay way;
+	if (!ReadMediaWay(message, way) || way.session != session) {
+		return false;
+	}
+	port = way.port;
+	return true;
+}
+
+AppInstance NewInstance() {
+	AppInstance instance = {};
+	Error       ignored;
+	CryptoReady(ignored); // libsodium's first call has to be this one when there may be several threads
+	randombytes_buf(instance.data(), instance.size());
+	return instance;
+}
+
+} // namespace KytyLink

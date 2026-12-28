@@ -1,0 +1,562 @@
+// The app whole, hidden: against a host in the same program, with a pad of SDL's that is not there.
+//
+// "window_tests against ADDRESS SECRETFILE [presses]" does the pad's part against a host in another program (made_up_host), which shakes the pad while its
+// lower button is held. "window_tests pictures FOLDER" writes what is on the screen, to be looked at.
+#include "app/window/appWindow.h"
+
+#include "app/ui/pages.h"
+#include "session/hostSession.h"
+#include "transport/sleeper.h"
+
+#include "made-up-parts.h"
+#include "made-up-title.h"
+#include "made-up-video.h"
+#include "pads-check.h"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <vector>
+
+using namespace KytyLink;
+
+namespace {
+
+constexpr const char* SECRET_FILE = "window-tests.secret";
+constexpr uint64_t    SECOND_US   = 1000000;
+
+void MakeSecret(SessionSecret& secret) {
+	std::string text;
+	for (int i = 0; i < 32; i++) {
+		std::array<char, 3> two;
+		std::snprintf(two.data(), two.size(), "%02x", (i * 37 + static_cast<int>(NowUs() >> (i % 8))) & 0xff);
+		text += two.data();
+	}
+	std::filesystem::remove(SECRET_FILE);
+	CHECK(SDL_SaveFile(SECRET_FILE, text.data(), text.size()));
+	std::filesystem::permissions(SECRET_FILE, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+	Error                   error;
+	std::array<uint8_t, 32> bytes {};
+	for (size_t i = 0; i < bytes.size(); i++) {
+		bytes[i] = static_cast<uint8_t>(std::strtoul(text.substr(i * 2, 2).c_str(), nullptr, 16));
+	}
+	CHECK(secret.Set(bytes, error));
+}
+
+bool Reads(std::initializer_list<const char*> words, Options& options) {
+	return ReadOptions(static_cast<int>(words.size()), words.begin(), options);
+}
+
+void TheOptions() {
+	Options o;
+	CHECK(Reads({"--secret", "a b", "--connect", "192.0.2.7", "--fullscreen", "--log", "l", "--size", "1920x1080", "--picture", "2560x1440", "--hidden", "--seconds", "5"}, o));
+	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280);
+	CHECK(!Reads({}, o) && !Reads({"--connect", "192.0.2.7"}, o) && !Reads({"--secret"}, o) && !Reads({"--secret", ""}, o));
+	for (const char* bad: {"1920", "1920x", "x1080", "0x5", "5x0", "-5x5", "5x5x5", "99999x5", " 5x5", "5x 5"}) {
+		CHECK(!Reads({"--secret", "s", "--size", bad}, o) && !Reads({"--secret", "s", "--picture", bad}, o));
+	}
+	CHECK(!Reads({"--secret", "s", "--seconds", "0"}, o) && !Reads({"--secret", "s", "--seconds", "5s"}, o) && !Reads({"--secret", "s", "--what", "5"}, o));
+	Address a;
+	CHECK(ReadHost("192.0.2.7", a) && a.port == DEFAULT_PORT && ReadHost("192.0.2.7:5", a) && a.port == 5);
+	CHECK(ReadHost("2001:db8::7", a) && a.family == Family::V6 && a.port == DEFAULT_PORT && ReadHost("[2001:db8::7]:5", a) && a.port == 5);
+	CHECK(!ReadHost("", a) && !ReadHost("box", a) && !ReadHost("192.0.2", a) && !ReadHost("192.0.2.7:", a));
+}
+
+// What the pages are told, without a window.
+void TheData() {
+	MadeUpSession   session;
+	SessionSecret   secret;
+	PagesData       data(session, secret);
+	const PlayerCan can {.width = 2560, .height = 1440};
+	uint64_t        now    = 10 * SECOND_US;
+	const auto      follow = [&](uint64_t later = 0) -> const AppState& {
+		now += later;
+		data.Follow(session.status, can, now);
+		return data.State();
+	};
+	CHECK(follow().link == LinkStep::None && data.State().step == TitleStep::None && !data.ShowsTitle() && data.State().boxes.empty());
+	CHECK(!data.State().may_start && !data.State().has_service && !data.State().sound_moves); // so the pages offer nothing that does nothing
+	data.FindAt("nowhere");
+	CHECK(follow().problem == Problem::NotFound && data.State().boxes.empty());
+	data.DismissProblem();
+	CHECK(follow().problem == Problem::None);
+	data.FindAt("192.0.2.7");
+	data.FindAt("192.0.2.7:47800"); // the same
+	CHECK(follow().boxes.size() == 1 && data.State().boxes[0].paired && data.State().problem == Problem::None);
+	const std::string box = data.State().boxes[0].id;
+
+	data.Connect(box);
+	CHECK(data.State().link == LinkStep::Connecting && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().box == box);
+	session.status = {.connection = 1, .link = LinkStep::Connected, .figures = {.asked = {2560, 1440}, .shown = {1920, 1080}}};
+	CHECK(follow().step == TitleStep::Loading && data.State().show == Show::Pages && !data.ShowsTitle()); // the window is not black meanwhile
+	CHECK(data.State().figures.asked == PictureSize {} && data.State().figures.shown.width == 1920);
+	session.status.picture = true;
+	CHECK(follow().step == TitleStep::Running && data.State().show == Show::Nothing && data.ShowsTitle());
+	data.OpenPanel();
+	CHECK(follow().show == Show::Panel && data.ShowsTitle());
+	data.ShowPages();
+	CHECK(follow().show == Show::Pages && !data.ShowsTitle());
+	data.Continue();
+	CHECK(follow().show == Show::Nothing && session.status.link == LinkStep::Connected); // nothing was changed, so it is the same connection
+
+	// Another size: from the next connection on, which is made when the player goes back to the title.
+	auto settings    = data.State().settings;
+	settings.picture = {1280, 800};
+	data.Set(settings);
+	CHECK(follow().settings.picture == settings.picture && session.status.link == LinkStep::Connected);
+	data.Continue();
+	CHECK(session.status.link == LinkStep::Connecting && session.can.width == 1280 && session.can.height == 800 && follow().link == LinkStep::Connecting);
+
+	// It is lost for a moment: nothing is said. For longer: it is.
+	session.status = {.connection = 2, .link = LinkStep::Connected, .picture = true};
+	follow();
+	session.status = {.link = LinkStep::Connecting, .picture = true};
+	CHECK(follow(SECOND_US).link == LinkStep::Connected && data.ShowsTitle());
+	CHECK(follow(2 * SECOND_US).link == LinkStep::Connecting && !data.ShowsTitle());
+	session.status = {.connection = 3, .link = LinkStep::Connected, .picture = true};
+	CHECK(follow().link == LinkStep::Connected && data.ShowsTitle());
+	session.status = {.problem = Problem::Ended};
+	CHECK(follow().problem == Problem::Ended && data.State().link == LinkStep::None && !data.ShowsTitle());
+	data.DismissProblem();
+	CHECK(follow().problem == Problem::None && data.State().box == box);
+
+	// Forgotten while it is connected; and no more boxes than there is room for.
+	data.Connect(box);
+	data.Forget(box);
+	CHECK(session.status.link == LinkStep::None && follow().boxes.empty() && data.State().box.empty());
+	data.Connect(box);
+	CHECK(session.status.link == LinkStep::None);
+	const std::string first = data.AddBox("192.0.2.1");
+	data.Connect(first);
+	for (int i = 2; i < 40; i++) {
+		data.AddBox("192.0.2." + std::to_string(i));
+	}
+	CHECK(data.State().boxes.size() == 16 && data.State().boxes[0].id == first); // the one that is used stays
+	data.Connect(data.State().boxes[15].id);
+	CHECK(session.to.bytes[3] == 39);
+	CHECK(!data.IsOver());
+	data.Quit();
+	CHECK(data.IsOver());
+}
+
+// A picture with a hole that is mended at some time, or is not.
+class HoleFeed final: public PlayerFeed {
+public:
+	uint64_t      mended_at = 0;
+	PictureToShow picture   = {.number = 1};
+
+	bool Wait(uint64_t until_us) override {
+		Sleeper sleeper;
+		return sleeper.Until(std::min(until_us, mended_at)) >= mended_at;
+	}
+	const PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) override {
+		picture.missing = now_us >= mended_at ? 0 : 1;
+		return picture.missing == 0 || next_us >= now_us + 10000 ? &picture : nullptr; // when it is asked for again soon, there is time
+	}
+	void Shown(uint32_t, uint64_t) override {}
+	bool TakeOverlay(std::span<uint8_t>, OverlayChange&) override { return false; }
+	void TakeOverlayAgain() override {}
+	bool TakeSound(uint64_t, SoundToPlay&) override { return false; }
+};
+
+void TheFeed() {
+	HoleFeed   from;
+	WindowFeed feed(from);
+	uint64_t   now  = NowUs();
+	from.mended_at  = now + 1500;
+	const auto* got = feed.TakePicture(now, now + 16667);
+	CHECK(got != nullptr && got->missing == 0);
+	now            = NowUs();
+	from.mended_at = NEVER;
+	got            = feed.TakePicture(now, now + 16667);
+	CHECK(got != nullptr && got->missing == 1 && NowUs() >= now + 4000);
+	CHECK(feed.All().taken == 2 && feed.All().holes == 1);
+}
+
+// A pad that is not there.
+class VirtualPad {
+public:
+	VirtualPad() {
+		SDL_VirtualJoystickDesc desc;
+		SDL_INIT_INTERFACE(&desc);
+		desc.type       = SDL_JOYSTICK_TYPE_GAMEPAD;
+		desc.vendor_id  = 0x045e;
+		desc.product_id = 0x0b12;
+		desc.naxes      = SDL_GAMEPAD_AXIS_COUNT;
+		desc.nbuttons   = SDL_GAMEPAD_BUTTON_COUNT;
+		desc.name       = "Made-up pad";
+		desc.userdata   = this;
+		desc.Rumble     = [](void* self, Uint16 low, Uint16 /*high*/) { // the pads' thread
+			auto& pad = *static_cast<VirtualPad*>(self);
+			if ((pad.motor.exchange(low) != 0) != (low != 0)) {
+				pad.turned_us = NowUs();
+				pad.turns++;
+			}
+			return true;
+		};
+		m_id  = SDL_AttachVirtualJoystick(&desc);
+		m_joy = SDL_OpenJoystick(m_id);
+		CHECK(m_id != 0 && m_joy != nullptr);
+	}
+	~VirtualPad() {
+		SDL_CloseJoystick(m_joy);
+		SDL_DetachVirtualJoystick(m_id);
+	}
+	VirtualPad(const VirtualPad&)            = delete;
+	VirtualPad& operator=(const VirtualPad&) = delete;
+
+	void Set(SDL_GamepadButton b, bool down) const {
+		SDL_SetJoystickVirtualButton(m_joy, b, down);
+		SDL_UpdateJoysticks();
+	}
+
+	std::atomic<uint16_t> motor     = 0;
+	std::atomic<uint64_t> turned_us = 0;
+	std::atomic<uint32_t> turns     = 0; // on and off
+
+private:
+	SDL_JoystickID m_id  = 0;
+	SDL_Joystick*  m_joy = nullptr;
+};
+
+Options Hidden(const std::string& address, const char* secret) {
+	Options o;
+	o.connect = address;
+	o.secret  = secret;
+	o.hidden  = true;
+	o.width   = 640;
+	o.height  = 360;
+	o.picture_width  = 1920; // without a window it would be the memory's size
+	o.picture_height = 1080;
+	return o;
+}
+
+void PushKey(SDL_Scancode key) {
+	for (const bool down: {true, false}) {
+		SDL_Event e    = {};
+		e.type         = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+		e.key.scancode = key;
+		e.key.key      = SDL_GetKeyFromScancode(key, SDL_KMOD_NONE, true);
+		e.key.down     = down;
+		SDL_PushEvent(&e);
+	}
+}
+
+// The app, and beside it a host with a title that is really coded. Both are stepped in one thread.
+class Stage {
+public:
+	AppWindow   window;
+	HostSession host;
+	HostPad     pad; // the app's only one
+	Error       error;
+	bool        goes_on = true;
+
+	static constexpr uint32_t BYTES = 1920 * 1080 / 8; // of a picture
+
+	explicit Stage(const SessionSecret& secret) {
+		HostSettings settings;
+		settings.doors[0] = Address::Loopback(Family::V4, 0);
+		settings.secret   = secret;
+		CHECK(host.Begin(settings, {.width = 1920, .height = 1080, .picture_bytes = BYTES, .sound = SoundFormat {.frames = 120}}, error));
+	}
+	// False: there is no graphics card to test with.
+	bool Begin() {
+		if (!m_coder.Begin()) {
+			return false;
+		}
+		for (uint32_t i = 0; i < 4; i++) {
+			CHECK(m_coder.Make({.width = 1920, .height = 1080}, i, BYTES, m_pictures.emplace_back()));
+			CHECK(std::ranges::any_of(m_pictures.back().packets, [](const auto& p) { return p.size() > PIECE_BYTES; })); // that is so with real ones too
+		}
+		if (!window.Begin(Hidden(AddressText(host.Door(0)).data(), SECRET_FILE), error)) {
+			std::printf("the window: %s\n", error.Text());
+			return false;
+		}
+		int             n    = 0;
+		SDL_JoystickID* pads = SDL_GetJoysticks(&n);
+		SDL_free(pads);
+		CHECK(n == 0 && std::strcmp(SDL_GetCurrentAudioDriver(), "dummy") == 0 && window.OnlyVirtualPads()); // nothing real is touched
+		return n == 0;
+	}
+
+	void Step() {
+		goes_on            = goes_on && window.Step(error);
+		const uint64_t now = NowUs();
+		if (const auto wanted = host.NextPicture(now); sends && wanted.connection != 0) {
+			const auto&              made = m_pictures[m_frame % m_pictures.size()];
+			std::vector<uint8_t>     bytes;
+			std::vector<PacketPlace> places;
+			for (const auto& p: made.packets) {
+				places.push_back({static_cast<uint32_t>(bytes.size()), static_cast<uint32_t>(p.size())});
+				bytes.insert(bytes.end(), p.begin(), p.end());
+			}
+			auto facts  = made.facts;
+			facts.frame = ++m_frame;
+			sent += host.SendPicture(now, wanted, facts, {}, {bytes, places, made.coarse}) == PictureSent::Yes ? 1 : 0;
+		}
+		m_sound_at = m_sound_at != 0 ? m_sound_at : now;
+		for (static constexpr std::array<uint8_t, 480> PIECE = {}; m_sound_at <= now; m_sound_at += 2500) {
+			host.SendSound(PIECE);
+		}
+		pad = {};
+		for (uint8_t i = 0; i < MAX_PADS && pad.plugged == 0; i++) {
+			if (!host.Pads().Look(now, i, pad)) {
+				pad = {};
+				continue;
+			}
+			const uint16_t motor = pad.state.IsHeld(PadButton::South) ? 30000 : 0;
+			host.Pads().SetEffects(now, i, {.low_motor = motor, .high_motor = motor});
+		}
+	}
+	bool Until(const std::function<bool()>& is_so, uint64_t most_us = 10 * SECOND_US) {
+		for (const uint64_t end = NowUs() + most_us; !is_so();) {
+			if (NowUs() > end || !goes_on) {
+				return false;
+			}
+			Step();
+		}
+		return true;
+	}
+	void For(uint64_t us) {
+		Until([] { return false; }, us);
+	}
+	[[nodiscard]] uint8_t Presses(PadButton b) const { return pad.state.presses[static_cast<size_t>(b)]; }
+	[[nodiscard]] bool    IsAt(Page page) const { return !window.ThePages().Alone() && window.ThePages().Where() == page; }
+
+	bool     sends = true;
+	uint32_t sent  = 0;
+
+private:
+	MadeUpCoder                m_coder;
+	std::vector<MadeUpPicture> m_pictures;
+	uint32_t                   m_frame    = 0;
+	uint64_t                   m_sound_at = 0;
+};
+
+// Returns false when there is nothing to test it with.
+bool Whole(const SessionSecret& secret) {
+	Stage s(secret);
+	s.sends = false;
+	if (!s.Begin()) {
+		return false;
+	}
+	{
+		const VirtualPad pad;
+		const auto       tap = [&](SDL_GamepadButton b) {
+			pad.Set(b, true);
+			s.For(40000);
+			pad.Set(b, false);
+			s.For(40000);
+		};
+		CHECK(s.Until([&] { return s.window.Status().link == LinkStep::Connected; }));
+		s.For(300000);
+		CHECK(s.IsAt(Page::Library) && !s.window.TitleHasPads()); // it loads
+		s.sends = true;
+		CHECK(s.Until([&] { return s.window.TitleHasPads() && s.pad.plugged != 0; }));
+		CHECK(s.window.ThePages().Alone());
+
+		// To the host and back.
+		CHECK(std::strcmp(s.pad.about.name.data(), "Made-up pad") == 0);
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
+		CHECK(s.Until([&] { return pad.motor == 30000; }, SECOND_US) && s.Presses(PadButton::South) == 1);
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
+		CHECK(s.Until([&] { return pad.motor == 0; }, SECOND_US));
+
+		// The panel by the chord, and out of it by the button that means something to the title too.
+		pad.Set(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+		pad.Set(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
+		s.For(40000);
+		tap(SDL_GAMEPAD_BUTTON_BACK);
+		pad.Set(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false);
+		pad.Set(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false);
+		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US) && !s.window.TitleHasPads() && s.Presses(PadButton::Back) == 0);
+		s.For(400000); // the pages take no press before it could be seen what it is for
+		const uint64_t shown = s.window.Pictures().taken;
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
+		CHECK(s.Until([&] { return s.window.ThePages().Alone(); }, SECOND_US));
+		s.For(300000); // held for so long
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
+		s.For(100000);
+		CHECK(s.window.TitleHasPads() && s.Presses(PadButton::South) == 1 && s.window.Pictures().taken > shown + 10);
+		tap(SDL_GAMEPAD_BUTTON_SOUTH);
+		CHECK(s.Presses(PadButton::South) == 2);
+
+		// Escape opens it and closes it, once each.
+		for (int i = 0; i < 10; i++) {
+			PushKey(SDL_SCANCODE_ESCAPE);
+			SDL_Delay(i % 2 == 0 ? 5 : 0); // whichever of the two threads is the first to see it
+			CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US));
+			s.For(100000);
+			CHECK(s.IsAt(Page::Panel));
+			PushKey(SDL_SCANCODE_ESCAPE);
+			CHECK(s.Until([&] { return s.window.ThePages().Alone(); }, SECOND_US));
+			s.For(100000);
+			CHECK(s.window.ThePages().Alone() && s.window.TitleHasPads());
+		}
+
+		// The connection breaks and comes back: the title stays on the screen, and the pad is there again with its presses counted anew.
+		const uint32_t before = s.window.Status().connection;
+		s.host.SendAway({.reason = CloseReason::Broken});
+		bool stayed = true;
+		CHECK(s.Until([&] {
+			stayed = stayed && s.window.ThePages().Alone();
+			return s.window.Status().connection > before && s.pad.plugged != 0;
+		}));
+		CHECK(stayed);
+		tap(SDL_GAMEPAD_BUTTON_SOUTH);
+		CHECK(s.Presses(PadButton::South) == 1);
+
+		// The title ends while the button is held.
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
+		CHECK(s.Until([&] { return pad.motor == 30000; }, SECOND_US));
+		s.host.SendAway({.reason = CloseReason::TitleEnded});
+		CHECK(s.Until([&] { return s.window.ThePages().Asked() == Question::Problem; }, 2 * SECOND_US));
+		CHECK(s.Until([&] { return pad.motor == 0; }, 2 * SECOND_US) && !s.window.TitleHasPads());
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
+		s.For(2 * SECOND_US);
+		tap(SDL_GAMEPAD_BUTTON_SOUTH); // "Back"
+		CHECK(s.window.Data().State().problem == Problem::None && s.IsAt(Page::Boxes));
+		// The box is there to be picked again, and has the focus.
+		s.For(400000);
+		tap(SDL_GAMEPAD_BUTTON_SOUTH);
+		CHECK(s.Until([&] { return s.window.TitleHasPads(); }));
+	}
+	// No pad is there any more: the keyboard is one from its first key on.
+	s.For(300000);
+	CHECK(s.pad.plugged == 0);
+	SDL_Event key    = {};
+	key.type         = SDL_EVENT_KEY_DOWN;
+	key.key.scancode = SDL_SCANCODE_SPACE;
+	key.key.down     = true;
+	SDL_PushEvent(&key);
+	CHECK(s.Until([&] { return s.pad.state.IsHeld(PadButton::South); }, SECOND_US) && std::strcmp(s.pad.about.name.data(), "Keyboard and mouse") == 0);
+	key.type     = SDL_EVENT_KEY_UP;
+	key.key.down = false;
+	SDL_PushEvent(&key);
+	CHECK(s.Until([&] { return !s.pad.state.IsHeld(PadButton::South); }, SECOND_US));
+
+	const auto pictures = s.window.Pictures();
+	std::printf("%u pictures sent, %llu taken, %llu with holes; %llu pieces of sound\n", s.sent, static_cast<unsigned long long>(pictures.taken),
+	            static_cast<unsigned long long>(pictures.holes), static_cast<unsigned long long>(s.window.Sound().pieces));
+	CHECK(s.window.TheScreen().Figures().refused == 0);
+	CHECK(pictures.taken > s.sent * 3 / 4 && s.window.Sound().pieces > 1000);
+	s.window.Data().Quit();
+	CHECK(!s.Until([] { return false; }, SECOND_US) && !s.goes_on && !s.error.Any());
+	s.window.End();
+	CHECK(s.host.Status().last.reason == CloseReason::Left || s.host.Status().connection != 0);
+	CHECK(s.window.Begin(Hidden("192.0.2.300", SECRET_FILE), s.error) == false && s.error.Any());
+	s.window.End();
+	return true;
+}
+
+// What is on the screen, as files to look at.
+int Photographs(const SessionSecret& secret, const std::string& folder) {
+	Stage s(secret);
+	s.sends = false;
+	if (!s.Begin()) {
+		return 1;
+	}
+	s.window.TheScreen().Set({.memory_width = 640, .memory_height = 360, .copies = true});
+	const auto save = [&](const char* name) {
+		s.For(300000);
+		std::vector<uint8_t> rgba;
+		uint32_t             width = 0, height = 0;
+		CHECK(s.window.TheScreen().Pixels(rgba, width, height));
+		SDL_Surface* picture = SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_ABGR8888, rgba.data(), static_cast<int>(width * 4));
+		CHECK(SDL_SaveBMP(picture, (folder + "/" + name + ".bmp").c_str()));
+		SDL_DestroySurface(picture);
+	};
+	save("1-connecting");
+	CHECK(s.Until([&] { return s.window.Status().link == LinkStep::Connected; }));
+	save("2-loading");
+	s.sends = true;
+	CHECK(s.Until([&] { return s.window.TitleHasPads(); }));
+	save("3-title");
+	s.window.Data().OpenPanel();
+	s.For(SECOND_US);
+	save("4-panel");
+	s.window.Data().ShowPages();
+	save("5-library");
+	s.window.Data().Continue();
+	s.sends = false;
+	s.host.End({.reason = CloseReason::TitleEnded});
+	save("6-ended");
+	return Result();
+}
+
+int Against(const char* address, const char* secret, int presses) {
+	AppWindow window;
+	Error     error;
+	if (!window.Begin(Hidden(address, secret), error)) {
+		std::printf("%s\n", error.Text());
+		return 1;
+	}
+	{
+		const VirtualPad pad;
+		const auto       until = [&](const std::function<bool()>& is_so, uint64_t most_us) {
+			for (const uint64_t end = NowUs() + most_us; !is_so();) {
+				if (NowUs() > end || !window.Step(error)) {
+					return false;
+				}
+			}
+			return true;
+		};
+		CHECK(until([&] { return window.TitleHasPads(); }, 40 * SECOND_US));
+		until([] { return false; }, 500000);
+		std::vector<uint64_t> on, off;
+		for (int i = 0; i < presses; i++) {
+			for (const bool down: {true, false}) {
+				const uint32_t before = pad.turns;
+				const uint64_t at     = NowUs();
+				pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, down);
+				if (until([&] { return pad.turns != before; }, SECOND_US)) {
+					(down ? on : off).push_back(pad.turned_us - at);
+				}
+				until([] { return false; }, 70000 + static_cast<uint64_t>(i) * 7919 % 17000); // not in step with the host's pictures
+			}
+		}
+		for (auto* list: {&on, &off}) {
+			std::sort(list->begin(), list->end());
+			CHECK(list->size() == static_cast<size_t>(presses));
+			if (!list->empty()) {
+				std::printf("%s: %zu of %d came back, after %.1f ms in the middle, %.1f at most\n", list == &on ? "pressed, and it shakes" : "let go, and it rests",
+				            list->size(), presses, static_cast<double>((*list)[list->size() / 2]) / 1000, static_cast<double>(list->back()) / 1000);
+			}
+		}
+	}
+	window.End();
+	return Result();
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+	NoErrorWindows();
+	if (argc >= 4 && std::strcmp(argv[1], "against") == 0) {
+		return Against(argv[2], argv[3], argc > 4 ? std::atoi(argv[4]) : 50);
+	}
+	TheOptions();
+	TheData();
+	TheFeed();
+	SessionSecret secret;
+	MakeSecret(secret);
+	if (argc == 3 && std::strcmp(argv[1], "pictures") == 0) {
+		const int result = Photographs(secret, argv[2]);
+		std::filesystem::remove(SECRET_FILE);
+		return result;
+	}
+	if (!Whole(secret) && g_failed == 0) {
+		std::printf("no graphics card to test the whole with\n");
+		std::filesystem::remove(SECRET_FILE);
+		return 77;
+	}
+	std::filesystem::remove(SECRET_FILE);
+	return Result();
+}

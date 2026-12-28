@@ -1,0 +1,750 @@
+// SdlPads whole, between SDL and a session: with SDL's own pads that are not there, and its sound driver that writes into a file. All drivers for real pads
+// are switched off, and if SDL sees a pad all the same the test ends before it opens anything.
+//
+// "pads_sdl_tests places" only prints how many sound devices the system has and of how many it says which box they belong to. It opens none.
+// "pads_sdl_tests box <path>" says the same of the interface of any device, without touching it.
+#include "app/pads/sdlPads.h"
+
+#include "transport/sleeper.h"
+
+#include "made-up-parts.h"
+#include "pads-check.h"
+
+#include <SDL3/SDL.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <numbers>
+#include <string>
+#include <vector>
+
+using namespace KytyLink;
+
+namespace {
+
+constexpr const char* PLAYED = "pads-played.raw";
+constexpr const char* HEARD  = "pads-heard.raw";
+
+bool Until(const std::function<bool()>& is_so, uint32_t most_ms = 5000) {
+	const uint64_t end = NowUs() + uint64_t {most_ms} * 1000;
+	while (!is_so()) {
+		if (NowUs() > end) {
+			return false;
+		}
+		SDL_Delay(1);
+	}
+	return true;
+}
+
+// Long enough that what must not happen would have happened.
+void Rest() {
+	SDL_Delay(60);
+}
+
+struct Kind {
+	uint16_t    maker = 0x045e, product = 0x0b12;
+	const char* name    = "Made-up pad";
+	bool        effects = false, light = false, motion = false;
+	int         surfaces = 0, fingers = 2;
+};
+const Kind XBOX {};
+const Kind DUALSENSE {0x054c, 0x0ce6, "Made-up DualSense", true, true, true, 1};
+
+// A pad that is not there, and all that was sent to it.
+class VirtualPad {
+public:
+	explicit VirtualPad(const Kind& kind) {
+		SDL_VirtualJoystickDesc desc;
+		SDL_INIT_INTERFACE(&desc);
+		const std::array<SDL_VirtualJoystickTouchpadDesc, 2> surfaces {{{static_cast<Uint16>(kind.fingers), {}}, {static_cast<Uint16>(kind.fingers), {}}}};
+		const std::array<SDL_VirtualJoystickSensorDesc, 2>   sensors {{{SDL_SENSOR_GYRO, 250}, {SDL_SENSOR_ACCEL, 250}}};
+		desc.type              = SDL_JOYSTICK_TYPE_GAMEPAD;
+		desc.vendor_id         = kind.maker;
+		desc.product_id        = kind.product;
+		desc.naxes             = SDL_GAMEPAD_AXIS_COUNT;
+		desc.nbuttons          = SDL_GAMEPAD_BUTTON_COUNT;
+		desc.name              = kind.name;
+		desc.ntouchpads        = static_cast<Uint16>(kind.surfaces);
+		desc.touchpads         = surfaces.data();
+		desc.nsensors          = kind.motion ? 2 : 0;
+		desc.sensors           = sensors.data();
+		desc.userdata          = this;
+		desc.Rumble            = [](void* self, Uint16 low, Uint16 high) { return Of(self).Note([&](VirtualPad& p) { p.turns.push_back({low, high}); }); };
+		desc.SetSensorsEnabled = [](void* self, bool on) { return Of(self).Note([&](VirtualPad& p) { p.listens = on; }); };
+		if (kind.light) {
+			desc.SetLED = [](void* self, Uint8 r, Uint8 g, Uint8 b) { return Of(self).Note([&](VirtualPad& p) { p.lights.push_back({r, g, b}); }); };
+		}
+		if (kind.effects) {
+			desc.SendEffect = [](void* self, const void* data, int size) {
+				const auto* bytes = static_cast<const uint8_t*>(data);
+				return Of(self).Note([&](VirtualPad& p) { p.effects.emplace_back(bytes, bytes + size); });
+			};
+		}
+		id  = SDL_AttachVirtualJoystick(&desc);
+		joy = SDL_OpenJoystick(id);
+		CHECK(id != 0 && joy != nullptr);
+	}
+	~VirtualPad() { Unplug(); }
+	VirtualPad(const VirtualPad&)            = delete;
+	VirtualPad& operator=(const VirtualPad&) = delete;
+
+	void Unplug() {
+		if (joy != nullptr) {
+			SDL_CloseJoystick(std::exchange(joy, nullptr));
+			SDL_DetachVirtualJoystick(id);
+		}
+	}
+	void Button(SDL_GamepadButton b, bool down) const {
+		SDL_SetJoystickVirtualButton(joy, b, down);
+		SDL_UpdateJoysticks(); // each one is a report of its own
+	}
+	void Axis(SDL_GamepadAxis a, int value) const { SDL_SetJoystickVirtualAxis(joy, a, static_cast<Sint16>(value)); }
+	void Touch(int surface, int finger, bool down, float x, float y) const {
+		SDL_SetJoystickVirtualTouchpad(joy, surface, finger, down, x, y, down ? 1.0f : 0.0f);
+		SDL_UpdateJoysticks();
+	}
+
+	template <typename T>
+	T With(const std::function<T(VirtualPad&)>& look) {
+		const std::lock_guard lock(mutex);
+		return look(*this);
+	}
+	Motors Turns() {
+		return With<Motors>([](VirtualPad& p) { return p.turns.empty() ? Motors {} : p.turns.back(); });
+	}
+	std::vector<std::vector<uint8_t>> TakeEffects() {
+		return With<std::vector<std::vector<uint8_t>>>([](VirtualPad& p) { return std::exchange(p.effects, {}); });
+	}
+
+	SDL_JoystickID                      id  = 0;
+	SDL_Joystick*                       joy = nullptr;
+	std::mutex                          mutex;
+	std::vector<Motors>                 turns;
+	std::vector<std::array<uint8_t, 3>> lights;
+	std::vector<std::vector<uint8_t>>   effects;
+	bool                                listens = false;
+
+private:
+	static VirtualPad& Of(void* self) { return *static_cast<VirtualPad*>(self); }
+	template <typename F>
+	bool Note(F&& what) {
+		const std::lock_guard lock(mutex);
+		what(*this);
+		return true;
+	}
+};
+
+// Says of SDL's file that it is some pad's sound device.
+class MadeUpPlaces final: public SoundPlaces {
+public:
+	size_t Devices(std::span<SoundDevice> into) override {
+		const std::lock_guard lock(mutex);
+		std::ranges::copy(devices, into.begin());
+		return devices.size();
+	}
+	BoxId BoxOf(uint32_t pad) override {
+		const std::lock_guard lock(mutex);
+		return boxes[pad];
+	}
+	bool HasHeadphones(uint32_t) override { return headphones; }
+	void Done(uint32_t) override { done++; }
+
+	std::mutex                mutex;
+	std::vector<SoundDevice>  devices;
+	std::map<uint32_t, BoxId> boxes;
+	std::atomic<bool>         headphones = false;
+	std::atomic<int>          done       = 0;
+};
+
+// A session, the pads and their places.
+struct Desk {
+	MadeUpPlaces   places;
+	MadeUpPadsLink link;
+	SdlPads        pads {places};
+	Error          error;
+
+	explicit Desk(bool to_title = true) {
+		link.Connect();
+		pads.ToTitle(to_title);
+		CHECK(pads.Begin(link, error));
+	}
+	~Desk() { pads.End(); }
+
+	bool     Is(uint8_t pad) { return link.Of(pad).description.has_value(); }
+	PadState Last(uint8_t pad) {
+		const auto states = link.Of(pad).states;
+		return states.empty() ? PadState {} : states.back();
+	}
+	int Count() {
+		int n = 0;
+		for (uint8_t i = 0; i < MAX_PADS; i++) {
+			n += Is(i) ? 1 : 0;
+		}
+		return n;
+	}
+};
+
+void PushKey(SDL_Scancode key, bool down, SDL_Keymod mod = SDL_KMOD_NONE) {
+	SDL_Event e    = {};
+	e.type         = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+	e.key.scancode = key;
+	e.key.down     = down;
+	e.key.mod      = mod;
+	SDL_PushEvent(&e);
+}
+
+void ComingAndGoing() {
+	Desk       desk;
+	VirtualPad dualsense(DUALSENSE);
+	CHECK(Until([&] { return desk.Is(0); }));
+	const PadDescription is = *desk.link.Of(0).description;
+	CHECK(is.maker == 0x054c && is.product == 0x0ce6 && is.type == SDL_GAMEPAD_TYPE_PS5 && std::strcmp(is.name.data(), "Made-up DualSense") == 0 && is.way == PadWay::Direct);
+	// (no battery: SDL's made-up pads have none. No waveform: no sound device is its own.)
+	CHECK(is.can == (PAD_TOUCHPAD | PAD_GYRO | PAD_TRIGGER_EFFECTS | PAD_HAPTICS | PAD_LIGHT_BAR | PAD_MOTORS | PAD_PLAYER_LIGHTS | PAD_MUTE_LIGHT));
+	VirtualPad xbox(XBOX);
+	CHECK(Until([&] { return desk.Is(1); }) && desk.link.Of(1).description->can == (PAD_MOTORS | PAD_HAPTICS));
+	CHECK(desk.link.Of(1).description->type == SDL_GAMEPAD_TYPE_XBOXONE && desk.link.Of(1).states.size() == 1); // and what it is like now
+	CHECK(Until([&] { return desk.pads.Now().pads == 2; }) && !desk.pads.Now().keyboard && !desk.pads.Now().other_way);
+	dualsense.Unplug();
+	CHECK(Until([&] { return !desk.Is(0); }) && desk.Is(1));
+	const VirtualPad other({0x057e, 0x2009, "Another"});
+	CHECK(Until([&] { return desk.Is(2); }) && !desk.Is(0)); // 0 is not given away so soon
+	const VirtualPad again(DUALSENSE);
+	CHECK(Until([&] { return desk.Is(0); }) && desk.Count() == 3); // it was its own
+
+	// Another connection hears of all of them anew, and presses count from 0.
+	xbox.Button(SDL_GAMEPAD_BUTTON_SOUTH, true);
+	CHECK(Until([&] { return desk.Last(1).presses[0] == 1; }));
+	desk.link.End();
+	Rest();
+	desk.link.Connect();
+	CHECK(Until([&] { return desk.Count() == 3; }) && Until([&] { return !desk.link.Of(1).states.empty(); }));
+	Rest();
+	CHECK(desk.Last(1).presses[0] == 0 && desk.Last(1).held == 0);
+	xbox.Button(SDL_GAMEPAD_BUTTON_SOUTH, false);
+	xbox.Button(SDL_GAMEPAD_BUTTON_SOUTH, true);
+	CHECK(Until([&] { return desk.Last(1).presses[0] == 1 && desk.Last(1).held == 1; }));
+	desk.pads.End();
+	CHECK(desk.Count() == 0);
+	CHECK(desk.pads.Begin(desk.link, desk.error) && Until([&] { return desk.Count() == 3; })); // once more
+}
+
+void Many() {
+	Desk                                     desk;
+	std::vector<std::unique_ptr<VirtualPad>> all;
+	for (int i = 0; i < 18; i++) {
+		all.push_back(std::make_unique<VirtualPad>(Kind {.product = static_cast<uint16_t>(0x0b12), .name = "One of many"}));
+	}
+	CHECK(Until([&] { return desk.Count() == MAX_PADS; }));
+	Rest();
+	CHECK(desk.pads.Now().pads == MAX_PADS);
+	for (auto& pad: all) { // whoever has a number is heard
+		pad->Button(SDL_GAMEPAD_BUTTON_NORTH, true);
+	}
+	CHECK(Until([&] {
+		int n = 0;
+		for (uint8_t i = 0; i < MAX_PADS; i++) {
+			n += desk.Last(i).IsHeld(PadButton::North) ? 1 : 0;
+		}
+		return n == MAX_PADS;
+	}));
+	all.erase(all.begin(), all.begin() + 2);
+	CHECK(Until([&] { return desk.Count() == MAX_PADS && desk.pads.Now().pads == MAX_PADS; })); // those that waited have a place now
+}
+
+void States() {
+	Desk             desk;
+	const VirtualPad pad(DUALSENSE);
+	CHECK(Until([&] { return desk.Is(0); }));
+	// Pressed and let go again within microseconds: whoever only looks at the pad now and then sees none of it.
+	for (int i = 0; i < 200; i++) {
+		pad.Button(SDL_GAMEPAD_BUTTON_EAST, true);
+		pad.Button(SDL_GAMEPAD_BUTTON_EAST, false);
+	}
+	CHECK(Until([&] { return desk.Last(0).presses[1] == 200 && desk.Last(0).held == 0; }));
+	for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
+		if (b != SDL_GAMEPAD_BUTTON_BACK) {
+			pad.Button(static_cast<SDL_GamepadButton>(b), true);
+		}
+	}
+	CHECK(Until([&] { return desk.Last(0).held == ((1u << SDL_GAMEPAD_BUTTON_COUNT) - 1 - (1u << SDL_GAMEPAD_BUTTON_BACK)); }));
+
+	pad.Axis(SDL_GAMEPAD_AXIS_LEFTX, 100);
+	pad.Axis(SDL_GAMEPAD_AXIS_LEFTY, -32768);
+	pad.Axis(SDL_GAMEPAD_AXIS_RIGHTX, 32767);
+	pad.Axis(SDL_GAMEPAD_AXIS_RIGHTY, -5);
+	pad.Axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);
+	CHECK(Until([&] { return desk.Last(0).sticks == std::array<int16_t, 4> {100, -32768, 32767, -5} && desk.Last(0).triggers == std::array<uint16_t, 2> {32767, 0}; }));
+
+	for (int i = 0; i < 20; i++) { // tapped
+		pad.Touch(0, 0, true, 0.25f, 1);
+		pad.Touch(0, 0, false, 0.25f, 1);
+	}
+	pad.Touch(0, 1, true, 0.5f, 0);
+	CHECK(Until([&] {
+		const auto t = desk.Last(0).touches;
+		return t[0].count == 20 && !t[0].down && t[0].x == 16384 && t[0].y == 65535 && t[1].down && t[1].count == 1 && t[1].x == 32768;
+	}));
+
+	const std::array<float, 3> gyro {1, -2, 3}, gravity {0, 9.8f, 0};
+	SDL_SendJoystickVirtualSensorData(pad.joy, SDL_SENSOR_GYRO, 7000000, gyro.data(), 3);
+	SDL_SendJoystickVirtualSensorData(pad.joy, SDL_SENSOR_ACCEL, 7000000, gravity.data(), 3);
+	CHECK(Until([&] {
+		const auto m = desk.Last(0).motion;
+		return m && m->gyro == gyro && m->acceleration == gravity && m->at_us == 7000;
+	}));
+
+	// What is held when the pages come is let go, and comes back only with a new press.
+	desk.pads.ToTitle(false);
+	CHECK(Until([&] { return desk.Last(0).held == 0 && desk.Last(0).sticks[0] == 0 && desk.Last(0).triggers[0] == 0 && !desk.Last(0).touches[1].down; }));
+	pad.Button(SDL_GAMEPAD_BUTTON_EAST, false);
+	pad.Button(SDL_GAMEPAD_BUTTON_EAST, true);
+	Rest();
+	desk.pads.ToTitle(true);
+	CHECK(Until([&] { return desk.Last(0).sticks[0] == 100; }));
+	Rest();
+	CHECK(desk.Last(0).held == 0 && desk.Last(0).presses[1] == 201 && desk.Last(0).triggers[0] == 0); // (one of them was the row above)
+	pad.Button(SDL_GAMEPAD_BUTTON_EAST, false);
+	pad.Button(SDL_GAMEPAD_BUTTON_EAST, true);
+	CHECK(Until([&] { return desk.Last(0).presses[1] == 202; }));
+}
+
+void TwoSurfaces() {
+	Desk             desk;
+	const VirtualPad pad({.product = 0x0b13, .name = "Two touchpads", .surfaces = 2, .fingers = 1});
+	CHECK(Until([&] { return desk.Is(0); }) && (desk.link.Of(0).description->can & PAD_TOUCHPAD) != 0);
+	pad.Touch(0, 0, true, 1, 0);
+	pad.Touch(1, 0, true, 1, 0);
+	CHECK(Until([&] { return desk.Last(0).touches[0].down && desk.Last(0).touches[0].x == 32768 && desk.Last(0).touches[1].down && desk.Last(0).touches[1].x == 65535; }));
+}
+
+void ChordAndKeys() {
+	Desk desk;
+	PushKey(SDL_SCANCODE_ESCAPE, true);
+	CHECK(Until([&] { return desk.pads.TakePanelChord(); }) && !desk.pads.TakePanelChord());
+	Rest();
+	CHECK(desk.Count() == 0); // Escape is no pad
+	PushKey(SDL_SCANCODE_SPACE, true, SDL_KMOD_LALT);
+	Rest();
+	CHECK(desk.Count() == 0);
+	PushKey(SDL_SCANCODE_SPACE, true);
+	CHECK(Until([&] { return desk.Is(0) && desk.Last(0).IsHeld(PadButton::South) && desk.Last(0).presses[0] == 1; }));
+	CHECK(desk.link.Of(0).description->can == 0 && std::strcmp(desk.link.Of(0).description->name.data(), "Keyboard and mouse") == 0);
+	CHECK(Until([&] { return desk.pads.Now().keyboard; }));
+	SDL_Event e   = {};
+	e.type        = SDL_EVENT_MOUSE_MOTION;
+	e.motion.xrel = 500;
+	SDL_PushEvent(&e);
+	CHECK(Until([&] { return std::ranges::any_of(desk.link.Of(0).states, [](const PadState& s) { return s.sticks[2] > 10000; }); }));
+	CHECK(Until([&] { return desk.Last(0).sticks[2] == 0; })); // the mouse rests
+	desk.pads.ToTitle(false);
+	CHECK(Until([&] { return desk.Last(0).held == 0; }));
+	PushKey(SDL_SCANCODE_ESCAPE, true);
+	Rest();
+	CHECK(!desk.pads.TakePanelChord()); // the pages take that themselves
+	desk.pads.ToTitle(true);
+
+	const VirtualPad pad(XBOX); // a pad comes: the keyboard is none any more, and has not lent it its number
+	CHECK(Until([&] { return desk.Is(1) && !desk.Is(0); }) && Until([&] { return !desk.pads.Now().keyboard; }));
+	PushKey(SDL_SCANCODE_SPACE, false);
+	PushKey(SDL_SCANCODE_SPACE, true);
+	Rest();
+	CHECK(desk.Count() == 1);
+	pad.Button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+	pad.Button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
+	pad.Button(SDL_GAMEPAD_BUTTON_BACK, true);
+	CHECK(Until([&] { return desk.pads.TakePanelChord(); }) && Until([&] { return desk.Last(1).held == 0; }));
+	Rest();
+	CHECK(desk.Last(1).presses[SDL_GAMEPAD_BUTTON_BACK] == 0 && !desk.pads.TakePanelChord());
+	for (int i = 0, seen = 0; i < 100; i++) { // whenever in the thread's own time it comes
+		for (const SDL_GamepadButton b: {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_BACK}) {
+			pad.Button(b, false);
+		}
+		SDL_DelayNS(static_cast<Uint64>(i) * 10000);
+		for (const SDL_GamepadButton b: {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_BACK}) {
+			pad.Button(b, true);
+		}
+		seen += Until([&] { return desk.pads.TakePanelChord(); }, 1000) ? 1 : 0;
+		CHECK(i != 99 || seen == 100);
+	}
+	CHECK(desk.Last(1).presses[SDL_GAMEPAD_BUTTON_BACK] == 0);
+}
+
+void SteamInput() {
+	Desk             desk;
+	const VirtualPad direct(DUALSENSE);
+	const VirtualPad steams({VALVE, STEAM_VIRTUAL_PAD, "Steam's"});
+	CHECK(Until([&] { return desk.Is(0); }));
+	Rest();
+	CHECK(desk.Count() == 1 && desk.link.Of(0).description->way == PadWay::Direct && !desk.pads.Now().other_way);
+	desk.pads.Set({.controllers = Controllers::SteamInput});
+	CHECK(Until([&] { return desk.Is(1) && !desk.Is(0); }));
+	const PadDescription is = *desk.link.Of(1).description;
+	CHECK(is.way == PadWay::SteamInput && is.maker == VALVE && is.can == (PAD_MOTORS | PAD_HAPTICS));
+	desk.pads.Set({});
+	CHECK(Until([&] { return desk.Is(0) && !desk.Is(1); }));
+	// Chosen, and Steam has none: the pad does all the same, and that is said.
+	SDL_DetachVirtualJoystick(steams.id);
+	desk.pads.Set({.controllers = Controllers::SteamInput});
+	CHECK(Until([&] { return desk.pads.Now().other_way; }) && desk.Count() == 1 && desk.link.Of(0).description->way == PadWay::Direct);
+}
+
+void Effects() {
+	VirtualPad dualsense(DUALSENSE), xbox(XBOX), lit({.product = 0x0b13, .name = "With a light", .light = true});
+	{
+		Desk desk;
+		CHECK(Until([&] { return desk.Count() == 3; }));
+		uint8_t sense = 0, box = 0, light = 0;
+		for (uint8_t i = 0; i < 3; i++) {
+			const PadDescription is                                             = *desk.link.Of(i).description;
+			(is.maker == 0x054c ? sense : is.product == 0x0b13 ? light : box) = i;
+		}
+		CHECK((dualsense.TakeEffects() == std::vector<std::vector<uint8_t>> {std::vector<uint8_t>(47, 0)})); // the question whether it takes them
+		CHECK(Until([&] { return dualsense.With<bool>([](VirtualPad& p) { return p.listens; }); }));
+
+		// Strength and frequency become motors, for want of a waveform.
+		desk.link.Put(box, PadEffects {.low_motor = 100, .haptics = {{{1, 50}, {}}}});
+		CHECK(Until([&] { return xbox.Turns() == Motors {65535, 0}; }));
+		PadEffects e;
+		e.high_motor    = 0x8000;
+		e.triggers[1]   = {.size = 11, .bytes = {0x21, 7}};
+		e.light         = std::array<uint8_t, 3> {9, 8, 7};
+		e.player_lights = uint8_t {3};
+		desk.link.Put(sense, e);
+		std::vector<std::vector<uint8_t>> got;
+		CHECK(Until([&] { return (got = dualsense.TakeEffects()).size() >= 2 || !got.empty(); }));
+		SDL_Delay(5);
+		for (auto& more: dualsense.TakeEffects()) {
+			got.push_back(more);
+		}
+		CHECK(got.size() == 2 && got.back().size() == 47);
+		const auto r = got.back();
+		CHECK(r[0] == 0x07 && r[2] == 0x40 && r[3] == 0 && r[10] == 0x21 && r[11] == 7 && r[1] == 0x14 && r[43] == 0x23 && r[44] == 9 && r[46] == 7);
+		CHECK(dualsense.turns.empty() && dualsense.lights.empty()); // SDL's own ways to it are not used beside
+		desk.link.Put(light, PadEffects {.light = std::array<uint8_t, 3> {1, 2, 3}});
+		CHECK(Until([&] { return lit.With<bool>([](VirtualPad& p) { return p.lights.size() == 1 && p.lights[0][2] == 3; }); }));
+
+		// It goes on for as long as it is wanted, though SDL would end it after a second.
+		SDL_Delay(1500);
+		CHECK((xbox.Turns() == Motors {65535, 0}));
+
+		// The pages come: nothing shakes, the lights stay. Then the title again.
+		dualsense.TakeEffects();
+		desk.pads.ToTitle(false);
+		CHECK(Until([&] { return xbox.Turns() == Motors {}; }));
+		Rest();
+		got = dualsense.TakeEffects();
+		CHECK(!got.empty() && got.back()[0] == 0x04 && got.back()[10] == 0x05 && got.back()[1] == 0);
+		desk.pads.ToTitle(true);
+		CHECK(Until([&] { return xbox.Turns() == Motors {65535, 0}; }));
+		Rest();
+		dualsense.TakeEffects();
+
+		// The host is silent: the session says so with effects that are empty.
+		desk.link.End();
+		CHECK(Until([&] { return xbox.Turns() == Motors {}; }));
+		CHECK(Until([&] { return lit.With<bool>([](VirtualPad& p) { return p.lights.size() == 2; }); }));
+		Rest();
+		got = dualsense.TakeEffects();
+		CHECK(!got.empty() && got.back()[0] == 0x04 && got.back()[10] == 0x05 && got.back()[1] == 0x14 && got.back()[2] == 0);
+		CHECK(Until([&] { return dualsense.With<bool>([](VirtualPad& p) { return !p.listens; }); }));
+
+		// It is all on again when the program ends.
+		desk.link.Connect();
+		CHECK(Until([&] { return desk.Count() == 3; }));
+		desk.link.Put(box, PadEffects {.low_motor = 100});
+		desk.link.Put(sense, e);
+		CHECK(Until([&] { return xbox.Turns() == Motors {100, 0}; }));
+		Rest();
+		dualsense.TakeEffects();
+	}
+	CHECK((xbox.Turns() == Motors {}));
+	const auto got = dualsense.TakeEffects();
+	CHECK(got.size() == 1 && got[0][0] == 0x04 && got[0][2] == 0 && got[0][10] == 0x05 && got[0][1] == 0x14);
+}
+
+// The thread hangs, for whatever reason: a pad does not go on shaking, since SDL ends it. And what happened meanwhile is made up for, as far as it matters.
+void Stuck() {
+	class Hanging final: public PadsLink {
+	public:
+		uint32_t Connection() override { return 1; }
+		void     Describe(const PadDescription&) override {}
+		void     Gone(uint8_t) override {}
+		void     State(uint8_t, const PadState& s) override {
+            const std::lock_guard lock(mutex);
+            state = s;
+		}
+		PadState Last() {
+			const std::lock_guard lock(mutex);
+			return state;
+		}
+		bool     ListensTo(uint8_t) override { return false; }
+		void     Heard(uint8_t, const SoundFormat&, std::span<const uint8_t>) override {}
+		bool     TakeEffects(uint8_t, PadEffects& e) override {
+            while (hang) {
+                SDL_Delay(1);
+            }
+            e = {.low_motor = 500};
+            return true;
+		}
+		bool              TakeSound(uint8_t, PadSound, uint64_t, PadSoundPiece&) override { return false; }
+		std::atomic<bool> hang = false;
+		std::mutex        mutex;
+		PadState          state;
+	} link;
+	VirtualPad   xbox({.product = 0x0b13, .name = "With a touchpad", .surfaces = 1});
+	MadeUpPlaces places;
+	SdlPads      pads(places);
+	Error        error;
+	pads.ToTitle(true);
+	CHECK(pads.Begin(link, error) && Until([&] { return xbox.Turns() == Motors {500, 0}; }));
+	link.hang = true;
+	CHECK(Until(
+	    [&] {
+		    SDL_UpdateJoysticks(); // the window's loop does that
+		    return xbox.Turns() == Motors {};
+	    },
+	    2000));
+	for (int i = 0; i < 3000; i++) { // more than are kept
+		xbox.Button(SDL_GAMEPAD_BUTTON_NORTH, i % 2 != 0);
+	}
+	xbox.Button(SDL_GAMEPAD_BUTTON_EAST, true);
+	xbox.Touch(0, 1, true, 1, 1);
+	link.hang = false;
+	CHECK(Until([&] { return link.Last().IsHeld(PadButton::North) && link.Last().IsHeld(PadButton::East) && link.Last().touches[1].down; }));
+}
+
+std::vector<uint8_t> ToneOf(const SoundFormat& f, double hz, int& at) {
+	std::vector<uint8_t> piece;
+	for (int i = 0; i < f.frames; i++, at++) {
+		const auto x = static_cast<int16_t>(std::lround(std::sin(2 * std::numbers::pi * hz * at / f.rate) * 16384));
+		for (int c = 0; c < f.channels; c++) {
+			const auto y = static_cast<int16_t>(c == 0 ? x : x / 2); // the right one half as strong
+			piece.push_back(static_cast<uint8_t>(y & 0xff));
+			piece.push_back(static_cast<uint8_t>(y >> 8 & 0xff));
+		}
+	}
+	return piece;
+}
+
+// Turns of the wave and the greatest value in one of the four channels.
+std::pair<int, float> Wave(const std::vector<float>& all, size_t channel) {
+	int   turns = 0;
+	float most = 0, last = 0;
+	for (size_t i = channel; i < all.size(); i += 4) {
+		turns += last < 0 && all[i] > 0 ? 1 : 0;
+		most = std::max(most, std::abs(all[i]));
+		last = all[i] != 0 ? all[i] : last;
+	}
+	return {turns, most};
+}
+
+std::vector<float> ReadPlayed() {
+	size_t             bytes = 0;
+	void*              file  = SDL_LoadFile(PLAYED, &bytes);
+	std::vector<float> all(bytes / 4);
+	if (file != nullptr) {
+		std::memcpy(all.data(), file, all.size() * 4);
+	}
+	SDL_free(file);
+	return all;
+}
+
+void Sound() {
+	VirtualPad first(DUALSENSE), second(DUALSENSE);
+	Desk       desk;
+	CHECK(Until([&] { return desk.Count() == 2; }) && (desk.link.Of(0).description->can & (PAD_WAVEFORM | PAD_SPEAKER)) == 0);
+	int                n         = 0;
+	SDL_AudioDeviceID* playback  = SDL_GetAudioPlaybackDevices(&n);
+	SDL_AudioDeviceID* recording = SDL_GetAudioRecordingDevices(&n);
+	CHECK(playback != nullptr && recording != nullptr);
+	{
+		const std::lock_guard lock(desk.places.mutex);
+		desk.places.boxes[first.id]  = {1};
+		desk.places.boxes[second.id] = {2};
+		desk.places.devices          = {{.id = playback[0], .channels = 4, .like_pad = true, .box = {2}},
+		                                {.id = recording[0], .recording = true, .channels = 2, .like_pad = true, .box = {2}}};
+	}
+	SDL_free(playback);
+	SDL_free(recording);
+	SDL_Event e = {};
+	e.type      = SDL_EVENT_AUDIO_DEVICE_ADDED;
+	SDL_PushEvent(&e);
+	const auto     can   = [&](uint8_t pad) { return desk.Is(pad) ? desk.link.Of(pad).description->can : 0; };
+	uint8_t        with  = 0;
+	constexpr auto BOTH  = PAD_WAVEFORM | PAD_SPEAKER;
+	CHECK(Until([&] { return (can(0) & BOTH) == BOTH || (can(1) & BOTH) == BOTH; }));
+	with = (can(1) & BOTH) == BOTH ? 1 : 0;
+	Rest();
+	CHECK((can(static_cast<uint8_t>(1 - with)) & BOTH) == 0);                       // only the one that it belongs to
+	CHECK((can(with) & (PAD_HAPTICS | PAD_HEADPHONES | PAD_MICROPHONE)) == 0);      // the player has not allowed the microphone
+	VirtualPad& pad = second;
+	// The one that has it is `second`: SDL's second pad.
+	bool routed = false;
+	for (const auto& r: pad.TakeEffects()) {
+		routed = routed || (r[0] == 0xa0 && r[7] == 0x30);
+	}
+	CHECK(routed);
+
+	// A second of both. Each piece comes when its time has come.
+	int            at_waveform = 0, at_speaker = 0;
+	const uint64_t begin = NowUs();
+	for (int i = 0; i < 190; i++) {
+		desk.link.Put(with, PadSound::Waveform, PAD_WAVEFORM_FORMAT, ToneOf(PAD_WAVEFORM_FORMAT, 100, at_waveform));
+		desk.link.Put(with, PadSound::Speaker, PAD_SPEAKER_FORMAT, ToneOf(PAD_SPEAKER_FORMAT, 1000, at_speaker));
+		while (NowUs() < begin + static_cast<uint64_t>(i + 1) * 16000 / 3) {
+			SDL_Delay(1);
+		}
+	}
+	desk.places.headphones = true;
+	CHECK(Until([&] { return (can(with) & PAD_HEADPHONES) != 0; }));
+	Rest();
+	routed = false;
+	for (const auto& r: pad.TakeEffects()) {
+		routed = routed || (r[0] == 0x90 && r[7] == 0x00);
+	}
+	CHECK(routed);
+
+	// In the pages the waveform is silent, and the speaker goes on.
+	desk.pads.ToTitle(false);
+	Rest();
+	for (int i = 0; i < 20; i++) {
+		desk.link.Put(with, PadSound::Waveform, PAD_WAVEFORM_FORMAT, ToneOf(PAD_WAVEFORM_FORMAT, 100, at_waveform));
+		desk.link.Put(with, PadSound::Speaker, PAD_SPEAKER_FORMAT, ToneOf(PAD_SPEAKER_FORMAT, 1000, at_speaker));
+		SDL_Delay(5);
+	}
+	Rest();
+
+	// The microphone: allowed, listened to, and the title is on the screen. Each of them is needed.
+	desk.link.Listen(with, true);
+	desk.pads.ToTitle(true);
+	Rest();
+	CHECK(desk.link.Of(with).heard.empty());
+	desk.link.Listen(with, false);
+	desk.pads.Set({.microphone = true});
+	CHECK(Until([&] { return (can(with) & PAD_MICROPHONE) != 0; }));
+	Rest();
+	CHECK(desk.link.Of(with).heard.empty());
+	desk.link.Listen(with, true);
+	CHECK(Until([&] { return desk.link.Of(with).heard.size() >= 20; }));
+	bool right = true; // the file has 8192 in all samples
+	for (const auto& piece: desk.link.Of(with).heard) {
+		right = right && piece.size() == 512 && piece[0] == 0x00 && piece[1] == 0x20;
+	}
+	CHECK(right);
+	desk.pads.ToTitle(false);
+	Rest();
+	const size_t heard = desk.link.Of(with).heard.size();
+	Rest();
+	CHECK(desk.link.Of(with).heard.size() == heard);
+	desk.pads.ToTitle(true);
+	CHECK(Until([&] { return desk.link.Of(with).heard.size() > heard; }));
+	desk.pads.Set({});
+	CHECK(Until([&] { return (can(with) & PAD_MICROPHONE) == 0; }));
+
+	// Its sound device goes, and the pad says that it has none any more.
+	{
+		const std::lock_guard lock(desk.places.mutex);
+		desk.places.devices.clear();
+	}
+	SDL_PushEvent(&e);
+	CHECK(Until([&] { return (can(with) & BOTH) == 0; }) && (can(with) & PAD_HAPTICS) != 0);
+	Rest();
+	desk.pads.End();
+	CHECK(desk.places.done == 2);
+
+	// The part in the pages is what the speaker played last, after 30 ms or more of silence.
+	const std::vector<float> all = ReadPlayed();
+	size_t                   cut = all.size() / 4 * 4, silent = 0;
+	for (bool loud = false; cut >= 4 && !(loud && silent > 1500); cut -= 4) {
+		silent = all[cut - 4] == 0 ? silent + 1 : 0;
+		loud   = loud || silent == 0;
+	}
+	const auto in = [&](size_t channel, bool pages) {
+		const auto at = all.begin() + static_cast<ptrdiff_t>(cut);
+		return Wave(pages ? std::vector<float>(at, all.end()) : std::vector<float>(all.begin(), at), channel);
+	};
+	const auto speaker = in(0, false), left = in(2, false), weak = in(3, false);
+	std::printf("played: speaker %d turns %.2f, left %d %.2f, right %d %.2f; in the pages: %.2f %.2f\n", speaker.first, static_cast<double>(speaker.second), left.first,
+	            static_cast<double>(left.second), weak.first, static_cast<double>(weak.second), static_cast<double>(in(0, true).second), static_cast<double>(in(2, true).second));
+	CHECK(speaker == in(1, false));                                   // both ears
+	// 1013 and 101 turns were sent, 0.5 strong. The driver only sleeps between two blocks, so on a busy machine it falls behind, and then 45 ms are left out at
+	// once, which rings. That nothing is left out with a device that keeps time, and how strong it is then, is seen in pads_tests.
+	CHECK(speaker.first > 700 && speaker.first < 1030 && speaker.second > 0.45f && speaker.second < 0.7f);
+	CHECK(left.first > 70 && left.first < 105 && left.second > 0.45f && left.second < 0.7f && std::abs(weak.second - left.second / 2) < 0.02f);
+	CHECK(in(0, true).second > 0.4f && in(2, true).second == 0);
+}
+
+int Places() {
+	SystemSoundPlaces                          places;
+	std::array<SoundDevice, SoundPlaces::MOST> devices;
+	const size_t                               count = places.Devices(devices);
+	size_t                                     known = 0, four = 0;
+	for (size_t i = 0; i < count; i++) {
+		known += devices[i].box != BoxId {} ? 1 : 0;
+		four += devices[i].channels == PAD_SOUND_CHANNELS && devices[i].like_pad ? 1 : 0;
+	}
+	std::printf("%zu sound devices, the box is known of %zu, %zu like a DualSense's\n", count, known, four);
+	return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+	NoErrorWindows();
+	if (argc == 2 && std::strcmp(argv[1], "places") == 0) {
+		return SDL_Init(SDL_INIT_AUDIO) ? Places() : 1;
+	}
+	if (argc == 3 && std::strcmp(argv[1], "box") == 0) {
+		for (const uint8_t b: SystemBoxOfPad(argv[2])) {
+			std::printf("%02x", b);
+		}
+		std::printf("\n");
+		return 0;
+	}
+	for (const char* driver: {SDL_HINT_JOYSTICK_HIDAPI, SDL_HINT_XINPUT_ENABLED, SDL_HINT_JOYSTICK_RAWINPUT, SDL_HINT_JOYSTICK_DIRECTINPUT, SDL_HINT_JOYSTICK_WGI,
+	                          SDL_HINT_JOYSTICK_GAMEINPUT, SDL_HINT_JOYSTICK_MFI, SDL_HINT_JOYSTICK_IOKIT}) {
+		SDL_SetHintWithPriority(driver, "0", SDL_HINT_OVERRIDE);
+	}
+	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "disk");
+	SDL_SetHint(SDL_HINT_AUDIO_DISK_OUTPUT_FILE, PLAYED);
+	SDL_SetHint(SDL_HINT_AUDIO_DISK_INPUT_FILE, HEARD);
+	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "480"); // as Windows' devices, and whole milliseconds, which is all that the driver can wait
+	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+	SDL_setenv_unsafe("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "1", 1); // as Steam does
+	std::vector<int16_t> sound(48000 * 2 * 20, 8192);
+	SDL_SaveFile(HEARD, sound.data(), sound.size() * 2);
+	SdlPads::BeforeSdl();
+	{
+		MadeUpPadsLink link;
+		SdlPads        pads;
+		Error          error;
+		CHECK(!pads.Begin(link, error) && error.Any()); // SDL is not there yet
+	}
+	if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
+		std::printf("FAILED: %s\n", SDL_GetError());
+		return 1;
+	}
+	int             n    = 0;
+	SDL_JoystickID* real = SDL_GetJoysticks(&n);
+	SDL_free(real);
+	if (n != 0 || std::strcmp(SDL_GetCurrentAudioDriver(), "disk") != 0) {
+		std::printf("FAILED: there is a real pad, or real sound. Nothing was opened\n");
+		SDL_Quit();
+		return 1;
+	}
+	ComingAndGoing();
+	Many();
+	States();
+	TwoSurfaces();
+	ChordAndKeys();
+	SteamInput();
+	Effects();
+	Stuck();
+	Sound();
+	SDL_Quit();
+	return Result();
+}

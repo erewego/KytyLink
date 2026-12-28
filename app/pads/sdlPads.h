@@ -1,0 +1,118 @@
+#ifndef KYTYLINK_APP_PADS_SDLPADS_H_
+#define KYTYLINK_APP_PADS_SDLPADS_H_
+
+#include "app/pads/gamepad.h"
+#include "app/pads/keyboardPad.h"
+#include "app/pads/padEvents.h"
+#include "app/pads/padForTitle.h"
+#include "app/pads/padNumbers.h"
+#include "app/pads/padSounds.h"
+#include "app/pads/soundPlaces.h"
+#include "app/pads/whichPads.h"
+#include "app/parts.h"
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <optional>
+
+struct SDL_Thread;
+
+namespace KytyLink {
+
+// What the pages may say about it.
+struct PadsNow {
+	uint32_t pads        = 0;     // without the keyboard
+	bool     other_way   = false; // one of them is not there in the way that was chosen, and is used in the other one
+	bool     needs_cable = false; // a DualSense is there by Bluetooth: without waveform, speaker and microphone
+	bool     keyboard    = false; // keyboard and mouse are a pad now: the window should hold the mouse while the title is shown
+
+	bool operator==(const PadsNow&) const = default;
+};
+
+// All pads that SDL sees, each as one of the protocol's, and keyboard and mouse as one more while there is none of them.
+class SdlPads final: public Pads {
+public:
+	// Before SDL is asked for gamepads: Steam tells it to leave out the pads that it handles itself, and then "Direct" would find none.
+	static void BeforeSdl();
+
+	SdlPads(): SdlPads(m_system_places) {}
+	explicit SdlPads(SoundPlaces& places): m_sounds(places) {} // for a test
+	~SdlPads() override { End(); }
+
+	bool Begin(PadsLink& link, Error& error) override;
+	void End() override;
+	void Set(const PadSettings& settings) override;
+	void ToTitle(bool to_title) override { m_to_title = to_title; }
+	// Before Begin: no pad is opened but those that a test has made up.
+	void               OnlyVirtual() { m_only_virtual = true; }
+	[[nodiscard]] bool IsOnlyVirtual() const { return m_only_virtual; }
+
+	// True: the player wants the app's own panel. Share pressed while L1 and R1 are held, or Escape (PadForTitle says why). Each once, any thread.
+	bool                  TakePanelChord() { return m_chord.exchange(false); }
+	[[nodiscard]] PadsNow Now();
+
+private:
+	static constexpr uint64_t LOOK_US = 100000; // for pads that came or went, what they can and how full they are
+	static constexpr uint64_t TICK_US = 1000;
+	static constexpr uint64_t REST_US = 8000;   // without a connection: only the pages want them
+
+	struct Seat {
+		std::unique_ptr<Gamepad>      pad; // null: free, or the keyboard's
+		PadForTitle                   title;
+		PadDescription                is;   // but for what its sound devices do
+		std::optional<PadDescription> told; // none: the host does not know it
+		std::optional<PadState>       sent;
+		PadEffects                    effects;
+	};
+	struct Known {
+		SDL_JoystickID id = 0; // 0: free
+		PadSeen        what;
+	};
+
+	static int Run(void* self);
+	void       Work();
+	void       Tick(uint64_t now_us);
+	void       Look();
+	void       Hear(std::span<const PadEvent> events);
+	void       FollowConnection();
+	void       Serve(uint8_t number, uint64_t now_us);
+	void       ServeKeyboard(uint64_t now_us);
+	void       Tell(uint8_t number, const PadDescription& what, const PadState& state);
+	void       Sit(std::unique_ptr<Gamepad> pad);
+	void       Leave(uint8_t number);
+	void       LeaveKeyboard();
+	Seat*      Find(SDL_JoystickID id);
+	void       Say(PadWay chosen);
+
+	SystemSoundPlaces m_system_places; // (first: m_sounds ends before it)
+	PadSounds         m_sounds;
+	PadEvents         m_events;
+	bool              m_only_virtual = false;
+	SDL_Thread*       m_thread = nullptr;
+	PadsLink*         m_link   = nullptr;
+
+	std::atomic<bool> m_end      = false;
+	std::atomic<bool> m_to_title = false;
+	std::atomic<bool> m_chord    = false;
+	std::mutex        m_mutex; // for these two
+	PadSettings       m_wanted;
+	PadsNow           m_now;
+
+	// The thread's own.
+	PadSettings                 m_settings;
+	bool                        m_shows      = false; // m_to_title in this tick
+	uint32_t                    m_connection = 0;
+	uint64_t                    m_look_at    = 0;
+	PadNumbers                  m_numbers;
+	std::array<Seat, MAX_PADS>  m_seats;
+	std::array<Known, 64>       m_known;
+	KeyboardPad                 m_keyboard;
+	std::optional<uint8_t>      m_keyboard_number;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_PADS_SDLPADS_H_

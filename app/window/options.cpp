@@ -1,0 +1,94 @@
+#include "app/window/options.h"
+
+#include <cstdlib>
+#include <string_view>
+
+namespace KytyLink {
+
+namespace {
+
+constexpr uint32_t MOST_SIZE = 16384;
+
+std::filesystem::path PathOf(const char* text) {
+	return {std::u8string(reinterpret_cast<const char8_t*>(text))};
+}
+
+bool ReadNumber(const char* text, const char*& end, uint32_t most, uint32_t& number) {
+	char*               after = nullptr;
+	const unsigned long n     = std::strtoul(text, &after, 10);
+	number                    = static_cast<uint32_t>(n);
+	end                       = after;
+	return *text >= '0' && *text <= '9' && n != 0 && n <= most;
+}
+
+bool ReadSize(const char* text, uint32_t& width, uint32_t& height) {
+	return ReadNumber(text, text, MOST_SIZE, width) && *text == 'x' && ReadNumber(text + 1, text, MOST_SIZE, height) && *text == '\0';
+}
+
+} // namespace
+
+const char USAGE[] = "kytylink --secret FILE [...]\n"
+                     "\n"
+                     "  --connect ADDRESS  of the host, ADDRESS:PORT or [ADDRESS]:PORT; the port is 47800 if not said\n"
+                     "  --secret FILE      the host needs the same; \"two_ends secret FILE\" makes one\n"
+                     "  --window           not full screen; this is how it starts if nothing is said\n"
+                     "  --fullscreen\n"
+                     "  --size WxH         of the window, 1280x720 if not said\n"
+                     "  --picture WxH      of the title at most; if not said, what the screen has. Also on the settings page\n"
+                     "  --log FILE         writes there what happens, and each second how it goes\n"
+                     "\n"
+                     "For tests:\n"
+                     "  --hidden           nothing is to be seen or heard, and no real controller is touched\n"
+                     "  --seconds N        ends after that\n"
+                     "  --trace FILE       writes there when each picture was taken and shown\n";
+
+bool ReadOptions(int count, const char* const* args, Options& options) {
+	options = {};
+	for (int i = 0; i < count; i++) {
+		const std::string_view word = args[i];
+		if (word == "--window") {
+			options.fullscreen = false;
+			continue;
+		}
+		if (word == "--fullscreen") {
+			options.fullscreen = true;
+			continue;
+		}
+		if (word == "--hidden") {
+			options.hidden = true;
+			continue;
+		}
+		if (++i == count || *args[i] == '\0') {
+			return false;
+		}
+		const char* value = args[i];
+		const char* end   = value;
+		if (word == "--connect") {
+			options.connect = value;
+		} else if (word == "--secret") {
+			options.secret = PathOf(value);
+		} else if (word == "--log") {
+			options.log = PathOf(value);
+		} else if (word == "--trace") {
+			options.trace = PathOf(value);
+		} else if (word == "--size") {
+			if (!ReadSize(value, options.width, options.height)) {
+				return false;
+			}
+		} else if (word == "--picture") {
+			if (!ReadSize(value, options.picture_width, options.picture_height)) {
+				return false;
+			}
+		} else if (word != "--seconds" || !ReadNumber(value, end, 1000000, options.seconds) || *end != '\0') {
+			return false;
+		}
+	}
+	return !options.secret.empty();
+}
+
+bool ReadHost(const std::string& text, Address& address) {
+	const std::string port = ":" + std::to_string(DEFAULT_PORT);
+	return ReadAddress(text.c_str(), address) || ReadAddress((text + port).c_str(), address) || ReadAddress(("[" + text + "]" + port).c_str(), address);
+}
+
+} // namespace KytyLink
