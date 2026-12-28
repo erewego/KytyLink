@@ -1,24 +1,28 @@
 # The pads: every one that SDL sees, and what comes back for them.
 include(cmake/sdl3.cmake)
 find_package(Threads REQUIRED)
+# What the title gets to see of a pad, whoever holds it: also for a headset's controllers, without SDL.
+add_library(kytylink_pad_for_title STATIC app/pads/padForTitle.cpp app/pads/padForTitle.h)
+target_link_libraries(kytylink_pad_for_title PUBLIC kytylink_protocol)
 add_library(kytylink_pads STATIC
 	app/pads/dualSense.cpp app/pads/dualSense.h
 	app/pads/gamepad.cpp app/pads/gamepad.h
 	app/pads/keyboardPad.cpp app/pads/keyboardPad.h
 	app/pads/motors.cpp app/pads/motors.h
 	app/pads/padEvents.cpp app/pads/padEvents.h
-	app/pads/padForTitle.cpp app/pads/padForTitle.h
 	app/pads/padNumbers.h
 	app/pads/padSounds.cpp app/pads/padSounds.h
 	app/pads/pieceBuffer.cpp app/pads/pieceBuffer.h
 	app/pads/sdlPads.cpp app/pads/sdlPads.h
 	app/pads/soundPlaces.cpp app/pads/soundPlaces.h $<IF:$<BOOL:${WIN32}>,app/pads/soundPlacesWindows.cpp,app/pads/soundPlacesLinux.cpp>
 	app/pads/whichPads.cpp app/pads/whichPads.h)
-target_link_libraries(kytylink_pads PUBLIC kytylink_app_parts SDL3::SDL3-static Threads::Threads)
+target_link_libraries(kytylink_pads PUBLIC kytylink_pad_for_title kytylink_app_parts SDL3::SDL3-static Threads::Threads)
 if (WIN32)
 	target_link_libraries(kytylink_pads PRIVATE cfgmgr32 ole32)
 endif()
-target_compile_options(kytylink_pads PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4;/GR-,-Wall;-Wextra;-fno-exceptions;-fno-rtti>)
+foreach (library kytylink_pad_for_title kytylink_pads)
+	target_compile_options(${library} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4;/GR-,-Wall;-Wextra;-fno-exceptions;-fno-rtti>)
+endforeach()
 
 if (PROJECT_IS_TOP_LEVEL)
 	add_executable(pads_tests tests/pads-tests.cpp tests/pads-check.h)
