@@ -445,6 +445,7 @@ void Pages::GoBack() {
 		case Page::Code:
 		case Page::Address: GoTo(Page::Systems); break;
 		case Page::Panel: m_data.Continue(); break;
+		case Page::PicturePanel: GoTo(Page::Panel); break;
 		case Page::Systems: m_ask = Question::Quit; break; // there is nothing before it
 		case Page::Count: break;
 	}
@@ -624,6 +625,19 @@ void Pages::Change(int setting, int by) {
 		case SETTING_SOUND: settings.sound = static_cast<SoundAt>((static_cast<int>(settings.sound) + 3 + by) % 3); break;
 		case SETTING_EYES: settings.eyes = !settings.eyes; break;
 		case SETTING_HDR: settings.hdr = !settings.hdr; break;
+		case SETTING_BITRATE: {
+			const auto now     = std::ranges::find(BITRATES, settings.most_mbit);
+			const auto at      = now != BITRATES.end() ? static_cast<int>(now - BITRATES.begin()) : 0;
+			const auto count   = static_cast<int>(BITRATES.size());
+			settings.most_mbit = BITRATES[static_cast<size_t>((at + count + by) % count)];
+			break;
+		}
+		case SETTING_BRIGHTNESS: settings.brightness = std::clamp(settings.brightness + by, -BRIGHTNESS_STEPS, BRIGHTNESS_STEPS); break; // it has two ends
+		case SETTING_TONE: {
+			constexpr int COUNT = static_cast<int>(ToneStyle::Count);
+			settings.tone       = static_cast<ToneStyle>((static_cast<int>(settings.tone) + COUNT + by) % COUNT);
+			break;
+		}
 		default: return;
 	}
 	m_data.Set(settings);
@@ -755,15 +769,17 @@ void Pages::FollowPairing() {
 void Pages::Follow() {
 	const auto& s = State();
 	if (s.show == Show::Panel && s.link == LinkStep::Connected) {
-		GoTo(Page::Panel);
-	} else if (m_page == Page::Panel) {
+		if (!OverTitle()) {
+			GoTo(Page::Panel);
+		}
+	} else if (OverTitle()) {
 		GoTo(TabOpen(m_tab) ? m_tab : Page::Systems);
 	}
 	if (s.link == LinkStep::Connected && m_link != LinkStep::Connected) {
 		// Other titles than those the focus was on, perhaps.
 		m_kept[static_cast<size_t>(Page::Library)] = 0;
 		m_ask = m_ask == Question::Unpair ? Question::None : m_ask; // it was about the list, not about the library that comes now
-		if (m_page != Page::Panel) {
+		if (!OverTitle()) {
 			GoTo(Page::Library);
 		}
 	} else if (m_page == Page::Library && !TabOpen(Page::Library)) {

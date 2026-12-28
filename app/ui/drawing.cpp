@@ -25,7 +25,7 @@ constexpr ImU32 PICTURE_DIM = IM_COL32(255, 255, 255, 90); // of one that cannot
 } // namespace
 
 void Pages::Draw() {
-	if (m_page != Page::Panel) {
+	if (!OverTitle()) {
 		m_painter.Fill({0, 0, m_width, m_height}, GROUND);
 	}
 	if (m_page == Page::Library) {
@@ -153,6 +153,18 @@ void Pages::Draw(const Element& e, bool focused) {
 			} else {
 				p.Write({left.x, r.y + 11, left.w, 30}, e.text, TEXT, text);
 				p.Write({left.x, r.y + 42, left.w, 24}, e.note, TEXT_SMALL, e.warns ? AMBER : GREY);
+			}
+			if (e.steps != 0) { // a line with a place for each step, the middle marked, and where it stands
+				const float from   = r.Right() - right - width + 16;
+				const float across = width - 32;
+				const float y      = r.CentreY();
+				const auto  place  = [&](int step) { return from + across * static_cast<float>(step + e.steps) / static_cast<float>(2 * e.steps); };
+				const ImU32 colour = !e.enabled ? DIM : VALUE;
+				p.Line(from, y, from + across, y, LINE, 4);
+				p.Line(place(0), y - 9, place(0), y + 9, !e.enabled ? DIM : GREY, 2);
+				p.Line(place(0), y, place(e.step), y, colour, 4);
+				p.Disc(place(e.step), y, 9, colour);
+				break;
 			}
 			p.Write({r.Right() - right - width, r.y, width, r.h}, e.value, TEXT, !e.enabled ? DIM : turns ? VALUE : GREY, turns ? Align::Middle : Align::Right);
 			break;
@@ -352,7 +364,7 @@ void Pages::DrawHelp() {
 	};
 	const int   f     = Focus();
 	const auto* e     = f >= 0 ? &m_elements[static_cast<size_t>(f)] : nullptr;
-	const bool  panel = m_page == Page::Panel;
+	const bool  panel = OverTitle();
 	const bool  tabs  = m_page == Page::Systems || m_page == Page::Library || m_page == Page::Settings;
 	const bool  asked = m_question != Question::None;
 	const float y     = panel && !asked ? m_view.Bottom() - 32 : m_height - BOTTOM / 2;

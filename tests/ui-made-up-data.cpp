@@ -358,7 +358,8 @@ void MadeUpData::EndTitle(const std::string& running) {
 }
 
 void MadeUpData::Set(const Settings& settings) {
-	wishes.push_back("set " + std::to_string(static_cast<int>(settings.controllers)) + " " + std::to_string(settings.picture.width) + " " + std::to_string(static_cast<int>(settings.sound)));
+	wishes.push_back("set " + std::to_string(static_cast<int>(settings.controllers)) + " " + std::to_string(settings.picture.width) + " " + std::to_string(static_cast<int>(settings.sound)) + " " + std::to_string(settings.most_mbit) + " " + std::to_string(static_cast<int>(settings.hdr)) + " " +
+	                 std::to_string(settings.brightness) + " " + std::to_string(static_cast<int>(settings.tone)));
 	state.settings = settings;
 }
 

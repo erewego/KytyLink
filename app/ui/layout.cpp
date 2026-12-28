@@ -282,6 +282,7 @@ void Pages::Build() {
 		case Page::Code:
 		case Page::Address: BuildTyping(); break;
 		case Page::Panel: BuildPanel(); break;
+		case Page::PicturePanel: BuildPicturePanel(); break;
 		case Page::Count: break;
 	}
 	if (m_question != Question::None) {
@@ -611,10 +612,10 @@ void Pages::BuildLibrary() {
 	m_content       = std::max(end, RestFor(m_rows - 1, 0) + m_view.h);
 }
 
-void Pages::AddSetting(float& y, int which, Text name, std::string_view value, std::string_view note, bool warns, bool enabled) {
-	const Rect column = Column(Style::COLUMN);
-	const Rect r      = {column.x, y, column.w, ROW_HEIGHT};
-	auto&      row    = AddAct(Look::Row, r, name, Act::Change, which);
+Element& Pages::AddSetting(float& y, const Rect& column, int which, Text name, std::string_view value, std::string_view note, bool warns, bool enabled) {
+	const Rect   r   = {column.x, y, column.w, ROW_HEIGHT};
+	const size_t at  = m_elements.size();
+	auto&        row = AddAct(Look::Row, r, name, Act::Change, which);
 	row.scrolls       = true;
 	row.value         = value;
 	row.note          = note;
@@ -632,23 +633,36 @@ void Pages::AddSetting(float& y, int which, Text name, std::string_view value, s
 		arrow.key        = key;
 	}
 	y += ROW_HEIGHT + GAP;
+	return m_elements[at];
+}
+
+// What can be seen at once in the title's picture.
+void Pages::AddPictureSettings(float& y, const Rect& column) {
+	const auto& s = State();
+	AddSetting(y, column, SETTING_BITRATE, Text::Bitrate, s.settings.most_mbit == 0 ? std::string(Say(Text::Automatic)) : Number(s.settings.most_mbit, " Mbit/s"), "", false);
+	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), "", false, s.screen_hdr);
+	auto& brightness = AddSetting(y, column, SETTING_BRIGHTNESS, Text::Brightness, (s.settings.brightness > 0 ? "+" : "") + std::to_string(s.settings.brightness), "", false, s.makes_sdr);
+	brightness.steps = static_cast<int8_t>(BRIGHTNESS_STEPS);
+	brightness.step  = static_cast<int8_t>(s.settings.brightness);
+	const Text tone  = s.settings.tone == ToneStyle::Highlights ? Text::Highlights : s.settings.tone == ToneStyle::Contrast ? Text::Contrast : Text::Natural;
+	AddSetting(y, column, SETTING_TONE, Text::ToneMapping, Say(tone), "", false, s.makes_sdr);
 }
 
 void Pages::BuildSettings() {
 	const auto& s = State();
 	float       y = Style::TOP + VIEW_TOP;
+	const Rect  column = Column(Style::COLUMN);
 	const bool  steam = s.settings.controllers == Controllers::SteamInput;
-	AddSetting(y, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), steam ? Say(Text::AsXboxPad) : "", true);
+	AddSetting(y, column, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), steam ? Say(Text::AsXboxPad) : "", true);
 	const bool other = s.link == LinkStep::Connected && s.figures.shown.width != 0 && s.figures.shown != s.settings.picture;
-	AddSetting(y, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
-	AddSetting(y, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), "", false, s.screen_hdr);
+	AddSetting(y, column, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
+	AddPictureSettings(y, column);
 	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
-	AddSetting(y, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
+	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
 	if (s.follows_eyes) {
-		AddSetting(y, SETTING_EYES, Text::EyeTracking, Say(s.settings.eyes ? Text::On : Text::Off), "", false);
+		AddSetting(y, column, SETTING_EYES, Text::EyeTracking, Say(s.settings.eyes ? Text::On : Text::Off), "", false);
 	}
 
-	const Rect column = Column(Style::COLUMN);
 	if (!s.report.empty()) {
 		auto& report   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Report, Act::MakeReport);
 		report.scrolls = true;
@@ -672,7 +686,7 @@ void Pages::BuildPanel() {
 	const auto& f     = s.figures;
 	const bool  other = f.shown != f.asked && f.asked.width != 0;
 	const float lines = 5 + (other ? 1.0f : 0.0f);
-	const Rect  r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 72 + lines * LINE + 16 + BUTTON + PAD + 40};
+	const Rect  r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 72 + lines * LINE + 16 + BUTTON + GAP + BUTTON + PAD + 40};
 	const float x     = r.x + PAD;
 	const float w     = WIDTH - 2 * PAD;
 	m_view            = r;
@@ -706,6 +720,22 @@ void Pages::BuildPanel() {
 	go.start         = 2;
 	go.verb          = Text::Continue;
 	AddAct(Look::Button, {x + half + GAP, y, half, BUTTON}, Text::Library, Act::ToPages).verb = Text::Library;
+	y += BUTTON + GAP;
+	AddAct(Look::Button, {x, y, w, BUTTON}, Text::Picture, Act::GoTo, static_cast<int>(Page::PicturePanel)).verb = Text::Picture;
+}
+
+void Pages::BuildPicturePanel() {
+	constexpr float WIDTH = 620;
+	constexpr float PAD   = 24;
+	const Rect      r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 50 + 4 * (ROW_HEIGHT + GAP) + PAD + 40};
+	m_view                = r;
+	Add(Look::Panel, r).marked = true;
+	Add(Look::Name, {r.x + PAD, r.y + PAD, WIDTH - 2 * PAD, 34}, Text::Picture);
+	float y = r.y + PAD + 50;
+	AddPictureSettings(y, {r.x + PAD, y, WIDTH - 2 * PAD, 0});
+	for (auto& e: m_elements) {
+		e.scrolls = false; // all of it is there
+	}
 }
 
 void Pages::Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone, Text advice, std::string_view more) {

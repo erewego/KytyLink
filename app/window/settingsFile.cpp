@@ -1,0 +1,109 @@
+#include "app/window/settingsFile.h"
+
+#include "app/ui/sizes.h"
+#include "transport/ownFile.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <span>
+#include <utility>
+
+namespace KytyLink {
+
+namespace {
+constexpr size_t MOST_BYTES = 4096;
+constexpr long   MOST_SIZE  = 16384;
+} // namespace
+
+std::string SettingsFile::Text(const Settings& s) {
+	const auto line = [](const char* name, long value) { return std::string(name) + " " + std::to_string(value) + "\n"; };
+	return line("steam-input", s.controllers == Controllers::SteamInput) + line("width", static_cast<long>(s.picture.width)) + line("height", static_cast<long>(s.picture.height)) +
+	       line("mbit", static_cast<long>(s.most_mbit)) + line("hdr", s.hdr) + line("brightness", s.brightness) + line("tone", static_cast<long>(s.tone)) + line("eyes", s.eyes);
+}
+
+Settings SettingsFile::Read(const std::string& text) {
+	Settings s;
+	for (size_t at = 0; at < text.size();) {
+		const size_t      end  = std::min(text.find('\n', at), text.size());
+		const std::string line = text.substr(at, end - at);
+		at                     = end + 1;
+		const size_t space     = line.find(' ');
+		if (space == std::string::npos) {
+			continue;
+		}
+		const std::string name  = line.substr(0, space);
+		char*             after = nullptr;
+		const long        value = std::strtol(line.c_str() + space + 1, &after, 10);
+		if (after == line.c_str() + space + 1 || (*after != '\0' && *after != '\r')) {
+			continue;
+		}
+		const bool flag = value == 0 || value == 1;
+		if (name == "steam-input" && flag) {
+			s.controllers = value != 0 ? Controllers::SteamInput : Controllers::Direct;
+		} else if (name == "width" && value >= 0 && value <= MOST_SIZE) {
+			s.picture.width = static_cast<uint32_t>(value);
+		} else if (name == "height" && value >= 0 && value <= MOST_SIZE) {
+			s.picture.height = static_cast<uint32_t>(value);
+		} else if (name == "mbit" && std::ranges::find(BITRATES, static_cast<uint32_t>(value)) != BITRATES.end()) {
+			s.most_mbit = static_cast<uint32_t>(value);
+		} else if (name == "hdr" && flag) {
+			s.hdr = value != 0;
+		} else if (name == "brightness" && value >= -BRIGHTNESS_STEPS && value <= BRIGHTNESS_STEPS) {
+			s.brightness = static_cast<int>(value);
+		} else if (name == "tone" && value >= 0 && value < static_cast<long>(ToneStyle::Count)) {
+			s.tone = static_cast<ToneStyle>(value);
+		} else if (name == "eyes" && flag) {
+			s.eyes = value != 0;
+		}
+	}
+	if (s.picture.width == 0 || s.picture.height == 0) {
+		s.picture = {};
+	}
+	return s;
+}
+
+void SettingsFile::Open(const std::filesystem::path& file, Settings& settings) {
+	*this  = {};
+	m_file = file;
+	if (file.empty()) {
+		return;
+	}
+	std::array<uint8_t, MOST_BYTES> bytes;
+	size_t                          size = 0;
+	Error                           ignored;
+	if (ReadOwnFile(file, bytes, size, ignored) == FileIs::Read) {
+		settings = Read(std::string(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(size)));
+	}
+	m_written = m_text = Text(settings); // (a file is made only when something is changed)
+}
+
+bool SettingsFile::Keep(const Settings& settings, uint64_t now_us) {
+	if (m_file.empty()) {
+		return true;
+	}
+	if (std::string text = Text(settings); text != m_text) {
+		m_text       = std::move(text);
+		m_changed_at = now_us;
+	}
+	return m_changed_at == 0 || now_us < m_changed_at + LATER_US || Write();
+}
+
+bool SettingsFile::Write() {
+	m_changed_at = 0;
+	if (m_text == m_written) {
+		return true;
+	}
+	Error ignored;
+	m_written = m_text; // (one that cannot be written is not tried again with each refresh)
+	return WriteOwnFile(m_file, {reinterpret_cast<const uint8_t*>(m_text.data()), m_text.size()}, true, ignored);
+}
+
+void SettingsFile::Close() {
+	if (!m_file.empty() && m_changed_at != 0) {
+		Write();
+	}
+	*this = {};
+}
+
+} // namespace KytyLink

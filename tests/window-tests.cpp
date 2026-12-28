@@ -186,9 +186,66 @@ void TheData() {
 	data.Set(settings);
 	data.Connect(first);
 	CHECK(session.can.hdr && !look(can).screen_hdr && !session.can.hdr);
+
+	// Bitrate, brightness and tone mapping go to the host at once, once each time.
+	session.status     = {.connection = 6, .link = LinkStep::Connected, .picture = true};
+	look(can);
+	const int before   = session.wishes;
+	settings.most_mbit = 100;
+	settings.tone      = ToneStyle::Contrast;
+	settings.brightness = 5;
+	data.Set(settings);
+	look(can);
+	look(can);
+	CHECK(session.wishes == before + 1 && session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
+	data.Connect(first);
+	CHECK(session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
+	// Each step is the same part of the brightness, down to one end and up to the other.
+	const std::array<uint32_t, 11> whites = {300, 277, 257, 237, 219, 203, 176, 153, 133, 115, 100};
+	for (int i = -5; i <= 5; i++) {
+		CHECK(PagesData::WhiteOf(i) == whites[static_cast<size_t>(i + 5)]);
+	}
+	// They are grey only while a title runs that they do nothing for, or a host that does not know them.
+	const auto makes = [&](std::optional<bool> title_hdr, Colour colour, bool picture = true) {
+		session.status = {.connection = 7, .link = LinkStep::Connected, .picture = picture, .agreed = {.colour = colour, .title_hdr = title_hdr}};
+		return look(can).makes_sdr;
+	};
+	CHECK(makes(true, Colour::Sdr709) && !makes(false, Colour::Sdr709) && !makes(true, Colour::Hdr10) && !makes({}, Colour::Sdr709) && makes(false, Colour::Sdr709, false));
+	session.status = {};
+	CHECK(look(can).makes_sdr);
 	CHECK(!data.IsOver());
 	data.Quit();
 	CHECK(data.IsOver());
+}
+
+// What was set is there again at the next start.
+void TheSettings() {
+	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-settings-" + std::to_string(NowUs()));
+	const auto file   = folder / "settings";
+	std::filesystem::create_directories(folder);
+	SettingsFile kept;
+	Settings     now;
+	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
+	kept.Open(file, now);
+	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
+	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
+	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
+	Settings     again;
+	SettingsFile next;
+	next.Open(file, again);
+	CHECK(same(again, all) && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr);
+	again.brightness = 3;
+	CHECK(next.Keep(again, 5 * SECOND_US));
+	next.Close(); // before its time was up
+	Settings last;
+	kept.Open(file, last);
+	CHECK(last.brightness == 3);
+	kept.Close();
+	// What cannot be is as if it were not there.
+	const Settings odd = SettingsFile::Read("mbit 77\nbrightness 6\ntone 9\nhdr 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
+	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
+	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
+	std::filesystem::remove_all(folder);
 }
 
 // A picture with a hole that is mended at some time, or is not.
@@ -781,6 +838,7 @@ int main(int argc, char** argv) {
 	}
 	TheOptions();
 	TheData();
+	TheSettings();
 	TheFeed();
 	SessionSecret secret;
 	MakeSecret(secret);

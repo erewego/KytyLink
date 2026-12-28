@@ -1,8 +1,11 @@
 #include "app/window/pagesData.h"
 
+#include "app/ui/sizes.h"
 #include "app/window/options.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 
 namespace KytyLink {
 
@@ -53,10 +56,13 @@ std::string PagesData::AddSystem(const std::string& address) {
 void PagesData::Follow(const SessionStatus& status, const PlayerCan& can, uint64_t now_us) {
 	m_can              = can;
 	m_state.screen_hdr = can.hdr;
-	if (const bool hdr = can.hdr && m_state.settings.hdr; hdr != m_hdr && status.link != LinkStep::None) { // another screen, or another wish of the player's
-		m_hdr = hdr;
-		m_session.Hdr(hdr);
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look)) {
+		m_said = wish; // another screen, or another wish of the player's
+		m_session.Wish(wish);
 	}
+	// A host that does not say what the title's picture is does not know these wishes either.
+	const auto& agreed = status.agreed;
+	m_state.makes_sdr  = status.link != LinkStep::Connected || !status.picture || (agreed.title_hdr.value_or(false) && agreed.colour == Colour::Sdr709);
 	const bool now  = status.link == LinkStep::Connected;
 	m_worked_at     = now ? now_us : status.link == LinkStep::None ? 0 : m_worked_at;
 	const bool link = now || (m_worked_at != 0 && now_us < m_worked_at + PATIENCE_US);
@@ -116,6 +122,25 @@ void PagesData::StopPairing() {
 	}
 }
 
+// What this screen can, less what the player does not want.
+PlayerCan PagesData::Wish() const {
+	const auto& s       = m_state.settings;
+	PlayerCan   can     = m_can;
+	can.hdr             = m_can.hdr && s.hdr;
+	can.ceiling_kbit    = s.most_mbit * 1000;
+	can.look.tone       = s.tone == ToneStyle::Highlights ? ToneMapping::Highlights : s.tone == ToneStyle::Contrast ? ToneMapping::Contrast : ToneMapping::Natural;
+	can.look.white_nits = WhiteOf(s.brightness);
+	return can;
+}
+
+// To the eye a step is a part of the brightness and not so many nits. So each half of the slider goes in equal parts from the usual white to its end; brighter is
+// farther than darker, because the least white is farther from the usual one than the most.
+uint32_t PagesData::WhiteOf(int brightness) {
+	const float end  = static_cast<float>(brightness > 0 ? LEAST_SDR_WHITE : MOST_SDR_WHITE);
+	const float part = static_cast<float>(std::min(std::abs(brightness), BRIGHTNESS_STEPS)) / static_cast<float>(BRIGHTNESS_STEPS);
+	return static_cast<uint32_t>(std::lround(static_cast<float>(USUAL_SDR_WHITE) * std::pow(end / static_cast<float>(USUAL_SDR_WHITE), part)));
+}
+
 void PagesData::Connect(const std::string& system) {
 	Connect(system, false);
 }
@@ -138,8 +163,7 @@ void PagesData::Connect(const std::string& system, bool again) {
 }
 
 void PagesData::Connect(const std::string& system, const Address& at, const Introduction& by, bool again) {
-	PlayerCan can = m_can;
-	can.hdr = m_hdr = m_can.hdr && m_state.settings.hdr;
+	PlayerCan can = m_said = Wish();
 	m_asked       = m_state.settings.picture;
 	if (m_asked.width != 0) {
 		can.width  = m_asked.width;

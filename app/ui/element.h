@@ -65,6 +65,8 @@ struct Element {
 	bool        top     = false;  // of the layer in front: a question, when there is one
 	bool        unpairs = false;  // the button that erases elsewhere, and the key "Delete", ask whether to unpair it
 	bool        by_pointer = false; // only a pointer needs it; `key` is that of the element it belongs to
+	int8_t      steps   = 0;      // not 0: it is a slider with so many to each side,
+	int8_t      step    = 0;      // and stands here
 	uint8_t     start   = 0;      // the highest has the focus when the page opens; what is not enabled comes last
 	Text        verb    = Text::Select; // what the help says that pressing it does
 	uint64_t    key     = 0;      // the same from frame to frame; 0: takes no focus

@@ -179,6 +179,7 @@ bool AppWindow::MakeData(Error& error) {
 			return false;
 		}
 	}
+	m_own = folder;
 	FinderSettings finding;
 	const bool     finds = !m_options.hidden || !m_options.asks_at.empty(); // (a test does not call into the network)
 	ReadAddress(m_options.asks_at.c_str(), finding.only);
@@ -309,7 +310,10 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	           m_screen->Figures().card, can.width, can.height, can.rate / 1000.0);
 	m_data->Follow(m_session->Status(), can, NowUs());
 	Settings settings;
-	settings.picture = {options.picture_width, options.picture_height};
+	m_kept.Open(m_own.empty() ? m_own : m_own / "settings", settings);
+	if (options.picture_width != 0) { // (what was said at the start counts, and is what the settings page says)
+		settings.picture = {options.picture_width, options.picture_height};
+	}
 	m_data->Set(settings);
 	if (!options.connect.empty()) {
 		const std::string system = m_data->AddSystem(options.connect);
@@ -346,6 +350,8 @@ void AppWindow::Leave() {
 		m_screen->End();
 		Sum();
 	}
+	m_kept.Close();
+	m_own.clear();
 	m_pads.reset();
 	m_sound.reset();
 	m_controllers.reset();
@@ -601,6 +607,9 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		m_sound->Silent(wanted.sound == SoundAt::Tv);
 	}
 	m_settings = wanted;
+	if (!m_kept.Keep(wanted, now_us)) {
+		Say("the settings could not be written");
+	}
 }
 
 void AppWindow::Report(uint64_t now_us) {

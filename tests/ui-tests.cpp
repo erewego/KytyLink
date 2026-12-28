@@ -1233,6 +1233,32 @@ void TheRay() {
 	CHECK(p.data.state.step == TitleStep::Starting);
 }
 
+// The same over the running title: from the panel there and back, and what is set there is set at once.
+void PictureOverTitle() {
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		for (const auto [width, height]: {std::pair {1280, 800}, {1920, 1080}, {1024, 768}, {800, 1280}}) {
+			g_where = std::string("picture over the title, ") + NameOf(way) + " at " + std::to_string(width);
+			Player p(way, [](MadeUpData& d) { d.Connected(3); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.screen_hdr = true; }, width, height);
+			CHECK(p.pages->Where() == Page::Panel);
+			p.Press(p.Find(Act::GoTo, static_cast<int>(Page::PicturePanel)));
+			CHECK(p.pages->Where() == Page::PicturePanel && p.data.state.show == Show::Panel && p.pages->Cut().empty());
+			for (const int which: {SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE}) {
+				const auto* e = p.Find(Act::Change, which);
+				CHECK(e != nullptr && p.pages->Shown(*e).x >= 0 && p.pages->Shown(*e).Bottom() <= static_cast<float>(height) / p.pages->Scale());
+				p.Press(e);
+			}
+			const auto& set = p.data.state.settings;
+			CHECK(set.most_mbit == 50 && !set.hdr && set.brightness == 1 && set.tone == ToneStyle::Highlights);
+			p.Send(Kind::Back);
+			p.Settle();
+			CHECK(p.pages->Where() == Page::Panel && p.data.state.show == Show::Panel);
+			p.Send(Kind::Back);
+			p.Settle();
+			CHECK(p.data.state.show == Show::Nothing);
+		}
+	}
+}
+
 void SettingsValues() {
 	g_where = "settings";
 	CHECK(NextSize({0, 0}, -1) == PICTURE_SIZES.back() && NextSize(PICTURE_SIZES.back(), 1) == PICTURE_SIZES[0]);
@@ -1260,6 +1286,35 @@ void SettingsValues() {
 		CHECK(!p.data.state.settings.hdr && p.Find(Act::Change, SETTING_HDR)->value == "Off");
 		p.Press(p.Find(Act::Change, SETTING_HDR));
 		CHECK(p.data.state.settings.hdr);
+		// The most that the pictures may take: round and round.
+		for (const char* next: {"50 Mbit/s", "100 Mbit/s", "200 Mbit/s", "400 Mbit/s", "Automatic", "50 Mbit/s"}) {
+			p.Press(p.Find(Act::Change, SETTING_BITRATE));
+			CHECK(p.Find(Act::Change, SETTING_BITRATE)->value == next);
+		}
+		CHECK(p.data.state.settings.most_mbit == 50);
+		// Brightness: a line with two ends.
+		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->steps == BRIGHTNESS_STEPS && p.Find(Act::Change, SETTING_BRIGHTNESS)->step == 0);
+		const uint64_t bright = p.Find(Act::Change, SETTING_BRIGHTNESS)->key;
+		for (int i = 0; i < BRIGHTNESS_STEPS + 2; i++) {
+			p.Press(bright);
+		}
+		CHECK(p.data.state.settings.brightness == BRIGHTNESS_STEPS && p.Find(Act::Change, SETTING_BRIGHTNESS)->step == BRIGHTNESS_STEPS);
+		for (int i = 0; i < 2 * BRIGHTNESS_STEPS + 2; i++) {
+			p.ChangeBack(bright);
+		}
+		CHECK(p.data.state.settings.brightness == -BRIGHTNESS_STEPS && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "-5");
+		for (const char* next: {"Highlights", "Contrast", "Natural"}) {
+			p.Press(p.Find(Act::Change, SETTING_TONE));
+			CHECK(p.Find(Act::Change, SETTING_TONE)->value == next);
+		}
+		// Nothing is made SDR now: grey, and nothing changes. The bitrate stays.
+		p.data.state.makes_sdr = false;
+		p.Settle();
+		CHECK(!p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled && p.Find(Act::Change, SETTING_BITRATE)->enabled);
+		p.Press(p.Find(Act::Change, SETTING_TONE)->key);
+		CHECK(p.data.state.settings.tone == ToneStyle::Natural);
+		p.data.state.makes_sdr = true;
+		p.Settle();
 		// Where the report is, and a new one.
 		p.data.state.report.clear();
 		p.Settle();
@@ -2446,7 +2501,7 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_HDR, SETTING_SOUND}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";
@@ -3640,6 +3695,7 @@ int main(int argc, char** argv) {
 		{"short texts", ShortTexts},
 		{"more fonts", MoreFonts},
 		{"settings' values", SettingsValues},
+		{"picture over the title", PictureOverTitle},
 		{"ray", TheRay},
 		{"code", TheCode},
 		{"code by two hands", TheCodeByTwoHands},

@@ -82,6 +82,10 @@ F11 is full screen. Escape, or L1 and R1 held and then Share, opens the app's pa
 **Controllers**: one at the device with the app is one of Kyty's, with its own kind, buttons, touchpad and gyro. Vibration, light and trigger effects come back to it, and on a DualSense
 also its fine haptics and its speaker, where the system lets the app do that. "Xbox pad" in the settings takes the controller as Steam Input gives it.
 
+**Picture**, in the panel over the running game and in the settings: **Bitrate** is a ceiling for the pictures. **HDR** is on by itself when the game and the screen have it. When an HDR game is shown
+in SDR, **Brightness** makes it brighter or darker, and **Tone mapping** says what becomes of all that is brighter than the screen: Natural is like Kyty on an SDR TV, Highlights keeps more of
+what is in bright places, Contrast is stronger. What you set is kept on this device.
+
 **Keyboard and mouse** are a controller too: W A S D and the mouse are the sticks, the mouse's buttons R2 and L2, Space, C, R and F are Cross, Circle, Square and Triangle.
 
 **In a headset** the ray of either controller works the pages. While a game runs, both grips and Menu open the panel. On controllers with a single menu button, that button with the left stick
@@ -104,7 +108,8 @@ pressed is the PS button, with the right stick pressed Share. A game that is not
 | 2560x1440 | 221 |
 | 3840x2160 | 498 |
 
-The app asks for the size of its screen. Settings, Picture size takes a smaller one.
+The app asks for the size of its screen. Settings, Picture size takes a smaller one. Settings, Bitrate sets a ceiling. When that is too low for the size, there are fewer pictures instead
+of worse ones: 3840x2160 at 50 Mbit/s has 30 a second.
 
 ## If something is wrong
 

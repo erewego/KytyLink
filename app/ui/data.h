@@ -58,12 +58,18 @@ struct PictureSize {
 	bool operator==(const PictureSize&) const = default;
 };
 
+// How an HDR title becomes SDR for this screen.
+enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
+
 struct Settings {
 	Controllers controllers = Controllers::Direct;
 	PictureSize picture;
 	SoundAt     sound = SoundAt::Here;
 	bool        eyes  = true; // the title may know where the player looks
 	bool        hdr   = true; // when the title and the screen have it. False: never
+	uint32_t    most_mbit  = 0; // that the pictures may take of the network; 0: as much as they need
+	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
+	ToneStyle   tone       = ToneStyle::Natural;
 };
 
 enum class Quality : uint8_t { Good, Weak, Lost };
@@ -109,6 +115,7 @@ struct AppState {
 
 	Settings               settings;
 	bool                   screen_hdr    = false; // it can show HDR now; false: that setting is grey
+	bool                   makes_sdr     = true;  // `brightness` and `tone` count for the title that runs, or none runs; false: it is SDR itself, or is seen in HDR
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew

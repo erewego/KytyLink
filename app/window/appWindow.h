@@ -9,6 +9,7 @@
 #include "app/window/log.h"
 #include "app/window/options.h"
 #include "app/window/pagesData.h"
+#include "app/window/settingsFile.h"
 #include "app/window/windowFeed.h"
 #include "session/appSession.h"
 
@@ -119,6 +120,8 @@ private:
 	uint64_t m_alone_at = 0;     // since when; 0: not
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
+	SettingsFile          m_kept; // and as they are at the next start
+	std::filesystem::path m_own;  // the folder for that; empty: there is none
 
 	// What the log said last.
 	LinkStep    m_link    = LinkStep::None;

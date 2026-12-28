@@ -19,7 +19,8 @@
 
 namespace KytyLink {
 
-enum class Page : uint8_t { Systems, Library, Settings, Code, Address, Panel, Count };
+// (PicturePanel: the settings of the picture, over the title, so that it shows what they do.)
+enum class Page : uint8_t { Systems, Library, Settings, Code, Address, Panel, PicturePanel, Count };
 
 // What is in front of the page.
 enum class Question : uint8_t { None, Problem, NoAnswer, Connecting, Starting, CloseGame, CloseFirst, HowToPlay, SystemGone, Quit, Unpair };
@@ -93,6 +94,8 @@ private:
 	void     BuildRunning(float& y);
 	void     BuildSettings();
 	void     BuildPanel();
+	void     BuildPicturePanel();
+	void     AddPictureSettings(float& y, const Rect& column);
 	void     BuildQuestion();
 	void     BuildStarting();
 	void     Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, Text advice = Text::None, std::string_view more = {}); // the first choice has the focus
@@ -101,7 +104,7 @@ private:
 	Element& Add(Look look, const Rect& rect, Text text) { return Add(look, rect, std::string_view(Say(text))); }
 	Element& AddAct(Look look, const Rect& rect, std::string_view text, Act act, int which = 0, std::string_view id = {});
 	Element& AddAct(Look look, const Rect& rect, Text text, Act act, int which = 0) { return AddAct(look, rect, std::string_view(Say(text)), act, which); }
-	void     AddSetting(float& y, int which, Text name, std::string_view value, std::string_view note, bool warns, bool enabled = true);
+	Element& AddSetting(float& y, const Rect& column, int which, Text name, std::string_view value, std::string_view note, bool warns, bool enabled = true);
 	[[nodiscard]] Rect        Column(float widest) const; // in the middle, under the tabs
 	[[nodiscard]] std::string SizeText(const PictureSize& size) const;
 	[[nodiscard]] std::string NameOf(std::string_view name, std::string_view id) const;
@@ -137,6 +140,7 @@ private:
 	void StartPicked();
 	void Start(bool in_vr); // the picked one
 	void Change(int setting, int by);
+	[[nodiscard]] bool OverTitle() const { return m_page == Page::Panel || m_page == Page::PicturePanel; }
 	void Follow(); // what the box did
 	void FollowTitle();
 	void FollowPairing();

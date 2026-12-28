@@ -13,6 +13,13 @@ inline constexpr int SETTING_PICTURE     = 1;
 inline constexpr int SETTING_SOUND       = 2;
 inline constexpr int SETTING_EYES        = 3; // only in a headset that follows them
 inline constexpr int SETTING_HDR         = 4;
+inline constexpr int SETTING_BITRATE     = 5;
+inline constexpr int SETTING_BRIGHTNESS  = 6;
+inline constexpr int SETTING_TONE        = 7;
+
+// In Mbit/s; the first is automatic.
+inline constexpr std::array<uint32_t, 5> BITRATES         = {0, 50, 100, 200, 400};
+inline constexpr int                     BRIGHTNESS_STEPS = 5; // each way
 
 // What the settings offer; the first is automatic.
 inline constexpr std::array<PictureSize, 5> PICTURE_SIZES = {{{0, 0}, {1280, 800}, {1920, 1080}, {2560, 1440}, {3840, 2160}}};

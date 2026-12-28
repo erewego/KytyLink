@@ -49,6 +49,8 @@ public:
 	// Whether the title's picture is under the pages, or nothing.
 	[[nodiscard]] bool ShowsTitle() const { return m_state.step == TitleStep::Running && m_show != Show::Pages; }
 	[[nodiscard]] bool IsOver() const { return m_over; }
+	// Settings::brightness as SdrLook::white_nits.
+	static uint32_t WhiteOf(int brightness);
 
 	const AppState& State() override { return m_state; }
 	bool            Picture(const std::string&, Art, int, int, TitlePicture&) override { return false; }
@@ -76,6 +78,7 @@ private:
 	static constexpr uint64_t PATIENCE_US  = 2000000; // a connection that comes back sooner is not spoken of: the last picture stays meanwhile
 
 	explicit PagesData(Session& session);
+	[[nodiscard]] PlayerCan Wish() const;
 	void Connect(const std::string& system, bool again);
 	void Connect(const std::string& system, const Address& at, const Introduction& by, bool again);
 
@@ -87,7 +90,7 @@ private:
 	AppState             m_state;
 	PlayerCan            m_can;
 	PictureSize          m_asked;                // with the last Connect
-	bool                 m_hdr  = false;         // so the session knows it
+	PlayerCan            m_said;                 // so the session knows it
 	Show                 m_show = Show::Nothing; // what the player wants; the pages come by themselves when something must be said
 	SystemList::Trouble  m_trouble;              // with an address that was typed, or with pairing: the session knows nothing of it
 	bool                 m_kept      = false;    // this connection's address is
