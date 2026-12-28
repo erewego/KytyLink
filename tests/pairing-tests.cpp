@@ -1331,7 +1331,8 @@ void Unhappy() {
 		one.Ask(other.At(), own);
 		CHECK(Until(3 * SECOND, [&] { return one.Status().code_shown; }));
 		other.pairing.TurnAway();
-		CHECK(ends(one) && one.Status().problem == Problem::NotStarted && std::strcmp(one.Status().note, "Turned away") == 0 && other.screen.Gone() == CodeGone::TurnedAway);
+		CHECK(ends(one) && one.Status().problem == Problem::NotStarted && std::strcmp(one.Status().note, "Turned away") == 0);
+		CHECK(Until(SECOND, [&] { return other.screen.Gone() == CodeGone::TurnedAway; })); // the app hears it first
 	}
 	{
 		Machine other;
