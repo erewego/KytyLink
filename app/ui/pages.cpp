@@ -425,6 +425,11 @@ void Pages::Answer(Text answer) {
 			}
 			break;
 		case Question::SystemGone: break;
+		case Question::Quit:
+			if (answer == Text::Quit) {
+				m_data.Quit();
+			}
+			break;
 	}
 }
 
@@ -440,7 +445,7 @@ void Pages::GoBack() {
 		case Page::Code:
 		case Page::Address: GoTo(Page::Systems); break;
 		case Page::Panel: m_data.Continue(); break;
-		case Page::Systems:
+		case Page::Systems: m_ask = Question::Quit; break; // there is nothing before it
 		case Page::Count: break;
 	}
 }
@@ -499,7 +504,7 @@ void Pages::Type(char c) {
 		if (const int f = ToUnpair(c); f >= 0) {
 			SetFocus(f); // (now it is the player's choice, and stays on it)
 			AskUnpair(std::string(m_elements[static_cast<size_t>(f)].id));
-		} else if (c == '\b') {
+		} else if (c == '\b' && (m_question != Question::None || m_page != Page::Systems)) { // (from the first page it does not lead out of the app)
 			GoBack();
 		}
 		return;
@@ -650,7 +655,8 @@ Question Pages::QuestionNow() const {
 			const auto* box = FindBox(m_picked_box);
 			return box != nullptr && box->paired ? m_ask : Question::None;
 		}
-		case Question::SystemGone: return m_ask;
+		case Question::SystemGone:
+		case Question::Quit: return m_ask;
 		default: break;
 	}
 	return connected && m_started && m_starts && (s.step == TitleStep::Starting || s.step == TitleStep::Loading) ? Question::Starting : Question::None;

@@ -22,7 +22,7 @@ namespace KytyLink {
 enum class Page : uint8_t { Systems, Library, Settings, Code, Address, Panel, Count };
 
 // What is in front of the page.
-enum class Question : uint8_t { None, Problem, NoAnswer, Connecting, Starting, CloseGame, CloseFirst, HowToPlay, SystemGone, Unpair };
+enum class Question : uint8_t { None, Problem, NoAnswer, Connecting, Starting, CloseGame, CloseFirst, HowToPlay, SystemGone, Quit, Unpair };
 
 // All pages of the app. They know nothing of windows, headsets or graphics interfaces: events in, ImGui's triangles out.
 //

@@ -550,9 +550,39 @@ void EverythingWithEachAlone() {
 	}
 	g_where = "all of it was seen";
 	CHECK(pages.size() == static_cast<size_t>(Page::Count));
-	CHECK(questions.size() == static_cast<size_t>(Question::Unpair)); // all but SystemGone, which takes one that goes
+	CHECK(questions.size() == static_cast<size_t>(Question::Unpair) - 1); // all but SystemGone, which takes one that goes, and Quit, which "Back" brings
 	CHECK(acts.size() == static_cast<size_t>(Act::Answer) - 1); // all but None and ChangeBack, which is the arrow's
 	std::printf("  %zu actions in all states, the same with each way of input\n", results);
+}
+
+// "Back" on the first page asks whether to quit: only "Quit" does, and "Back" once more does not.
+void BackOnTheFirstPage() {
+	for (const By way: {By::Pad, By::Keys}) {
+		g_where = NameOf(way);
+		Player p(way, [](MadeUpData& d) { d.Boxes(); });
+		CHECK(p.pages->Where() == Page::Systems);
+		const auto wishes = p.data.wishes.size();
+		p.Send(PageEvent::Kind::Back);
+		CHECK(p.pages->Asked() == Question::Quit && p.Says("Quit?", true) && p.data.wishes.size() == wishes);
+		p.Settle();
+		p.Send(PageEvent::Kind::Press); // the focus is on "Cancel"
+		CHECK(p.pages->Asked() == Question::None && p.data.wishes.size() == wishes);
+		p.Settle();
+		p.Send(PageEvent::Kind::Back);
+		p.Settle();
+		p.Send(PageEvent::Kind::Back);
+		CHECK(p.pages->Asked() == Question::None && p.data.wishes.size() == wishes);
+		p.Settle();
+		p.Send(PageEvent::Kind::Back);
+		p.Settle();
+		for (const auto& e: p.pages->Elements()) {
+			if (e.top && e.act == Act::Answer && e.text == "Quit") {
+				p.Press(e.key);
+				break;
+			}
+		}
+		CHECK(p.data.wishes.size() == wishes + 1 && p.data.wishes.back() == "quit" && p.pages->Asked() == Question::None);
+	}
 }
 
 void TheButtonsOfPadAndKeys() {
@@ -568,8 +598,6 @@ void TheButtonsOfPadAndKeys() {
 		CHECK(p.pages->Where() == Page::Settings);
 		p.Send(Kind::Back);
 		CHECK(p.pages->Where() == Page::Library);
-		p.Send(Kind::Back);
-		CHECK(p.pages->Where() == Page::Systems);
 		p.Send(Kind::Back);
 		CHECK(p.pages->Where() == Page::Systems);
 		p.data.state.link = LinkStep::None; // no library without a box
@@ -3616,6 +3644,7 @@ int main(int argc, char** argv) {
 		{"code", TheCode},
 		{"code by two hands", TheCodeByTwoHands},
 		{"address", TheAddress},
+		{"back on the first page", BackOnTheFirstPage},
 		{"buttons of pad and keys", TheButtonsOfPadAndKeys},
 		{"holding repeats", HoldingRepeats},
 		{"what comes in between", WhatComesInBetween},

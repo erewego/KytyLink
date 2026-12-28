@@ -822,6 +822,7 @@ void Pages::BuildQuestion() {
 			break;
 		}
 		case Question::SystemGone: Ask(Text::NotFound, m_picked_name, {{Text::Back}}, Tone::Fault); break;
+		case Question::Quit: Ask(Text::QuitThis, "", {{Text::Cancel}, {Text::Quit}}, Tone::Asks); break;
 		case Question::Unpair: {
 			const auto*       picked  = FindBox(m_picked_box);
 			const std::string address = picked != nullptr ? AddressOf(*picked, TwinNames()) : std::string();

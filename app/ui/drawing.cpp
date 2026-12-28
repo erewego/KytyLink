@@ -377,9 +377,7 @@ void Pages::DrawHelp() {
 		if (e != nullptr && e->unpairs) {
 			hints.push_back({Control::Erase, Text::Unpair});
 		}
-		if (m_page != Page::Systems || asked) {
-			hints.push_back({Control::Back, Text::Back});
-		}
+		hints.push_back({Control::Back, m_page != Page::Systems || asked ? Text::Back : Text::Quit});
 		if (m_by == By::Pad && !m_typed.empty() && !asked) {
 			hints.push_back({Control::Erase, Text::Erase});
 		}

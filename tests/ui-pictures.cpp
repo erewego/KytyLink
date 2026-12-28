@@ -164,6 +164,7 @@ const std::vector<Scene> SCENES = {
 	{"systems-pointer", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Point(0.5f + 0.31f, 0.27f); }, By::Pointer},
 	{"systems-same-name", TwoOfOneName, {}},
 	{"unpair-same-name", TwoOfOneName, [](Player& p) { p.Type("\b"); }},
+	{"quit", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Kind(PageEvent::Kind::Back); }, By::Pad, PadLook::PlayStation},
 	{"unpair", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Kind(PageEvent::Kind::Back); p.Type("\b"); }, By::Pad, PadLook::PlayStation},
 	{"unpaired", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Type("\x7f"); p.Move(Direction::Right); p.Press(); }, By::Keys},
 	{"connecting", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Press(); }},
