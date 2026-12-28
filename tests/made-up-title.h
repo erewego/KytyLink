@@ -25,6 +25,7 @@ public:
 		m_frame++;
 		facts              = {};
 		facts.frame        = m_frame;
+		facts.codec        = wanted.codec;
 		facts.colour       = wanted.colour;
 		facts.coded_width  = (wanted.width + 63) & ~63u;
 		facts.coded_height = (wanted.height + 63) & ~63u;

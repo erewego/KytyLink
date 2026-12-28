@@ -72,6 +72,7 @@ public:
 		uint32_t                   height = 0;
 		bool                       beside = false; // to the right of that comes something else
 		Colour                     colour = Colour::Sdr709;
+		bool                       full_colour = false; // all planes have the same size
 		std::span<const uint8_t>   columns; // Axis::places
 		std::span<const uint8_t>   rows;
 
@@ -109,8 +110,9 @@ private:
 		int32_t                light       = 0;
 		float                  white_nits  = 0;
 		Convert                convert     = Convert::AsItIs;
+		float                  chroma      = 0.5f;
 	};
-	static_assert(sizeof(Push) == 60);
+	static_assert(sizeof(Push) == 64);
 
 	VkResult MakeFilters(const Source& source, const Known& known);
 	void     Step(VkPipeline pipeline, const Push& push, const Placed& to);

@@ -50,9 +50,10 @@ constexpr char USAGE[] =
     "  --size WxH          of the title's picture, 1920x1080 if not said\n"
     "  --eyes WxH          and both eyes, for an app that shows two\n"
     "  --hdr               the picture is HDR, for an app whose screen shows that; with --hdr-turns N another way every N seconds\n"
+    "  --half-colour       4:2:0 also for an app that wants full colour\n"
     "  --rate N            pictures a second, 60 if not said\n"
     "  --late N:MS         one in N pictures goes out so many ms late, as from a title that stutters\n"
-    "  --bytes N           of a coded picture at that size; if not said, one bit a pixel, in HDR a quarter more\n"
+    "  --bytes N           of a coded picture at that size; if not said, one bit a pixel, in HDR a quarter more. In full colour half as much again\n"
     "  --bytes-only        made-up bytes in any case\n"
     "  --seconds N         ends after that\n"
     "  --trace FILE        writes there when each picture was sent: its number and NowUs\n";
@@ -145,7 +146,7 @@ public:
 			return true;
 		}
 #ifdef KYTYLINK_MADE_UP_VIDEO
-		if (wanted.width != m_width || wanted.height != m_height || wanted.eyes != m_eyes || wanted.colour != m_colour) {
+		if (wanted.width != m_width || wanted.height != m_height || wanted.eyes != m_eyes || wanted.colour != m_colour || wanted.codec != m_codec) {
 			Make(wanted);
 		}
 		if (m_round.empty()) {
@@ -198,11 +199,12 @@ private:
 		m_height = wanted.height;
 		m_eyes   = wanted.eyes;
 		m_colour = wanted.colour;
+		m_codec  = wanted.codec;
 		m_round.clear();
 		const bool hdr = wanted.colour == Colour::Hdr10;
-		std::printf("making pictures of %ux%u%s, with packets of %u bytes\n", wanted.width, wanted.height, hdr ? " in HDR" : "", m_packet);
+		std::printf("making pictures of %ux%u%s%s, with packets of %u bytes\n", wanted.width, wanted.height, hdr ? " in HDR" : "", IsFullColour(m_codec) ? " in full colour" : "", m_packet);
 		std::fflush(stdout);
-		const MadeUpVideo video {.width = wanted.eyes ? wanted.width / 2 : wanted.width, .height = wanted.height, .eyes = wanted.eyes, .hdr = hdr};
+		const MadeUpVideo video {.width = wanted.eyes ? wanted.width / 2 : wanted.width, .height = wanted.height, .eyes = wanted.eyes, .full = IsFullColour(m_codec), .hdr = hdr};
 		for (uint32_t i = 0; i < 60 && !g_over; i++) {
 			MadeUpPicture picture;
 			if (!m_coder.Make(video, i, wanted.bytes, picture, m_packet)) {
@@ -226,6 +228,7 @@ private:
 	uint32_t           m_height = 0;
 	bool               m_eyes   = false;
 	Colour             m_colour = Colour::Sdr709;
+	Codec              m_codec  = Codec::PyroWave1;
 #endif
 };
 
@@ -307,7 +310,7 @@ bool ReadSize(const char* text, uint32_t& width, uint32_t& height) {
 
 int main(int argc, char** argv) {
 	HostSettings settings;
-	HostOffer    offer {.width = 1920, .height = 1080, .sound = SOUND};
+	HostOffer    offer {.width = 1920, .height = 1080, .full_colour = true, .sound = SOUND};
 	std::string  secret, keys, trace, name = "Made-up host";
 	Address      tells_at;
 	uint32_t     rate = 60, seconds = 0, turns = 0, late_one = 0, late_ms = 0;
@@ -316,6 +319,11 @@ int main(int argc, char** argv) {
 		const std::string word  = argv[i];
 		if (word == "--bytes-only") {
 			bytes_only = true;
+			i--;
+			continue;
+		}
+		if (word == "--half-colour") {
+			offer.full_colour = false;
 			i--;
 			continue;
 		}

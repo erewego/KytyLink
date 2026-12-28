@@ -26,27 +26,37 @@ bool Has(const std::string& text, const char* what) {
 	return text.find(what) != std::string::npos;
 }
 
-void Spots() {
+void Spots(bool full) {
 	using namespace KnownPicture;
-	const auto right = Planes();
-	CHECK(right.size() == BYTES && Compare(right, right).Right());
+	const auto   right = Planes(full);
+	const size_t whole = size_t {WIDTH} * HEIGHT, colour = full ? whole : whole / 4;
+	CHECK(right.size() == Bytes(full) && Compare(right, right, full).Right());
 	auto seen = right;
 	for (uint8_t& p: seen) {
 		p = static_cast<uint8_t>(p + 1); // the last place of a rounding is nobody's fault
 	}
-	CHECK(Compare(seen, right).Right());
-	for (const size_t from: {size_t {0}, size_t {WIDTH} * HEIGHT, size_t {WIDTH} * HEIGHT * 5 / 4}) { // one spot in each plane
+	CHECK(Compare(seen, right, full).Right());
+	for (const size_t from: {size_t {0}, whole, whole + colour}) { // one spot in each plane
 		seen               = right;
-		const size_t width = from == 0 ? WIDTH : WIDTH / 2;
+		const size_t width = from == 0 || full ? WIDTH : WIDTH / 2;
 		for (size_t y = 320; y < 352; y++) {
 			for (size_t x = 640; x < 672; x++) {
 				seen[from + y * width + x] ^= 16u;
 			}
 		}
-		const auto close = Compare(seen, right);
+		const auto close = Compare(seen, right, full);
 		CHECK(!close.Right() && close.planes[0] > 45);
 	}
-	CHECK(!Compare({}, right).Right());
+	CHECK(!Compare({}, right, full).Right());
+	if (full) { // colour that came at half its size is seen to be wrong
+		seen = right;
+		for (size_t y = 0; y < HEIGHT; y++) {
+			for (size_t x = 0; x < WIDTH; x++) {
+				seen[whole + y * WIDTH + x] = right[whole + y / 2 * 2 * WIDTH + x / 2 * 2];
+			}
+		}
+		CHECK(!Compare(seen, right, full).Right());
+	}
 }
 
 // Until it is through. False: the card is lost.
@@ -75,7 +85,7 @@ void Choice(Gpu& gpu, const std::filesystem::path& folder) {
 	CHECK(choice.Looks() && Through(choice));
 	const std::string found = Read(kept);
 	std::printf("%s%s", found.c_str(), Read(report.File()).c_str());
-	CHECK(Has(found, gpu.Name()) && Has(found, "\ncompute right ") && Has(found, "\nfragment right "));
+	CHECK(Has(found, gpu.Name()) && Has(found, "\ncompute right ") && Has(found, "\nfragment right ") && Has(found, "\nfull-colour right ") && choice.MayFullColour());
 	CHECK(Has(Read(report.File()), "pictures are unpacked by "));
 	const auto way = choice.Way();
 	choice.End();
@@ -104,17 +114,26 @@ void Choice(Gpu& gpu, const std::filesystem::path& folder) {
 		std::ofstream(kept, std::ios::binary) << first << rest;
 		choice.Begin(gpu);
 	};
-	write("compute broke 0\nfragment right 900\n"); // it did not survive the first
+	const char* const right_full = "full-colour right 900\n";
+	write((std::string("compute broke 0\nfragment right 900\n") + right_full).c_str()); // it did not survive the first
 	CHECK(!choice.Looks() && choice.Way() == DecoderWay::Fragment);
-	write("compute wrong 100\nfragment right 900\n");
+	write((std::string("compute wrong 100\nfragment right 900\n") + right_full).c_str());
 	CHECK(!choice.Looks() && choice.Way() == DecoderWay::Fragment);
-	write("compute right 900\nfragment cannot 0\n");
+	write((std::string("compute right 900\nfragment cannot 0\n") + right_full).c_str());
 	CHECK(!choice.Looks() && choice.Way() == DecoderWay::Compute);
-	write("compute right 900\nfragment right 300\n");
+	write((std::string("compute right 900\nfragment right 300\n") + right_full).c_str());
 	CHECK(choice.Way() == DecoderWay::Fragment);
-	write("compute right 300\nfragment right 900\n");
-	CHECK(choice.Way() == DecoderWay::Compute);
-	write("compute wrong 1\nfragment wrong 1\n");
+	write((std::string("compute right 300\nfragment right 900\n") + right_full).c_str());
+	CHECK(choice.Way() == DecoderWay::Compute && choice.MayFullColour());
+	write("compute right 300\nfragment right 900\n"); // from before there was full colour: only that is still to be looked at
+	CHECK(choice.Looks() && choice.Way() == DecoderWay::Compute && choice.MayFullColour());
+	CHECK(Through(choice) && Has(Read(kept), "compute right 300 ") && Has(Read(kept), "\nfull-colour right "));
+	for (const char* const state: {"wrong", "cannot", "broke"}) { // then it is not asked for, and all else is as it was
+		write((std::string("compute right 300\nfragment right 900\nfull-colour ") + state + " 5\n").c_str());
+		CHECK(!choice.Looks() && choice.Way() == DecoderWay::Compute && !choice.MayFullColour());
+	}
+	CHECK(Has(Read(report.File()), "not in full colour (wrong)"));
+	write("compute wrong 1\nfragment wrong 1\nfull-colour wrong 1\n");
 	CHECK(!choice.Looks() && Has(Read(report.File()), "unpacks no picture right"));
 	write("rubbish");
 	CHECK(choice.Looks());
@@ -134,7 +153,8 @@ void Choice(Gpu& gpu, const std::filesystem::path& folder) {
 int main() {
 	NoErrorWindows();
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
-	Spots();
+	Spots(false);
+	Spots(true);
 	Gpu   gpu;
 	Error error;
 	if (!gpu.Begin(nullptr, error)) {
@@ -157,7 +177,7 @@ int main() {
 	CHECK(little.Looks() && Through(little));
 	const std::string found = Read(folder / "decoder.txt");
 	std::printf("with little: %s", found.c_str());
-	CHECK(Has(found, "\ncompute right ") && Has(found, "\nfragment right "));
+	CHECK(Has(found, "\ncompute right ") && Has(found, "\nfragment right ") && Has(found, "\nfull-colour right "));
 	little.End();
 	gpu.End();
 	std::filesystem::remove_all(folder);

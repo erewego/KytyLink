@@ -651,6 +651,10 @@ void Pages::AddPictureSettings(float& y, const Rect& column) {
 	}
 	AddSetting(y, column, SETTING_BITRATE, Text::Bitrate, s.settings.most_mbit == 0 ? std::string(Say(Text::Automatic)) : Number(s.settings.most_mbit, " Mbit/s"), "", false);
 	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), "", false, s.screen_hdr);
+	if (!s.headset) {
+		const bool other = s.settings.full_colour && s.link == LinkStep::Connected && s.figures.shown.width != 0 && !s.figures.full_colour;
+		AddSetting(y, column, SETTING_FULL_COLOUR, Text::FullColour, Say(s.settings.full_colour ? Text::On : Text::Off), other ? std::string(Say(Text::Now)) + " 4:2:0" : std::string(), true);
+	}
 	auto& brightness = AddSetting(y, column, SETTING_BRIGHTNESS, Text::Brightness, (s.settings.brightness > 0 ? "+" : "") + std::to_string(s.settings.brightness), "", false, s.makes_sdr);
 	brightness.steps = static_cast<int8_t>(BRIGHTNESS_STEPS);
 	brightness.step  = static_cast<int8_t>(s.settings.brightness);
@@ -725,7 +729,7 @@ void Pages::BuildPanel() {
 	};
 	char lost[32];
 	std::snprintf(lost, sizeof(lost), "%u.%u %%", f.lost_per_mille / 10, f.lost_per_mille % 10);
-	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()), other);
+	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()) + (f.full_colour ? " 4:4:4" : ""), other);
 	if (other) {
 		figure(Text::Asked, SizeText(f.asked));
 	}
@@ -747,7 +751,7 @@ void Pages::BuildPanel() {
 void Pages::BuildPicturePanel() {
 	constexpr float WIDTH = 620;
 	constexpr float PAD   = 24;
-	const float     rows  = State().headset ? 4 : 5; // of AddPictureSettings
+	const float     rows  = State().headset ? 4 : 6; // of AddPictureSettings
 	const Rect      r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 50 + rows * (ROW_HEIGHT + GAP) + PAD + 40};
 	m_view                = r;
 	Add(Look::Panel, r).marked = true;

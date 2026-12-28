@@ -117,6 +117,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
 | Bitrate * | the most that pictures may take: Automatic, 50, 100, 200 or 400 Mbit/s |
 | HDR * | Automatic or Off. Grey when the screen has no HDR |
+| Full colour * | Off or On: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0": the machine with Kyty or this one cannot, for want of memory for instance, or the game is in VR. Not in a headset |
 | Brightness *, Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
 | Sound | always here in this version |
 | Eye tracking | only in a headset that has it |
@@ -141,7 +142,7 @@ The app's panel has these, for the last second:
 | | |
 |---|---|
 | Good, Weak, No connection | Weak: more than 2 % of the data was lost, or more than one picture in 20 had holes or did not come |
-| Picture, Asked | its size, and the size that was asked for if that is another one |
+| Picture, Asked | its size, "HDR" and "4:4:4" (full colour) if it is that, and the size that was asked for if that is another one |
 | Frames | pictures shown |
 | Delay | from the game's picture being ready in Kyty to the screen being given it. What the controller, the game and the screen take is not in it |
 | Network | what came |
@@ -162,7 +163,7 @@ smooth: Game, Network or Device.
 - **Firewall of the device with the app**: when Windows asks, allow private networks. If Windows has your home network as "Public", change that in its settings. On Linux a firewall may keep the
   answers of machines away: then type the address. All else works through it.
 - **Cable, or Wi-Fi 6** and newer, with the machine with Kyty on the cable. If both are on Wi-Fi, everything goes through the air twice.
-- **The rate** is about one bit for each pixel, in HDR a quarter more. When the network carries less, pictures get coarser by themselves. At the least size some are
+- **The rate** is about one bit for each pixel, in HDR a quarter more, with full colour half as much again. When the network carries less, pictures get coarser by themselves. At the least size some are
   left out: on a made-up network with 45 Mbit/s one in ten of 60 a second, with 30 Mbit/s four in ten.
 
 | Picture, 60 a second | Mbit/s, reckoned |

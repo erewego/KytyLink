@@ -38,6 +38,7 @@ struct AppCan {
 	uint32_t             pieces        = 0;     // of the largest picture
 	uint32_t             picture_bytes = 0;     // 0: it has no wish
 	bool                 pyrowave      = false;
+	bool                 full_colour   = false; // the same in 4:4:4: it can, and its player wants it
 	bool                 sdr           = false;
 	bool                 hdr           = false;
 	bool                 two_eyes      = false;
@@ -53,7 +54,7 @@ struct AppCan {
 };
 size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out);
 bool   ReadAppGreeting(std::span<const uint8_t> message, AppCan& can);
-// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, rate, ceiling, look and light count.
+// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, full colour, rate, ceiling, look and light count.
 bool   IsGreeting(std::span<const uint8_t> message);
 
 // What the title gives. The host may change it at any time (HostSession::Offer), but for the sound.
@@ -64,9 +65,10 @@ struct HostOffer {
 	uint32_t eyes_height   = 0;
 	Colour   colour        = Colour::Sdr709; // may change with the title. An app that cannot show it gets Sdr709, and the emulator has to be able to make that
 	bool     title_hdr     = false;          // the title's own picture is, also when the emulator gives only SDR of it
+	bool     full_colour   = false;          // the emulator can make flat pictures in 4:4:4 now. Both eyes go out in 4:2:0
 	std::optional<ScreenLight> title_light = {}; // what it was told of the screen last
 	uint32_t rate          = 60000;          // pictures in 1000 s
-	uint32_t picture_bytes = 0;              // of one coded picture at its full size; 0: as many as its colour needs, UsualBytes
+	uint32_t picture_bytes = 0;              // of one coded picture at its full size; 0: as many as its colour needs, UsualBytes. In full colour the same half more
 	std::optional<SoundFormat> sound = SoundFormat {.frames = 120}; // the pieces that go out: 2.5 ms
 
 	bool operator==(const HostOffer&) const = default;
@@ -75,6 +77,11 @@ struct HostOffer {
 // One bit a pixel, and a quarter more in HDR: with that PQ loses no more that can be seen (dE ITP, ITU-R BT.2124) than SDR does with one. It is the bright
 // daylight that needs it; in the dark PQ would do with less.
 uint64_t UsualBytes(Colour colour, uint64_t width, uint64_t height);
+// In full colour half as much again. With that, brightness comes out no worse than in 4:2:0 in any of the pictures of tests/full-colour.cpp, and colour better in all; with a
+// quarter more, thin lines and red on blue lose brightness, by up to 1.4 dB.
+constexpr uint64_t FullColourBytes(uint64_t bytes) {
+	return bytes + bytes / 2;
+}
 
 // Of a pixel in thousandths of a bit: with less, PyroWave has nothing left for the colour, and all that has an edge gets a halo.
 inline constexpr uint64_t LEAST_MILLIBITS = 100;

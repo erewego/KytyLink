@@ -17,6 +17,7 @@ inline constexpr int SETTING_BITRATE     = 5;
 inline constexpr int SETTING_BRIGHTNESS  = 6;
 inline constexpr int SETTING_TONE        = 7;
 inline constexpr int SETTING_FRAME_RATE  = 8; // not in a headset
+inline constexpr int SETTING_FULL_COLOUR = 9; // the same
 
 // In Mbit/s; the first is automatic.
 inline constexpr std::array<uint32_t, 5> BITRATES         = {0, 50, 100, 200, 400};

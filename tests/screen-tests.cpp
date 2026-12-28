@@ -693,6 +693,125 @@ void Hdr(MadeUpCoder& coder) {
 	CHECK(DrawHdr(s).rgb == seen.rgb && s.screen->Figures().lost == 1);
 }
 
+// ---- Full colour
+
+// Every pixel has another colour than its neighbours, and all have about the same brightness: with colour at half the size it is one grey.
+constexpr std::array<std::array<uint8_t, 3>, 4> DOTS = {{{230, 60, 60}, {40, 130, 40}, {60, 90, 230}, {200, 60, 190}}};
+size_t DotAt(size_t x, size_t y) {
+	return (x + y * 2) % DOTS.size();
+}
+
+void FullColour(MadeUpCoder& coder) {
+	Stage s(coder, 640, 360);
+	CHECK(s.screen->Can().full_colour);
+	PictureFacts          facts {.codec = Codec::PyroWave1Full, .coded_width = 640, .coded_height = 360, .flat_width = 640, .flat_height = 360};
+	std::vector<uint8_t>  dots;
+	std::vector<uint16_t> wide;
+	for (size_t i = 0; i < size_t {640} * 360; i++) {
+		for (const uint8_t one: DOTS[DotAt(i % 640, i / 640)]) {
+			dots.push_back(one);
+			wide.push_back(static_cast<uint16_t>(one * 4));
+		}
+		dots.push_back(255);
+	}
+	const auto coded = [&](Codec codec) {
+		MadeUpPicture picture;
+		facts.codec = codec;
+		CHECK(coder.Code(dots, facts, {}, MUCH, picture));
+		return picture;
+	};
+	const auto full = coded(Codec::PyroWave1Full), half = coded(Codec::PyroWave1);
+	s.feed.Put(half);
+	const double grey = Near(s.Draw(), dots);
+	s.feed.Put(full);
+	const auto   seen = s.Draw();
+	const double near = Near(seen, dots);
+	std::printf("dots of one pixel: %.1f dB in 4:2:0, %.1f in 4:4:4\n", grey, near);
+	CHECK(grey < 16 && near > 34 && s.screen->Figures().refused == 0);
+	s.feed.Put(half); // each picture for itself
+	CHECK(Near(s.Draw(), dots) == grey);
+	s.feed.Put(full);
+	CHECK(s.Draw().rgba == seen.rgba);
+	// Three times as large: the middle of each pixel still has its colour, and nothing is moved.
+	s.Size(1920, 1080);
+	const auto large = s.Draw();
+	double     off   = 0;
+	for (uint32_t y = 100; y < 200; y++) {
+		for (uint32_t x = 100; x < 200; x++) {
+			for (size_t k = 0; k < 3; k++) {
+				off = std::max(off, std::abs(double {large.At(x * 3 + 1, y * 3 + 1)[k] * 1.0} - seen.At(x, y)[k]));
+			}
+		}
+	}
+	std::printf("three times as large: %.0f steps off at most\n", off);
+	CHECK(off < 40);
+	for (const auto& [to_width, to_height]: {std::pair {960u, 540u}, {1281u, 721u}, {1920u, 1080u}}) { // an odd size, smaller and larger
+		const MadeUpVideo soft {.width = 1281, .height = 721, .marks = false, .full = true};
+		s.feed.Put(s.Coded(soft, 40));
+		s.Size(to_width, to_height);
+		const double soft_near = Near(s.Draw(), 0, 0, to_width, to_height, [&](float x, float y) { return MadeUpColour(soft, 40, 0, x, y); }, 4); // (at the edge a line stays black: it has not quite the same shape)
+		std::printf("1281x721 in 4:4:4 on %ux%u: %.1f dB\n", to_width, to_height, soft_near);
+		CHECK(soft_near > 40);
+	}
+
+	// In HDR, 10 bits.
+	s.Size(640, 360);
+	s.wish.memory_hdr = true;
+	s.screen->Set(s.wish);
+	MadeUpPicture hdr;
+	facts.codec  = Codec::PyroWave1Full;
+	facts.colour = Colour::Hdr10;
+	CHECK(coder.CodeHdr(wide, facts, MUCH, hdr));
+	s.feed.Put(hdr);
+	const auto dark = DrawHdr(s);
+	double     sum  = 0;
+	for (size_t i = 0; i < wide.size(); i++) {
+		sum += std::abs(double {dark.rgb[i] * 1.0} - wide[i]);
+	}
+	std::printf("HDR in 4:4:4: %.2f of 1023 steps off\n", sum / static_cast<double>(wide.size()));
+	CHECK(sum / static_cast<double>(wide.size()) < 14 && s.screen->Figures().hdr && s.screen->Figures().refused == 0);
+	s.wish.memory_hdr = false;
+	s.screen->Set(s.wish);
+
+	// More pixels than there may be: refused before any memory is taken, and the last one stays.
+	s.feed.Put(full);
+	CHECK(s.Draw().rgba == seen.rgba);
+	auto more              = full;
+	more.facts.coded_width = more.facts.flat_width = 8192;
+	more.facts.coded_height = more.facts.flat_height = 2306;
+	s.feed.Put(more);
+	CHECK(s.Draw().rgba == seen.rgba && s.screen->Figures().refused == 1 && s.screen->Can().full_colour);
+	// No room for it: the screen says so, and takes 4:2:0 of the same size. A smaller one may be tried again.
+	s.feed.Put(half);
+	s.Draw();
+	s.screen->PretendNoRoom();
+	s.feed.Put(full);
+	s.Draw();
+	CHECK(s.screen->Figures().refused == 2 && !s.screen->Can().full_colour);
+	s.feed.Put(half);
+	CHECK(Near(s.Draw(), dots) == grey && !s.screen->Can().full_colour);
+	s.feed.Put(s.Coded({.width = 320, .height = 180}, 7));
+	s.Draw();
+	CHECK(s.screen->Can().full_colour);
+	s.screen->PretendNoRoom(); // for one in 4:2:0 it says nothing about full colour
+	s.feed.Put(half);
+	s.Draw();
+	CHECK(s.screen->Figures().refused == 3 && s.screen->Can().full_colour);
+	// Noise in all three planes takes more than PyroWave has room for at first: what comes is coarse, and the next one is right.
+	std::mt19937         random(8);
+	std::vector<uint8_t> noise(dots.size(), 255);
+	for (uint8_t& one: noise) {
+		one = static_cast<uint8_t>(random());
+	}
+	MadeUpPicture loud;
+	facts.colour = Colour::Sdr709;
+	CHECK(coder.Code(noise, facts, {}, 640 * 360 / 8 * 3 / 2, loud));
+	s.feed.Put(loud);
+	std::printf("noise: %.1f dB\n", Near(s.Draw(), noise));
+	s.feed.Put(full);
+	CHECK(s.Draw().rgba == seen.rgba);
+}
+
 // The title goes from one to the other: each picture is right at once, also with the menu there and with a size of its own.
 void HdrTurns(MadeUpCoder& coder) {
 	Stage s(coder, 640, 360);
@@ -999,6 +1118,7 @@ int main(int argc, char** argv) {
 	PagesOver(coder);
 	LostCard(coder);
 	Hdr(coder);
+	FullColour(coder);
 	HdrTurns(coder);
 	HdrPages(coder);
 	KeepsNoMore(coder);
@@ -1012,6 +1132,7 @@ int main(int argc, char** argv) {
 	LeftEye(coder);
 	LostCard(coder);
 	Hdr(coder);
+	FullColour(coder);
 	std::filesystem::remove_all(g_folder);
 	g_folder.clear();
 	for (int i = 1; i < argc; i++) {

@@ -342,6 +342,34 @@ void Settling() {
 	CHECK(Settle(Offer(1920, 1080), little, 7, a) && a.picture_bytes == 1920 * 1080 / 8 && a.rate == 60000); // more than it needs
 	little.ceiling_kbit = LEAST_CEILING;
 	CHECK(Settle(quick, little, 7, a) && a.rate == 12000 && under()); // no fewer than that
+	// Full colour takes that both have it, and half as many bytes again. Never for both eyes, and not for what PyroWave cannot count.
+	{
+		AppCan    wants = deck;
+		HostOffer gives = Offer(1920, 1080);
+		wants.width = wants.height = 0;
+		wants.hdr = wants.two_eyes = true;
+		const auto codec = [&](bool app, bool host) {
+			wants.full_colour = app;
+			gives.full_colour = host;
+			CHECK(Settle(gives, wants, 7, a));
+			return a.codec;
+		};
+		CHECK(codec(false, false) == Codec::PyroWave1 && codec(true, false) == Codec::PyroWave1 && codec(false, true) == Codec::PyroWave1 && a.picture_bytes == 1920 * 1080 / 8);
+		CHECK(codec(true, true) == Codec::PyroWave1Full && a.picture_bytes == 1920 * 1080 / 8 * 3 / 2 && a.width == 1920 && a.height == 1080);
+		gives.colour = Colour::Hdr10;
+		CHECK(codec(true, true) == Codec::PyroWave1Full && a.colour == Colour::Hdr10 && a.picture_bytes == 1920 * 1080 / 8 * 5 / 4 * 3 / 2);
+		wants.ceiling_kbit = 50000;
+		CHECK(codec(true, true) == Codec::PyroWave1Full && a.picture_bytes == 86805);
+		wants.ceiling_kbit = 0;
+		gives.eyes_width = gives.eyes_height = 2048;
+		CHECK(codec(true, true) == Codec::PyroWave1 && a.eyes);
+		gives.eyes_width = 0;
+		gives.width      = 8192;
+		gives.height     = 2304;
+		CHECK(codec(true, true) == Codec::PyroWave1Full);
+		gives.height = 2306;
+		CHECK(codec(true, true) == Codec::PyroWave1 && a.height == 2306);
+	}
 	AppCan headset     = any; // which wants a flat picture smaller than its eyes
 	headset.width      = 1920;
 	headset.height     = 1080;
@@ -368,9 +396,9 @@ void Settling() {
 	for (int i = 0; i < 20000; i++) {
 		const auto some = [&]() -> uint32_t { return random() % 4 == 0 ? static_cast<uint32_t>(random()) * 2 : static_cast<uint32_t>(random() % 5000); };
 		AppCan    c {.width = some(), .height = some(), .eyes_width = some(), .eyes_height = some(), .rate = some(), .pieces = some(), .picture_bytes = some(),
-		              .pyrowave = true, .sdr = true, .two_eyes = random() % 2 == 0};
+		              .pyrowave = true, .full_colour = random() % 2 == 0, .sdr = true, .two_eyes = random() % 2 == 0};
 		HostOffer o {.width = some() % 17000, .height = some() % 17000,
-		             .eyes_width = some() % 17000, .eyes_height = some() % 17000, .rate = some(), .picture_bytes = some()};
+		             .eyes_width = some() % 17000, .eyes_height = some() % 17000, .full_colour = random() % 2 == 0, .rate = some(), .picture_bytes = some()};
 		if (Settle(o, c, 1, a)) {
 			const bool     apart = a.eyes && c.eyes_width != 0 && c.eyes_height != 0;
 			const uint32_t width = apart ? c.eyes_width : c.width, height = apart ? c.eyes_height : c.height;
@@ -409,10 +437,22 @@ void Settling() {
 		CHECK(!lights(wrong));
 	}
 	CHECK(LightOfNits(650, 300, 0.005f) == right && !LightOfNits(650, 700, 0) && !LightOfNits(NAN, 300, 0) && !LightOfNits(650, 300, NAN) && !LightOfNits(INFINITY, 300, 0) && !LightOfNits(650, 300, -1));
+	// Full colour is one more number in the list of codecs: who does not know it still finds the one that was always there.
+	const auto codecs = [&](bool full_colour) {
+		AppCan c      = deck, back;
+		c.full_colour = full_colour;
+		const auto     message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
+		GreetingReader r;
+		CHECK(ReadAppGreeting(message, back) && back == c && r.Read(message));
+		std::array<uint16_t, 16> list = {};
+		const size_t             count = r.List(Capability::Codecs, list);
+		return std::vector(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(count));
+	};
+	CHECK(codecs(false) == std::vector<uint16_t> {1} && codecs(true) == (std::vector<uint16_t> {2, 1}));
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
-	full.hdr = full.head = full.eyes = full.two_eyes = true;
+	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = true;
 	full.pads                                        = 16;
 	full.ceiling_kbit                                = 200000;
 	full.look                                        = {257, ToneMapping::Contrast};
@@ -828,7 +868,7 @@ public:
 
 	explicit Seen(uint64_t host_ahead = 777000000000, uint64_t refresh = REFRESH): ahead(host_ahead) {
 		CHECK(feed.Prepare(100) != 0);
-		feed.Begin({.session = 1, .width = 640, .height = 360, .picture_bytes = 20000, .picture_pieces = 100}, false);
+		feed.Begin({.session = 1, .width = 640, .height = 360, .picture_bytes = 20000, .picture_pieces = 100}, false, false);
 		feed.ClocksAre(-static_cast<int64_t>(ahead));
 		feed.Refreshes(refresh);
 		(void)feed.TakeFigures(1000);
@@ -1016,7 +1056,7 @@ void HowEven() {
 	const auto all = s.feed.AllEvenness();
 	CHECK(uneven.size() == 1 && all.uneven == 1 && all.seconds >= 7 && all.seconds <= 9 && all.longest_us == 2 * R && all.still == 0 && !all.by_screen);
 	CHECK(s.feed.Prepare(100) != 0);
-	s.feed.Begin({.session = 2, .width = 640, .height = 360, .picture_bytes = 20000, .picture_pieces = 100}, false);
+	s.feed.Begin({.session = 2, .width = 640, .height = 360, .picture_bytes = 20000, .picture_pieces = 100}, false, false);
 	CHECK(s.feed.AllEvenness().seconds == 0);
 }
 
@@ -1182,6 +1222,63 @@ void Colours() {
 	auto wrong   = before;
 	wrong.colour = Colour::Hdr10;
 	CHECK(!comes(Colour::Hdr10, &wrong));
+}
+
+// The player wants colour at every pixel, and then not any more; the host cannot make it for a while. One connection, and what is on its way in the former kind is taken.
+void FullColour() {
+	HostOffer offer   = Offer(1280, 720);
+	offer.full_colour = true;
+	Rig rig(offer);
+	rig.app.Connect(rig.relay.Door(), Secret(), {});
+	CHECK(Connected(rig.app) && Until(SECOND, [&] { return rig.host.Status().connection != 0; }));
+	const uint32_t connection = rig.host.Status().connection;
+	MadeUpPictures pictures;
+	PictureWanted  before;
+	const auto     agreed = [&](Codec codec) { return Until(2 * SECOND, [&] { return rig.host.Status().agreed.codec == codec && rig.app.Status().agreed.codec == codec; }); };
+	const auto     comes  = [&](Codec codec, const PictureWanted* by = nullptr) {
+		const uint64_t until = NowUs() + 2 * SECOND;
+		while (NowUs() < until) {
+			auto wanted = rig.host.NextPicture(NowUs());
+			if (wanted.connection != 0) {
+				wanted           = by != nullptr ? *by : wanted;
+				const auto coded = pictures.Next(wanted);
+				if (rig.host.SendPicture(NowUs(), wanted, pictures.facts, {}, coded) != PictureSent::Yes) {
+					return false;
+				}
+				before = wanted;
+			}
+			Pause(8000);
+			if (const auto* p = rig.app.Player().TakePicture(NowUs(), NowUs()); p != nullptr && p->missing == 0 && p->facts.codec == codec) {
+				return MadeUpPictures::IsRight(p->facts.frame, p->packets);
+			}
+		}
+		return false;
+	};
+	constexpr auto HALF = Codec::PyroWave1, FULL = Codec::PyroWave1Full;
+	CHECK(agreed(HALF) && comes(HALF) && !rig.host.Status().app.full_colour);
+	const uint32_t bytes = rig.app.Status().agreed.picture_bytes;
+	rig.app.Wish({.full_colour = true});
+	CHECK(agreed(FULL) && comes(FULL) && rig.host.Status().app.full_colour && rig.app.Status().agreed.picture_bytes == bytes + bytes / 2);
+	const auto full = before;
+	offer.full_colour = false; // no memory for it there
+	rig.host.Offer(offer);
+	CHECK(agreed(HALF) && comes(FULL, &full) && comes(HALF) && rig.host.Status().app.full_colour);
+	offer.full_colour = true;
+	offer.colour      = Colour::Hdr10;
+	rig.host.Offer(offer);
+	rig.app.Wish({.hdr = true, .full_colour = true});
+	CHECK(agreed(FULL) && comes(FULL) && Until(SECOND, [&] { return rig.app.Status().agreed.colour == Colour::Hdr10; }) && comes(FULL));
+	rig.app.Wish({});
+	CHECK(agreed(HALF) && comes(HALF) && rig.host.Status().connection == connection && rig.app.Status().link == LinkStep::Connected);
+
+	// From the first greeting on; and then an app that never said it, to which nobody may send it.
+	rig.app.Connect(rig.relay.Door(), Secret(), {.full_colour = true});
+	CHECK(Until(5 * SECOND, [&] { return rig.host.Status().connection > connection; }) && Connected(rig.app) && agreed(FULL) && comes(FULL));
+	rig.app.Connect(rig.relay.Door(), Secret(), {});
+	CHECK(Until(5 * SECOND, [&] { return rig.host.Status().connection > connection + 1; }) && Connected(rig.app) && comes(HALF));
+	auto wrong  = before;
+	wrong.codec = FULL;
+	CHECK(!comes(FULL, &wrong));
 }
 
 // What the player sets while the title runs: the same connection, and the next picture has it.
@@ -1909,6 +2006,7 @@ int main(int argc, char** argv) {
 	run("losses", Losses);
 	run("drawn ahead", DrawnAhead);
 	run("colours", Colours);
+	run("full colour", FullColour);
 	run("wishes", Wishes);
 	run("frame rate", FrameRates);
 	run("eyes", Eyes);

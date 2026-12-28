@@ -31,6 +31,7 @@ add_library(kytylink_player STATIC
 	app/player/soundStore.cpp app/player/soundStore.h
 	app/player/swapchain.cpp app/player/swapchain.h)
 kytylink_bytes(kytylink_player "${CMAKE_CURRENT_SOURCE_DIR}/app/player/knownPicture.bits" KNOWN_PICTURE)
+kytylink_bytes(kytylink_player "${CMAKE_CURRENT_SOURCE_DIR}/app/player/knownPictureFull.bits" KNOWN_PICTURE_FULL)
 target_link_libraries(kytylink_player PUBLIC kytylink_app_parts kytylink_report PRIVATE imgui_vulkan pyrowave_c SDL3::SDL3-static)
 # (Vulkan's structures are begun with their type, and the rest is meant to be nothing.)
 target_compile_options(kytylink_player PRIVATE
@@ -50,12 +51,15 @@ if (PROJECT_IS_TOP_LEVEL)
 	# How long it takes: screen_bench [pictures]
 	add_executable(screen_bench tests/screen-bench.cpp)
 	target_link_libraries(screen_bench PRIVATE kytylink_player made_up_video SDL3::SDL3-static)
-	# Makes knownPicture.bits, when another picture is wanted.
+	# What full colour needs beside half colour: full_colour [folder for pictures]
+	add_executable(full_colour tests/full-colour.cpp)
+	target_link_libraries(full_colour PRIVATE ui_test_parts pyrowave_c roboto SDL3::SDL3-static)
+	# Makes knownPicture.bits and knownPictureFull.bits, when another picture is wanted.
 	add_executable(known_picture EXCLUDE_FROM_ALL tests/known-picture.cpp)
 	target_link_libraries(known_picture PRIVATE kytylink_player pyrowave_c)
 	add_executable(decoder_tests tests/decoder-tests.cpp tests/pads-check.h)
 	target_link_libraries(decoder_tests PRIVATE kytylink_player pyrowave_c)
-	foreach (program made_up_video player_tests screen_tests screen_bench known_picture decoder_tests)
+	foreach (program made_up_video player_tests screen_tests screen_bench full_colour known_picture decoder_tests)
 		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
 	endforeach()
 	add_test(NAME player_tests COMMAND player_tests)

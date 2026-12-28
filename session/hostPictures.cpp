@@ -130,6 +130,7 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	        .width       = m_agreed.width,
 	        .height      = m_agreed.height,
 	        .eyes        = m_agreed.eyes,
+	        .codec       = m_agreed.codec,
 	        .colour      = m_agreed.colour,
 	        .look        = m_look,
 	        .bytes       = bytes,

@@ -389,7 +389,7 @@ void Numbers(const Document& d) {
 	}
 	same("numbers", d.numbers, 0, 1,
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
-	      IS(PictureKind, Second), IS(PictureKind, Again), IS(PictureKind, Ask), IS(PictureKind, Report), IS(Codec, PyroWave1), IS(Colour, Sdr709), IS(Colour, Hdr10),
+	      IS(PictureKind, Second), IS(PictureKind, Again), IS(PictureKind, Ask), IS(PictureKind, Report), IS(Codec, PyroWave1), IS(Codec, PyroWave1Full), IS(Colour, Sdr709), IS(Colour, Hdr10),
 	      IS(ToneMapping, Natural), IS(ToneMapping, Highlights), IS(ToneMapping, Contrast),
 	      IS(SoundCoding, Pcm16), IS(CloseReason, Other), IS(CloseReason, Left), IS(CloseReason, TitleEnded), IS(CloseReason, NoRoom), IS(CloseReason, NoneShared),
 	      IS(CloseReason, Broken), IS(CloseReason, Busy), IS(CloseReason, Unpaired)});

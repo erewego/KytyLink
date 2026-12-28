@@ -31,14 +31,14 @@ bool Has(const GreetingReader& r, Capability list, uint16_t value) {
 } // namespace
 
 size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
-	constexpr std::array CODECS  = {static_cast<uint16_t>(Codec::PyroWave1)};
+	constexpr std::array CODECS  = {static_cast<uint16_t>(Codec::PyroWave1Full), static_cast<uint16_t>(Codec::PyroWave1)};
 	constexpr std::array COLOURS = {static_cast<uint16_t>(Colour::Hdr10), static_cast<uint16_t>(Colour::Sdr709)};
 	constexpr std::array SOUNDS  = {static_cast<uint16_t>(SoundCoding::Pcm16)};
 	GreetingWriter       w(out);
 	w.Text(Capability::Name, std::span(can.name).first(static_cast<size_t>(std::find(can.name.begin(), can.name.end(), '\0') - can.name.begin())));
 	w.Bytes(Capability::Instance, can.instance);
 	if (can.pyrowave) {
-		w.List(Capability::Codecs, CODECS);
+		w.List(Capability::Codecs, std::span(CODECS).subspan(can.full_colour ? 0 : 1));
 	}
 	w.List(Capability::Colours, std::span(COLOURS).subspan(can.hdr ? 0 : 1, (can.hdr ? 1 : 0) + (can.sdr ? 1 : 0)));
 	w.Number(Capability::PictureWidth, can.width);
@@ -92,6 +92,7 @@ bool ReadAppGreeting(std::span<const uint8_t> message, AppCan& can) {
 	can.pieces        = Number(r, Capability::PicturePieces, 0);
 	can.picture_bytes = Number(r, Capability::PictureBytes, 0);
 	can.pyrowave      = Has(r, Capability::Codecs, static_cast<uint16_t>(Codec::PyroWave1));
+	can.full_colour   = can.pyrowave && Has(r, Capability::Codecs, static_cast<uint16_t>(Codec::PyroWave1Full));
 	can.sdr           = Has(r, Capability::Colours, static_cast<uint16_t>(Colour::Sdr709));
 	can.hdr           = Has(r, Capability::Colours, static_cast<uint16_t>(Colour::Hdr10));
 	can.sound         = Has(r, Capability::SoundFormats, static_cast<uint16_t>(SoundCoding::Pcm16));
@@ -150,6 +151,8 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 	}
 	const uint64_t full_bytes = offer.picture_bytes != 0 ? offer.picture_bytes : UsualBytes(hdr ? Colour::Hdr10 : Colour::Sdr709, full_width, full_height);
 	uint64_t       bytes      = full_bytes * (width * height) / (full_width * full_height);
+	const bool     full       = offer.full_colour && can.full_colour && !eyes && width * height <= MOST_FULL_COLOUR_PIXELS;
+	bytes                     = full ? FullColourBytes(bytes) : bytes;
 	if (can.picture_bytes != 0) {
 		bytes = std::min<uint64_t>(bytes, can.picture_bytes);
 	}
@@ -164,6 +167,7 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 		bytes = std::min(bytes, each * every);
 	}
 	agreement.session        = session;
+	agreement.codec          = full ? Codec::PyroWave1Full : Codec::PyroWave1;
 	agreement.colour         = hdr ? Colour::Hdr10 : Colour::Sdr709;
 	agreement.width          = static_cast<uint32_t>(width);
 	agreement.height         = static_cast<uint32_t>(height);

@@ -71,6 +71,7 @@ public:
 	bool                        Pixels(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height) override;
 	bool                        HdrPixels(std::vector<uint16_t>& rgb, uint32_t& width, uint32_t& height) override;
 	void                        PretendLost() override { m_gpu.PretendLost(); }
+	void                        PretendNoRoom() override { m_decoder.PretendNoRoom(); }
 	void                        PretendHdr(bool on) override { m_hdr_screen.Pretend(on); }
 	void                        Use(ReportFile* report, const std::filesystem::path& folder) override {
 		m_report = report;
@@ -232,7 +233,8 @@ bool ScreenVulkan::StartAgain(Error& error) {
 
 PlayerCan ScreenVulkan::Can() {
 	PlayerCan can;
-	can.two_eyes = true; // the left one
+	can.two_eyes    = true; // the left one
+	can.full_colour = m_choice.MayFullColour() && m_decoder.HasRoomForFullColour();
 	if (m_window == nullptr) {
 		can.width  = m_wish.memory_width;
 		can.height = m_wish.memory_height;
@@ -434,6 +436,7 @@ VkResult ScreenVulkan::Place(const PictureFacts& f, std::span<const uint8_t> tab
 	source.planes = true;
 	source.views  = {m_decoder.Planes()[0].View(), m_decoder.Planes()[1].View(), m_decoder.Planes()[2].View()};
 	source.colour = f.colour;
+	source.full_colour = IsFullColour(f.codec);
 	if (f.flat_width != 0) {
 		source.width  = f.flat_width;
 		source.height = f.flat_height;

@@ -66,7 +66,8 @@ void TheOptions() {
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(o.face == Face::Window && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
-	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280);
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour);
+	CHECK(Reads({"--full-colour", "--secret", "s"}, o) && o.full_colour);
 	CHECK(Reads({}, o) && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
 	CHECK(!Reads({"--secret"}, o) && !Reads({"--secret", ""}, o) && !Reads({"--secret", "s", "--keys", "k"}, o));
@@ -189,6 +190,30 @@ void TheData() {
 	data.Connect(first);
 	CHECK(session.can.hdr && !look(can).screen_hdr && !session.can.hdr);
 
+	// Full colour: what the graphics card can and the player wants. What runs is what was agreed on, and nothing else.
+	PlayerCan full   = can;
+	full.full_colour = true;
+	session.status   = {.connection = 5, .link = LinkStep::Connected, .picture = true};
+	look(full);
+	CHECK(!session.can.full_colour);
+	settings.full_colour = true;
+	data.Set(settings);
+	const int asked = session.wishes;
+	CHECK(!look(full).figures.full_colour && session.can.full_colour && session.wishes == asked + 1);
+	session.status.agreed.codec = Codec::PyroWave1Full;
+	CHECK(look(full).figures.full_colour && session.wishes == asked + 1);
+	look(can); // there was no room for it on the card
+	CHECK(!session.can.full_colour && session.wishes == asked + 2 && data.State().settings.full_colour);
+	data.Connect(first);
+	CHECK(!session.can.full_colour);
+	look(full);
+	data.Connect(first);
+	CHECK(session.can.full_colour);
+	settings.full_colour = false;
+	data.Set(settings);
+	session.status = {.connection = 6, .link = LinkStep::Connected, .picture = true};
+	CHECK(!look(can).figures.full_colour && !session.can.full_colour);
+
 	// Bitrate, brightness and tone mapping go to the host at once, once each time.
 	session.status     = {.connection = 6, .link = LinkStep::Connected, .picture = true};
 	look(can);
@@ -276,12 +301,12 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
+	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = true, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr);
+	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && again.full_colour);
 	again.brightness = 3;
 	CHECK(next.Keep(again, 5 * SECOND_US));
 	next.Close(); // before its time was up
@@ -290,7 +315,7 @@ void TheSettings() {
 	CHECK(last.brightness == 3);
 	kept.Close();
 	// What cannot be is as if it were not there.
-	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
+	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
 	std::filesystem::remove_all(folder);

@@ -58,7 +58,7 @@ void PagesData::Follow(const SessionStatus& status, const PlayerCan& can, uint64
 	m_state.screen_hdr  = can.hdr;
 	m_state.screen_rate = can.rate;
 	// (A headset may say another rate with each refresh, and has its own way to follow the title: there the rate counts as it was at Connect.)
-	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || (wish.rate != m_said.rate && !m_state.headset) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light)) {
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || (wish.rate != m_said.rate && !m_state.headset) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light)) {
 		m_said = wish; // another screen, or another wish of the player's
 		m_session.Wish(wish);
 	}
@@ -72,6 +72,7 @@ void PagesData::Follow(const SessionStatus& status, const PlayerCan& can, uint64
 	m_state.step    = !link ? TitleStep::None : status.picture ? TitleStep::Running : TitleStep::Loading;
 	m_state.title   = link ? TITLE : "";
 	m_state.figures = status.figures;
+	m_state.figures.full_colour = now && IsFullColour(agreed.codec);
 	m_state.figures.asked = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish
 	Problem problem       = status.problem;
 	if (m_systems != nullptr) {
@@ -129,6 +130,7 @@ PlayerCan PagesData::Wish() const {
 	const auto& s       = m_state.settings;
 	PlayerCan   can     = m_can;
 	can.hdr             = m_can.hdr && s.hdr;
+	can.full_colour     = m_can.full_colour && s.full_colour && !m_state.headset;
 	can.light           = can.hdr ? m_can.light : std::nullopt;
 	can.rate            = s.frame_rate != 0 && !m_state.headset ? std::min(m_can.rate, s.frame_rate * 1000) : m_can.rate;
 	can.ceiling_kbit    = s.most_mbit * 1000;

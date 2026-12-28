@@ -15,7 +15,7 @@ class ReportFile;
 
 // Which of PyroWave's ways this graphics card unpacks by: the quicker one of those that are right. It is found out once for each card and driver with a picture
 // that is known (knownPicture.h), a little of it between two refreshes, and kept in a file. A way that the program did not survive stays marked in there and
-// is not tried again by itself.
+// is not tried again by itself. After that the same is looked at in full colour (4:4:4), by the way that was chosen: whether it is right there as well.
 class DecoderChoice {
 public:
 	// Before Begin. Without a folder it is Compute, and nothing is found out.
@@ -24,6 +24,7 @@ public:
 	void End();           // it goes. No frame may be out
 
 	[[nodiscard]] DecoderWay Way() const { return m_way; }
+	[[nodiscard]] bool       MayFullColour() const { return m_found[FULL].state == State::Unknown || m_found[FULL].state == State::Right; } // it is not known to go wrong
 	[[nodiscard]] bool       Looks() const { return m_step != Step::Rests; } // something is still to be found out
 	void                     LookAgain();                                    // from the beginning, also at what the program did not survive
 	// The next piece of it, some milliseconds. No frame may be out, and none is after it, unless the card is lost. Way() may be another then.
@@ -39,6 +40,8 @@ private:
 		std::string text = {}; // all that was measured, for the report
 	};
 	static constexpr size_t WAYS     = 2;
+	static constexpr size_t FULL     = WAYS; // what is looked at after them
+	static constexpr size_t ALL      = WAYS + 1;
 	static constexpr size_t PICTURES = 60; // that are unpacked and measured, after some at the beginning that are not:
 	static constexpr size_t WARM     = 20; // the card is still slow and makes its programs
 
@@ -55,10 +58,10 @@ private:
 	std::filesystem::path         m_file;
 	Gpu*                          m_gpu = nullptr;
 	std::string                   m_card; // the first line of the file: for another one what is in it does not count
-	std::array<Found, WAYS>       m_found;
+	std::array<Found, ALL>        m_found;
 	DecoderWay                    m_way  = DecoderWay::Compute;
 	Step                          m_step = Step::Rests;
-	size_t                        m_at   = 0; // the way that is looked at
+	size_t                        m_at   = 0; // the way that is looked at, or FULL
 	PictureDecoder                m_decoder;
 	GpuBuffer                     m_copy;
 	std::vector<uint32_t>         m_times;
