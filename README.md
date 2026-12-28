@@ -52,7 +52,7 @@ The files are on the [page of releases](https://github.com/erewego/KytyLink/rele
 
 **Windows 10 and 11** (`windows.zip`): unpack the folder and start `kytylink.exe`. Windows may warn, because the program is not signed. If it asks about the network, allow private networks.
 
-**Linux, x86-64** (`linux-x86_64.AppImage`): `chmod +x` it and start it. It needs glibc 2.36 or newer: Debian 12, Ubuntu 24.04, SteamOS 3 and what is newer. Without FUSE, start it with
+**Linux, x86-64** (`linux-x86_64.AppImage`): `chmod +x` it and start it. It needs glibc 2.36 or newer: Debian 12, Ubuntu 24.04 and what is newer. Without FUSE, start it with
 `--appimage-extract-and-run`. On a Steam Deck do this on the desktop, then add it to Steam.
 
 **Steam Frame** (`frame.tar.gz`): copy it into the headset with `scp`, unpack it, and add `kytylink.sh` to Steam. [Step by step](packages/frame/HOWTO.md)

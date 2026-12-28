@@ -1,6 +1,6 @@
 # KytyLink @VERSION@ on a Linux PC or a Steam Deck
 
-It needs x86-64, glibc 2.36 or newer (Debian 12, Ubuntu 24.04, SteamOS 3 and what is newer) and a graphics card with Vulkan 1.3. It changes nothing outside of `~/.local/share/kytylink`, where the app keeps its own files. To remove it, delete both.
+It needs x86-64, glibc 2.36 or newer (Debian 12, Ubuntu 24.04 and what is newer) and a graphics card with Vulkan 1.3. It changes nothing outside of `~/.local/share/kytylink`, where the app keeps its own files. To remove it, delete both.
 
 ## Start
 
