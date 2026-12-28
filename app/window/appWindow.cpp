@@ -135,10 +135,12 @@ bool AppWindow::MakeData(Error& error) {
 		folder = std::u8string(reinterpret_cast<const char8_t*>(own));
 		SDL_free(own);
 	}
-	const FinderSettings finding;
+	FinderSettings finding;
+	const bool     finds = !m_options.hidden || !m_options.asks_at.empty(); // (a test does not call into the network)
+	ReadAddress(m_options.asks_at.c_str(), finding.only);
 	m_systems = std::make_unique<SystemList>(DeviceName().c_str());
 	m_data    = std::make_unique<PagesData>(*m_session, *m_systems);
-	return m_systems->Begin(folder, m_options.hidden ? nullptr : &finding, error); // (a test does not call into the network)
+	return m_systems->Begin(folder, finds ? &finding : nullptr, error);
 }
 
 bool AppWindow::Begin(const Options& options, Error& error) {

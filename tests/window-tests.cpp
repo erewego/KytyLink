@@ -1,11 +1,13 @@
 // The app whole, hidden: against a host in the same program, with a pad of SDL's that is not there.
 //
 // "window_tests against ADDRESS SECRETFILE [presses]" does the pad's part against a host in another program (made_up_host), which shakes the pad while its
-// lower button is held. "window_tests pairs ADDRESS LOG FOLDER" is paired by that program, whose output goes to LOG, and connected by the keys.
+// lower button is held. "window_tests pairs ASKS_AT ADDRESS LOG COMMANDS FOLDER" finds that program, is paired by it and connected by the keys, and
+// each unpairs the other: its output goes to LOG, and it is told by lines that are added to COMMANDS.
 // "window_tests pictures FOLDER" writes what is on the screen, to be looked at.
 #include "app/window/appWindow.h"
 
 #include "app/ui/pages.h"
+#include "session/announcer.h"
 #include "session/hostPairing.h"
 #include "session/hostSession.h"
 #include "transport/sleeper.h"
@@ -63,6 +65,7 @@ void TheOptions() {
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280);
 	CHECK(Reads({}, o) && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
+	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
 	CHECK(!Reads({"--secret"}, o) && !Reads({"--secret", ""}, o) && !Reads({"--secret", "s", "--keys", "k"}, o));
 	for (const char* bad: {"1920", "1920x", "x1080", "0x5", "5x0", "-5x5", "5x5x5", "99999x5", " 5x5", "5x 5"}) {
 		CHECK(!Reads({"--secret", "s", "--size", bad}, o) && !Reads({"--secret", "s", "--picture", bad}, o));
@@ -486,12 +489,21 @@ private:
 	std::string m_code;
 };
 
-// Without a secret: the player types the address, picks the system and types the code that is on its screen, all with the keyboard.
-bool PairsByHand(const std::string& address, const std::filesystem::path& keys, const std::function<std::string()>& code) {
+// The host of it, in this program or another one.
+struct TheirEnd {
+	std::function<std::string()> code;   // on its screen; empty: none
+	std::function<void()>        unpair; // all devices
+	std::function<bool()>        knows;  // that this device is on its list
+};
+
+// Without a secret: the player picks the system that was found and types the code that is on its screen, all with the keyboard; and then each end unpairs the
+// other. `at`: the host's door.
+bool PairsByHand(const std::string& asks_at, const std::string& at, const std::filesystem::path& keys, const TheirEnd& host) {
 	AppWindow window;
 	Error     error;
 	Options   o = Hidden("", "");
 	o.keys      = keys;
+	o.asks_at   = asks_at;
 	if (!window.Begin(o, error)) {
 		std::printf("the window: %s\n", error.Text());
 		return false;
@@ -512,29 +524,83 @@ bool PairsByHand(const std::string& address, const std::filesystem::path& keys, 
 		rest();
 		PushKey(SDL_SCANCODE_RETURN);
 	};
-	window.Data().FindAt(address);
-	rest();
-	CHECK(window.Data().State().systems.size() == 1 && !window.Data().State().systems[0].paired && window.Data().State().may_pair);
-	PushKey(SDL_SCANCODE_RETURN); // the system has the focus
-	CHECK(until([&] { return window.ThePages().Where() == Page::Code && !code().empty(); }));
-	rest();
-	std::string wrong = code();
+	const auto played = [&] { until([] { return false; }, 1500000); }; // whoever played until now is still pressing, and the pages take no press yet
+	const auto press  = [&](SDL_Scancode key) {
+		rest();
+		PushKey(key);
+	};
+	const auto system    = [&] { return window.Data().State().systems.size() == 1 ? window.Data().State().systems[0] : SystemInfo {}; };
+	const auto where     = [&] { return window.ThePages().Where(); };
+	const auto connected = [&] { return window.Status().link == LinkStep::Connected; };
+	std::string last; // code
+	const auto  code_is_there = [&] { return where() == Page::Code && !host.code().empty() && host.code() != last; };
+	const auto  is_paired     = [&] { return where() == Page::Systems && system().paired && !system().unpaired_there && host.knows(); };
+
+	CHECK(until([&] { return !system().id.empty(); }) && !system().paired && system().here && window.Data().State().may_pair && system().address == at);
+	press(SDL_SCANCODE_RETURN); // the system has the focus
+	CHECK(until(code_is_there));
+	last              = host.code();
+	std::string wrong = last;
 	wrong[0]          = wrong[0] == '9' ? '0' : static_cast<char>(wrong[0] + 1);
-	const std::string first = code();
+	rest();
 	type(wrong);
-	CHECK(until([&] { return window.Data().State().pairing == PairingStep::WrongCode; }) && window.ThePages().Where() == Page::Code);
-	CHECK(until([&] { return !code().empty() && code() != first; }));
-	rest();
-	type(code());
-	CHECK(until([&] { return window.ThePages().Where() == Page::Systems; }) && window.Data().State().systems.size() == 1 && window.Data().State().systems[0].paired);
-	rest();
-	PushKey(SDL_SCANCODE_RETURN); // and now it connects
-	CHECK(until([&] { return window.Status().link == LinkStep::Connected; }));
+	CHECK(until([&] { return window.Data().State().pairing == PairingStep::WrongCode; }) && where() == Page::Code);
+	const auto right_code = [&] {
+		CHECK(until(code_is_there));
+		rest();
+		last = host.code();
+		type(last);
+	};
+	right_code();
+	CHECK(until(is_paired) && system().last_seen_days == 0);
+	press(SDL_SCANCODE_RETURN); // and now it connects
+	CHECK(until(connected));
+
+	// The host removes this device: told at once, and paired again from there.
+	const auto paired_again = [&] {
+		CHECK(until([&] { return window.ThePages().Asked() == Question::Problem; }) && window.Data().State().problem == Problem::Unpaired);
+		CHECK(system().paired && system().unpaired_there && !host.knows());
+		played();
+		press(SDL_SCANCODE_RETURN); // "Pair again"
+		right_code();
+		CHECK(until(is_paired));
+	};
+	host.unpair();
+	paired_again();
+	press(SDL_SCANCODE_RETURN);
+	CHECK(until(connected));
+
+	// Unpaired here, while it is connected. The host knows it then, and the system is there as a new one.
+	window.Data().ShowPages();
+	CHECK(until([&] { return where() == Page::Library; }));
+	press(SDL_SCANCODE_ESCAPE);
+	CHECK(until([&] { return where() == Page::Systems; }));
+	press(SDL_SCANCODE_DELETE);
+	CHECK(until([&] { return window.ThePages().Asked() == Question::Unpair; }));
+	press(SDL_SCANCODE_RIGHT);
+	press(SDL_SCANCODE_RETURN);
+	CHECK(until([&] { return !host.knows() && !system().id.empty() && !system().paired; }) && window.Data().State().link == LinkStep::None);
+	played();
+	press(SDL_SCANCODE_RETURN);
+	right_code();
+	CHECK(until(is_paired));
 	window.End();
 
 	// The next start knows it, and goes there by itself when it is told the address.
-	o.connect = address;
-	CHECK(window.Begin(o, error) && until([&] { return window.Status().link == LinkStep::Connected; }));
+	o.connect = at;
+	CHECK(window.Begin(o, error) && until(connected));
+	window.End();
+
+	// Removed at the host while the app is not there: it is hung up on, and that is what it says.
+	host.unpair();
+	Sleeper sleeper;
+	for (const uint64_t end = NowUs() + 5 * SECOND_US; host.knows() && NowUs() < end;) {
+		sleeper.Until(NowUs() + 10000);
+	}
+	CHECK(!host.knows() && window.Begin(o, error));
+	paired_again();
+	press(SDL_SCANCODE_RETURN);
+	CHECK(until(connected));
 	window.End();
 	return true;
 }
@@ -546,14 +612,46 @@ void Paired() {
 		CodeScreen   screen;
 		HostPairing  pairing;
 		HostSession  host;
+		Announcer    announcer;
 		HostSettings settings {.pairing = &pairing};
 		Error        error;
 		settings.doors[0] = Address::Loopback(Family::V4, 0);
 		CHECK(pairing.Begin({folder / "key", folder / "devices"}, "System", screen, error) && host.Begin(settings, {.width = 1280, .height = 720}, error));
-		CHECK(PairsByHand(AddressText(host.Door(0)).data(), folder / "app", [&] { return screen.Code(); }) && pairing.Devices().size() == 1);
+		CHECK(announcer.Begin({.key = pairing.Shown(), .name = {'S', 'y', 's', 't', 'e', 'm'}, .port = host.Door(0).port, .only = Address::Loopback(Family::V4, 0)}, error));
+		const TheirEnd their {.code   = [&] { return screen.Code(); },
+		                      .unpair = [&] {
+			                      for (const auto& device: pairing.Devices()) {
+				                      CHECK(pairing.Remove(device.key, error));
+			                      }
+		                      },
+		                      .knows = [&] { return !pairing.Devices().empty(); }};
+		CHECK(PairsByHand(AddressText(announcer.Local()).data(), AddressText(host.Door(0)).data(), folder / "app", their));
 	}
 	std::error_code ignored;
 	std::filesystem::remove_all(folder, ignored);
+}
+
+// Against made_up_host, which writes to one file and is told from another what to do.
+int PairsWith(const char* asks_at, const char* at, const char* log, const char* commands, const char* keys) {
+	const auto last = [log](const std::function<void(const std::string&)>& line_of) {
+		std::ifstream in(log);
+		for (std::string line; std::getline(in, line);) {
+			line_of(line);
+		}
+	};
+	const TheirEnd their {.code = [&] { // "code 012345, ...", the last one, unless it is gone
+		                      std::string code;
+		                      last([&](const std::string& line) { code = line.starts_with("code ") ? line.substr(5, 6) : line.starts_with("the code is gone") ? "" : code; });
+		                      return code;
+	                      },
+	                      .unpair = [&] { std::ofstream(commands, std::ios::app) << "unpair\n"; },
+	                      .knows  = [&] {
+                              bool knows = false;
+                              last([&](const std::string& line) { knows = line.starts_with("paired with") || (knows && !line.starts_with("unpaired")); });
+                              return knows;
+                          }};
+	CHECK(PairsByHand(asks_at, at, keys, their));
+	return Result();
 }
 
 // What is on the screen, as files to look at.
@@ -642,17 +740,8 @@ int main(int argc, char** argv) {
 	if (argc >= 4 && std::strcmp(argv[1], "against") == 0) {
 		return Against(argv[2], argv[3], argc > 4 ? std::atoi(argv[4]) : 50);
 	}
-	if (argc == 5 && std::strcmp(argv[1], "pairs") == 0) {
-		// "code 012345, ...", the last one, unless it is gone.
-		PairsByHand(argv[2], argv[4], [&] {
-			std::ifstream log(argv[3]);
-			std::string   code;
-			for (std::string line; std::getline(log, line);) {
-				code = line.starts_with("code ") ? line.substr(5, 6) : line.starts_with("the code is gone") ? "" : code;
-			}
-			return code;
-		});
-		return Result();
+	if (argc == 7 && std::strcmp(argv[1], "pairs") == 0) {
+		return PairsWith(argv[2], argv[3], argv[4], argv[5], argv[6]);
 	}
 	TheOptions();
 	TheData();

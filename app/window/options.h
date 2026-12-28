@@ -13,6 +13,7 @@ struct Options {
 	std::string           connect; // empty: the player types it on the page
 	std::filesystem::path secret;  // empty: by pairing
 	std::filesystem::path keys;    // the folder for what is kept of that; empty: the user's own for this program
+	std::string           asks_at; // empty: hosts are looked for in the whole network, or not at all when it is hidden
 	std::filesystem::path log;
 	std::filesystem::path trace;
 	bool                  fullscreen     = false;

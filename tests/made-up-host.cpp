@@ -6,6 +6,7 @@
 #endif
 #include "made-up-title.h"
 #include "session/announcer.h"
+#include "session/calendar.h"
 #include "session/hostPairing.h"
 #include "session/hostSession.h"
 #include "session/secretFile.h"
@@ -23,6 +24,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
+#include <iostream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -36,9 +39,11 @@ constexpr char USAGE[] =
     "made_up_host --keys FOLDER [...]    waits for the app and sends to it, until Ctrl+C\n"
     "\n"
     "  --keys FOLDER       for this host's key and the devices that are paired with it; it has to be there. A new device asks for a code, which is\n"
-    "                      written here. Apps find this host by themselves when it listens in a network\n"
+    "                      written here. Apps find this host by themselves when it listens in a network. \"devices\", typed here, lists the\n"
+    "                      paired ones, \"unpair NAME\" removes one, \"unpair\" all of them\n"
     "  --secret FILE       in place of that: both ends need the same; \"two_ends secret FILE\" makes one\n"
     "  --name TEXT         for the apps\n"
+    "  --tells-at ADDRESS:PORT   only there it says where it is, UDP: for a test on one machine, and \"kytylink --asks-at\" with the same\n"
     "  --at ADDRESS:PORT   where it listens, 127.0.0.1:47800 if not said; [ADDRESS]:PORT when it is IPv6. Twice for one of each\n"
     "  --datagram-port N   UDP; if not said, the system chooses one for each app\n"
     "  --size WxH          of the title's picture, 1920x1080 if not said\n"
@@ -75,6 +80,32 @@ public:
 		std::fflush(stdout);
 	}
 };
+
+// What the emulator's own page for this would do.
+void Obey(HostPairing& pairing) {
+	for (std::string line; std::getline(std::cin, line);) {
+		while (!line.empty() && line.back() == '\r') {
+			line.pop_back();
+		}
+		if (line == "devices") {
+			for (const auto& device: pairing.Devices()) {
+				const int  days = DaysBetween(device.seen_s, WallSeconds());
+				const auto when = device.connected ? "connected" : days < 0 ? "it is not known when it was here" : "last here " + std::to_string(days) + " days ago";
+				std::printf("device \"%s\": %s\n", device.name.data(), when.c_str());
+			}
+			std::printf("devices: %zu\n", pairing.Devices().size());
+		} else if (line.starts_with("unpair")) {
+			const std::string name = line.size() > 7 ? line.substr(7) : "";
+			for (const auto& device: pairing.Devices()) {
+				Error error;
+				if ((name.empty() || name == device.name.data()) && pairing.Remove(device.key, error)) {
+					std::printf("unpaired here: \"%s\"\n", device.name.data());
+				}
+			}
+		}
+		std::fflush(stdout);
+	}
+}
 
 void Play(HostSession& host) {
 	constexpr size_t               BLOCK = 512;
@@ -249,7 +280,7 @@ void Tell(HostSession& host, uint32_t& connection) {
 			std::printf("%s is here: %ux%u%s, %u pictures/s\n", s.app.name[0] != '\0' ? s.app.name.data() : "an app", s.agreed.width, s.agreed.height,
 			            s.agreed.eyes ? " for both eyes" : "", s.agreed.rate / 1000);
 		} else {
-			std::printf("it is gone: %s\n", s.last.text[0] != '\0' ? s.last.text.data() : s.last.reason == CloseReason::Left ? "it left" : "it was lost");
+			std::printf("it is gone: %s\n", s.last.text[0] != '\0' ? s.last.text.data() : s.last.reason == CloseReason::Left ? "it left" : s.last.reason == CloseReason::Unpaired ? "it is not paired any more" : "it was lost");
 		}
 		connection = s.connection;
 	} else if (s.connection != 0) {
@@ -272,6 +303,7 @@ int main(int argc, char** argv) {
 	HostSettings settings;
 	HostOffer    offer {.width = 1920, .height = 1080, .sound = SOUND};
 	std::string  secret, keys, trace, name = "Made-up host";
+	Address      tells_at;
 	uint32_t     rate = 60, seconds = 0;
 	bool         understood = true, bytes_only = false;
 	for (int i = 1; i < argc; i += 2) {
@@ -293,6 +325,8 @@ int main(int argc, char** argv) {
 			keys = value;
 		} else if (word == "--name") {
 			name = value;
+		} else if (word == "--tells-at") {
+			understood = understood && ReadAddress(value, tells_at);
 		} else if (word == "--trace") {
 			trace = value;
 		} else if (word == "--at") {
@@ -348,9 +382,9 @@ int main(int argc, char** argv) {
 	}
 	// On the loopback nobody could come to where it calls them.
 	const auto calls = [&](const Address& at) { return at.family != Family::None && at.bytes != Address::Loopback(at.family, 0).bytes; };
-	if (!keys.empty() && (calls(settings.doors[0]) || calls(settings.doors[1]))) {
+	if (!keys.empty() && (tells_at.family != Family::None || calls(settings.doors[0]) || calls(settings.doors[1]))) {
 		const Address door = host.Door(settings.doors[0].family != Family::None ? 0 : 1);
-		if (!announcer.Begin({.key = pairing.Shown(), .name = settings.name, .port = door.port}, error)) {
+		if (!announcer.Begin({.key = pairing.Shown(), .name = settings.name, .port = door.port, .only = tells_at}, error)) {
 			std::printf("apps do not find it: %s\n", error.Text());
 		}
 	}
@@ -358,6 +392,12 @@ int main(int argc, char** argv) {
 	std::FILE* const traced = !trace.empty() ? std::fopen(trace.c_str(), "wb") : nullptr;
 	std::signal(SIGINT, [](int) { g_over = true; });
 	std::signal(SIGTERM, [](int) { g_over = true; });
+#ifdef SIGTTIN
+	std::signal(SIGTTIN, SIG_IGN); // in the background nothing can be typed, and that is no reason to stop
+#endif
+	if (!keys.empty()) {
+		std::thread(Obey, std::ref(pairing)).detach();
+	}
 
 	std::thread    sound([&] { Play(host); });
 	Sleeper        sleeper;
@@ -390,5 +430,6 @@ int main(int argc, char** argv) {
 	if (traced != nullptr) {
 		std::fclose(traced);
 	}
-	return 0;
+	std::fflush(stdout);
+	std::_Exit(0); // somebody may still wait for what is typed
 }

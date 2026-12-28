@@ -40,4 +40,4 @@ this machine or another. Pads: SDL's virtual ones, never a real one. Sound: SDL'
 - PyroWave does not divide a block, and in nearly every picture a few packets of the coarse part are larger than a datagram. `HostPictures` cuts them, the facts say which
   pieces belong together (`joined`), and `Feed` puts them together: nobody else sees it.
 - Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect), service, titles.
-- Hidden (`--hidden`) the app calls into no network. `--keys FOLDER` keeps a test off the user's own key and systems.
+- Hidden (`--hidden`) the app calls into no network, but for `--asks-at ADDRESS`, the only one then that is asked which hosts there are. `--keys FOLDER` keeps a test off the user's own key and systems.
