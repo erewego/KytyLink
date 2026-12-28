@@ -19,6 +19,7 @@ struct SystemInfo {
 	// unpaired here as well.
 	bool        unpaired_there = false;
 	int         last_seen_days = -1; // so many midnights ago; 0: today, below that: not known
+	std::string address {};          // where it is, or was last; it is shown when another one has the same name. Empty: not known
 };
 
 enum class LinkStep : uint8_t { None, Connecting, Connected };

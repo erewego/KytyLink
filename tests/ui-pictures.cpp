@@ -140,6 +140,13 @@ void OtherLetters(MadeUpData& d) {
 	d.state.titles[5].name = "Ti\xE1\xBA\xBFng Vi\xE1\xBB\x87t \xE2\x84\xA2";
 }
 
+void TwoOfOneName(MadeUpData& d) {
+	d.Boxes();
+	d.state.systems[0].name    = d.state.systems[3].name = "steamdeck";
+	d.state.systems[0].address = "192.0.2.7";
+	d.state.systems[3].address = "192.0.2.8";
+}
+
 const auto START_VR = [](Player& p) {
 	p.Move(Direction::Right, 2);
 	p.Press();
@@ -155,6 +162,8 @@ const std::vector<Scene> SCENES = {
 	{"systems-new", [](MadeUpData& d) { d.Boxes(); d.state.systems.erase(d.state.systems.begin()); d.state.systems.resize(1); }, {}},
 	{"systems-not-paired", [](MadeUpData& d) { d.Boxes(); d.state.systems[0].unpaired_there = true; }, {}},
 	{"systems-pointer", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Point(0.5f + 0.31f, 0.27f); }, By::Pointer},
+	{"systems-same-name", TwoOfOneName, {}},
+	{"unpair-same-name", TwoOfOneName, [](Player& p) { p.Type("\b"); }},
 	{"unpair", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Kind(PageEvent::Kind::Back); p.Type("\b"); }, By::Pad, PadLook::PlayStation},
 	{"unpaired", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Type("\x7f"); p.Move(Direction::Right); p.Press(); }, By::Keys},
 	{"connecting", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Press(); }},

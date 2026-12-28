@@ -91,7 +91,7 @@ private:
 	void     BuildPanel();
 	void     BuildQuestion();
 	void     BuildStarting();
-	void     Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, Text advice = Text::None); // the first choice has the focus
+	void     Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, Text advice = Text::None, std::string_view more = {}); // the first choice has the focus
 	Tiles    PlaceTiles(const Rect& column, float first, int count);
 	Element& Add(Look look, const Rect& rect, std::string_view text = {});
 	Element& Add(Look look, const Rect& rect, Text text) { return Add(look, rect, std::string_view(Say(text))); }
@@ -103,6 +103,9 @@ private:
 	[[nodiscard]] std::string NameOf(std::string_view name, std::string_view id) const;
 	[[nodiscard]] std::string TitleName(const std::string& id) const;
 	[[nodiscard]] std::string BoxName(const std::string& id) const;
+	[[nodiscard]] bool        IsListed(const SystemInfo& box) const;
+	[[nodiscard]] std::vector<std::string> TwinNames() const; // those that more than one on the list has, in order
+	[[nodiscard]] std::string AddressOf(const SystemInfo& box, const std::vector<std::string>& twins) const; // empty: its name is enough
 	[[nodiscard]] float       RestFor(int row, float now) const;
 	bool                      IsNew(uint64_t key); // false: the box has said the same twice
 

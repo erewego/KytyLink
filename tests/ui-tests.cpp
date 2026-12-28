@@ -1564,6 +1564,64 @@ void PairedOnesFirst() {
 	CHECK(q.FindId("living")->value == "Connected" && q.FindId("living")->unpairs);
 }
 
+void TwoOfOneName() {
+	const auto two = [](MadeUpData& d) {
+		d.state.systems = {
+			{"a", "steamdeck", true, true, "Tablet", false, -1, "192.0.2.7"},
+			{"b", "steamdeck", true, false, "", false, 12, "192.0.2.8"},
+			{"c", "Study", false, true, "", false, -1, "192.0.2.9"},
+			{"d", "steam\tdeck", false, true, "", false, -1, "192.0.2.10"},
+		};
+	};
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		g_where = std::string("two of one name, ") + NameOf(way);
+		Player     p(way, two);
+		const auto note = [&](const char* id) { return p.FindId(id)->note; };
+		CHECK(note("a") == "192.0.2.7 \xC2\xB7 Tablet" && note("b") == "192.0.2.8 \xC2\xB7 12 days ago" && note("c").empty() && note("d").empty());
+		for (const char* id: {"a", "b"}) {
+			const char* own   = id[0] == 'a' ? "192.0.2.7" : "192.0.2.8";
+			const char* other = id[0] == 'a' ? "192.0.2.8" : "192.0.2.7";
+			p.AskUnpair(p.FindId(id)->key);
+			CHECK(p.pages->Asked() == Question::Unpair && p.Says("steamdeck", true) && p.Says(own, true) && !p.Says(other, true));
+			p.Press(p.Find(Act::Answer, 0));
+		}
+		g_where = std::string("one of them is a new one, ") + NameOf(way);
+		p.data.state.systems[1].paired = false;
+		p.data.state.systems[1].here   = true;
+		p.Settle();
+		CHECK(note("a") == "192.0.2.7 \xC2\xB7 Tablet" && note("b") == "192.0.2.8");
+		g_where = std::string("and it goes, ") + NameOf(way);
+		p.data.state.systems[1].here = false;
+		p.Settle();
+		CHECK(note("a") == "Tablet" && p.FindId("b") == nullptr);
+		p.AskUnpair(p.FindId("a")->key);
+		CHECK(p.Says("steamdeck", true) && !p.Says("192.0.2.7", true));
+	}
+	g_where = "nobody knows the address";
+	Player q(By::Pad, [&](MadeUpData& d) { two(d); d.state.systems[0].address.clear(); });
+	CHECK(q.FindId("a")->note == "Tablet");
+	g_where = "the names look the same, though they are not";
+	q.data.state.systems[2].name = "steam deck";
+	q.Settle();
+	CHECK(q.FindId("c")->note == "192.0.2.9" && q.FindId("d")->note == "192.0.2.10");
+	g_where = "the same one twice";
+	q.data.state.systems = {{"a", "steamdeck", true, true, "", false, -1, "192.0.2.7"}, {"a", "steamdeck", true, true, "", false, -1, "192.0.2.7"}};
+	q.Settle();
+	CHECK(q.FindId("a")->note.empty());
+	g_where = "nothing is cut off or lies over something else";
+	for (const auto [width, height]: SIZES) {
+		Player r(By::Pad, two, width, height);
+		r.AskUnpair(r.FindId("a")->key);
+		const auto& all = r.pages->Elements();
+		CHECK(r.pages->Cut().empty());
+		for (const auto& e: all) {
+			for (const auto& f: all) {
+				CHECK(&e == &f || !e.top || !f.top || e.text.empty() || f.text.empty() || !Over(e.rect, f.rect));
+			}
+		}
+	}
+}
+
 void Unpairing() {
 	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
 		for (const char* id: {"living", "kids", "cabin"}) { // ready, busy, not found
@@ -3259,7 +3317,7 @@ void AnythingGoes(uint32_t seed, int count) {
 					break;
 				case 16:
 					if (!s.systems.empty()) {
-						s.systems[0] = {names[upto(6)], names[upto(6)], upto(2) == 0, upto(2) == 0, names[upto(6)], upto(2) == 0, static_cast<int>(upto(5)) - 1};
+						s.systems[0] = {names[upto(6)], names[upto(6)], upto(2) == 0, upto(2) == 0, names[upto(6)], upto(2) == 0, static_cast<int>(upto(5)) - 1, names[upto(6)]};
 					}
 					break;
 				case 17:
@@ -3401,6 +3459,7 @@ int main(int argc, char** argv) {
 		{"problems over the title", ProblemsOverTheTitle},
 		{"boxes that are not there", BoxesThatAreNotThere},
 		{"paired ones first", PairedOnesFirst},
+		{"two of one name", TwoOfOneName},
 		{"unpairing", Unpairing},
 		{"unpaired by the other end", UnpairedByTheOtherEnd},
 		{"where the focus starts", TheFocusStartsWhereAPressCounts},

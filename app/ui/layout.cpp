@@ -144,6 +144,10 @@ std::string Number(uint32_t value, const char* unit) {
 	return out;
 }
 
+std::string Beside(std::string one, const std::string& other) {
+	return one.empty() || other.empty() ? one + other : one + " \xC2\xB7 " + other; // a dot between them
+}
+
 std::string DaysText(int days) {
 	return days < 0 ? "" : days == 0 ? Say(Text::Today) : days == 1 ? Say(Text::Yesterday) : Number(static_cast<uint32_t>(days), " ") + Say(Text::DaysAgo);
 }
@@ -189,6 +193,33 @@ std::string Pages::TitleName(const std::string& id) const {
 std::string Pages::BoxName(const std::string& id) const {
 	const auto* box = FindBox(id);
 	return box != nullptr ? NameOf(box->name, id) : std::string();
+}
+
+// A new one that went is nothing any more.
+bool Pages::IsListed(const SystemInfo& box) const {
+	return box.paired || box.here || (State().link == LinkStep::Connected && State().system == box.id);
+}
+
+std::vector<std::string> Pages::TwinNames() const {
+	std::vector<std::pair<std::string, std::string>> all; // name and id: one that is there twice has no twin
+	for (const auto& box: State().systems) {
+		if (IsListed(box)) {
+			all.emplace_back(NameOf(box.name, box.id), box.id);
+		}
+	}
+	std::sort(all.begin(), all.end());
+	all.erase(std::unique(all.begin(), all.end()), all.end());
+	std::vector<std::string> twins;
+	for (size_t i = 1; i < all.size(); i++) {
+		if (all[i].first == all[i - 1].first && (twins.empty() || twins.back() != all[i].first)) {
+			twins.push_back(all[i].first);
+		}
+	}
+	return twins;
+}
+
+std::string Pages::AddressOf(const SystemInfo& box, const std::vector<std::string>& twins) const {
+	return std::binary_search(twins.begin(), twins.end(), NameOf(box.name, box.id)) ? Clean(box.address) : std::string();
 }
 
 bool Pages::IsNew(uint64_t key) {
@@ -287,6 +318,7 @@ void Pages::BuildBoxes() {
 	constexpr float APART = 24; // more between the paired ones and the new ones than between any two
 
 	const auto& s      = State();
+	const auto  twins  = TwinNames();
 	const Rect  column = Column(Style::COLUMN);
 	float       y      = column.y + VIEW_TOP;
 	uint8_t     start  = 200;
@@ -295,8 +327,7 @@ void Pages::BuildBoxes() {
 		const size_t before = count;
 		for (const auto& box: s.systems) {
 			const bool connected = s.link == LinkStep::Connected && s.system == box.id;
-			// (A new one that went is nothing any more.)
-			if (box.paired != paired || !(paired || connected || box.here) || !IsNew(KeyOf(Act::PickBox, 0, box.id))) {
+			if (box.paired != paired || !IsListed(box) || !IsNew(KeyOf(Act::PickBox, 0, box.id))) {
 				continue;
 			}
 			y += before != 0 && count == before ? APART : 0;
@@ -312,7 +343,7 @@ void Pages::BuildBoxes() {
 			e.warns          = busy || (box.here && ended);
 			e.faint          = !connected && !box.here;
 			e.value          = Say(connected ? Text::Connected : !box.here ? Text::Away : busy ? Text::Busy : !paired ? Text::New : ended ? Text::NotPaired : Text::Ready);
-			e.note           = busy ? Clean(box.used_by) : e.faint ? DaysText(box.last_seen_days) : std::string();
+			e.note           = Beside(AddressOf(box, twins), busy ? Clean(box.used_by) : e.faint ? DaysText(box.last_seen_days) : std::string());
 			e.verb           = connected ? Text::Library : !paired ? Text::Pair : ended ? Text::PairAgain : Text::Connect;
 			// The first that can be used; the last one that was, before all others.
 			e.start          = s.system == box.id ? 255 : start;
@@ -664,7 +695,7 @@ void Pages::BuildPanel() {
 	AddAct(Look::Button, {x + half + GAP, y, half, BUTTON}, Text::Library, Act::ToPages).verb = Text::Library;
 }
 
-void Pages::Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone, Text advice) {
+void Pages::Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone, Text advice, std::string_view more) {
 	constexpr float PAD   = 36;
 	constexpr float LEAST = 600;
 	constexpr float LINE  = 38;
@@ -677,7 +708,7 @@ void Pages::Ask(Text head, std::string_view note, std::vector<Choice> choices, T
 	}
 	const bool  turning = tone == Tone::Waits;
 	const float w       = std::min(std::max(all + 2 * PAD, LEAST), m_width);
-	const float h       = PAD + 44 + (note.empty() ? 0 : LINE) + (advice == Text::None ? 0 : LINE) + 32 + BUTTON + PAD;
+	const float h       = PAD + 44 + (note.empty() ? 0 : LINE) + (more.empty() ? 0 : LINE) + (advice == Text::None ? 0 : LINE) + 32 + BUTTON + PAD;
 	const Rect  r       = {(m_width - w) / 2, (m_height - h) / 2, w, h};
 	Add(Look::Shade, {0, 0, m_width, m_height}).top = true;
 	Add(Look::Panel, r).top                         = true;
@@ -688,9 +719,11 @@ void Pages::Ask(Text head, std::string_view note, std::vector<Choice> choices, T
 		Add(Look::Spinner, {r.Right() - PAD - 44, r.y + PAD, 44, 44}).top = true;
 	}
 	float y = r.y + PAD + 48;
-	if (!note.empty()) {
-		Add(Look::Note, {r.x + PAD, y, w - 2 * PAD, 30}, note).top = true;
-		y += LINE;
+	for (const auto line: {note, more}) {
+		if (!line.empty()) {
+			Add(Look::Note, {r.x + PAD, y, w - 2 * PAD, 30}, line).top = true;
+			y += LINE;
+		}
 	}
 	if (advice != Text::None) {
 		auto& e = Add(Look::Label, {r.x + PAD, y, w - 2 * PAD, 30}, advice);
@@ -776,7 +809,12 @@ void Pages::BuildQuestion() {
 			break;
 		}
 		case Question::SystemGone: Ask(Text::NotFound, m_picked_name, {{Text::Back}}, Tone::Fault); break;
-		case Question::Unpair: Ask(Text::UnpairThis, BoxName(m_picked_box), {{Text::Cancel}, {Text::Unpair}}); break;
+		case Question::Unpair: {
+			const auto*       picked  = FindBox(m_picked_box);
+			const std::string address = picked != nullptr ? AddressOf(*picked, TwinNames()) : std::string();
+			Ask(Text::UnpairThis, BoxName(m_picked_box), {{Text::Cancel}, {Text::Unpair}}, Tone::Asks, Text::None, address);
+			break;
+		}
 	}
 }
 
