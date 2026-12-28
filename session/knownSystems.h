@@ -28,6 +28,7 @@ public:
 	bool Add(const PublicKey& system, std::span<const char> name, const Address& at, uint64_t paired_s, Error& error);
 	void Remove(const PublicKey& system);
 	void IsAt(const PublicKey& system, const Address& at);
+	void Seen(const PublicKey& system, uint64_t seen_s);
 
 private:
 	void StorePlaces() const;

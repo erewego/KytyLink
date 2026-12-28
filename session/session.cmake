@@ -2,6 +2,7 @@
 find_package(Threads REQUIRED)
 add_library(kytylink_host STATIC
 	session/announcer.cpp session/announcer.h
+	session/calendar.cpp session/calendar.h
 	session/hostOverlay.cpp session/hostOverlay.h
 	session/hostPads.cpp session/hostPads.h
 	session/hostPairing.cpp session/hostPairing.h

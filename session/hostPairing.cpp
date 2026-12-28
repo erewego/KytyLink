@@ -1,12 +1,12 @@
 #include "session/hostPairing.h"
 
 #include "protocol/text.h"
+#include "session/calendar.h"
 #include "session/line.h"
 #include "transport/controlWay.h"
 #include "transport/sleeper.h"
 
 #include <algorithm>
-#include <chrono>
 #include <memory>
 #include <new>
 #include <sodium.h>
@@ -23,10 +23,6 @@ constexpr uint64_t SECOND_US  = 1000000;
 
 uint16_t Seconds(uint64_t us) {
 	return static_cast<uint16_t>(std::min<uint64_t>((us + SECOND_US - 1) / SECOND_US, UINT16_MAX));
-}
-
-uint64_t Today() { // seconds since 1970
-	return static_cast<uint64_t>(std::max<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(), 0));
 }
 
 } // namespace
@@ -51,10 +47,14 @@ bool HostPairing::Begin(const PairingFiles& files, const char* name, PairingScre
 
 // ---- Any thread
 
-std::vector<KnownDevice> HostPairing::Devices() const {
-	const std::lock_guard lock(m_mutex);
-	const auto            all = m_devices.All();
-	return {all.begin(), all.end()};
+std::vector<PairedDevice> HostPairing::Devices() const {
+	const std::lock_guard     lock(m_mutex);
+	std::vector<PairedDevice> all;
+	all.reserve(m_devices.All().size());
+	for (const auto& device: m_devices.All()) {
+		all.push_back({device, m_connected == device.key});
+	}
+	return all;
 }
 
 bool HostPairing::IsKnown(const PublicKey& device) const {
@@ -63,12 +63,25 @@ bool HostPairing::IsKnown(const PublicKey& device) const {
 }
 
 bool HostPairing::Remove(const PublicKey& device, Error& error) {
-	const std::lock_guard lock(m_mutex);
-	if (!m_devices.Remove(device)) {
-		return false;
+	const std::lock_guard file(m_file_mutex);
+	KnownDevices          left;
+	{
+		const std::lock_guard lock(m_mutex);
+		if (!m_devices.Remove(device)) {
+			return false;
+		}
+		left = m_devices;
+		m_changes++;
 	}
-	m_changes++;
-	return m_devices.Store(m_files.devices, error);
+	return left.Store(m_files.devices, error);
+}
+
+void HostPairing::IsThere(const PublicKey& device, bool connected) {
+	const std::lock_guard lock(m_mutex);
+	m_connected = connected ? std::optional(device) : std::nullopt;
+	if (m_devices.Seen(device, WallSeconds())) { // else it was removed meanwhile
+		m_unsaved = true;
+	}
 }
 
 // ---- The door's thread
@@ -80,6 +93,20 @@ void HostPairing::Look() {
 		m_at_door = m_devices;
 		m_seen    = changes;
 	}
+}
+
+void HostPairing::Save() {
+	if (!m_unsaved.exchange(false)) {
+		return;
+	}
+	const std::lock_guard file(m_file_mutex);
+	KnownDevices          all;
+	{
+		const std::lock_guard lock(m_mutex);
+		all = m_devices;
+	}
+	Error ignored; // then the file has an older time
+	all.Store(m_files.devices, ignored);
 }
 
 // Its few bytes always have room in the system: nobody says more than some hundred before the handshake.
@@ -141,6 +168,7 @@ void HostPairing::Close() {
 
 void HostPairing::Step(uint64_t now_us) {
 	Look();
+	Save();
 	const bool turned_away = m_turn_away.exchange(false);
 	if (m_at == At::Nothing) {
 		return;
@@ -245,15 +273,20 @@ bool HostPairing::Swap(KnownDevice& device) {
 // Whole or not at all: a device that is only in the memory would be a stranger after the next start.
 bool HostPairing::Keep(const PairingCard& card, KnownDevice& device, Error& error) {
 	const PublicKey       key {.bytes = card.key};
-	const std::lock_guard lock(m_mutex);
-	KnownDevices          next = m_devices;
-	if (!next.Add(key, std::span(card.name).first(static_cast<size_t>(std::find(card.name.begin(), card.name.end(), '\0') - card.name.begin())), Today(), error) ||
+	const std::lock_guard file(m_file_mutex);
+	KnownDevices          next;
+	{
+		const std::lock_guard lock(m_mutex);
+		next = m_devices;
+	}
+	if (!next.Add(key, std::span(card.name).first(static_cast<size_t>(std::find(card.name.begin(), card.name.end(), '\0') - card.name.begin())), WallSeconds(), error) ||
 	    !next.Store(m_files.devices, error)) {
 		return false;
 	}
+	device = *next.Find(key);
+	const std::lock_guard lock(m_mutex);
 	m_devices = next;
 	m_changes++;
-	device = *m_devices.Find(key);
 	return true;
 }
 

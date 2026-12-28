@@ -1487,13 +1487,14 @@ void Files() {
 	Check(devices.Add(one, std::string_view("Gr\xc3\xbcnes \n Ger\xc3\xa4t\t\x1b[31m"), 1700000000, error) &&
 	          devices.Add(two, std::string_view(), 0, error),
 	      error.Text());
+	Check(devices.All()[0].seen_s == 1700000000 && devices.Seen(one, 1700000777) && !devices.Seen(Noise::KeyPair::Generate().shown, 1), "only one that is on the list was seen");
 	Check(devices.Store(list, error) && loaded.Load(list, error) == FileIs::Read && loaded.All().size() == 2, error.Text());
 	Check(loaded.All()[0].key == one && std::strcmp(loaded.All()[0].name.data(), "Gr\xc3\xbcnes  Ger\xc3\xa4t[31m") == 0 &&
-	          loaded.All()[0].paired_s == 1700000000 &&
+	          loaded.All()[0].paired_s == 1700000000 && loaded.All()[0].seen_s == 1700000777 && loaded.All()[1].seen_s == 0 &&
 	          loaded.All()[1].key == two && loaded.All()[1].name[0] == '\0' && loaded.Find(two) == &loaded.All()[1],
-	      "name, key and date come back, and nothing in a name makes a second line");
+	      "name, key and dates come back, and nothing in a name makes a second line");
 	Check(loaded.Add(one, std::string_view("anew"), 5, error) && loaded.All().size() == 2 &&
-	          std::strcmp(loaded.All()[0].name.data(), "anew") == 0,
+	          std::strcmp(loaded.All()[0].name.data(), "anew") == 0 && loaded.All()[0].seen_s == 5,
 	      "the same key again");
 	Check(loaded.Remove(one) && !loaded.Remove(one) && loaded.All().size() == 1 && loaded.Find(one) == nullptr && loaded.Find(two) != nullptr, "one is removed");
 	Check(loaded.Store(list, error) && devices.Load(list, error) == FileIs::Read && devices.Find(one) == nullptr, "also in the file");
@@ -1502,8 +1503,9 @@ void Files() {
 	const std::string head = text.substr(0, text.find('\n') + 1);
 	all                    = true;
 	for (const auto& bad: {text.substr(0, text.size() - 1), text.substr(0, text.size() - 4), head + line + line + "end\n", head + "x" + line + "end\n", head,
-	                       std::string("end\n"), std::string(), head + std::string(64, '0') + " 1 zeros\nend\n", head + line.substr(0, 65) + "1x name\nend\n",
-	                       head + line.substr(0, 65) + " name\nend\n", head + line.substr(0, 65) + "99999999999999999999 name\nend\n",
+	                       std::string("end\n"), std::string(), head + std::string(64, '0') + " 1 1 zeros\nend\n", head + line.substr(0, 65) + "1x 1 name\nend\n",
+	                       head + line.substr(0, 65) + " 1 name\nend\n", head + line.substr(0, 65) + "99999999999999999999 1 name\nend\n",
+	                       head + line.substr(0, 65) + "1 name\nend\n", head + line.substr(0, 65) + "1 -1 name\nend\n", head + line.substr(0, 65) + "1\nend\n",
 	                       std::string(100000, '\n')}) {
 		write(list, bad);
 		all = all && devices.Load(list, error) == FileIs::Unusable && devices.All().empty();
@@ -1514,6 +1516,7 @@ void Files() {
 	for (size_t i = 0; i < KnownDevices::MAX; i++) {
 		added = added && full.Add(Noise::KeyPair::Generate().shown, std::string(200, 'n'), UINT64_MAX / 2, error);
 	}
+	added = added && full.Seen(full.All()[0].key, 9999999999999999999u); // as many digits as there can be
 	Check(added && !full.Add(one, std::string_view("x"), 1, error) && full.Store(list, error) && loaded.Load(list, error) == FileIs::Read &&
 	          loaded.All().size() == KnownDevices::MAX,
 	      "the longest list there can be");

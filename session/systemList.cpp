@@ -1,18 +1,14 @@
 #include "session/systemList.h"
 
 #include "protocol/text.h"
+#include "session/calendar.h"
 
 #include <algorithm>
-#include <chrono>
 #include <utility>
 
 namespace KytyLink {
 
 namespace {
-
-uint64_t Today() { // seconds since 1970
-	return static_cast<uint64_t>(std::max<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(), 0));
-}
 
 std::span<const char> UpToZero(std::span<const char> text) {
 	return text.first(static_cast<size_t>(std::find(text.begin(), text.end(), '\0') - text.begin()));
@@ -87,7 +83,7 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 	const auto pairing = m_pairing.Status();
 	if (pairing.paired && !m_pairs.empty()) {
 		Error error;
-		if (m_known.Add(pairing.host, UpToZero(pairing.name), pairing.at, Today(), error)) {
+		if (m_known.Add(pairing.host, UpToZero(pairing.name), pairing.at, WallSeconds(), error)) {
 			// It keeps the id under which the player has picked it.
 			std::erase_if(m_typed, [&](const Typed& t) { return t.id == m_pairs || (t.key && *t.key == pairing.host); });
 			m_typed.push_back({.id = m_pairs, .at = pairing.at, .name = pairing.name.data(), .key = pairing.host});
@@ -107,15 +103,21 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 	m_found           = m_finder.Found();
 
 	state.systems.clear();
+	const uint64_t today = WallSeconds();
 	for (const auto& k: m_marks) {
 		const std::string id    = IdOf(k);
 		Typed*            typed = FindTyped(id);
 		bool              here  = FindFound(k.mark.data()) != nullptr;
+		int               days  = DaysBetween(m_known.Find(k.key)->seen_s, today);
+		if (days != 0 && DaysBetween(today, today) == 0 && (here || (state.link == LinkStep::Connected && state.system == id))) { // the list tells days: that is one write in each
+			m_known.Seen(k.key, today);
+			days = 0;
+		}
 		if (typed != nullptr) {
 			typed->found = typed->found || here;
 			here         = here || !typed->found;
 		}
-		state.systems.push_back({.id = id, .name = m_known.Find(k.key)->name.data(), .paired = true, .here = !m_finds || here, .used_by = {}});
+		state.systems.push_back({.id = id, .name = m_known.Find(k.key)->name.data(), .paired = true, .here = !m_finds || here, .used_by = {}, .last_seen_days = days});
 	}
 	for (const auto& t: m_typed) {
 		if (!t.key && t.shown) {

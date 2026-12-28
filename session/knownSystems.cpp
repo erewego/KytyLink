@@ -91,6 +91,13 @@ void KnownSystems::Remove(const PublicKey& system) {
 	StorePlaces();
 }
 
+void KnownSystems::Seen(const PublicKey& system, uint64_t seen_s) {
+	Error ignored; // then the file has an older time
+	if (m_systems.Seen(system, seen_s)) {
+		m_systems.Store(m_folder / SYSTEMS_FILE, ignored);
+	}
+}
+
 void KnownSystems::IsAt(const PublicKey& system, const Address& at) {
 	if (Find(system) == nullptr || PlaceOf(system) == at) {
 		return;

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace KytyLink {
@@ -45,6 +46,11 @@ public:
 	virtual void Paired(const KnownDevice& device) = 0;
 };
 
+// One line of the list of devices.
+struct PairedDevice: KnownDevice {
+	bool connected = false; // now. Otherwise `seen_s` says when it was last (calendar.h)
+};
+
 struct PairingFiles {
 	std::filesystem::path key;     // this host's lasting key; made when it is not there
 	std::filesystem::path devices; // who is paired
@@ -69,13 +75,18 @@ public:
 	void Allow(bool new_devices) { m_allowed = new_devices; }
 	// The player does not want the code that is on the screen, or the device that asked. A tenth of a second later it is gone, and that device is not heard
 	// for ten minutes.
-	void                                   TurnAway() { m_turn_away = true; }
-	[[nodiscard]] std::vector<KnownDevice> Devices() const;
+	void TurnAway() { m_turn_away = true; }
+	// All that are paired, in the order in which they came.
+	[[nodiscard]] std::vector<PairedDevice> Devices() const;
 	// It is not let in any more, and a HostSession ends its connection. False: it was not there; or, with an error, it is still in the file and will be back
 	// with the next start.
 	bool                           Remove(const PublicKey& device, Error& error);
 	[[nodiscard]] bool             IsKnown(const PublicKey& device) const;
 	[[nodiscard]] const PublicKey& Shown() const { return m_key.Shown(); } // MarkOf(it) is what Announcer says
+
+	// HostSession says so of one that came in by its key: its connection stands, and is over. Neither waits for the disk; Save does.
+	void Came(const PublicKey& device) { IsThere(device, true); }
+	void Went(const PublicKey& device) { IsThere(device, false); }
 
 	// ---- The thread that has the door
 
@@ -85,6 +96,8 @@ public:
 	void Take(Door::Asker asker, uint64_t now_us);
 	// To be called about ten times in a second. It waits for nobody, but for the one that has just had the right code: up to two seconds.
 	void Step(uint64_t now_us);
+	// Writes down when a device was there. Step does it as well.
+	void Save();
 	// No more of it: what is on the screen goes. It may go on with the next Step.
 	void Close();
 
@@ -99,6 +112,7 @@ private:
 	void Broken(uint64_t now_us);
 	bool Swap(KnownDevice& device);
 	bool Keep(const PairingCard& card, KnownDevice& device, Error& error);
+	void IsThere(const PublicKey& device, bool connected);
 	void Look();
 
 	PairingFiles      m_files;
@@ -108,9 +122,12 @@ private:
 	std::atomic<bool> m_allowed {true};
 	std::atomic<bool> m_turn_away {false};
 
-	mutable std::mutex    m_mutex; // for the list and its file
-	KnownDevices          m_devices;
-	std::atomic<uint32_t> m_changes {0};
+	std::mutex               m_file_mutex; // who changes the list has it until the file is written, so that the others need not wait for the disk
+	mutable std::mutex       m_mutex;      // for these
+	KnownDevices             m_devices;
+	std::optional<PublicKey> m_connected;
+	std::atomic<uint32_t>    m_changes {0};
+	std::atomic<bool>        m_unsaved {false};
 
 	// The door's thread.
 	KnownDevices                                 m_at_door; // m_devices as of the last Step

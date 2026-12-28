@@ -17,7 +17,7 @@ constexpr std::string_view DEVICES_END  = "end\n"; // a file that was cut off ha
 
 constexpr size_t KEY_FILE_BYTES    = KEY_HEAD.size() + 2 * (KEY_BYTES * 2 + 1);
 constexpr size_t MOST_DIGITS       = 20;
-constexpr size_t DEVICE_LINE_BYTES = KEY_BYTES * 2 + 1 + MOST_DIGITS + 1 + sizeof(KnownDevice::name);
+constexpr size_t DEVICE_LINE_BYTES = KEY_BYTES * 2 + 1 + 2 * (MOST_DIGITS + 1) + sizeof(KnownDevice::name);
 constexpr size_t DEVICES_BYTES     = DEVICES_HEAD.size() + KnownDevices::MAX * DEVICE_LINE_BYTES + DEVICES_END.size();
 
 bool ReadHex(std::string_view text, std::span<uint8_t> out) {
@@ -53,6 +53,19 @@ bool IsKey(const PublicKey& key) {
 	const auto some = Noise::KeyPair::Generate();
 	Key        ignored;
 	return Noise::Dh(some.secret, key, ignored);
+}
+
+// Up to the next space, which goes too. False: no number, or a greater one than any time that there is.
+bool TakeNumber(std::string_view& text, uint64_t& number) {
+	const auto digits = TakeUntil(text, ' ');
+	number            = 0;
+	for (const char c: digits) {
+		if (c < '0' || c > '9') {
+			return false;
+		}
+		number = number * 10 + static_cast<uint64_t>(c - '0');
+	}
+	return !digits.empty() && digits.size() < MOST_DIGITS;
 }
 
 std::string_view View(std::span<const uint8_t> bytes) {
@@ -149,17 +162,11 @@ FileIs KnownDevices::Load(const std::filesystem::path& file, Error& error) {
 	}
 	KnownDevices read;
 	while (ok && !text.empty()) {
-		auto       line   = TakeUntil(text, '\n');
-		PublicKey  key;
-		uint64_t   when   = 0;
-		const auto hex    = TakeUntil(line, ' ');
-		const auto digits = TakeUntil(line, ' ');
-		ok                = ReadKey(hex, key) && !digits.empty() && digits.size() < MOST_DIGITS;
-		for (const char c: digits) {
-			ok   = ok && c >= '0' && c <= '9';
-			when = when * 10 + static_cast<uint64_t>(c - '0');
-		}
-		ok = ok && read.Find(key) == nullptr && read.Add(key, line, when, error);
+		auto      line = TakeUntil(text, '\n'); // "KEY PAIRED SEEN NAME"
+		PublicKey key;
+		uint64_t  paired_s = 0, seen_s = 0;
+		ok = ReadKey(TakeUntil(line, ' '), key) && TakeNumber(line, paired_s) && TakeNumber(line, seen_s) && read.Find(key) == nullptr &&
+		     read.Add(key, line, paired_s, error) && read.Seen(key, seen_s);
 	}
 	if (!ok) {
 		error.Set("the list of paired devices is damaged");
@@ -173,8 +180,8 @@ bool KnownDevices::Store(const std::filesystem::path& file, Error& error) const 
 	std::array<char, DEVICES_BYTES + 1> text;
 	size_t                              at = DEVICES_HEAD.copy(text.data(), text.size());
 	for (const auto& device: All()) {
-		const int size = std::snprintf(text.data() + at, text.size() - at, "%s %llu %s\n", TextOf(device.key).data(),
-		                               static_cast<unsigned long long>(device.paired_s), device.name.data());
+		const int size = std::snprintf(text.data() + at, text.size() - at, "%s %llu %llu %s\n", TextOf(device.key).data(),
+		                               static_cast<unsigned long long>(device.paired_s), static_cast<unsigned long long>(device.seen_s), device.name.data());
 		at += static_cast<size_t>(std::max(size, 0));
 	}
 	at += DEVICES_END.copy(text.data() + at, text.size() - at);
@@ -200,8 +207,19 @@ bool KnownDevices::Add(const PublicKey& key, std::span<const char> name, uint64_
 	m_count               = std::max(m_count, at + 1);
 	m_devices[at].key      = key;
 	m_devices[at].paired_s = paired_s;
+	m_devices[at].seen_s   = paired_s;
 	PlainText(BytesOf(name), m_devices[at].name);
 	return true;
+}
+
+bool KnownDevices::Seen(const PublicKey& key, uint64_t seen_s) {
+	for (auto& device: std::span(m_devices).first(m_count)) {
+		if (device.key == key) {
+			device.seen_s = seen_s;
+			return true;
+		}
+	}
+	return false;
 }
 
 bool KnownDevices::Remove(const PublicKey& key) {

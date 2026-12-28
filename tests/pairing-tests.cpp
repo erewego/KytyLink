@@ -13,6 +13,7 @@
 #include "session/announcer.h"
 #include "session/appPairing.h"
 #include "session/appSession.h"
+#include "session/calendar.h"
 #include "session/systemList.h"
 #include "session/finder.h"
 #include "session/hostPairing.h"
@@ -32,6 +33,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -1188,6 +1190,7 @@ void Whole() {
 	CHECK(Until(SECOND, [&] { return machine.screen.Count() == 1; }) && machine.screen.Gone() == CodeGone::Paired);
 	const auto devices = machine.pairing.Devices();
 	CHECK(devices.size() == 1 && devices[0].key == own.Shown() && std::strcmp(devices[0].name.data(), "My  device") == 0 && devices[0].paired_s > 1700000000);
+	CHECK(devices[0].seen_s == devices[0].paired_s && !devices[0].connected);
 
 	// From then on by the keys. Another device with the right host's key does not get in.
 	AppSession session("My device"), stranger("Stranger");
@@ -1195,6 +1198,7 @@ void Whole() {
 	CHECK(another.Make(error));
 	session.Connect(machine.At(), {own, s.host}, {});
 	CHECK(Connected(session));
+	CHECK(Until(SECOND, [&] { return machine.pairing.Devices()[0].connected; }));
 	stranger.Connect(machine.At(), {another, s.host}, {});
 	CHECK(Until(5 * SECOND, [&] { return stranger.Status().problem != Problem::None; }) && stranger.Status().problem == Problem::OtherKey);
 	// And one that is paired while another one is connected.
@@ -1205,6 +1209,7 @@ void Whole() {
 	second.Send(machine.screen.Code());
 	CHECK(Until(3 * SECOND, [&] { return second.Status().paired; }) && std::strcmp(machine.pairing.Devices().back().name.data(), "Second 2026-12") == 0);
 	CHECK(machine.pairing.Devices().size() == 2 && session.Status().link == LinkStep::Connected);
+	CHECK(machine.pairing.Devices()[0].connected && !machine.pairing.Devices()[1].connected);
 	stranger.Connect(machine.At(), {another, s.host}, {});
 	CHECK(Until(5 * SECOND, [&] { return stranger.Status().problem == Problem::Busy; })); // it would get in, but for the first one
 
@@ -1216,7 +1221,14 @@ void Whole() {
 	CHECK(Until(5 * SECOND, [&] { return session.Status().problem == Problem::OtherKey; }));
 	stranger.Connect(machine.At(), {another, s.host}, {});
 	CHECK(Connected(stranger));
+	// When it was there last is kept, also in the file: from when it goes.
+	const auto last = [&] { return machine.pairing.Devices()[0]; };
+	const auto then = last().paired_s;
+	CHECK(Until(SECOND, [&] { return last().connected; }) && Until(3 * SECOND, [&] { return WallSeconds() > then + 1; }));
 	stranger.Disconnect();
+	CHECK(Until(2 * SECOND, [&] { return !last().connected; }) && last().seen_s > then + 1 && last().paired_s == then);
+	KnownDevices in_file;
+	CHECK(Until(SECOND, [&] { return in_file.Load(machine.folder.path / "devices", error) == FileIs::Read && in_file.All().size() == 1 && in_file.All()[0].seen_s == last().seen_s; }));
 
 	// The host starts anew: its key and its list are the same.
 	const uint16_t port = machine.At().port;
@@ -1415,6 +1427,31 @@ void InBetween() {
 	CHECK(paired == 0 && tried > 50 && host.screen.paired.empty());
 }
 
+// ---- When it was
+
+uint64_t LocalTime(int day, int hour, int minute) { // of a year in which the clocks change here, if they do
+	std::tm t {};
+	t.tm_year  = 125;
+	t.tm_mday  = day; // mktime makes a month of it
+	t.tm_hour  = hour;
+	t.tm_min   = minute;
+	t.tm_isdst = -1;
+	return static_cast<uint64_t>(std::mktime(&t));
+}
+
+void Calendar() {
+	bool ok = true;
+	for (int day = 1; day <= 365; day++) {
+		const uint64_t noon = LocalTime(day, 12, 0);
+		ok = ok && DaysBetween(noon, noon) == 0 && DaysBetween(LocalTime(day, 0, 1), LocalTime(day, 23, 59)) == 0 && DaysBetween(LocalTime(day, 23, 59), LocalTime(day + 1, 0, 1)) == 1 &&
+		     DaysBetween(LocalTime(1, 12, 0), noon) == day - 1;
+	}
+	CHECK(ok);
+	CHECK(DaysBetween(LocalTime(5, 23, 0), LocalTime(5, 1, 0)) == 0); // set back a little
+	CHECK(DaysBetween(LocalTime(6, 1, 0), LocalTime(5, 23, 0)) == -1 && DaysBetween(0, LocalTime(5, 1, 0)) == -1 && DaysBetween(UINT64_MAX, LocalTime(5, 1, 0)) == -1);
+	CHECK(WallSeconds() > 1700000000);
+}
+
 // ---- The app's list of hosts
 
 const SystemInfo* Find(const AppState& state, const std::string& id) {
@@ -1485,6 +1522,17 @@ void TheList() {
 		CHECK(list.WayTo(id, at, by) && !(at == machine.At()));
 		list.Worked(id, machine.At());
 		CHECK(list.WayTo(id, at, by) && at == machine.At());
+		// It was there last some days ago; then it is connected, and that is kept.
+		KnownSystems known;
+		const auto   key = machine.pairing.Shown();
+		CHECK(known.Load(folder.path, error) && follow(list).systems[0].last_seen_days == 0);
+		known.Seen(key, LocalTime(1, 12, 0));
+		CHECK(list.Begin(folder.path, nullptr, error) && follow(list).systems[0].last_seen_days == DaysBetween(LocalTime(1, 12, 0), WallSeconds()) && state.systems[0].last_seen_days > 300);
+		state.system = id;
+		state.link   = LinkStep::Connected;
+		CHECK(follow(list).systems[0].last_seen_days == 0 && known.Load(folder.path, error) && DaysBetween(known.Find(key)->seen_s, WallSeconds()) == 0);
+		state.system.clear();
+		state.link = LinkStep::None;
 
 		// Forgotten, and paired again at once under the same id, as "Pair again" does.
 		list.Forget(id);
@@ -2053,7 +2101,10 @@ void FindingWhole() {
 
 	announcer.End();
 	list.AskNow();
+	// It stays for some seconds, so that a lost packet does not move the list, and then it was there today.
+	const uint64_t asked = NowUs();
 	CHECK(Until(15 * SECOND, [&] { return list.Follow(state), !state.systems[0].here; }) && state.systems[0].paired && list.WayTo(id, at, by) && at.port != 0);
+	CHECK(NowUs() - asked > 3 * SECOND && state.systems[0].last_seen_days == 0);
 }
 
 } // namespace
@@ -2085,6 +2136,7 @@ int main(int argc, char** argv) {
 	run("unhappy", Unhappy);
 	run("not the host", NotTheHost);
 	run("in between", InBetween);
+	run("calendar", Calendar);
 	run("list", TheList);
 	run("packets", Packets);
 	run("neighbours", Neighbours);

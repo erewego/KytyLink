@@ -43,6 +43,7 @@ struct KnownDevice {
 	PublicKey            key;
 	std::array<char, 64> name     = {}; // for a list; the device chose it, and it proves nothing
 	uint64_t             paired_s = 0;  // seconds since 1970
+	uint64_t             seen_s   = 0;  // when it was last connected, or paired
 };
 
 // Those that are paired with this one. It locks nothing: one thread at a time.
@@ -55,8 +56,10 @@ public:
 	// In place of the one that was there, whole or not at all.
 	bool Store(const std::filesystem::path& file, Error& error) const;
 
-	// One that is there already gets the new name and date. The name is cut to its room and what could change a list's look left out.
+	// One that is there already gets the new name and dates. The name is cut to its room and what could change a list's look left out.
 	bool Add(const PublicKey& key, std::span<const char> name, uint64_t paired_s, Error& error);
+	// It was there at that time. False: it is not on the list.
+	bool Seen(const PublicKey& key, uint64_t seen_s);
 	// Its next connection is refused. One that is there now is the caller's to end (ControlWay::Device).
 	bool Remove(const PublicKey& key);
 

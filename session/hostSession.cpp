@@ -117,6 +117,9 @@ void HostSession::Inside::Wait() {
 		settings.pairing->Close();
 	}
 	line_thread.Join();
+	if (settings.pairing != nullptr) {
+		settings.pairing->Save();
+	}
 }
 
 void HostSession::Inside::LetIn(std::unique_ptr<Line> caller, const Address& from) {
@@ -271,9 +274,13 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 }
 
 void HostSession::Inside::Connection() {
-	Agreement agreed;
-	Close     last;
-	bool      goodbye = true;
+	Agreement                agreed;
+	Close                    last;
+	bool                     goodbye = true;
+	std::optional<PublicKey> device; // that came in by its key
+	if (line->Way().Device() != nullptr) {
+		device = *line->Way().Device();
+	}
 	if (Agree(agreed, last)) {
 		const uint32_t number = ++connections;
 		{
@@ -288,6 +295,9 @@ void HostSession::Inside::Connection() {
 		media_over = false;
 		last       = {}; // lost, unless it ends otherwise
 		if (media_thread.Start<&Inside::Datagrams>(*this, "link media")) {
+			if (device) {
+				settings.pairing->Came(*device);
+			}
 			{
 				const std::lock_guard lock(mutex);
 				status.connection = number;
@@ -316,6 +326,9 @@ void HostSession::Inside::Connection() {
 	leaving = true;
 	if (goodbye && !replaced) {
 		line->Finish(last);
+	}
+	if (device) {
+		settings.pairing->Went(*device);
 	}
 	media.reset();
 	line.reset();
