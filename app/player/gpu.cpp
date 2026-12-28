@@ -12,6 +12,16 @@ namespace KytyLink {
 
 namespace {
 
+// KYTYLINK_ASK_WHEN_SEEN=1: the driver is asked when a picture was seen. Not by itself: VK_EXT_present_timing is new, and one driver tells times that cannot be (full
+// screen, NVIDIA 621.47). Without it the time at which the picture was handed over counts, which is up to a refresh or so before that.
+bool AsksWhenSeen() {
+	static const bool asks = [] {
+		const char* v = SDL_getenv("KYTYLINK_ASK_WHEN_SEEN");
+		return v != nullptr && v[0] == '1' && v[1] == '\0';
+	}();
+	return asks;
+}
+
 constexpr std::array TIMES {VK_KHR_PRESENT_ID_2_EXTENSION_NAME, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, VK_EXT_PRESENT_TIMING_EXTENSION_NAME};
 constexpr uint64_t HANGS_NS = 5000000000; // no frame takes so long: the card does not answer any more
 
@@ -89,7 +99,7 @@ bool Gpu::MakeInstance(Error& error) {
 		}
 		const bool asked = std::any_of(m_instance_extensions.begin(), m_instance_extensions.end(),
 		                               [](const char* name) { return std::strcmp(name, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) == 0; });
-		if (!asked && Has(there, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) { // else none says when a picture was seen
+		if (AsksWhenSeen() && !asked && Has(there, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) { // else none says when a picture was seen
 			m_instance_extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
 		}
 	}
@@ -242,7 +252,7 @@ bool Gpu::MakeDevice(Error& error) {
 	}
 	m_present_id_2       = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR, &m_present_timing};
 	m_present_timing     = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT};
-	const bool may_say   = m_surface != VK_NULL_HANDLE && vkGetPhysicalDeviceSurfaceCapabilities2KHR != nullptr &&
+	const bool may_say   = AsksWhenSeen() && m_surface != VK_NULL_HANDLE && vkGetPhysicalDeviceSurfaceCapabilities2KHR != nullptr &&
 	                       std::all_of(TIMES.begin(), TIMES.end(), [&](const char* name) { return Has(there, name); });
 	if (may_say) {
 		(may_know ? m_present_wait.pNext : m_features_13.pNext) = &m_present_id_2;
