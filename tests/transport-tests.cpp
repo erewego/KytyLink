@@ -66,6 +66,16 @@ void Addresses() {
 	for (const char* text: {"127.0.0.1:5000", "[::1]:65535", "[2001:db8::7]:1", "0.0.0.0:0", "[fe80::7%3]:5"}) {
 		Check(ReadAddress(text, a) && std::strcmp(AddressText(a).data(), text) == 0, text);
 	}
+	const auto is_short = [](const char* text, const char* wanted) {
+		Address a;
+		Check(ReadAddress(text, a) && std::strcmp(ShortAddressText(a).data(), wanted) == 0, wanted);
+	};
+	is_short("192.0.2.7:47800", "192.0.2.7");
+	is_short("192.0.2.7:47801", "192.0.2.7:47801");
+	is_short("[2001:db8::7]:47800", "2001:db8::7");
+	is_short("[fe80::7%2]:47800", "fe80::7%2");
+	is_short("[2001:db8::7]:5", "[2001:db8::7]:5");
+	Check(std::strcmp(ShortAddressText({.port = DEFAULT_PORT}).data(), "no address") == 0, "no address");
 	for (const char* text: {"", ":", "127.0.0.1", "127.0.0.1:", "127.0.0.1:65536", "127.0.0.1:5x", "::1:5000", "[::1]", "[::1:5000", "a.name:5000",
 	                        "[127.0.0.1]:5", "127.0.0.1:123456", "1:5", "127.1:5", "127.0.1:5", "0x7f.0.0.1:5",
 	                        " 127.0.0.1:5", "127.0.0.1 :5", "[::1%]:5", "[::1%0]:5", "[::1%1x]:5", "127.0.0.1%1:5"}) {

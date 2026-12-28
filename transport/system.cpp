@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 namespace KytyLink {
 
@@ -435,6 +436,18 @@ std::array<char, 80> AddressText(const Address& address) {
 	}
 	std::snprintf(text.data(), text.size(), v6 ? "[%s%s]:%u" : "%s%s:%u", name.data(), scope.data(), static_cast<unsigned>(address.port));
 	return text;
+}
+
+std::array<char, 80> ShortAddressText(const Address& address) {
+	auto text = AddressText(address);
+	if (address.family == Family::None || address.port != DEFAULT_PORT) {
+		return text;
+	}
+	const bool           v6    = text[0] == '[';
+	const size_t         until = std::string_view(text.data()).rfind(v6 ? ']' : ':');
+	std::array<char, 80> shorter = {};
+	std::copy(text.begin() + (v6 ? 1 : 0), text.begin() + static_cast<std::ptrdiff_t>(until), shorter.begin());
+	return shorter;
 }
 
 } // namespace KytyLink

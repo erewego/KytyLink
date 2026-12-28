@@ -1498,6 +1498,7 @@ void TheList() {
 		CHECK(Until(3 * SECOND, [&] { return machine.screen.Shown() == shown + 1 && !machine.screen.Code().empty(); }));
 		list.SendCode(machine.screen.Code());
 		CHECK(Until(3 * SECOND, [&] { return Find(follow(list), id) != nullptr && Find(state, id)->paired; }) && state.pairing == PairingStep::None);
+		CHECK(Find(state, id)->address == AddressText(machine.At()).data() && Find(state, other)->address == AddressText(wrong.At()).data()); // for two of one name
 		CHECK(Find(state, id)->name == "Living room" && state.systems.size() == 2 && list.FindAt(machine.At()) == id && trouble.problem == Problem::None);
 		CHECK(list.WayTo(id, at, by) && at == machine.At() && by.host == machine.pairing.Shown() && !list.WayTo(other, at, by));
 
@@ -2078,6 +2079,7 @@ void FindingWhole() {
 	list.Follow(state);
 	CHECK(state.searching && Until(2 * SECOND, [&] { return list.Follow(state), state.systems.size() == 1; }));
 	CHECK(state.systems[0].id == id && state.systems[0].name == "Found system 271" && !state.systems[0].paired && state.systems[0].here);
+	CHECK(state.systems[0].address == AddressText(machine.At()).data());
 	CHECK(list.FindAt(machine.At()) == id); // the same one, typed
 	list.AskForCode(id);
 	CHECK(Until(3 * SECOND, [&] { return !machine.screen.Code().empty(); }));

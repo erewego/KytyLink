@@ -316,7 +316,7 @@ int main(int argc, char** argv) {
 		return 2;
 	}
 	if (settings.doors[0].family == Family::None && settings.doors[1].family == Family::None) {
-		settings.doors[0] = Address::Loopback(Family::V4, 47800);
+		settings.doors[0] = Address::Loopback(Family::V4, DEFAULT_PORT);
 	}
 	std::snprintf(settings.name.data(), settings.name.size(), "%s", name.c_str());
 	offer.rate = rate * 1000;

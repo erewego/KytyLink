@@ -8,6 +8,8 @@ namespace KytyLink {
 
 enum class Family : uint8_t { None, V4, V6 };
 
+inline constexpr uint16_t DEFAULT_PORT = 47800; // where a host waits if nothing else is said
+
 struct Address {
 	Family                  family = Family::None;
 	uint16_t                port   = 0;
@@ -26,6 +28,8 @@ struct Address {
 bool ReadAddress(const char* text, Address& address);
 // The same back.
 std::array<char, 80> AddressText(const Address& address);
+// The same for a player: without the port if it is DEFAULT_PORT.
+std::array<char, 80> ShortAddressText(const Address& address);
 
 } // namespace KytyLink
 

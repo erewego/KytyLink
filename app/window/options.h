@@ -9,8 +9,6 @@
 
 namespace KytyLink {
 
-inline constexpr uint16_t DEFAULT_PORT = 47800; // where a host waits if nothing else is said
-
 struct Options {
 	std::string           connect; // empty: the player types it on the page
 	std::filesystem::path secret;  // empty: by pairing

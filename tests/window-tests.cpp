@@ -96,7 +96,7 @@ void TheData() {
 	data.FindAt("192.0.2.7:47800"); // the same
 	CHECK(follow().systems.size() == 1 && data.State().systems[0].paired && data.State().problem == Problem::None);
 	const std::string system = data.State().systems[0].id;
-	CHECK(data.State().systems[0].address == "192.0.2.7:47800");
+	CHECK(data.State().systems[0].address == "192.0.2.7" && data.State().systems[0].name == "192.0.2.7");
 
 	data.Connect(system);
 	CHECK(data.State().link == LinkStep::Connecting && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == system);

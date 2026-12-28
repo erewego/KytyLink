@@ -104,6 +104,7 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 
 	state.systems.clear();
 	const uint64_t today = WallSeconds();
+	const auto     place = [](const Address& at) { return at.family != Family::None ? std::string(ShortAddressText(at).data()) : std::string(); };
 	for (const auto& k: m_marks) {
 		const std::string id    = IdOf(k);
 		Typed*            typed = FindTyped(id);
@@ -117,11 +118,11 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 			typed->found = typed->found || here;
 			here         = here || !typed->found;
 		}
-		state.systems.push_back({.id = id, .name = m_known.Find(k.key)->name.data(), .paired = true, .here = !m_finds || here, .used_by = {}, .last_seen_days = days});
+		state.systems.push_back({.id = id, .name = m_known.Find(k.key)->name.data(), .paired = true, .here = !m_finds || here, .used_by = {}, .last_seen_days = days, .address = place(PlaceOf(id))});
 	}
 	for (const auto& t: m_typed) {
 		if (!t.key && t.shown) {
-			state.systems.push_back({.id = t.id, .name = t.name, .paired = false, .here = true, .used_by = {}});
+			state.systems.push_back({.id = t.id, .name = t.name, .paired = false, .here = true, .used_by = {}, .address = place(t.at)});
 		}
 	}
 	for (const auto& f: m_found) {
@@ -130,7 +131,7 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 		if (!known && !typed) {
 			PairingName name;
 			StrangersName(f.name, name); // the page on which the code is typed says it
-			state.systems.push_back({.id = f.mark.data(), .name = name.data(), .paired = false, .here = true, .used_by = {}});
+			state.systems.push_back({.id = f.mark.data(), .name = name.data(), .paired = false, .here = true, .used_by = {}, .address = place(f.at)});
 		}
 	}
 	return trouble;
@@ -147,9 +148,8 @@ std::string SystemList::FindAt(const Address& at) {
 			return f.mark.data();
 		}
 	}
-	const std::string name = AddressText(at).data();
-	std::string       id   = name;
-	Typed*            same = FindTyped(id);
+	std::string id   = AddressText(at).data();
+	Typed*      same = FindTyped(id);
 	while (same != nullptr && same->key) { // a system that was paired there and is elsewhere now has that id
 		id += '\'';
 		same = FindTyped(id);
@@ -161,7 +161,7 @@ std::string SystemList::FindAt(const Address& at) {
 	if (m_typed.size() == MOST_TYPED) {
 		m_typed.erase(m_typed.begin() + (m_typed.front().id == m_pairs ? 1 : 0));
 	}
-	m_typed.push_back({.id = id, .at = at, .name = name, .key = {}});
+	m_typed.push_back({.id = id, .at = at, .name = ShortAddressText(at).data(), .key = {}});
 	return id;
 }
 

@@ -43,7 +43,8 @@ std::string PagesData::AddSystem(const std::string& address) {
 			m_state.systems.erase(m_state.systems.begin() + oldest);
 			m_addresses.erase(m_addresses.begin() + oldest);
 		}
-		m_state.systems.push_back({.id = id, .name = id, .paired = true, .here = true, .used_by = {}, .address = id});
+		const std::string shown = ShortAddressText(at).data();
+		m_state.systems.push_back({.id = id, .name = shown, .paired = true, .here = true, .used_by = {}, .address = shown});
 		m_addresses.push_back(at);
 	}
 	return id;
