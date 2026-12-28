@@ -264,7 +264,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			return true;
 		}
 		if (!MayStay()) {
-			last = Closing(CloseReason::Other, "No longer paired");
+			last = Closing(CloseReason::Unpaired);
 			return true;
 		}
 		pads.Send(NowUs(), *line);

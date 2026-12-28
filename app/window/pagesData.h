@@ -75,6 +75,7 @@ private:
 	Show                 m_show = Show::Nothing; // what the player wants; the pages come by themselves when something must be said
 	SystemList::Trouble  m_trouble;              // with an address that was typed, or with pairing: the session knows nothing of it
 	bool                 m_kept      = false;    // this connection's address is
+	Problem              m_refused   = Problem::None; // this connection was, and SystemList has been told
 	uint64_t             m_worked_at = 0;        // when it was last connected; 0: not since the last Connect
 	bool                 m_over      = false;
 };

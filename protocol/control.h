@@ -65,7 +65,8 @@ enum class CloseReason : uint16_t {
 	NoRoom     = 3, // no memory for what was asked for
 	NoneShared = 4, // no codec or colour that both have
 	Broken     = 5, // the other side sent what cannot be
-	Busy       = 6  // another app is there
+	Busy       = 6, // another app is there
+	Unpaired   = 7  // who says it has taken the other one off its list: they are not paired any more
 };
 
 struct Close {

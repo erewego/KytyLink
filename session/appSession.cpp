@@ -172,6 +172,7 @@ AppSession::Outcome AppSession::Said(const Close& word) {
 		case CloseReason::NoRoom: return {.final = true, .problem = Problem::NoMemory, .note = note};
 		case CloseReason::Broken: return {.problem = Problem::NotStarted, .note = note}; // what one of the two lost on the way may come the next time
 		case CloseReason::Busy: return {.final = true, .problem = Problem::Busy, .note = note};
+		case CloseReason::Unpaired: return {.final = true, .problem = Problem::Unpaired};
 		case CloseReason::NoneShared:
 		case CloseReason::Other: break;
 	}

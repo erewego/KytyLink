@@ -418,3 +418,4 @@ for a second lets go of all. A state of a pad that no message described is throw
 | NoneShared | 4 | no picture that both can: no codec or colour in common, no room for one, or an entry for it was missing |
 | Broken | 5 | the other end sent what cannot be, or not what was needed in time |
 | Busy | 6 | another app is there |
+| Unpaired | 7 | who says it has taken the other one off its list |

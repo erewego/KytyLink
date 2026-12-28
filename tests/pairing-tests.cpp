@@ -1159,6 +1159,13 @@ public:
 		const bool ok     = session.Begin(settings, {.width = 1280, .height = 720}, error);
 		CHECK(ok);
 	}
+	// With another key and nobody on its list, where it was.
+	void SetUpAnew() {
+		const uint16_t port = At().port;
+		session.End();
+		CHECK(pairing.Begin({folder.path / "new-key", folder.path / "new-devices"}, "Set up anew", screen, error));
+		Begin(port);
+	}
 	[[nodiscard]] Address At() const { return session.Door(0); }
 };
 
@@ -1215,8 +1222,8 @@ void Whole() {
 
 	// Taken off the list: it is cut off at once, and not let in again. The other one is.
 	CHECK(machine.pairing.Remove(own.Shown(), error) && !machine.pairing.Remove(own.Shown(), error) && !error.Any());
-	CHECK(Until(SECOND, [&] { return session.Status().link == LinkStep::None; }) && session.Status().problem == Problem::Ended &&
-	      std::strcmp(session.Status().note.data(), "No longer paired") == 0);
+	CHECK(Until(SECOND, [&] { return session.Status().link == LinkStep::None; }) && session.Status().problem == Problem::Unpaired &&
+	      session.Status().note[0] == '\0');
 	session.Connect(machine.At(), {own, s.host}, {});
 	CHECK(Until(5 * SECOND, [&] { return session.Status().problem == Problem::OtherKey; }));
 	stranger.Connect(machine.At(), {another, s.host}, {});
@@ -1535,15 +1542,35 @@ void TheList() {
 		state.system.clear();
 		state.link = LinkStep::None;
 
-		// Forgotten, and paired again at once under the same id, as "Pair again" does.
-		list.Forget(id);
-		CHECK(follow(list).systems.empty() && !list.WayTo(id, at, by));
-		list.AskForCode(id);
-		CHECK(follow(list).systems.size() == 1 && state.systems[0].id == id && !state.systems[0].paired);
-		CHECK(Until(3 * SECOND, [&] { return !machine.screen.Code().empty(); }));
-		list.SendCode(machine.screen.Code());
-		CHECK(Until(3 * SECOND, [&] { return follow(list).systems[0].paired; }) && state.systems[0].id == id && machine.pairing.Devices().size() == 1); // the same key
+		// It does not let this device in any more. That is kept, and the old pairing with it, until the two are connected again.
+		CHECK(!follow(list).systems[0].unpaired_there && list.Refused("nobody", at, Problem::OtherKey) == Problem::OtherKey);
+		CHECK(list.Refused(id, at, Problem::OtherKey) == Problem::Unpaired && follow(list).systems[0].unpaired_there && state.systems[0].paired && list.WayTo(id, at, by));
+		CHECK(list.Begin(folder.path, nullptr, error) && follow(list).systems[0].unpaired_there);
+		list.Worked(id, at);
+		CHECK(!follow(list).systems[0].unpaired_there && list.Refused(id, at, Problem::Unpaired) == Problem::Unpaired && follow(list).systems[0].unpaired_there);
+
+		// Paired again, under the same id. Until the code was right all is as before.
+		const auto pair_again = [&] {
+			const auto codes = machine.screen.Shown();
+			list.AskForCode(id);
+			CHECK(Until(3 * SECOND, [&] { return machine.screen.Shown() == codes + 1 && !machine.screen.Code().empty(); }) && follow(list).systems.size() == 1 && state.systems[0].paired);
+			list.SendCode(WrongOne(machine.screen.Code()));
+			CHECK(Until(3 * SECOND, [&] { return follow(list).pairing == PairingStep::WrongCode; }) && state.systems[0].unpaired_there && list.WayTo(id, at, by));
+			CHECK(Until(3 * SECOND, [&] { return machine.screen.Shown() == codes + 2 && !machine.screen.Code().empty(); }));
+			list.SendCode(machine.screen.Code());
+			CHECK(Until(3 * SECOND, [&] { return !follow(list).systems[0].unpaired_there; }) && state.pairing == PairingStep::None);
+			CHECK(state.systems.size() == 1 && state.systems[0].id == id && state.systems[0].paired && machine.pairing.Devices().size() == 1);
+		};
+		pair_again(); // the same key
+		// The system was set up anew: another key takes the place of the old one.
+		const auto old = machine.pairing.Shown();
+		machine.SetUpAnew();
+		list.Worked(id, machine.At());
+		list.Refused(id, machine.At(), Problem::OtherKey);
+		pair_again();
+		CHECK(list.WayTo(id, at, by) && by.host == machine.pairing.Shown() && !(by.host == old) && known.Load(folder.path, error) && known.All().size() == 1);
 	}
+	id = MarkOf(machine.pairing.Shown()).data(); // of the new key, after the next start
 	{
 		SystemList list("App");
 		CHECK(list.Begin(folder.path, nullptr, error) && list.WayTo(id, at, by) && at == machine.At());
@@ -2064,7 +2091,7 @@ void FindingInGroup() {
 
 // The app's list with a host that is found: paired, connected, moved to another address, gone.
 void FindingWhole() {
-	Machine               machine("Found system");
+	Machine           machine("Found system");
 	AnnouncerSettings settings {.key = machine.pairing.Shown(), .port = machine.At().port, .only = Address::Loopback(Family::V4, 0)};
 	std::strcpy(settings.name.data(), "Found system 271828"); // as a stranger's
 	Announcer announcer;
@@ -2074,7 +2101,7 @@ void FindingWhole() {
 	CHECK(announcer.Begin(settings, error));
 	const FinderSettings finding {.only = announcer.Local()};
 	const std::string    id = MarkOf(machine.pairing.Shown()).data();
-	SystemList                list("App");
+	SystemList           list("App");
 	CHECK(list.Begin(folder.path, &finding, error));
 	list.Follow(state);
 	CHECK(state.searching && Until(2 * SECOND, [&] { return list.Follow(state), state.systems.size() == 1; }));
@@ -2086,7 +2113,10 @@ void FindingWhole() {
 	list.SendCode(machine.screen.Code());
 	CHECK(Until(3 * SECOND, [&] { return list.Follow(state), state.systems[0].paired; }) && state.systems.size() == 1 && state.systems[0].id == id && state.systems[0].name == "Found system");
 
-	// Another port, as if it had another address: the next answer says so, and the connection goes there by itself.
+	// It does not let this device in: it is the one that was paired, so it has unpaired this device.
+	CHECK(list.Refused(id, machine.At(), Problem::OtherKey) == Problem::Unpaired && (list.Follow(state), state.systems[0].unpaired_there));
+
+	// Another port, as if it had another address: the next answer says so, and the connection goes there by itself. Who refused at the old one was not it.
 	announcer.End();
 	machine.session.End();
 	machine.Begin();
@@ -2097,9 +2127,11 @@ void FindingWhole() {
 	Address      at;
 	Introduction by;
 	CHECK(Until(8 * SECOND, [&] { return list.Follow(state), list.WayTo(id, at, by) && at == machine.At(); }));
+	CHECK((list.Follow(state), !state.systems[0].unpaired_there));
 	AppSession session("App");
 	session.Connect(at, by, {});
 	CHECK(Connected(session));
+	list.Worked(id, at);
 
 	announcer.End();
 	list.AskNow();
@@ -2107,6 +2139,13 @@ void FindingWhole() {
 	const uint64_t asked = NowUs();
 	CHECK(Until(15 * SECOND, [&] { return list.Follow(state), !state.systems[0].here; }) && state.systems[0].paired && list.WayTo(id, at, by) && at.port != 0);
 	CHECK(NowUs() - asked > 3 * SECOND && state.systems[0].last_seen_days == 0);
+
+	// Another one is where it was, and that one says so: then it is not said that this device was unpaired.
+	settings.key = Noise::KeyPair::Generate().shown;
+	CHECK(announcer.Begin(settings, error));
+	list.AskNow();
+	CHECK(Until(8 * SECOND, [&] { return list.Follow(state), state.systems.size() == 2; }) && !state.systems[1].paired && state.systems[1].address == state.systems[0].address);
+	CHECK(list.Refused(id, machine.At(), Problem::OtherKey) == Problem::OtherKey && (list.Follow(state), state.systems[0].unpaired_there && state.systems[0].paired));
 }
 
 } // namespace

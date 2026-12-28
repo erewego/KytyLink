@@ -388,12 +388,12 @@ void Numbers(const Document& d) {
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
 	      IS(PictureKind, Second), IS(PictureKind, Again), IS(PictureKind, Ask), IS(PictureKind, Report), IS(Codec, PyroWave1), IS(Colour, Sdr709), IS(Colour, Hdr10),
 	      IS(SoundCoding, Pcm16), IS(CloseReason, Other), IS(CloseReason, Left), IS(CloseReason, TitleEnded), IS(CloseReason, NoRoom), IS(CloseReason, NoneShared),
-	      IS(CloseReason, Broken), IS(CloseReason, Busy)});
+	      IS(CloseReason, Broken), IS(CloseReason, Busy), IS(CloseReason, Unpaired)});
 #undef IS
 	// One more reason than those would be read as itself.
 	Buffer       buffer = {};
 	Close        close;
-	const size_t size = WriteClose({.reason = static_cast<CloseReason>(7)}, buffer);
+	const size_t size = WriteClose({.reason = static_cast<CloseReason>(8)}, buffer);
 	Check(ReadClose(std::span<const uint8_t>(buffer).first(size), close) && close.reason == CloseReason::Other, "the code knows no reason that is not in the document");
 }
 

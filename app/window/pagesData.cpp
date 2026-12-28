@@ -60,7 +60,12 @@ void PagesData::Follow(const SessionStatus& status, const PlayerCan& can, uint64
 	m_state.title   = link ? TITLE : "";
 	m_state.figures = status.figures;
 	m_state.figures.asked = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish
+	Problem problem       = status.problem;
 	if (m_systems != nullptr) {
+		if (problem == Problem::OtherKey || problem == Problem::Unpaired) {
+			m_refused = m_refused != Problem::None ? m_refused : m_systems->Refused(m_state.system, m_at, problem);
+			problem   = m_refused;
+		}
 		if (auto trouble = m_systems->Follow(m_state); trouble.problem != Problem::None) {
 			m_trouble = std::move(trouble);
 		}
@@ -69,8 +74,8 @@ void PagesData::Follow(const SessionStatus& status, const PlayerCan& can, uint64
 		}
 		m_kept = now;
 	}
-	m_state.problem      = status.problem != Problem::None ? status.problem : m_trouble.problem;
-	m_state.problem_note = status.problem != Problem::None ? status.note.data() : m_trouble.note;
+	m_state.problem      = problem != Problem::None ? problem : m_trouble.problem;
+	m_state.problem_note = problem != Problem::None ? status.note.data() : m_trouble.note;
 	// Until there is a picture the pages say that it loads: else the window would only be black.
 	m_state.show = m_state.step == TitleStep::Loading ? Show::Pages : m_show;
 }
@@ -136,6 +141,7 @@ void PagesData::Connect(const std::string& system, const Address& at, const Intr
 	m_show          = Show::Nothing;
 	m_at            = at;
 	m_kept          = false;
+	m_refused       = Problem::None;
 	m_session.Connect(at, by, can);
 }
 

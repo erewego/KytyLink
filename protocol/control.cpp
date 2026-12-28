@@ -44,7 +44,7 @@ bool ReadClose(std::span<const uint8_t> message, Close& close) {
 	const bool               ok = ReadControl(message, ControlKind::Close, entries) && ReadEntries<CloseItem>(entries, [&](CloseItem id, ByteReader& v) {
 		if (id == CloseItem::Reason) {
 			const uint16_t reason = v.U16();
-			c.reason              = reason <= static_cast<uint16_t>(CloseReason::Busy) ? static_cast<CloseReason>(reason) : CloseReason::Other;
+			c.reason              = reason <= static_cast<uint16_t>(CloseReason::Unpaired) ? static_cast<CloseReason>(reason) : CloseReason::Other;
 		} else if (id == CloseItem::Text) {
 			PlainText(v.Rest(), c.text);
 		} else {

@@ -50,6 +50,10 @@ public:
 	bool WayTo(const std::string& system, Address& at, Introduction& by) const;
 	// The connection to it stands: the next time it is looked for there first.
 	void Worked(const std::string& system, const Address& at);
+	// It did not let this device in there, or said that the two are not paired any more: Problem::OtherKey and Unpaired. Its pairing stays, for anybody could
+	// be there in its place, and it counts as SystemInfo::unpaired_there until it is paired again, has let this device in, or is found somewhere else. What
+	// comes back is what to tell the player: OtherKey only if there is another system there now.
+	Problem Refused(const std::string& system, const Address& at, Problem problem);
 
 private:
 	static constexpr size_t MOST_TYPED = 16;

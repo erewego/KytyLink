@@ -17,7 +17,7 @@ struct SystemInfo {
 	// last heard of: a lost packet must not move the list under the player's hand.
 	bool        here   = true;
 	std::string used_by;       // the other device that is connected to it; empty: free
-	// It says that it has unpaired this device, or has another key than the one that was paired (Problem::OtherKey). `paired` stays, because anybody could
+	// It has unpaired this device, or has another key than the one that was paired: Problem::Unpaired and OtherKey. `paired` stays, because anybody could
 	// say so in its place: until the two are paired again, or it is unpaired here as well.
 	bool        unpaired_there = false;
 	int         last_seen_days = -1; // so many midnights ago; 0: today, below that: not known
@@ -29,8 +29,8 @@ enum class LinkStep : uint8_t { None, Connecting, Connected };
 // Checking: from SendCode on. None after that: the code was right, and the new pairing has taken the place of the old one, if there was any.
 enum class PairingStep : uint8_t { None, Checking, WrongCode, TooManyTries };
 
-// OtherKey: the system is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
-// Unpaired: it has just said `unpaired_there`, as the end of the connection or as the answer to Connect.
+// OtherKey: the system there is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
+// Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
 enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired };
 
 struct TitleInfo {

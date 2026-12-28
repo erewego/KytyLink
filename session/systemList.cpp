@@ -82,8 +82,9 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 	Trouble    trouble;
 	const auto pairing = m_pairing.Status();
 	if (pairing.paired && !m_pairs.empty()) {
-		Error error;
-		if (m_known.Add(pairing.host, UpToZero(pairing.name), pairing.at, WallSeconds(), error)) {
+		Error         error;
+		const Marked* before = FindKnown(m_pairs); // it may have another key now
+		if (m_known.Add(pairing.host, UpToZero(pairing.name), pairing.at, WallSeconds(), before != nullptr ? &before->key : nullptr, error)) {
 			// It keeps the id under which the player has picked it.
 			std::erase_if(m_typed, [&](const Typed& t) { return t.id == m_pairs || (t.key && *t.key == pairing.host); });
 			m_typed.push_back({.id = m_pairs, .at = pairing.at, .name = pairing.name.data(), .key = pairing.host});
@@ -114,11 +115,15 @@ SystemList::Trouble SystemList::Follow(AppState& state) {
 			m_known.Seen(k.key, today);
 			days = 0;
 		}
+		if (const Address refused = m_known.RefusedAt(k.key); refused.family != Family::None && here && !(FindFound(k.mark.data())->at == refused)) {
+			m_known.Refused(k.key, {}); // that was not it
+		}
 		if (typed != nullptr) {
 			typed->found = typed->found || here;
 			here         = here || !typed->found;
 		}
-		state.systems.push_back({.id = id, .name = m_known.Find(k.key)->name.data(), .paired = true, .here = !m_finds || here, .used_by = {}, .last_seen_days = days, .address = place(PlaceOf(id))});
+		state.systems.push_back({.id = id, .name = m_known.Find(k.key)->name.data(), .paired = true, .here = !m_finds || here, .used_by = {},
+		                         .unpaired_there = m_known.RefusedAt(k.key).family != Family::None, .last_seen_days = days, .address = place(PlaceOf(id))});
 	}
 	for (const auto& t: m_typed) {
 		if (!t.key && t.shown) {
@@ -204,10 +209,21 @@ bool SystemList::WayTo(const std::string& system, Address& at, Introduction& by)
 }
 
 void SystemList::Worked(const std::string& system, const Address& at) {
-	if (const Marked* known = FindKnown(system); known != nullptr && !(m_known.PlaceOf(known->key) == at)) {
+	if (const Marked* known = FindKnown(system); known != nullptr) {
 		m_known.IsAt(known->key, at);
 		KnowThem();
 	}
+}
+
+Problem SystemList::Refused(const std::string& system, const Address& at, Problem problem) {
+	const Marked* known = FindKnown(system);
+	if (known == nullptr) {
+		return problem;
+	}
+	m_known.Refused(known->key, at);
+	const FoundHost* it    = FindFound(known->mark.data());
+	const bool       other = (it == nullptr || !(it->at == at)) && std::any_of(m_found.begin(), m_found.end(), [&](const FoundHost& f) { return f.at == at; });
+	return problem == Problem::OtherKey && other ? Problem::OtherKey : Problem::Unpaired;
 }
 
 } // namespace KytyLink
