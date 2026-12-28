@@ -4,6 +4,7 @@
 #include "protocol/agreement.h"
 #include "protocol/control.h"
 #include "protocol/datagram.h"
+#include "protocol/figures.h"
 #include "protocol/greeting.h"
 #include "protocol/headsetState.h"
 #include "protocol/overlay.h"
@@ -241,6 +242,8 @@ void Messages(const Document& d) {
 	const Bytes coded(30, 1);
 	Message(d, "OverlayPiece", ControlKind::OverlayPiece, [&](auto out) { return WriteOverlayPiece({1, 0, coded}, out); },
 	        [](auto in) { OverlayPiece p; return ReadOverlayPiece(in, p); });
+	const AppFigures figures {.period_us = 1, .display = Times {1, 2}, .total = Times {1, 2}, .headset = AppFigures::Headset {.pose = Times {1, 2}}};
+	Message(d, "Figures", ControlKind::Figures, [&](auto out) { return WriteAppFigures(figures, out); }, [](auto in) { AppFigures f; return ReadAppFigures(in, f); });
 	Message(d, "Card", ControlKind::Card, [](auto out) { return WriteCard({.key = {1}, .name = {'A'}}, out); }, [](auto in) { PairingCard c; return ReadCard(in, c); });
 }
 
@@ -326,7 +329,7 @@ void Blocks(const Document& d) {
 	PadState state;
 	state.motion.emplace();
 	state.battery.emplace();
-	Block(d, "Pad's state", all(WritePadState(state, out)), [](auto in) { PadState s; return ReadPadState(in, s); });
+	Block(d, "Pad's state", all(WritePadState(state, out, 1)), [](auto in) { PadState s; return ReadPadState(in, s); });
 
 	PadEffects effects;
 	effects.triggers[0].size = effects.triggers[1].size = 11;
@@ -374,7 +377,7 @@ void Numbers(const Document& d) {
 #define IS(type, name) {#name, static_cast<int>(type::name)}
 	same("messages", d.messages, 1, 0,
 	     {IS(ControlKind, Greeting), IS(ControlKind, Agreement), IS(ControlKind, Pad), IS(ControlKind, PadGone), IS(ControlKind, Recentre), IS(ControlKind, Close),
-	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece),
+	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece), IS(ControlKind, Figures),
 	      IS(ControlKind, Card)});
 	const auto greeting = d.tables.find("Greeting");
 	Check(greeting != d.tables.end(), "Greeting is in the document");
@@ -576,7 +579,7 @@ int main(int argc, char** argv) {
 	}
 	const Document d = Read(argv[1]);
 	const Text     text(d.text);
-	Check(d.tables.size() == 17, "the document has the tables that are compared here, 16 of them, and those without numbers"); // a new one belongs here too
+	Check(d.tables.size() == 18, "the document has the tables that are compared here, 17 of them, and those without numbers"); // a new one belongs here too
 	Messages(d);
 	Pairing(d);
 	Blocks(d);

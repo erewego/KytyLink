@@ -42,6 +42,11 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 	m_no_room_at   = 0;
 	m_figures      = {};
 	m_bytes_before = 0;
+	m_not_wanted   = nullptr;
+	m_shares       = 0;
+	m_share_count  = 0;
+	(void)m_encode.Take();
+	(void)m_network.Take();
 	m_connection   = connection;
 }
 
@@ -85,27 +90,40 @@ bool HostPictures::Cut(uint32_t most, size_t pieces, CoderOutput& coded) {
 	return true;
 }
 
-PictureWanted HostPictures::Next(uint64_t now_us) {
+PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	const std::lock_guard lock(m_mutex);
 	const uint64_t        period = 1000000000ull / std::max(m_agreed.rate, 1u);
-	if (m_connection == 0 || now_us + period / 4 < m_next_at) { // titles do not draw evenly: a little early is not too many
+	if (m_connection == 0) {
 		return {};
+	}
+	const auto not_wanted = [this](uint32_t& count) {
+		count++;
+		m_not_wanted = &count;
+		return PictureWanted {};
+	};
+	if (uint32_t* const count = std::exchange(m_not_wanted, nullptr); again && count != nullptr && *count != 0) {
+		(*count)--;
+	}
+	if (now_us + period / 4 < m_next_at) { // titles do not draw evenly: a little early is not too many
+		return not_wanted(m_figures.spare);
 	}
 	const auto room = m_sender->RoomNow();
 	m_no_room_at    = room.bytes != 0 ? 0 : m_no_room_at != 0 ? m_no_room_at : now_us;
 	m_rate->RoomIs(room);
 	m_next_at = std::max(m_next_at + period, now_us - std::min(now_us, period / 4));
 	if (m_rate->LeaveOut(now_us)) {
-		m_figures.left_out++;
-		return {};
+		return not_wanted(m_figures.left_out);
 	}
-	const uint64_t fit = uint64_t {m_most_packets} * m_packet_bytes; // PictureSender's room does not know of the most packets
+	const uint64_t fit   = uint64_t {m_most_packets} * m_packet_bytes; // PictureSender's room does not know of the most packets
+	const auto     bytes = static_cast<uint32_t>(std::min<uint64_t>(m_rate->Bytes(), fit - fit / 16));
+	m_shares += std::min<uint64_t>(uint64_t {bytes} * 1000 / std::max(m_agreed.picture_bytes, 1u), 1000);
+	m_share_count++;
 	return {.connection  = m_connection,
 	        .width       = m_agreed.width,
 	        .height      = m_agreed.height,
 	        .eyes        = m_agreed.eyes,
 	        .colour      = m_agreed.colour,
-	        .bytes       = static_cast<uint32_t>(std::min<uint64_t>(m_rate->Bytes(), fit - fit / 16)),
+	        .bytes       = bytes,
 	        .most_packet = MostPiece()};
 }
 
@@ -119,6 +137,16 @@ PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, con
 	if (m_connection == 0 || wanted.connection != m_connection) {
 		return PictureSent::Nobody;
 	}
+	const uint32_t before = m_sender->Number();
+	const auto     sent   = Begin(now_us, wanted.most_packet, facts, tables, output);
+	m_figures.left_out += 1 - (m_sender->Number() - before); // one that waited for its turn may have lost it, and its number
+	if (sent == PictureSent::Yes) {
+		m_encode.Note(facts.code_us);
+	}
+	return sent;
+}
+
+PictureSent HostPictures::Begin(uint64_t now_us, uint32_t most_packet, const PictureFacts& facts, std::span<const uint16_t> tables, const CoderOutput& output) {
 	if (!m_facts.AtLeast(std::min(FACTS_ENTRIES + tables.size() * 2, MOST_FACTS))) {
 		return PictureSent::NoRoom;
 	}
@@ -126,18 +154,18 @@ PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, con
 	uint64_t    bytes  = 0;
 	size_t      pieces = 0;
 	for (const auto& p: coded.packets) {
-		if (p.size > MOST_PACKET || wanted.most_packet == 0) {
+		if (p.size > MOST_PACKET || most_packet == 0) {
 			return PictureSent::Wrong;
 		}
 		bytes += p.size;
-		pieces += std::max((p.size + wanted.most_packet - 1) / wanted.most_packet, 1u);
+		pieces += std::max((p.size + most_packet - 1) / most_packet, 1u);
 	}
 	if (pieces != 0) { // the least counts at once, and is forgotten slowly
 		const auto mean = static_cast<uint32_t>(std::min<uint64_t>(bytes / pieces, PIECE_BYTES));
 		m_packet_bytes  = std::max(mean < m_packet_bytes ? mean : m_packet_bytes + (mean - m_packet_bytes) / 16, 1u);
 	}
 	m_joined_count = 0;
-	if (pieces > m_most_packets || (pieces != coded.packets.size() && !Cut(wanted.most_packet, pieces, coded))) {
+	if (pieces > m_most_packets || (pieces != coded.packets.size() && !Cut(most_packet, pieces, coded))) {
 		return PictureSent::NoRoom;
 	}
 	const size_t facts_bytes = WritePictureFacts(facts, tables, {m_facts.Data(), m_facts.Count()}, std::span(m_joined).first(m_joined_count));
@@ -167,6 +195,9 @@ void HostPictures::Receive(uint64_t now_us, const Opened& message) {
 	for (PictureReport report; m_sender->TakeReport(report);) {
 		m_rate->Reported(now_us, report);
 		m_figures.not_whole += report.whole ? 0 : 1;
+		if (report.whole) {
+			m_network.Note(report.on_way_us);
+		}
 	}
 }
 
@@ -191,11 +222,17 @@ bool HostPictures::Hopeless(uint64_t now_us) {
 HostPictures::Figures HostPictures::TakeFigures() {
 	const std::lock_guard lock(m_mutex);
 	Figures               f = std::exchange(m_figures, {});
+	const uint64_t        shares = std::exchange(m_shares, 0);
+	const uint32_t        count  = std::exchange(m_share_count, 0);
+	f.quality                    = count != 0 ? static_cast<uint32_t>(std::max<uint64_t>((shares / count + 5) / 10, 1)) : 0;
+	f.encode                     = m_encode.Take();
+	f.network                    = m_network.Take();
 	if (m_sender) {
 		const auto&    c     = m_sender->Counts();
 		const uint64_t bytes = c.first_bytes + c.second_bytes + c.again_bytes;
 		f.bytes              = bytes - std::exchange(m_bytes_before, bytes);
 		m_rate->Describe(f.rate);
+		f.why = m_rate->Why();
 	}
 	return f;
 }

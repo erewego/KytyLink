@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 namespace KytyLink {
 
@@ -36,7 +37,7 @@ public:
 	// For a headset, any thread: where it is, with each picture it shows, and that the player wants to look straight ahead from here on. That it
 	// has one and follows the eyes has to be said before Connect.
 	void HasHeadset(bool eyes);
-	void Headset(const HeadsetState& state) { m_pads.Headset(state); }
+	void Headset(const HeadsetState& state);
 	void Recentre() { m_pads.Recentre(); }
 	// As PadsEnd::Strongest.
 	std::array<float, 2> Strongest(uint8_t pad) { return m_pads.Strongest(pad); }
@@ -88,6 +89,7 @@ private:
 	Target                  m_target;
 	SessionStatus           m_status;
 	Error                   m_error;
+	std::optional<AppFigures> m_says; // for the host, from the datagrams' thread to the connection's
 	bool                    m_head = false;
 	bool                    m_eyes = false;
 

@@ -720,7 +720,7 @@ void Losses() {
 		rig.relay.lose_run  = how.run;
 		rig.relay.delay_us  = how.delay_us;
 		rig.relay.uneven_us = how.uneven_us;
-		Title   title(rig.host);
+		std::optional<Title> title(std::in_place, rig.host);
 		Watcher watcher(rig.app.Player());
 		rig.Connect();
 		CHECK(Connected(rig.app));
@@ -745,13 +745,269 @@ void Losses() {
 		}
 		const auto s = rig.app.Status();
 		std::printf("%s: %u begun, %u shown, %u whole; sound %u, missing %u; presses %u of 200; %u Mbit/s, %u of 1000 lost, quality %d; relay lost %llu of %llu\n",
-		            how.what, title.begun.load(), watcher.pictures.load(), watcher.whole.load(), watcher.sounds.load(), watcher.sounds_missing.load(), pressed,
+		            how.what, title->begun.load(), watcher.pictures.load(), watcher.whole.load(), watcher.sounds.load(), watcher.sounds_missing.load(), pressed,
 		            s.figures.mbit_per_second, s.figures.lost_per_mille, static_cast<int>(s.figures.quality), static_cast<unsigned long long>(rig.relay.Lost()),
 		            static_cast<unsigned long long>(rig.relay.Lost() + rig.relay.Passed()));
 		CHECK(pressed == 200 && pad.state == state);
 		CHECK(watcher.wrong == 0 && watcher.sounds_wrong == 0 && watcher.pictures > 60 && watcher.whole * 100 >= watcher.pictures * how.least_whole);
 		CHECK(rig.relay.Lost() != 0 && watcher.sounds_missing * 20 < watcher.sounds && s.link == LinkStep::Connected);
+		// Every picture was shown or has a reason why not. (The app is told of the last ones a second later, and what came before the first one that it showed does not count.)
+		const uint32_t begun = title->begun;
+		title.reset();
+		Pause(2200000);
+		const auto h = rig.host.Status();
+		std::printf("  not shown: %llu left out, %llu lost, %llu late, %llu spare\n", static_cast<unsigned long long>(h.in_all.left_out), static_cast<unsigned long long>(h.in_all.lost),
+		            static_cast<unsigned long long>(h.in_all.late), static_cast<unsigned long long>(h.in_all.spare));
+		const uint64_t accounted = watcher.pictures + h.in_all.left_out + h.in_all.lost + h.in_all.late + h.in_all.spare;
+		CHECK(h.app_says && accounted <= begun + 1 && accounted + 4 >= begun);
 	}
+}
+
+// The app's end of the pictures by itself, with clocks that are made up: what it says of pictures that came, were lost, or came when there was no time for them.
+class Seen {
+public:
+	static constexpr uint64_t REFRESH = 16667;
+	Feed     feed;
+	uint64_t ahead; // the host's clock
+
+	explicit Seen(uint64_t host_ahead = 777000000000, uint64_t refresh = REFRESH): ahead(host_ahead) {
+		CHECK(feed.Prepare(100) != 0);
+		feed.Begin({.session = 1, .width = 640, .height = 360, .picture_bytes = 20000, .picture_pieces = 100}, false);
+		feed.ClocksAre(-static_cast<int64_t>(ahead));
+		feed.Refreshes(refresh);
+		(void)feed.TakeFigures(1000);
+	}
+	// One that the host began then, and what of it comes now, all by our clock.
+	void Comes(uint32_t number, uint64_t began_us, uint64_t now_us, bool whole = true, uint64_t headset_state = 0) {
+		std::array<uint8_t, MAX_BODY> body;
+		std::array<uint8_t, 1024>     facts;
+		PictureFacts                  f {.frame = number, .coded_width = 640, .coded_height = 384, .flat_width = 640, .flat_height = 360, .code_us = 2000};
+		if (headset_state != 0) {
+			f.flat_width = f.flat_height = 0;
+			f.eye_width                  = 320;
+			f.eye_height                 = 360;
+			f.headset_state              = headset_state;
+		}
+		const auto size = static_cast<uint32_t>(WritePictureFacts(f, {}, facts));
+		for (uint16_t piece = 0; piece < (whole ? 3 : 2); piece++) { // the facts and two packets, one of them coarse
+			const auto   began = static_cast<uint32_t>(began_us + ahead);
+			const size_t head  = WritePieceHead({.picture = number, .piece = piece, .packets = 2, .coarse = 1, .sent_so_far = static_cast<uint16_t>(piece + 1), .facts_bytes = size,
+			                                     .started_us = began, .sent_us = began}, body);
+			const size_t data  = piece == 0 ? size : 500;
+			std::copy_n(facts.begin(), data, body.begin() + static_cast<ptrdiff_t>(head));
+			feed.Receive(now_us, {.header = {.session = 1, .channel = Channel::Picture, .kind = static_cast<uint8_t>(PictureKind::First), .sequence = ++m_sequence},
+			                      .body   = std::span<const uint8_t>(body).first(head + data)});
+		}
+	}
+	// A refresh: the picture that was shown, 0: no new one.
+	uint32_t Refresh(uint64_t now_us) {
+		const auto* p = feed.TakePicture(now_us, now_us + REFRESH);
+		if (p != nullptr) {
+			feed.Shown(p->number, now_us + 1000);
+		}
+		return p != nullptr ? p->number : 0;
+	}
+	AppFigures Says(uint64_t now_us) { return feed.TakeFigures(now_us).says; }
+
+private:
+	uint64_t m_sequence = 0;
+};
+
+void NotShown() {
+	constexpr uint64_t R = Seen::REFRESH;
+	for (const uint64_t ahead: {uint64_t {0}, uint64_t {777000000000}, uint64_t {0xffffffff - 1200000}}) { // the last one's lowest 32 bits begin anew after a second
+		Seen     s(ahead);
+		uint64_t t = SECOND;
+		for (uint32_t i = 1; i <= 60; i++, t += R) { // begun 12 ms before the refresh, whole 4 ms before it, shown 1 ms after it
+			s.Comes(i, t - 12000, t - 4000);
+			CHECK(s.Refresh(t) == i);
+		}
+		auto f = s.Says(t);
+		CHECK(f.shown == 60 && f.damaged == 0 && f.lost == 0 && f.late == 0 && f.spare == 0 && f.display == (Times {5000, 5000}) && f.total == (Times {15000, 15000}));
+		CHECK(f.longest_gap_us == R && !f.headset && f.sound_gaps == 0 && f.period_us > 1900000 && f.period_us < 2100000);
+		// The host's clock is set to another time, and we hear of it.
+		s.ahead += 3600 * SECOND;
+		s.feed.ClocksAre(-static_cast<int64_t>(s.ahead));
+		s.Comes(61, t - 12000, t - 4000);
+		CHECK(s.Refresh(t) == 61);
+		CHECK(s.Says(t + R).total == (Times {15000, 15000}));
+	}
+	{ // One of which too little comes, one of which nothing comes, and one that comes whole at last but behind its successor.
+		Seen     s;
+		uint64_t t = SECOND;
+		for (uint32_t i = 1; i <= 30; i++, t += R) {
+			if (i == 10 || i == 20) {
+				i == 10 ? s.Comes(i, t - 12000, t - 4000, false) : void();
+				continue;
+			}
+			s.Comes(i, t - 12000, t - 4000);
+			CHECK(s.Refresh(t) == i);
+		}
+		const auto f = s.Says(t);
+		CHECK(f.shown == 28 && f.lost == 2 && f.late == 0 && f.spare == 0 && f.longest_gap_us == 2 * R);
+	}
+	{ // One that misses its refresh and is replaced: that is seen, also when the empty refresh is the one after it.
+		Seen     s;
+		uint64_t t = SECOND;
+		for (uint32_t i = 1; i <= 40; i++, t += R) {
+			if (i == 10) {
+				CHECK(s.Refresh(t) == 0);
+				s.Comes(10, t - 12000, t + 1000);
+				continue;
+			}
+			if (i == 21) { // it was already there for the one before
+				CHECK(s.Refresh(t) == 0);
+				continue;
+			}
+			s.Comes(i, t - 12000, t - 4000);
+			if (i == 20) {
+				s.Comes(21, t - 11000, t - 3000);
+			}
+			CHECK(s.Refresh(t) == (i == 20 ? 21 : i));
+		}
+		const auto f = s.Says(t);
+		CHECK(f.shown == 38 && f.lost == 0 && f.late == 2 && f.spare == 0 && f.longest_gap_us == 2 * R);
+	}
+	for (const uint64_t refresh: {R, uint64_t {0}}) { // A title twice as fast as the screen: nothing is wrong, unless nobody says how fast the screen is.
+		Seen     s(777000000000, refresh);
+		uint64_t t = SECOND;
+		for (uint32_t i = 1; i <= 120; i += 2, t += R) {
+			s.Comes(i, t - 14000, t - 10000);
+			s.Comes(i + 1, t - 8000, t - 2000);
+			CHECK(s.Refresh(t) == i + 1);
+		}
+		const auto f = s.Says(t);
+		CHECK(f.shown == 60 && f.lost == 0 && f.late + f.spare + (refresh != 0 ? 1 : 0) == 59 && (refresh != 0 ? f.late : f.spare) == 0); // (of the last one it is not known yet)
+	}
+	{ // A little faster than the screen, as 60 is than 59.94: now and then there is one too many.
+		Seen     s;
+		uint32_t next = 1, shown = 0;
+		uint64_t t = SECOND;
+		for (int i = 0; i < 3000; i++, t += R) {
+			for (; SECOND + uint64_t {next} * (R - 17) <= t - 3000; next++) {
+				s.Comes(next, t - 12000, t - 3000);
+			}
+			shown += s.Refresh(t) != 0 ? 1 : 0;
+		}
+		const auto f = s.Says(t);
+		CHECK(f.shown == shown && f.late == 0 && f.lost == 0 && f.spare >= 2 && f.spare <= 4);
+	}
+	{ // The title is not to be seen for a while, because the window is hidden or the headset lies on the table. Then it stands still.
+		Seen     s;
+		uint64_t t = SECOND;
+		uint32_t i = 1;
+		for (; i <= 300; i++, t += R) {
+			s.Comes(i, t - 12000, t - 4000);
+			if (i <= 60 || i > 240) {
+				CHECK(s.Refresh(t) == i);
+			}
+		}
+		auto f = s.Says(t);
+		CHECK(f.shown == 120 && f.lost == 0 && f.late == 0 && f.spare == 0 && f.longest_gap_us == R);
+		for (int k = 0; k < 40; k++, t += R) {
+			CHECK(s.Refresh(t) == 0);
+		}
+		f = s.Says(t);
+		CHECK(f.shown == 0 && f.longest_gap_us > 39 * R && f.longest_gap_us < 42 * R && !f.display && !f.total);
+		s.feed.End();
+		CHECK(s.Refresh(t) == 0);
+	}
+	{ // In a headset that shows two pictures for each of the title's.
+		Seen     s;
+		uint64_t t = SECOND, state = 0;
+		for (uint32_t i = 1; i <= 30; i++) {
+			for (int half = 0; half < 2; half++, t += R / 2) {
+				s.feed.HeadsetAsked(++state, true, t - 5000);
+				if (half == 0) {
+					s.Comes(i, t - 12000, t - 4000, true, state > 4 ? state - 4 : 0);
+				}
+				(void)s.Refresh(t);
+			}
+		}
+		const auto f = s.Says(t);
+		CHECK(f.shown == 30 && f.headset && f.headset->frames == 60 && f.headset->pose && f.headset->pose->middle_us > 2 * R + 5000 && f.headset->pose->middle_us < 2 * R + 7000);
+		s.feed.HeadsetAsked(++state, false, t);
+		CHECK(!s.Says(t + 1).headset);
+	}
+}
+
+// All of it over a network that takes its time: the host has each figure within two seconds, they are about what was arranged, and they are gone with the app.
+void ToldTheHost() {
+	Rig rig;
+	rig.relay.delay_us = 3000;
+	std::optional<Title> title(std::in_place, rig.host);
+	Watcher              watcher(rig.app.Player());
+	const auto           nothing = [&]() -> bool {
+		const auto s = rig.host.Status();
+		return s.connection == 0 && !s.app_says && !s.input && !s.encode && !s.network && s.quality == 0 && s.in_all.left_out + s.in_all.lost + s.in_all.late + s.in_all.spare == 0;
+	};
+	CHECK(nothing());
+	rig.Connect();
+	CHECK(Connected(rig.app));
+	// A title that reads its pad sixty times a second, and a player who presses and rests.
+	std::atomic<bool> over {false}, presses {true};
+	std::thread       reads([&] {
+		Sleeper sleeper;
+		HostPad pad;
+		for (uint64_t at = NowUs(); !over; at += 16667) {
+			sleeper.Until(at);
+			if (rig.host.Pads().Look(NowUs(), 0, pad)) {
+				rig.host.Pads().WasRead(NowUs(), 0, pad.heard_us);
+			}
+		}
+	});
+	std::thread player([&] {
+		PadState state;
+		state.motion.emplace();
+		rig.app.Pads().Describe({.pad = 0});
+		for (int i = 0; !over; i++) {
+			if (presses) {
+				state.Set(PadButton::South, i % 2 == 0);
+			}
+			state.motion->at_us++; // it is never quite still in the hand
+			rig.app.Pads().State(0, state);
+			Pause(7000);
+		}
+	});
+	CHECK(Until(3 * SECOND, [&] {
+		const auto now = rig.host.Status();
+		return now.app_says && now.app_says->shown > 50 && now.input && now.encode && now.network && now.app_says->total && now.app_says->display;
+	}));
+	const auto s = rig.host.Status();
+	if (s.app_says && s.input && s.encode && s.network && s.app_says->display && s.app_says->total) {
+		const auto& a   = *s.app_says;
+		const auto  sum = static_cast<int64_t>(s.encode->middle_us) + s.network->middle_us + a.display->middle_us;
+		std::printf("  input %u us (%u at worst); encode %u + network %u (%u) + display %u (%u) = %lld, total %u (%u); quality %u %%, %u shown, longest gap %u\n", s.input->middle_us,
+		            s.input->worst_us, s.encode->middle_us, s.network->middle_us, s.network->worst_us, a.display->middle_us, a.display->worst_us, static_cast<long long>(sum),
+		            a.total->middle_us, a.total->worst_us, s.quality, a.shown, a.longest_gap_us);
+		CHECK(s.input->middle_us > 3000 && s.input->middle_us < 40000 && s.input->worst_us >= s.input->middle_us);
+		CHECK(s.encode->middle_us == 1000 && s.network->middle_us > 3000 && s.network->middle_us < 40000 && s.quality >= 95 && s.quality <= 100);
+		CHECK(std::abs(sum - static_cast<int64_t>(a.total->middle_us)) < 5000);
+	}
+	// Nothing is pressed any more: the last figure stays a while, and does not stay for ever. How the pad moves in the hand is no press.
+	presses = false;
+	Pause(3 * SECOND);
+	CHECK(rig.host.Status().input.has_value());
+	CHECK(Until(5 * SECOND, [&] { return !rig.host.Status().input; }) && rig.host.Status().app_says);
+	// The title goes on twice as fast as was agreed on: what is left out then is no fault, and the same picture asked for again and again counts once.
+	title.reset();
+	title.emplace(rig.host, 120);
+	CHECK(Until(4 * SECOND, [&] { const auto h = rig.host.Status(); return h.spare > 40 && h.left_out == 0; }));
+	title.reset();
+	Pause(1200000);
+	const uint64_t before = rig.host.Status().in_all.spare;
+	while (rig.host.NextPicture(NowUs()).connection != 0) {
+	}
+	for (int i = 0; i < 100; i++) {
+		(void)rig.host.NextPicture(NowUs(), true);
+	}
+	Pause(1200000);
+	CHECK(rig.host.Status().in_all.spare <= before + 1);
+	over = true;
+	reads.join();
+	player.join();
+	rig.app.Disconnect();
+	CHECK(Until(SECOND, nothing));
 }
 
 // Both eyes with the tables that spread them out, and a way that is narrower than a home network's.
@@ -1330,6 +1586,8 @@ int main(int argc, char** argv) {
 		}
 	};
 	run("settling", Settling);
+	run("what is not shown", NotShown);
+	run("told the host", ToldTheHost);
 	run("secret", SecretFiles);
 	run("often", Often); // first, while nothing else takes memory
 	if (some.Next("lost")) {

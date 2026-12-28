@@ -6,6 +6,7 @@
 #include "protocol/pictureSender.h"
 #include "protocol/rate.h"
 #include "protocol/room.h"
+#include "protocol/times.h"
 #include "session/mediaEnd.h"
 
 #include <array>
@@ -51,7 +52,8 @@ public:
 	void Change(const Agreement& agreed);
 	void End();
 
-	PictureWanted Next(uint64_t now_us);
+	// `again`: the last one, which was not wanted, once more: it counts only once.
+	PictureWanted Next(uint64_t now_us, bool again);
 	PictureSent   Send(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables, const CoderOutput& coded);
 
 	void                   Receive(uint64_t now_us, const Opened& message);
@@ -63,7 +65,12 @@ public:
 
 	struct Figures {
 		uint32_t              begun     = 0; // pictures, since the last call
-		uint32_t              left_out  = 0;
+		uint32_t              left_out  = 0; // or given and not sent: the network or the memory did not allow it
+		uint32_t              spare     = 0; // more than were agreed on
+		uint32_t              quality   = 0; // HostStatus's
+		std::optional<Times>  encode;
+		std::optional<Times>  network;
+		RateControl::Reason   why       = RateControl::Reason::AsAsked;
 		uint64_t              bytes     = 0;
 		uint32_t              not_whole = 0; // that the app got
 		std::array<char, 128> rate      = {}; // RateControl::Describe
@@ -76,6 +83,7 @@ private:
 	[[nodiscard]] static RateSettings Rate(const Agreement& agreed);
 	bool                              Cut(uint32_t most, size_t pieces, CoderOutput& coded);
 	[[nodiscard]] uint32_t            MostPiece() const; // bytes that get through in one datagram
+	PictureSent                       Begin(uint64_t now_us, uint32_t most_packet, const PictureFacts& facts, std::span<const uint16_t> tables, const CoderOutput& output);
 
 	std::mutex                   m_mutex;
 	uint32_t                     m_connection = 0;
@@ -94,6 +102,10 @@ private:
 	uint64_t                     m_no_room_at   = 0; // since when there is no memory at all; 0: there is
 	Figures                      m_figures;
 	uint64_t                     m_bytes_before = 0;
+	uint32_t*                    m_not_wanted   = nullptr; // where the last one was counted, unless it was wanted
+	uint64_t                     m_shares       = 0;       // of what was asked, that pictures were allowed: added up, in 1000ths
+	uint32_t                     m_share_count  = 0;
+	TimesTaken                   m_encode, m_network;
 };
 
 } // namespace KytyLink

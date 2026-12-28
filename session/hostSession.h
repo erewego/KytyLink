@@ -2,6 +2,9 @@
 #define KYTYLINK_SESSION_HOSTSESSION_H_
 
 #include "protocol/control.h"
+#include "protocol/figures.h"
+#include "protocol/rate.h"
+#include "protocol/times.h"
 #include "session/hostOverlay.h"
 #include "session/hostPads.h"
 #include "session/hostPictures.h"
@@ -49,11 +52,26 @@ struct HostStatus {
 	uint32_t               refused    = 0;  // or did not get past the door: they knew no secret or are not paired, said nothing, or had to go because others came
 	// Of the last second:
 	uint32_t               pictures   = 0;
-	uint32_t               left_out   = 0; // for want of a faster network
+	uint32_t               left_out   = 0; // for want of a faster network, or of memory
+	uint32_t               spare      = 0; // left out because the app's screen shows fewer than the title makes: no fault
 	uint32_t               not_whole  = 0; // that the app got
 	uint32_t               kbit       = 0;
 	uint32_t               trip_us    = 0; // there and back, the shortest lately
 	std::array<char, 128>  rate       = {}; // what is asked, what runs, why
+	RateControl::Reason    why        = RateControl::Reason::AsAsked; // the last of these
+	uint32_t               quality    = 0;  // so much of Agreement::picture_bytes, which is what the size asks for, was a picture allowed on average, in per cent; 0: there was none
+	std::optional<Times>   input      = {}; // from the app hearing of a press or a move to the title reading it (HostPads::WasRead). The last ones, for five seconds
+	std::optional<Times>   encode     = {}; // PictureFacts::code_us
+	std::optional<Times>   network    = {}; // PictureReport::on_way_us, of those that became whole
+	std::optional<AppFigures> app_says = {}; // its last word, for three seconds. None also from an app that never says any
+	// Pictures that were not shown since it came. The first is counted here, the others come from the app.
+	struct NotShown {
+		uint64_t left_out = 0;
+		uint64_t lost     = 0;
+		uint64_t late     = 0;
+		uint64_t spare    = 0; // here and there
+	};
+	NotShown               in_all     = {};
 };
 
 // The emulator's end of KytyLink. One app at a time; another one is told so and may try again. With nobody there it has one thread, which
@@ -81,7 +99,8 @@ public:
 	void SendAway(const Close& why);
 
 	// For each picture the title finishes, before it is coded. NowUs() is the clock.
-	PictureWanted NextPicture(uint64_t now_us);
+	// `again`: the one before was not wanted, and this is the same: the title stands still.
+	PictureWanted NextPicture(uint64_t now_us, bool again = false);
 	// Copies it.
 	PictureSent SendPicture(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,
 	                        const CoderOutput& coded);

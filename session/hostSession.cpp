@@ -24,6 +24,8 @@ constexpr uint64_t GREETING_US = 2000000; // for the first word of an app that w
 constexpr uint64_t MEETING_US  = 3000000; // for the rest of what is said before the first picture
 constexpr uint64_t LISTEN_US   = 10000;   // so late may go out what the pads, the menu and the emulator want of the connection
 constexpr uint64_t SECOND_US   = 1000000;
+constexpr uint64_t INPUT_US    = 5000000; // so long stays what presses took
+constexpr uint64_t SAID_US     = 3000000; // and what the app said of itself, which comes each second
 
 constexpr bool IsSet(const Address& a) {
 	return a.family != Family::None;
@@ -49,6 +51,8 @@ struct HostSession::Inside {
 	bool       offered = false; // another one than was agreed on
 	Close      why;             // the app is to go, or all of it is over
 	bool       send_away = false;
+	uint64_t   input_at  = 0; // HostStatus::input
+	uint64_t   said_at   = 0; // and app_says
 
 	// One app's. The door's thread fills them in before the connection's thread begins, and looks at them again after it has ended.
 	std::unique_ptr<Line>     line;
@@ -73,6 +77,7 @@ struct HostSession::Inside {
 	bool Agree(Agreement& agreed, Close& last);
 	bool Talk(Agreement& agreed, Close& last);
 	void Look();
+	void Said(const AppFigures& figures);
 	bool MayStay();
 	void Tell(HostNews what) const {
 		if (settings.tell != nullptr) {
@@ -250,8 +255,14 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			last = line->Word();
 			return true;
 		}
-		if (got == Line::Got::Message && pads.Message(message)) { // one that nobody knows is from a later build
+		if (AppFigures says; got == Line::Got::Message && ReadAppFigures(message, says)) {
+			Said(says);
+		} else if (got == Line::Got::Message && pads.Message(message)) { // one that nobody knows is from a later build
 			Tell(HostNews::Input);
+		}
+		const uint64_t now = NowUs();
+		if (const uint64_t theirs = line->TheirClock(now); theirs != 0) {
+			pads.ClocksAre(static_cast<int64_t>(now - theirs));
 		}
 		HostOffer another;
 		{
@@ -284,6 +295,15 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 		more = overlay.Send(*line);
 	}
 	return false;
+}
+
+void HostSession::Inside::Said(const AppFigures& says) {
+	const std::lock_guard lock(mutex);
+	status.app_says = says;
+	said_at         = NowUs();
+	status.in_all.lost += says.lost;
+	status.in_all.late += says.late;
+	status.in_all.spare += says.spare;
 }
 
 void HostSession::Inside::Connection() {
@@ -359,7 +379,9 @@ void HostSession::Inside::Connection() {
 // ---- The datagrams' thread
 
 void HostSession::Inside::Look() {
-	const auto            f = pictures.TakeFigures();
+	const auto            f     = pictures.TakeFigures();
+	const auto            input = pads.TakeInput();
+	const uint64_t        now   = NowUs();
 	const std::lock_guard lock(mutex);
 	if (status.connection == 0) { // it is going
 		return;
@@ -370,6 +392,22 @@ void HostSession::Inside::Look() {
 	status.kbit      = static_cast<uint32_t>(f.bytes * 8 * 1000 / SECOND_US);
 	status.trip_us   = line->TripUs();
 	status.rate      = f.rate;
+	status.why       = f.why;
+	status.spare     = f.spare;
+	status.quality   = f.quality;
+	status.encode    = f.encode;
+	status.network   = f.network;
+	status.in_all.left_out += f.left_out;
+	status.in_all.spare += f.spare;
+	if (input) {
+		status.input = input;
+		input_at     = now;
+	} else if (now > input_at + INPUT_US) {
+		status.input.reset();
+	}
+	if (now > said_at + SAID_US) {
+		status.app_says.reset();
+	}
 }
 
 void HostSession::Inside::Datagrams() {
@@ -484,8 +522,8 @@ void HostSession::SendAway(const Close& why) {
 	m_inside->send_away = m_inside->status.connection != 0;
 }
 
-PictureWanted HostSession::NextPicture(uint64_t now_us) {
-	return m_inside->pictures.Next(now_us);
+PictureWanted HostSession::NextPicture(uint64_t now_us, bool again) {
+	return m_inside->pictures.Next(now_us, again);
 }
 
 PictureSent HostSession::SendPicture(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,

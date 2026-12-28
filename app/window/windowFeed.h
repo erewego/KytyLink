@@ -30,6 +30,7 @@ public:
 
 	bool                 Wait(uint64_t until_us) override;
 	const PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) override;
+	void                 Refreshes(uint64_t every_us) override { m_feed.Refreshes(every_us); }
 	void                 Shown(uint32_t number, uint64_t at_us) override;
 	bool                 TakeOverlay(std::span<uint8_t> room, OverlayChange& change) override { return m_feed.TakeOverlay(room, change); }
 	void                 TakeOverlayAgain() override { m_feed.TakeOverlayAgain(); }

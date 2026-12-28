@@ -11,7 +11,7 @@ namespace KytyLink {
 namespace {
 
 enum class About : uint16_t { Pad = 1, Usb = 2, Type = 3, Can = 4, Name = 5, Profile = 6, Way = 7 };
-enum class Item : uint16_t { Held = 1, Presses = 2, Sticks = 3, Triggers = 4, Grips = 5, Touches = 6, Motion = 7, Battery = 8 };
+enum class Item : uint16_t { Held = 1, Presses = 2, Sticks = 3, Triggers = 4, Grips = 5, Touches = 6, Motion = 7, Battery = 8, Heard = 9 };
 enum class Effect : uint16_t { Motors = 1, Haptics = 2, LeftTrigger = 3, RightTrigger = 4, Light = 5, PlayerLights = 6, MuteLight = 7 };
 
 constexpr uint16_t MOST_TRIGGER = 32767;
@@ -130,9 +130,10 @@ uint8_t PressesBetween(const PadState& before, const PadState& now, PadButton b)
 
 void PadInput::Described() {
 	if (!m_there) {
-		m_there  = true;
-		m_before = {};
-		m_now    = {};
+		m_there    = true;
+		m_before   = {};
+		m_now      = {};
+		m_heard_us = 0;
 	}
 }
 
@@ -143,15 +144,22 @@ uint8_t PadInput::Touched(size_t finger) const {
 bool PadInput::Receive(uint64_t now_us, const Opened& message) {
 	std::span<const uint8_t> bytes;
 	PadState                 state;
-	if (!m_there || !m_states.Receive(now_us, message, bytes) || !ReadPadState(bytes, state)) {
+	uint32_t                 heard_us = 0;
+	if (!m_there || !m_states.Receive(now_us, message, bytes) || !ReadPadState(bytes, state, &heard_us)) {
 		return false;
 	}
-	m_before = m_now;
-	m_now    = state;
+	m_before   = m_now;
+	m_now      = state;
+	m_heard_us = heard_us;
 	return true;
 }
 
-size_t WritePadState(const PadState& s, std::span<uint8_t> out) {
+bool IsMoved(const PadState& before, const PadState& now) {
+	return before.held != now.held || before.presses != now.presses || before.sticks != now.sticks || before.triggers != now.triggers || before.grips != now.grips ||
+	       before.touches != now.touches;
+}
+
+size_t WritePadState(const PadState& s, std::span<uint8_t> out, uint32_t heard_us) {
 	if (!IsRight(s)) {
 		return 0;
 	}
@@ -188,12 +196,16 @@ size_t WritePadState(const PadState& s, std::span<uint8_t> out) {
 			e.Add(Item::Battery).U8(s.battery->percent);
 			w.U8(s.battery->charging ? 1 : 0);
 		}
+		if (heard_us != 0) {
+			e.Add(Item::Heard).U32(heard_us);
+		}
 	});
 	return w.Ok() ? w.Written() : 0;
 }
 
-bool ReadPadState(std::span<const uint8_t> in, PadState& state) {
+bool ReadPadState(std::span<const uint8_t> in, PadState& state, uint32_t* heard_us) {
 	PadState   s;
+	uint32_t   heard = 0;
 	const bool ok = ReadBlock<Item>(in, [&](Item id, ByteReader& v) {
 		const auto two = [&](std::array<uint16_t, 2>& values) {
 			values[0] = v.U16();
@@ -229,6 +241,7 @@ bool ReadPadState(std::span<const uint8_t> in, PadState& state) {
 					}
 				}
 				break;
+			case Item::Heard: heard = v.U32(); break;
 			case Item::Battery:
 				s.battery.emplace().percent = v.U8();
 				s.battery->charging         = v.Flag();
@@ -238,6 +251,9 @@ bool ReadPadState(std::span<const uint8_t> in, PadState& state) {
 		return true;
 	});
 	state = ok && IsRight(s) ? s : PadState {};
+	if (heard_us != nullptr) {
+		*heard_us = ok && IsRight(s) ? heard : 0;
+	}
 	return ok && IsRight(s);
 }
 

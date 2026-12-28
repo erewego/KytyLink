@@ -4,11 +4,14 @@
 #include "protocol/headsetState.h"
 #include "protocol/padSound.h"
 #include "protocol/pads.h"
+#include "protocol/times.h"
+#include "protocol/unread.h"
 #include "session/line.h"
 #include "session/mediaEnd.h"
 #include "session/repeats.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -23,6 +26,7 @@ struct HostPad {
 	uint32_t       described = 0; // another number: something in `about` is new
 	PadDescription about;
 	PadState       state; // everything is let go when nothing has come for a second
+	uint32_t       heard_us  = 0; // when the app heard of the last press or move in it, by its clock; 0: it does not say
 };
 
 struct HostHeadset {
@@ -37,6 +41,8 @@ public:
 	// False: there is none with this number.
 	bool Look(uint64_t now_us, uint8_t pad, HostPad& out);
 	bool Look(uint64_t now_us, HostHeadset& out);
+	// The title has read the state that Look gave with this `heard_us`, or a newer one: for HostStatus::input. More often than once for each is of no use.
+	void WasRead(uint64_t now_us, uint8_t pad, uint32_t heard_us);
 	// The newest counts, and is held until the next. False: no such pad, or something in it that cannot be.
 	bool SetEffects(uint64_t now_us, uint8_t pad, const PadEffects& effects);
 	// Waveform or speaker, all pieces of a block at once. False: nothing went out, mostly because the pad does not say that it can (PadCan).
@@ -47,15 +53,20 @@ public:
 
 	void Begin(MediaEnd& media);
 	void End();
-	// The connection's thread. True: the message was for this object.
+	// The connection's thread.
+	void ClocksAre(int64_t apart_us) { m_apart_us = apart_us; } // our clock less the app's
+	// True: the message was for this object.
 	bool Message(std::span<const uint8_t> message);
 	void Send(uint64_t now_us, Line& line);
 	// The datagrams' thread.
 	void                   Receive(uint64_t now_us, const Opened& message);
 	[[nodiscard]] uint64_t NextDue();
 	void                   Repeat(uint64_t now_us);
+	std::optional<Times>   TakeInput(); // since the last call: from the app hearing of a press or a move to WasRead
 
 private:
+	static constexpr int64_t NOT_KNOWN = INT64_MIN;
+
 	struct Pad {
 		Pad(uint8_t number, DatagramEnd& end)
 		    : input(number), listener(number), waveform(PadSound::Waveform, number, end), speaker(PadSound::Speaker, number, end) {}
@@ -65,6 +76,7 @@ private:
 		uint32_t                                    described = 0;
 		PadDescription                              about;
 		PadInput                                    input;
+		UnreadInput                                 unread;
 		PadListener                                 listener;
 		PadSoundSender                              waveform;
 		PadSoundSender                              speaker;
@@ -85,6 +97,8 @@ private:
 	uint32_t                                   m_recentred = 0;
 	uint32_t                                   m_plugged   = 0; // over all connections
 	uint32_t                                   m_described = 0;
+	std::atomic<int64_t>                       m_apart_us {NOT_KNOWN};
+	TimesTaken                                 m_input;
 };
 
 } // namespace KytyLink

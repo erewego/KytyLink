@@ -115,6 +115,7 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 10 | Microphone | host |
 | 11 | Overlay | host |
 | 12 | OverlayPiece | host |
+| 13 | Figures | app: about once a second |
 | 32 | Card | both, only in pairing |
 
 Up to 47 is kept for pairing. What follows is a list of **entries**: id (16 bits), size of the value (16 bits), value. If an id is there twice, the first
@@ -253,6 +254,23 @@ next rows. "Before" is the pixel to the left, or the end of the row above; outsi
 The table has 64 places, all 0 at first. A pixel, read as a number of 32 bits with red lowest, goes to the place `(pixel * 0x9e3779b1 mod 2^32) >> 26`, but only one
 that came alone and not from the table.
 
+### Figures
+
+How the title was seen at the app since the last such message, for the host's own display of it: nothing else hangs on it. An app may leave it out, and a host may skip it.
+A pair of times is the one in the middle and the worst, in microseconds; without the entry it is not known. A picture is shown when it is handed to the screen or the headset.
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 4 | over how many microseconds, 60 seconds at most |
+| 2 | 8 | pictures shown, how many of them with holes |
+| 3 | 8 | from a picture being whole to its being shown |
+| 4 | 8 | from the title's picture being ready at the host to its being shown: entry 10 of its facts, and what followed by the host's clock |
+| 5 | 4 | the longest time between two that were shown, or since the last one |
+| 6 | 12 | not shown: lost on the way or not whole in time; whole, but another took its place; the same without a refresh to spare for it |
+| 7 | 4 | how often a piece of the title's sound was missing |
+| 8 | 4 | of a headset that is worn: pictures it showed, whether the title had new ones or not |
+| 9 | 8 | from asking it where the head is to showing the picture that was drawn for that |
+
 ### Card
 
 | Id | Size | What |
@@ -337,7 +355,7 @@ coded picture, so 4 and 5 need 3. With neither of the two there is nothing to sh
 | 7 | 28 | and its head: a pose |
 | 8 | 20 | and its lenses |
 | 9 | 8 | places in the tables for one eye's columns (4) and rows (4), which spread out a picture that was squeezed at its edges: left columns, left rows, right columns, right rows |
-| 10 | 4 | microseconds that coding took |
+| 10 | 4 | microseconds from the title's picture being ready to the coded one |
 | 11 | 2 each | packets (from 0, as pieces without the facts') that belong to the one before them |
 
 A **pose**: a quaternion x, y, z, w and a place x, y, z in metres, right-handed, y up, -z forward. **Lenses**: tangents of the left eye's view outwards,
@@ -386,6 +404,7 @@ for a second lets go of all. A state of a pad that no message described is throw
 | 6 | 12 | two fingers on the touchpad, each: 1 down (1), count of touches (1), x (2), y (2), 65535 being right and bottom |
 | 7 | 28 | clock (4), turning x, y, z in radians a second, acceleration x, y, z in m/s2 with gravity |
 | 8 | 2 | battery: percent (1), 1 charging (1) |
+| 9 | 4 | the app's clock when it heard of the last press or move that is in it, the lowest 32 bits; not 0. For how long that takes to the title |
 
 ### Pad's effects
 

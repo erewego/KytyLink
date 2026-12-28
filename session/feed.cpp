@@ -11,6 +11,7 @@ namespace {
 
 constexpr uint32_t SOUND_PATIENCE_US = 5000;    // a lost piece comes again with the next one
 constexpr int32_t  MOST_DELAY_US     = 5000000; // more than that is a wrong clock
+constexpr uint64_t AWAY_US           = 1000000; // so long nobody asked for a picture: the title is not to be seen, and none of them is missed
 
 } // namespace
 
@@ -28,13 +29,18 @@ void Feed::Begin(const Agreement& agreed, bool hdr) {
 		const std::lock_guard lock(m_picture_mutex);
 		// So that a lack of memory shows now; the host hears of it with the first report.
 		m_receiver->Reserve(agreed.picture_bytes / 1024 + 1, 1);
-		m_running     = true;
-		m_hdr         = hdr;
-		m_whole       = 0;
-		m_marks       = {};
-		m_figures     = {};
-		m_delays      = 0;
-		m_delay_count = 0;
+		m_running      = true;
+		m_hdr          = hdr;
+		m_whole        = 0;
+		m_marks        = {};
+		m_asked        = {};
+		m_figures      = {};
+		m_figures_from = 0;
+		m_shown_number = m_came_whole = m_doubtful = 0;
+		m_looked_at    = 0;
+		(void)m_display.Take();
+		(void)m_total.Take();
+		(void)m_pose.Take();
 	}
 	m_broken      = false;
 	m_has_picture = false;
@@ -45,6 +51,7 @@ void Feed::Begin(const Agreement& agreed, bool hdr) {
 			m_sound.emplace(SOUND_PATIENCE_US);
 			m_format = *agreed.sound;
 		}
+		m_sound_gaps = 0;
 	}
 	const std::lock_guard lock(m_overlay_mutex);
 	m_overlay = OverlayReceiver();
@@ -90,11 +97,16 @@ void Feed::Receive(uint64_t now_us, const Opened& message) {
 	if (!m_running) {
 		return;
 	}
+	const uint64_t whole = m_receiver->Counts().whole;
 	m_receiver->Receive(now_us, message);
 	if (ReadPieceHead(message.body, head, data)) {
 		auto& mark = m_marks[head.picture % m_marks.size()];
-		if (mark.number != head.picture) {
+		if (head.picture > mark.number) {
 			mark = {.number = head.picture, .started_us = head.started_us};
+		}
+		if (mark.number == head.picture && m_receiver->Counts().whole != whole) {
+			mark.whole_at = now_us;
+			m_came_whole++;
 		}
 	}
 }
@@ -159,6 +171,10 @@ bool Feed::Join(const ReceivedPicture& picture, std::span<const uint8_t> joined)
 
 const PictureToShow* Feed::TakePicture(uint64_t now_us, uint64_t next_us) {
 	const std::lock_guard  lock(m_picture_mutex);
+	if (now_us > m_looked_at + AWAY_US) {
+		m_shown_number = m_doubtful = 0;
+	}
+	m_looked_at                    = std::max(m_looked_at, now_us);
 	const ReceivedPicture* picture = m_running && !m_broken ? m_receiver->TakeAtDeadline(now_us, next_us) : nullptr;
 	if (picture == nullptr) {
 		return nullptr;
@@ -185,34 +201,95 @@ const PictureToShow* Feed::TakePicture(uint64_t now_us, uint64_t next_us) {
 	m_figures.not_whole += picture->missing != 0 ? 1 : 0;
 	m_figures.width  = f.eye_width != 0 ? f.eye_width * 2 : f.flat_width;
 	m_figures.height = f.eye_width != 0 ? f.eye_height : f.flat_height;
-	if (auto& mark = m_marks[picture->number % m_marks.size()]; mark.number == picture->number) {
-		mark.code_us = f.code_us;
-	}
 	return &m_out;
+}
+
+// What became of the pictures between the last one that was shown and this one.
+void Feed::CountNotShown(uint32_t number, uint64_t at_us, bool whole) {
+	auto&    f     = m_figures.says;
+	uint32_t newer = 0; // that are whole already: the next one's business
+	for (const auto& mark: m_marks) {
+		newer += mark.number > number && mark.whole_at != 0 ? 1 : 0;
+	}
+	if (m_shown_number != 0 && number > m_shown_number) {
+		const uint32_t between  = number - m_shown_number - 1;
+		const uint32_t mine     = newer + (whole ? 1 : 0);
+		const uint32_t replaced = std::min(between, m_came_whole - std::min(m_came_whole, mine));
+		const uint64_t gap      = at_us - std::min(m_shown_at, at_us);
+		f.lost += between - replaced;
+		f.longest_gap_us = std::max(f.longest_gap_us, static_cast<uint32_t>(std::min<uint64_t>(gap, AWAY_US * 10)));
+		// One that was replaced is missed when a refresh went by without a new picture, just before it or just after. Else there was none to spare for it.
+		const uint64_t every = m_refresh_us;
+		const uint64_t empty = every == 0 ? UINT32_MAX : std::max<uint64_t>((gap + every / 2) / every, 1) - 1;
+		const auto     late  = static_cast<uint32_t>(std::min<uint64_t>(m_doubtful + replaced, empty));
+		f.late += late;
+		f.spare += m_doubtful - std::min(m_doubtful, late);
+		m_doubtful = replaced - (late - std::min(m_doubtful, late));
+	}
+	m_came_whole   = newer;
+	m_shown_number = number;
+	m_shown_at     = at_us;
 }
 
 void Feed::Shown(uint32_t number, uint64_t at_us) {
 	const int64_t         apart = m_apart_us;
 	const std::lock_guard lock(m_picture_mutex);
-	m_figures.shown++;
-	const auto& mark = m_marks[number % m_marks.size()];
+	if (!m_handed || number != m_out.number) { // of a connection that is over
+		return;
+	}
+	const Mark mark  = m_marks[number % m_marks.size()].number == number ? m_marks[number % m_marks.size()] : Mark {};
+	const bool whole = mark.whole_at != 0;
+	m_figures.says.shown++;
+	m_figures.says.damaged += m_out.missing != 0 ? 1 : 0;
+	CountNotShown(number, at_us, whole);
+	if (whole) {
+		m_display.Note(static_cast<uint32_t>(std::min<uint64_t>(LatestTime::Since(mark.whole_at, at_us), MOST_DELAY_US)));
+	}
+	if (const uint64_t state = m_out.facts.headset_state; state != 0 && m_out.facts.eye_width != 0 && m_asked[state % m_asked.size()].state == state) {
+		m_pose.Note(static_cast<uint32_t>(std::min<uint64_t>(LatestTime::Since(m_asked[state % m_asked.size()].at, at_us), MOST_DELAY_US)));
+	}
 	if (apart == NOT_KNOWN || mark.number != number) {
 		return;
 	}
 	const auto since = static_cast<int32_t>(static_cast<uint32_t>(at_us - static_cast<uint64_t>(apart)) - mark.started_us);
 	if (since >= 0 && since < MOST_DELAY_US) {
-		m_delays += static_cast<uint32_t>(since) + std::min<uint32_t>(mark.code_us, MOST_DELAY_US);
-		m_delay_count++;
+		m_total.Note(static_cast<uint32_t>(since) + std::min<uint32_t>(m_out.facts.code_us, MOST_DELAY_US));
 	}
 }
 
-Feed::Figures Feed::TakeFigures() {
+void Feed::HeadsetAsked(uint64_t state, bool worn, uint64_t now_us) {
+	const std::lock_guard lock(m_picture_mutex);
+	if (m_running && worn) {
+		m_asked[state % m_asked.size()] = {state, now_us};
+		if (!m_figures.says.headset) {
+			m_figures.says.headset.emplace();
+		}
+		m_figures.says.headset->frames++;
+	}
+}
+
+Feed::Figures Feed::TakeFigures(uint64_t now_us) {
+	uint32_t gaps = 0;
+	{
+		const std::lock_guard lock(m_sound_mutex);
+		gaps = std::exchange(m_sound_gaps, 0);
+	}
 	const std::lock_guard lock(m_picture_mutex);
 	Figures               f = m_figures;
-	f.delay_us              = m_delay_count != 0 ? static_cast<uint32_t>(m_delays / m_delay_count) : 0;
-	m_figures               = {.width = f.width, .height = f.height};
-	m_delays                = 0;
-	m_delay_count           = 0;
+	f.says.period_us  = static_cast<uint32_t>(std::clamp<uint64_t>(LatestTime::Since(m_figures_from, now_us), 1, AWAY_US * 10));
+	f.says.display    = m_display.Take();
+	f.says.total      = m_total.Take();
+	f.says.sound_gaps = gaps;
+	if (const auto pose = m_pose.Take(); f.says.headset) {
+		f.says.headset->pose = pose;
+	}
+	if (m_shown_number != 0 && now_us <= m_looked_at + AWAY_US) { // one that is not over is felt as well
+		f.says.longest_gap_us = std::max(f.says.longest_gap_us, static_cast<uint32_t>(std::min<uint64_t>(LatestTime::Since(m_shown_at, now_us), AWAY_US * 10)));
+	}
+	m_figures        = {};
+	m_figures.width  = f.width;
+	m_figures.height = f.height;
+	m_figures_from   = now_us;
 	return f;
 }
 
@@ -226,6 +303,7 @@ bool Feed::TakeSound(uint64_t now_us, SoundToPlay& piece) {
 			continue;
 		}
 		std::memcpy(m_playing.data(), one.bytes.data(), bytes); // the next one may arrive in its place
+		m_sound_gaps += one.missing != 0 ? 1 : 0;
 		piece = {.number = one.number, .missing = one.missing, .format = m_format, .at_us = one.at_us, .bytes = std::span(m_playing).first(bytes)};
 		return true;
 	}

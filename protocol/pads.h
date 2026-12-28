@@ -135,10 +135,12 @@ public:
 	[[nodiscard]] uint8_t  Pressed(PadButton b) const { return PressesBetween(m_before, m_now, b); }
 	[[nodiscard]] uint8_t  Touched(size_t finger) const;
 	[[nodiscard]] uint64_t Age(uint64_t now_us) const { return m_states.Age(now_us); }
+	[[nodiscard]] uint32_t HeardUs() const { return m_heard_us; } // WritePadState's, of State()
 
 private:
 	StateReceiver m_states;
 	bool          m_there = false;
+	uint32_t      m_heard_us = 0;
 	PadState      m_before;
 	PadState      m_now;
 };
@@ -176,8 +178,11 @@ struct PadEffects {
 };
 
 // Written to the start of `out`; the size, or 0: a number in it cannot be, or it does not fit. Reading refuses the same, and leaves an empty one.
-size_t WritePadState(const PadState& state, std::span<uint8_t> out);
-bool   ReadPadState(std::span<const uint8_t> in, PadState& state);
+// `heard_us`: the app's clock when it heard of the last press or move of a stick, trigger or finger that is in it; 0: not said.
+size_t WritePadState(const PadState& state, std::span<uint8_t> out, uint32_t heard_us = 0);
+bool   ReadPadState(std::span<const uint8_t> in, PadState& state, uint32_t* heard_us = nullptr);
+// Whether the player did something between the two. How the pad lies in the hand and its battery are not that.
+bool   IsMoved(const PadState& before, const PadState& now);
 size_t WritePadEffects(const PadEffects& effects, std::span<uint8_t> out);
 bool   ReadPadEffects(std::span<const uint8_t> in, PadEffects& effects);
 

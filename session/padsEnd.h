@@ -60,6 +60,8 @@ private:
 		PadDescription           about;
 		std::array<uint8_t, 256> state       = {}; // as it goes out
 		size_t                   state_bytes = 0;
+		PadState                 moved;         // what the player did last
+		uint32_t                 heard_us    = 0; // and when we heard of it
 		Repeats                  again;
 		StateReceiver            effects;
 		PadEffects               wanted; // by the host

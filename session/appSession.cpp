@@ -106,6 +106,11 @@ void AppSession::HasHeadset(bool eyes) {
 	m_eyes = eyes;
 }
 
+void AppSession::Headset(const HeadsetState& state) {
+	m_feed.HeadsetAsked(state.number, state.worn, NowUs());
+	m_pads.Headset(state);
+}
+
 Error AppSession::LastError() {
 	const std::lock_guard lock(m_mutex);
 	return m_error;
@@ -303,6 +308,10 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 	m_asked = target.can.width != 0 && target.can.height != 0 ? PictureSize {target.can.width, target.can.height} : PictureSize {agreed.width, agreed.height};
 	const uint64_t began = NowUs();
 	m_heard_at           = 0;
+	{
+		const std::lock_guard lock(m_mutex);
+		m_says.reset(); // of the connection before
+	}
 	m_media_over         = false;
 	Outcome                o {.problem = Problem::Lost};
 	std::optional<Close>   goodbye;
@@ -353,6 +362,15 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 			m_feed.ClocksAre(static_cast<int64_t>(now - theirs));
 		}
 		m_pads.Send(*m_line);
+		std::optional<AppFigures> says;
+		{
+			const std::lock_guard lock(m_mutex);
+			says = std::exchange(m_says, std::nullopt);
+		}
+		if (says) {
+			std::array<uint8_t, 256> out;
+			m_line->Say(std::span<const uint8_t>(out).first(WriteAppFigures(*says, out)));
+		}
 		if (const uint64_t heard = m_heard_at; now > std::max(heard, began) + NO_MEDIA_US) {
 			Error error;
 			error.Set("the connection works, but no datagram comes: does a firewall hold back UDP?");
@@ -377,16 +395,20 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 
 void AppSession::Look(uint64_t now_us) {
 	const auto     t       = m_media->TakeTraffic();
-	const auto     f       = m_feed.TakeFigures();
+	const auto     f       = m_feed.TakeFigures(now_us);
 	const uint64_t all     = t.came + t.lost;
 	const auto     lost    = static_cast<uint32_t>(all != 0 ? t.lost * 1000 / all : 0);
 	const bool     nothing = now_us > m_heard_at + SECOND_US;
+	{
+		const std::lock_guard lock(m_mutex);
+		m_says = f.says;
+	}
 	Tell(m_now, [&](SessionStatus& s) {
-		s.figures = {.quality           = nothing ? Quality::Lost : lost > 20 || f.not_whole * 20 > f.shown ? Quality::Weak : Quality::Good,
+		s.figures = {.quality           = nothing ? Quality::Lost : lost > 20 || f.not_whole * 20 > f.says.shown ? Quality::Weak : Quality::Good,
 		             .asked             = m_asked,
 		             .shown             = {f.width, f.height},
-		             .frames_per_second = f.shown,
-		             .delay_ms          = (f.delay_us + 500) / 1000,
+		             .frames_per_second = f.says.shown,
+		             .delay_ms          = f.says.total ? (f.says.total->middle_us + 500) / 1000 : 0,
 		             .mbit_per_second   = static_cast<uint32_t>(t.came_bytes * 8 / SECOND_US),
 		             .lost_per_mille    = lost};
 	});

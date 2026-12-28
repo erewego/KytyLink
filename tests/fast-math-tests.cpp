@@ -82,7 +82,7 @@ int main() {
 			motion.push_back(&x);
 		}
 	}
-	Refuses("pad state", pad, motion, WritePadState, ReadPadState);
+	Refuses("pad state", pad, motion, [](const PadState& s, std::span<uint8_t> out) { return WritePadState(s, out); }, [](std::span<const uint8_t> in, PadState& s) { return ReadPadState(in, s); });
 
 	PadEffects effects {.haptics = {{{0.5f, 160}, {0.75f, 320}}}};
 	Refuses("pad effects", effects, std::vector<float*> {&effects.haptics[0].strength, &effects.haptics[0].hz, &effects.haptics[1].strength, &effects.haptics[1].hz},

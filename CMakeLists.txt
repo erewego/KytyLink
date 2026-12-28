@@ -19,6 +19,7 @@ add_library(kytylink_protocol STATIC
 	protocol/control.cpp protocol/control.h
 	protocol/datagram.cpp protocol/datagram.h
 	protocol/entries.h
+	protocol/figures.cpp protocol/figures.h
 	protocol/greeting.cpp protocol/greeting.h
 	protocol/headsetState.cpp protocol/headsetState.h
 	protocol/multicastDns.cpp protocol/multicastDns.h
@@ -37,6 +38,8 @@ add_library(kytylink_protocol STATIC
 	protocol/sound.cpp protocol/sound.h
 	protocol/state.cpp protocol/state.h
 	protocol/text.cpp protocol/text.h
+	protocol/times.h
+	protocol/unread.h
 	protocol/waveformFilter.cpp protocol/waveformFilter.h)
 target_include_directories(kytylink_protocol PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(kytylink_protocol PUBLIC cxx_std_20)

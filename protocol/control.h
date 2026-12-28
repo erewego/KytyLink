@@ -32,6 +32,7 @@ enum class ControlKind : uint16_t {
 	Microphone = 10, // host: it listens to a pad's microphone, or no longer (padSound.h)
 	Overlay      = 11, // host: its menu or a message over the title's picture changed (overlay.h)
 	OverlayPiece = 12, // host: the pixels of that
+	Figures      = 13, // app: how the title was seen there in the last second (figures.h)
 	Card         = 32  // each, only while they are paired: its lasting key and name (pairing.h). Up to 47 is kept for that
 };
 

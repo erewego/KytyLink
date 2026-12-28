@@ -2,10 +2,12 @@
 #define KYTYLINK_SESSION_FEED_H_
 
 #include "app/playerFeed.h"
+#include "protocol/figures.h"
 #include "protocol/overlay.h"
 #include "protocol/pictureReceiver.h"
 #include "protocol/room.h"
 #include "protocol/sound.h"
+#include "protocol/times.h"
 #include "session/bell.h"
 #include "session/mediaEnd.h"
 
@@ -23,6 +25,7 @@ class Feed final: public PlayerFeed {
 public:
 	bool                  Wait(uint64_t until_us) override { return m_news.Wait(until_us); }
 	const PictureToShow*  TakePicture(uint64_t now_us, uint64_t next_us) override;
+	void                  Refreshes(uint64_t every_us) override { m_refresh_us = every_us; }
 	void                  Shown(uint32_t number, uint64_t at_us) override;
 	bool                  TakeOverlay(std::span<uint8_t> room, OverlayChange& change) override;
 	void                  TakeOverlayAgain() override;
@@ -53,26 +56,33 @@ public:
 	// After all that was there has been received.
 	void Tell();
 
+	// A headset was asked where the head is, for this state (HeadsetState::number). Any thread.
+	void HeadsetAsked(uint64_t state, bool worn, uint64_t now_us);
+
 	struct Figures { // since the last call
-		uint32_t shown     = 0;
-		uint32_t delay_us  = 0; // from the title's picture to the screen, in the middle; 0: not known
-		uint32_t not_whole = 0; // of those that were taken
-		uint32_t width     = 0; // of the last one
-		uint32_t height    = 0;
+		AppFigures says; // what the host is told
+		uint32_t   not_whole = 0; // of those that were taken
+		uint32_t   width     = 0; // of the last one
+		uint32_t   height    = 0;
 	};
-	Figures TakeFigures();
+	Figures TakeFigures(uint64_t now_us);
 
 private:
-	// Of a picture that began to arrive, for the delay.
+	// Of a picture that began to arrive, for the figures.
 	struct Mark {
 		uint32_t number     = 0;
 		uint32_t started_us = 0; // the host's clock
-		uint32_t code_us    = 0;
+		uint64_t whole_at   = 0; // ours; 0: it is not whole
+	};
+	struct Asked { // the headset
+		uint64_t state = 0;
+		uint64_t at    = 0;
 	};
 
 	static constexpr int64_t NOT_KNOWN = INT64_MIN;
 
 	bool Join(const ReceivedPicture& picture, std::span<const uint8_t> joined);
+	void CountNotShown(uint32_t number, uint64_t at_us, bool whole);
 
 	Bell m_news;
 
@@ -88,8 +98,15 @@ private:
 	Room<uint8_t>                    m_joined; // packets that came in several pieces
 	std::array<Mark, 16>             m_marks = {};
 	Figures                          m_figures;
-	uint64_t                         m_delays = 0; // added up
-	uint32_t                         m_delay_count = 0;
+	uint64_t                         m_figures_from = 0;
+	TimesTaken                       m_display, m_total, m_pose;
+	uint32_t                         m_shown_number = 0; // the last one that was shown; 0: the next one is the first that counts
+	uint64_t                         m_shown_at     = 0;
+	uint64_t                         m_looked_at    = 0; // somebody wanted a picture
+	uint32_t                         m_came_whole   = 0; // since that one
+	uint32_t                         m_doubtful     = 0; // were replaced just before it, without a refresh to spare
+	std::array<Asked, 32>            m_asked        = {};
+	std::atomic<uint64_t>            m_refresh_us {0};
 	std::atomic<int64_t>             m_apart_us {NOT_KNOWN};
 	std::atomic<bool>                m_broken {false};
 	std::atomic<bool>                m_has_picture {false};
@@ -98,6 +115,7 @@ private:
 	std::optional<SoundReceiver>         m_sound;
 	SoundFormat                          m_format;
 	std::array<uint8_t, MAX_SOUND_BYTES> m_playing = {};
+	uint32_t                             m_sound_gaps = 0;
 
 	std::mutex        m_overlay_mutex; // held while a change is unpacked, which may take some ms: the one who draws does not wait for it
 	OverlayReceiver   m_overlay;

@@ -4,7 +4,9 @@
 #include "protocol/datagram.h"
 #include "protocol/greeting.h"
 #include "protocol/headsetState.h"
+#include "protocol/figures.h"
 #include "protocol/pads.h"
+#include "protocol/unread.h"
 #include "protocol/pictureFacts.h"
 #include "protocol/pictureReceiver.h"
 #include "protocol/pictureSender.h"
@@ -1554,8 +1556,8 @@ void Messages() {
 	state.grips    = {7, 0};
 	state.motion   = PadState::Motion {.at_us = 99, .gyro = {0.1f, -2, 3}, .acceleration = {0, 9.81f, 0}};
 	state.battery  = PadState::Battery {.percent = 100, .charging = true};
-	Message("pad state", state, 0, WritePadState, ReadPadState);
-	Message("pad state, least", PadState {}, 0, WritePadState, ReadPadState);
+	Message("pad state", state, 0, [](const PadState& s, std::span<uint8_t> out) { return WritePadState(s, out); }, [](std::span<const uint8_t> in, PadState& s) { return ReadPadState(in, s); });
+	Message("pad state, least", PadState {}, 0, [](const PadState& s, std::span<uint8_t> out) { return WritePadState(s, out); }, [](std::span<const uint8_t> in, PadState& s) { return ReadPadState(in, s); });
 	{
 		auto bad        = state;
 		bad.triggers[1] = 32768;
@@ -1604,6 +1606,79 @@ void Messages() {
 
 // Pressed and released between two states that arrive, with most states lost in between: seen all the same, and as often as it was. Also what
 // was pressed before the first one arrived.
+// How the title is seen at the app, and how long a press takes to the title.
+void Figures() {
+	std::printf("figures\n");
+	Buffer           buffer {};
+	const AppFigures some {.period_us = 1000123, .shown = 58, .damaged = 2, .display = Times {4000, 9000}, .total = Times {17000, 31000}, .longest_gap_us = 33400, .lost = 1, .late = 2,
+	                       .spare = 3, .sound_gaps = 4, .headset = AppFigures::Headset {.frames = 90, .pose = Times {41000, 52000}}};
+	Message("figures", some, 6, WriteAppFigures, ReadAppFigures);
+	Message("figures, least", AppFigures {.period_us = 1}, 6, WriteAppFigures, ReadAppFigures);
+	for (void (*spoil)(AppFigures&): {+[](AppFigures& f) { f.period_us = 0; }, +[](AppFigures& f) { f.damaged = f.shown + 1; }, +[](AppFigures& f) { f.lost = UINT32_MAX; },
+	                                  +[](AppFigures& f) { f.display->worst_us = f.display->middle_us - 1; }, +[](AppFigures& f) { f.headset->pose->worst_us = UINT32_MAX; }}) {
+		AppFigures bad = some;
+		spoil(bad);
+		CHECK(WriteAppFigures(bad, buffer) == 0);
+	}
+
+	// A pad's state with the moment, and one without it, as an app says it that does not know of it.
+	PadState state, read;
+	uint32_t heard = 7;
+	state.Set(PadButton::South, true);
+	size_t size = WritePadState(state, buffer, 0xfffffff0u);
+	CHECK(ReadPadState(std::span<const uint8_t>(buffer).first(size), read, &heard) && read == state && heard == 0xfffffff0u);
+	CHECK(ReadPadState(std::span<const uint8_t>(buffer).first(size), read) && read == state);
+	size = WritePadState(state, buffer);
+	CHECK(ReadPadState(std::span<const uint8_t>(buffer).first(size), read, &heard) && read == state && heard == 0);
+	PadState moved = state;
+	moved.motion.emplace().at_us = 5;
+	moved.battery.emplace();
+	CHECK(!IsMoved(state, moved));
+	moved.sticks[3] = 1;
+	CHECK(IsMoved(state, moved) && IsMoved(state, PadState {}));
+
+	TimesTaken taken;
+	CHECK(!taken.Take());
+	for (uint32_t i = 1; i <= 101; i++) {
+		taken.Note(i * 37 % 101);
+	}
+	CHECK(taken.Take() == (Times {50, 100}) && !taken.Take());
+	taken.Note(1000000);
+	for (size_t i = 0; i < TimesTaken::ROOM * 3; i++) {
+		taken.Note(5);
+	}
+	CHECK(taken.Take() == (Times {5, 1000000})); // the worst one counts, also when there is no room left for it
+
+	// Clocks that have nothing to do with each other, one of them about to begin anew in its lowest 32 bits, and set right by a second meanwhile.
+	for (const uint64_t app_ahead: {uint64_t {0}, uint64_t {0xfffff000u - 5000000u}, uint64_t {1} << 45u, ~uint64_t {0} - 5010000}) {
+		UnreadInput unread;
+		uint64_t    ahead = app_ahead;
+		for (uint64_t now = 5000000; now < 9000000; now += 16667) {
+			ahead += now > 7000000 && ahead == app_ahead ? 1000000 : 0;
+			const auto theirs = static_cast<uint32_t>(now + ahead);
+			unread.Add(theirs - 9000);
+			unread.Add(theirs - 3000);
+			unread.Add(theirs + 1); // is still on its way to the title
+			unread.Read(now, -static_cast<int64_t>(ahead), theirs - 3000, taken);
+			const auto took = taken.Take();
+			CHECK(took && took->worst_us <= 16667 + 1 && took->worst_us >= 9000 && took->middle_us >= 3000);
+		}
+	}
+	{
+		UnreadInput unread;
+		for (uint32_t i = 0; i < 100; i++) {
+			unread.Add(1000000 + i);
+		}
+		unread.Read(1000100, 0, 1000099, taken);
+		CHECK(taken.Take() == (Times {17, 32})); // the last ones of too many
+		unread.Read(1000200, 0, 1000099, taken);
+		CHECK(!taken.Take()); // each once
+		unread.Add(1000300);
+		unread.Read(9000000, 0, 1000300, taken);
+		CHECK(!taken.Take()); // the title was loading
+	}
+}
+
 void ShortPresses() {
 	PassThroughCipher        cipher;
 	DatagramEnd              host(SESSION, Side::Host, cipher), app(SESSION, Side::App, cipher);
@@ -2736,6 +2811,7 @@ int main(int argc, char** argv) {
 		{"greetings", Greetings},
 		{"rubbish", Rubbish},
 		{"messages", Messages},
+		{"figures", Figures},
 		{"short presses", ShortPresses},
 		{"earlier times", EarlierTimes},
 		{"no room", NoRoom},

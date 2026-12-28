@@ -14,7 +14,9 @@ constexpr uint32_t MOST_NOTHING = 12; // that there are no effects is said so of
 
 void HostPads::Begin(MediaEnd& media) {
 	const std::lock_guard lock(m_mutex);
-	m_media = &media;
+	m_media    = &media;
+	m_apart_us = NOT_KNOWN;
+	(void)m_input.Take();
 	m_headset_states.emplace(Channel::Input, HEADSET_KIND);
 	m_headset = {};
 }
@@ -44,6 +46,7 @@ bool HostPads::Look(uint64_t now_us, uint8_t number, HostPad& out) {
 	out.described = pad->described;
 	out.about     = pad->about;
 	out.state     = pad->input.State();
+	out.heard_us  = pad->input.HeardUs();
 	if (const uint64_t age = pad->input.Age(now_us); age != NEVER && age > Repeats::GONE_US) {
 		const PadState last = out.state;
 		out.state           = {.presses = last.presses, .battery = last.battery};
@@ -58,6 +61,23 @@ bool HostPads::Look(uint64_t now_us, HostHeadset& out) {
 	const std::lock_guard lock(m_mutex);
 	out = {.state = m_headset, .age_us = m_headset_states ? m_headset_states->Age(now_us) : NEVER, .recentred = m_recentred};
 	return m_headset.number != 0;
+}
+
+void HostPads::WasRead(uint64_t now_us, uint8_t number, uint32_t heard_us) {
+	const int64_t         apart = m_apart_us;
+	const std::lock_guard lock(m_mutex);
+	Pad*                  pad = Find(number);
+	if (pad == nullptr || heard_us == 0) {
+		return;
+	}
+	if (apart != NOT_KNOWN) {
+		pad->unread.Read(now_us, apart, heard_us, m_input);
+	}
+}
+
+std::optional<Times> HostPads::TakeInput() {
+	const std::lock_guard lock(m_mutex);
+	return m_input.Take();
 }
 
 void HostPads::SendEffects(uint8_t number, const Pad& pad) {
@@ -129,6 +149,7 @@ bool HostPads::Message(std::span<const uint8_t> message) {
 			pad->there         = true;
 			pad->plugged       = ++m_plugged;
 			pad->effects_bytes = 0;
+			pad->unread        = {};
 			pad->again.Stop();
 			pad->listener.Listen(false); // that was meant for the one before
 		}
@@ -189,7 +210,10 @@ void HostPads::Receive(uint64_t now_us, const Opened& message) {
 			continue;
 		}
 		if (message.header.channel == Channel::Input) {
-			pad->input.Receive(now_us, message);
+			const uint32_t before = pad->input.HeardUs();
+			if (pad->input.Receive(now_us, message) && pad->input.HeardUs() != 0 && pad->input.HeardUs() != before) {
+				pad->unread.Add(pad->input.HeardUs());
+			}
 		} else {
 			pad->listener.Receive(now_us, message);
 		}

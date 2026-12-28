@@ -37,6 +37,7 @@ const PictureToShow* WindowFeed::TakePicture(uint64_t now_us, uint64_t next_us) 
 	// When the screen really takes the next picture nobody knows here, so this moment is not to the millisecond the last one. A picture that lacks a piece
 	// which is just being sent again gets a little longer: else it depends on how the two clocks happen to lie whether one in thirty has holes or one in three.
 	const uint64_t mended  = now_us + std::min(MEND_US, (next_us - std::min(now_us, next_us)) / 2);
+	m_feed.Refreshes(next_us - std::min(now_us, next_us)); // (what it is told below is not that)
 	const auto*    picture = m_feed.TakePicture(now_us, mended);
 	if (picture == nullptr) {
 		Wait(mended);

@@ -58,6 +58,9 @@ public:
 	// At the last moment for the next refresh, `next_us` being when it will be asked again. The newest whole picture, or when there is none and none is to be
 	// expected by then, one with holes. Each once. Null: the last one stays on the screen, also after the end of the connection.
 	virtual const PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) = 0;
+	// How far apart the refreshes of the screen are, at any time and as often as is convenient: only by it a picture that the screen had no time for can be
+	// told from one that came too late. 0: not known.
+	virtual void Refreshes(uint64_t /*every_us*/) {}
 	// It was handed to the screen then; for the delay that the player is told.
 	virtual void Shown(uint32_t number, uint64_t at_us) = 0;
 	// The emulator's own menu and messages, over the picture, as OverlayReceiver::Take: only the part that changed, copied into `room`, which may be memory

@@ -55,6 +55,8 @@ void PadsEnd::Describe(const PadDescription& about) {
 	if (!pad->there) { // what is still on its way for the one before is not for this one
 		pad->there       = true;
 		pad->state_bytes = 0;
+		pad->moved       = {};
+		pad->heard_us    = 0;
 		pad->wanted      = {};
 		pad->strongest   = {};
 		pad->waveform    = PadSoundReceiver(PadSound::Waveform, about.pad, PAD_WAVEFORM_WAITS);
@@ -96,14 +98,19 @@ void PadsEnd::State(uint8_t number, const PadState& state) {
 	if (pad == nullptr) {
 		return;
 	}
-	const size_t size = WritePadState(state, pad->state);
+	const uint64_t now = NowUs();
+	if (IsMoved(pad->moved, state)) {
+		pad->moved    = state;
+		pad->heard_us = std::max(static_cast<uint32_t>(now), 1u);
+	}
+	const size_t size = WritePadState(state, pad->state, pad->heard_us);
 	if (size == 0) { // a sensor that says what cannot be: the next one will be right
 		pad->state_bytes = 0;
 		return;
 	}
 	pad->state_bytes = size;
 	SendState(number, *pad);
-	pad->again.Sent(NowUs());
+	pad->again.Sent(now);
 }
 
 bool PadsEnd::ListensTo(uint8_t number) {
