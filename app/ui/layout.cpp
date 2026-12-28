@@ -133,7 +133,7 @@ Text ProblemText(Problem problem) {
 		case Problem::Lost: return Text::ConnectionLost;
 		case Problem::NotStarted: return Text::NotStarted;
 		case Problem::Ended: return Text::GameEnded;
-		case Problem::Unpaired: return Text::NotPairedNow;
+		case Problem::Unpaired: return Text::NotPaired;
 	}
 	return Text::None;
 }
@@ -796,16 +796,16 @@ void Pages::BuildQuestion() {
 		case Question::NoAnswer: Ask(Text::NoAnswer, title, {{Text::Wait}, {Text::EndGame}}, Tone::Fault); break;
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
-		case Question::CloseGame: Ask(Text::CloseGame, title, {{Text::Cancel}, {Text::Close}}, Tone::Asks, Text::SaveFirst); break;
+		case Question::CloseGame: Ask(Text::CloseThis, title, {{Text::Cancel}, {Text::Close}}, Tone::Asks, Text::SaveFirst); break;
 		case Question::CloseFirst:
-			Ask(Text::CloseGame, title, {{Text::BackToGame, s.step == TitleStep::Running}, {Text::CloseAndStart}, {Text::Cancel}}, Tone::Asks, Text::SaveFirst);
+			Ask(Text::CloseThis, title, {{Text::Continue, s.step == TitleStep::Running}, {Text::Close}, {Text::Cancel}}, Tone::Asks, Text::SaveFirst);
 			break;
 		case Question::HowToPlay: {
 			std::vector<Choice> choices = {{Text::OnScreen}, {Text::InVr}, {Text::Cancel}};
 			if (s.headset) {
 				std::swap(choices[0], choices[1]);
 			}
-			Ask(Text::HowToPlay, TitleName(m_picked_title), std::move(choices));
+			Ask(Text::Play, TitleName(m_picked_title), std::move(choices));
 			break;
 		}
 		case Question::SystemGone: Ask(Text::NotFound, m_picked_name, {{Text::Back}}, Tone::Fault); break;

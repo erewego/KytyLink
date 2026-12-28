@@ -403,9 +403,9 @@ void Pages::Answer(Text answer) {
 			}
 			break;
 		case Question::CloseFirst:
-			if (answer == Text::BackToGame) {
+			if (answer == Text::Continue) {
 				m_data.Continue();
-			} else if (answer == Text::CloseAndStart) {
+			} else if (answer == Text::Close) {
 				StartPicked();
 			}
 			break;

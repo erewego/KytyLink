@@ -1002,8 +1002,8 @@ void ShortTexts() {
 	for (size_t i = 1; i < static_cast<size_t>(Text::Count); i++) {
 		const std::string text = Say(static_cast<Text>(i));
 		g_where                = text;
-		CHECK(!text.empty() && text.size() <= 26);
-		CHECK(std::count(text.begin(), text.end(), ' ') <= 3);
+		CHECK(!text.empty() && text.size() <= 16);
+		CHECK(std::count(text.begin(), text.end(), ' ') <= 1); // a word or two
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
 	const std::vector<const char*> some = {"", nullptr, "Bibliothek"};
@@ -1353,7 +1353,7 @@ void WhichGameIsClosed() {
 	g_where = "another is picked";
 	Player q(By::Pad, runs);
 	q.Press(q.FindId("MADE10003"));
-	CHECK(q.pages->Asked() == Question::CloseFirst && q.Says("Harbour Lights", true) && q.Says("Back to game", true) && !q.Says("Continue", true));
+	CHECK(q.pages->Asked() == Question::CloseFirst && q.Says("Harbour Lights", true) && q.Says("Continue", true) && q.Says("Close", true));
 	q.data.state.title = "MADE10004";
 	q.Settle();
 	CHECK(q.pages->Asked() == Question::None && q.data.wishes.empty());
@@ -1822,7 +1822,7 @@ void UnpairedByTheOtherEnd() {
 		end(p.data);
 		p.data.state.show = Show::Pages;
 		p.Settle();
-		CHECK(p.pages->Asked() == Question::Problem && p.Says("Not paired any more", true) && p.Says("Living room", true));
+		CHECK(p.pages->Asked() == Question::Problem && p.Says("Not paired", true) && p.Says("Living room", true));
 		CHECK(p.Find(Act::Answer, 0)->text == "Pair again" && p.Find(Act::Answer, 1)->text == "Back" && p.Find(Act::Answer, 2) == nullptr);
 		p.Frame(3'000'000);
 		p.Press(p.Find(Act::Answer, 0));
@@ -1876,7 +1876,7 @@ void TheFocusStartsWhereAPressCounts() {
 	CHECK(b.Focused()->act == Act::Continue);
 	b.data.state.step = TitleStep::Loading;
 	b.Press(b.Find(Act::PickTitle));
-	CHECK(b.pages->Asked() == Question::CloseFirst && b.Focused()->text == "Cancel"); // not "Close and start"
+	CHECK(b.pages->Asked() == Question::CloseFirst && b.Focused()->text == "Cancel"); // not "Close"
 	g_where = "too many tries";
 	Player c(By::Pad, [](MadeUpData& d) { d.Boxes(); d.follows = false; });
 	c.Press(c.FindId("study"));
@@ -2686,7 +2686,7 @@ void SteamInputSaysWhatItIs() {
 	const auto note = [&]() { return p.Find(Act::Change, SETTING_CONTROLLERS)->note; };
 	CHECK(note().empty());
 	p.Move(Direction::Right);
-	CHECK(p.Says("Steam Input") && note() == "As Xbox pad");
+	CHECK(p.Says("Steam Input") && note() == "Xbox pad");
 }
 
 void HowToPlay() {
