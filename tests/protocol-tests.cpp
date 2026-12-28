@@ -1370,7 +1370,7 @@ void Agreements() {
 	Buffer    buffer {};
 	Agreement flat {.session = SESSION, .width = 1280, .height = 800, .picture_bytes = 126000, .picture_pieces = 400};
 	Agreement eyes {.session = 1, .colour = Colour::Hdr10, .width = 4800, .height = 2040, .eyes = true, .rate = 59940, .picture_bytes = 1220000,
-	                .picture_pieces = MAX_FACTS_PIECES + MAX_PACKETS, .sound = SoundFormat {.frames = 144}};
+	                .picture_pieces = MAX_FACTS_PIECES + MAX_PACKETS, .sound = SoundFormat {.frames = 144}, .title_hdr = false};
 	Message("agreement, flat", flat, 6, WriteAgreement, ReadAgreement);
 	Message("agreement, eyes", eyes, 6, WriteAgreement, ReadAgreement);
 	const auto not_agreed = [&](auto change) {

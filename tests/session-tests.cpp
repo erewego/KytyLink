@@ -327,6 +327,20 @@ void Settling() {
 	CHECK(Settle(vr, any, 7, a) && a.colour == Colour::Sdr709 && a.picture_bytes == 4800u * 2040 / 8);
 	any.hdr            = true;
 	vr.eyes_width      = 4801;
+	// What the player lets the pictures take of the network: each one is smaller, and when it would be too small there are fewer.
+	AppCan      little = any;
+	const auto  under  = [&] { return uint64_t {a.picture_bytes} * a.rate / 1000 * 6 / 5 * 8 <= uint64_t {little.ceiling_kbit} * 1000; };
+	little.rate         = 120000;
+	little.ceiling_kbit = 50000;
+	CHECK(Settle(Offer(1920, 1080), little, 7, a) && a.picture_bytes == 86805 && a.rate == 60000 && under());
+	CHECK(Settle(Offer(3840, 2160), little, 7, a) && a.picture_bytes == 173610 && a.rate == 30000 && under());
+	HostOffer quick = Offer(3840, 2160);
+	quick.rate      = 120000;
+	CHECK(Settle(quick, little, 7, a) && a.rate == 40000 && a.picture_bytes == 130206 && under());
+	little.ceiling_kbit = 400000;
+	CHECK(Settle(Offer(1920, 1080), little, 7, a) && a.picture_bytes == 1920 * 1080 / 8 && a.rate == 60000); // more than it needs
+	little.ceiling_kbit = LEAST_CEILING;
+	CHECK(Settle(quick, little, 7, a) && a.rate == 12000 && under()); // no fewer than that
 	AppCan headset     = any; // which wants a flat picture smaller than its eyes
 	headset.width      = 1920;
 	headset.height     = 1080;
@@ -364,11 +378,24 @@ void Settling() {
 		}
 	}
 
+	// Nothing that comes is drawn or sent as it is.
+	const auto greets = [&](uint32_t kbit, uint32_t nits, uint16_t tone) {
+		AppCan c = deck, back;
+		c.ceiling_kbit = kbit;
+		c.look         = {nits, static_cast<ToneMapping>(tone)};
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), back));
+		return back;
+	};
+	CHECK(greets(100000, 143, 2).ceiling_kbit == 100000 && greets(1, 143, 2).look == (SdrLook {143, ToneMapping::Highlights}));
+	CHECK(greets(1, 0, 0).ceiling_kbit == LEAST_CEILING && greets(UINT32_MAX, 0, 0).ceiling_kbit == MOST_CEILING);
+	CHECK(greets(0, 0, 0).look == (SdrLook {100, ToneMapping::Natural}) && greets(0, UINT32_MAX, 65535).look == (SdrLook {300, ToneMapping::Natural}));
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
 	full.hdr = full.head = full.eyes = full.two_eyes = true;
 	full.pads                                        = 16;
+	full.ceiling_kbit                                = 200000;
+	full.look                                        = {257, ToneMapping::Contrast};
 	full.eyes_width                                  = 7008;
 	full.eyes_height                                 = 3504;
 	size_t size                                      = WriteAppGreeting(full, out);
@@ -1055,10 +1082,10 @@ void Colours() {
 	CHECK(agreed(Colour::Hdr10) && comes(Colour::Hdr10));
 	CHECK(rig.app.Status().agreed.picture_bytes == bytes + bytes / 4);
 	const auto hdr = before;
-	rig.app.Hdr(false); // to a screen without it
+	rig.app.Wish({.hdr = false}); // to a screen without it
 	CHECK(agreed(Colour::Sdr709) && !rig.host.Status().app.hdr);
 	CHECK(comes(Colour::Hdr10, &hdr) && comes(Colour::Sdr709)); // the last one in the former colour is taken, too
-	rig.app.Hdr(true);
+	rig.app.Wish({.hdr = true});
 	CHECK(agreed(Colour::Hdr10) && comes(Colour::Hdr10));
 	offer.colour = Colour::Sdr709;
 	rig.host.Offer(offer);
@@ -1072,7 +1099,7 @@ void Colours() {
 	CHECK(Until(5 * SECOND, [&] { return rig.host.Status().connection > connection; }) && Connected(rig.app));
 	CHECK(agreed(Colour::Sdr709) && comes(Colour::Sdr709));
 	const uint32_t second = rig.host.Status().connection;
-	rig.app.Hdr(true);
+	rig.app.Wish({.hdr = true});
 	CHECK(agreed(Colour::Hdr10) && comes(Colour::Hdr10) && comes(Colour::Hdr10) && rig.host.Status().connection == second);
 	// And one that never said it: a host that sends it all the same is broken.
 	rig.app.Connect(rig.relay.Door(), Secret(), {});
@@ -1080,6 +1107,48 @@ void Colours() {
 	auto wrong   = before;
 	wrong.colour = Colour::Hdr10;
 	CHECK(!comes(Colour::Hdr10, &wrong));
+}
+
+// What the player sets while the title runs: the same connection, and the next picture has it.
+void Wishes() {
+	HostOffer offer = Offer(1920, 1080);
+	offer.title_hdr = true;
+	Rig           rig(offer);
+	const SdrLook look {120, ToneMapping::Highlights};
+	rig.app.Connect(rig.relay.Door(), Secret(), {.look = look});
+	CHECK(Connected(rig.app) && Until(SECOND, [&] { return rig.host.Status().connection != 0; }));
+	const uint32_t connection = rig.host.Status().connection;
+	const auto     next       = [&] { // what the emulator is asked for
+		PictureWanted wanted;
+		CHECK(Until(SECOND, [&] { return (wanted = rig.host.NextPicture(NowUs())).connection != 0; }));
+		return wanted;
+	};
+	CHECK(next().look == look && rig.host.Status().app.look == look && rig.app.Status().agreed.title_hdr == true && rig.app.Status().agreed.colour == Colour::Sdr709);
+	const SdrLook other {260, ToneMapping::Contrast};
+	rig.app.Wish({.look = other});
+	CHECK(Until(SECOND, [&] { return next().look == other; }) && rig.host.Status().app.look == other);
+	CHECK(next().bytes == 1920 * 1080 / 8);
+	rig.app.Wish({.ceiling_kbit = 50000, .look = other});
+	CHECK(Until(SECOND, [&] { return next().bytes == 86805; }) && rig.app.Status().agreed.picture_bytes == 86805);
+	offer.title_hdr = false;
+	rig.host.Offer(offer);
+	CHECK(Until(SECOND, [&] { return rig.app.Status().agreed.title_hdr == false; }));
+	// All that is sent for the pictures stays under it, with heads and seals and what goes out twice.
+	{
+		Title   title(rig.host);
+		Watcher watcher(rig.app.Player());
+		uint32_t most = 0;
+		Pause(SECOND * 3 / 2);
+		for (int i = 0; i < 20; i++) {
+			most = std::max(most, rig.host.Status().kbit);
+			Pause(SECOND / 10);
+		}
+		std::printf("a ceiling of 50 Mbit/s: %.1f at most\n", most / 1000.0);
+		CHECK(most > 40000 && most <= 50000 && watcher.pictures > 150);
+		rig.app.Wish({.look = other}); // none again
+		CHECK(Until(3 * SECOND, [&] { return rig.host.Status().kbit > 100000; }));
+	}
+	CHECK(rig.host.Status().connection == connection && rig.app.Status().link == LinkStep::Connected);
 }
 
 // Both eyes with the tables that spread them out, and a way that is narrower than a home network's.
@@ -1670,6 +1739,7 @@ int main(int argc, char** argv) {
 	run("news", News);
 	run("losses", Losses);
 	run("colours", Colours);
+	run("wishes", Wishes);
 	run("eyes", Eyes);
 	run("room", LittleRoom);
 	run("vanishing", Vanishing);

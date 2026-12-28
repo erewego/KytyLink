@@ -220,7 +220,7 @@ constexpr Pose   POSE   = {.position = {1, 2, 3}};
 constexpr Lenses LENSES = {1, 1, 1, 1, 0.03f};
 
 void Messages(const Document& d) {
-	const Agreement agreement {.session = 1, .width = 1600, .height = 800, .eyes = true, .picture_bytes = 1000, .picture_pieces = 10, .sound = SoundFormat {.frames = 120}};
+	const Agreement agreement {.session = 1, .width = 1600, .height = 800, .eyes = true, .picture_bytes = 1000, .picture_pieces = 10, .sound = SoundFormat {.frames = 120}, .title_hdr = true};
 	Message(d, "Agreement", ControlKind::Agreement, [&](auto out) { return WriteAgreement(agreement, out); }, [](auto in) { Agreement a; return ReadAgreement(in, a); });
 
 	PadDescription pad {.pad = 3, .maker = 1, .product = 2, .type = 3, .can = 4, .way = PadWay::Direct};
@@ -385,11 +385,12 @@ void Numbers(const Document& d) {
 		same("greeting", greeting->second, 1, 0,
 		     {IS(Capability, Padding), IS(Capability, Name), IS(Capability, Codecs), IS(Capability, Colours), IS(Capability, PictureWidth), IS(Capability, PictureHeight),
 		      IS(Capability, PictureRate), IS(Capability, PicturePieces), IS(Capability, PictureBytes), IS(Capability, SoundFormats), IS(Capability, Pads), IS(Capability, Head),
-		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight)});
+		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone)});
 	}
 	same("numbers", d.numbers, 0, 1,
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
 	      IS(PictureKind, Second), IS(PictureKind, Again), IS(PictureKind, Ask), IS(PictureKind, Report), IS(Codec, PyroWave1), IS(Colour, Sdr709), IS(Colour, Hdr10),
+	      IS(ToneMapping, Natural), IS(ToneMapping, Highlights), IS(ToneMapping, Contrast),
 	      IS(SoundCoding, Pcm16), IS(CloseReason, Other), IS(CloseReason, Left), IS(CloseReason, TitleEnded), IS(CloseReason, NoRoom), IS(CloseReason, NoneShared),
 	      IS(CloseReason, Broken), IS(CloseReason, Busy), IS(CloseReason, Unpaired)});
 #undef IS
@@ -411,7 +412,7 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 // The app's greeting: without which entries there is no picture.
 void Greetings(const Document& d) {
 	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .head = true,
-	            .eyes = true, .pads = 16};
+	            .eyes = true, .pads = 16, .ceiling_kbit = 100000};
 	can.instance.fill(1);
 	SetText(can.name, "App");
 	Buffer       buffer = {};

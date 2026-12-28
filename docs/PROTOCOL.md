@@ -103,7 +103,7 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 
 | Number | Message | Who |
 |---|---|---|
-| 1 | Greeting | both, first; app: again when its screen has become another |
+| 1 | Greeting | both, first; app: again when its screen has become another, or its player wants something else |
 | 2 | Agreement | host; again when the title's size, colour or speed changes, or the app has greeted again |
 | 3 | Pad | app: one is there, or something about it changed |
 | 4 | PadGone | app |
@@ -126,8 +126,8 @@ counts. In the tables below a star means that it has to be there, and "each" so 
 A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
 so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9 and 10, and nothing in it has to be there.
 
-Of an app's later greeting **only Colours counts**, and it has to name Sdr709: so the app says that its window has come to a screen with HDR or left one, or that the
-player does not want it any more. A host that does not know this skips it. Pictures that were on their way then still have the former colour, and the app takes them.
+Of an app's later greeting **only Colours, Ceiling, SdrWhite and Tone count**, and it has to name Sdr709: so the app says that its window has come to a screen with HDR or left one,
+or what the player has just set. It is whole all the same. A host that does not know this skips it. Pictures that were on their way then are still as before, and the app takes them.
 
 | Id | Name | What |
 |---|---|---|
@@ -148,6 +148,9 @@ player does not want it any more. A host that does not know this skips it. Pictu
 | 14 | Instance | 16 random bytes, new each time the app starts |
 | 15 | EyesWidth | as PictureWidth, for both eyes side by side; not there: PictureWidth counts |
 | 16 | EyesHeight | |
+| 17 | Ceiling | the most that the pictures may take of the network, in kbit/s with all that is sent around them; 0: as much as they need. The host takes 5,000 to 10,000,000. What was lost and is sent again comes on top |
+| 18 | SdrWhite | for SDR that is made of an HDR picture: so many nits of it become the screen's white, 100 to 300; not there: 203 |
+| 19 | Tone | the same: a ToneMapping |
 
 ### Agreement
 
@@ -158,9 +161,10 @@ player does not want it any more. A host that does not know this skips it. Pictu
 | 3* | 8 | width, height of what is shown; both eyes side by side |
 | 4 | 1 | 1: both eyes |
 | 5 | 4 | pictures in 1000 seconds |
-| 6* | 4 | bytes of a coded picture at most |
+| 6* | 4 | bytes of a coded picture at most. The app's Ceiling is in it. Where they would be less than a tenth of a bit for a pixel, 5 is a half, a third and so on instead |
 | 7* | 4 | pieces of a picture at most |
 | 8 | 9 | the title's sound: coding (2), samples a second (4), channels (1), frames in a piece (2). Not there: silent |
+| 9 | 1 | 1: the title's own picture is HDR, whatever goes out; 0: it is not. Not there: the host does not say it, and SdrWhite and Tone do nothing there |
 
 ### Pad
 
@@ -370,6 +374,9 @@ inwards, up, down, and the distance from the middle to an eye in metres.
 | PyroWave1 | 1 | codec: PyroWave's bitstream 1, 4:2:0 |
 | Sdr709 | 1 | colour: 8 bits, BT.709, full range |
 | Hdr10 | 2 | colour: 10 bits, BT.2020, PQ (ST 2084, 1 being 10,000 nits), full range, luma and chroma of the PQ numbers (non-constant luminance) |
+| Natural | 1 | ToneMapping: as for an SDR TV, brightness gives way from three quarters of white on |
+| Highlights | 2 | ToneMapping: it begins sooner, and bright parts keep more of what is in them |
+| Contrast | 3 | ToneMapping: it begins late, and dark and bright are farther apart |
 | Pcm16 | 1 | sound: samples of 16 bits, the channels in turn |
 
 ### Sound

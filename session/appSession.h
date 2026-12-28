@@ -30,7 +30,7 @@ public:
 
 	void          Connect(const Address& to, const Introduction& by, const PlayerCan& can, bool again = false) override;
 	void          Disconnect() override;
-	void          Hdr(bool can) override { m_hdr = can; }
+	void          Wish(const PlayerCan& can) override;
 	SessionStatus Status() override;
 	PlayerFeed&   Player() override { return m_feed; }
 	PadsLink&     Pads() override { return m_pads; }
@@ -73,6 +73,7 @@ private:
 	void               Look(uint64_t now_us);
 	Outcome            Said(const Close& word);
 	[[nodiscard]] bool Is(const Target& target) const { return m_number == target.number; } // still wanted
+	void               TakeWish(AppCan& can);
 	void               Note(const Error& error);
 	template <typename Change>
 	void Tell(uint32_t number, Change change); // the window, unless it wants something else by now
@@ -82,13 +83,13 @@ private:
 	Thread  m_line_thread;
 	Thread  m_media_thread;
 
-	std::atomic<bool>     m_hdr {false}; // PlayerCan::hdr as it is now
 	std::atomic<uint32_t> m_number {0}; // of the newest wish: Connect and Disconnect count on
 	std::mutex              m_mutex;    // for these
 	std::condition_variable m_changed;  // m_number did
 	bool                    m_running = false;
 	bool                    m_wanted  = false;
 	Target                  m_target;
+	PlayerCan               m_wish; // as it is now: hdr, ceiling_kbit and look
 	SessionStatus           m_status;
 	Error                   m_error;
 	std::optional<AppFigures> m_says; // for the host, from the datagrams' thread to the connection's

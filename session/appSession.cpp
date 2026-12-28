@@ -64,7 +64,7 @@ void AppSession::Connect(const Address& to, const Introduction& by, const Player
 	{
 		const std::lock_guard lock(m_mutex);
 		m_target = {.number = ++m_number, .to = to, .by = by, .can = can, .again = again};
-		m_hdr    = can.hdr;
+		m_wish   = can;
 		m_wanted = true;
 		m_status = {.link = LinkStep::Connecting};
 		m_error.Clear();
@@ -77,6 +77,18 @@ void AppSession::Connect(const Address& to, const Introduction& by, const Player
 		m_wanted  = false;
 		m_status  = {.problem = Problem::NoMemory};
 	}
+}
+
+void AppSession::Wish(const PlayerCan& can) {
+	const std::lock_guard lock(m_mutex);
+	m_wish = can;
+}
+
+void AppSession::TakeWish(AppCan& can) {
+	const std::lock_guard lock(m_mutex);
+	can.hdr          = m_wish.hdr;
+	can.ceiling_kbit = CheckedCeiling(m_wish.ceiling_kbit);
+	can.look         = Checked(m_wish.look);
 }
 
 void AppSession::Disconnect() {
@@ -236,7 +248,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 	can.pieces   = m_feed.Prepare(target.can.most_packets);
 	can.pyrowave = true;
 	can.sdr      = true;
-	can.hdr      = m_hdr;
+	TakeWish(can);
 	can.two_eyes = target.can.two_eyes;
 	can.sound    = target.can.sound;
 	can.pads     = MAX_PADS;
@@ -373,10 +385,12 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 			std::array<uint8_t, 256> out;
 			m_line->Say(std::span<const uint8_t>(out).first(WriteAppFigures(*says, out)));
 		}
-		if (const bool hdr = m_hdr; hdr != m_said.hdr) { // said once more. A host that does not know this has no HDR either
+		AppCan can = m_said;
+		TakeWish(can);
+		if (can != m_said) { // said once more. A host that does not know this has none of it either
 			std::array<uint8_t, MAX_CONTROL> out;
-			m_said.hdr = hdr;
-			if (hdr) {
+			m_said = can;
+			if (can.hdr) {
 				m_feed.MayBeHdr();
 			}
 			m_line->Say(std::span<const uint8_t>(out).first(WriteAppGreeting(m_said, out)));

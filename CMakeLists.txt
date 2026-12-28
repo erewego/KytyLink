@@ -40,7 +40,8 @@ add_library(kytylink_protocol STATIC
 	protocol/text.cpp protocol/text.h
 	protocol/times.h
 	protocol/unread.h
-	protocol/waveformFilter.cpp protocol/waveformFilter.h)
+	protocol/waveformFilter.cpp protocol/waveformFilter.h
+	protocol/wishes.h)
 target_include_directories(kytylink_protocol PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(kytylink_protocol PUBLIC cxx_std_20)
 if (MSVC)

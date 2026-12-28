@@ -39,9 +39,11 @@ struct Agreement {
 	uint32_t height  = 0;
 	bool     eyes    = false;
 	uint32_t rate    = 60000; // pictures in 1000 s
-	uint32_t picture_bytes  = 0; // of one coded picture at most, when the network gives it
+	uint32_t picture_bytes  = 0; // of one coded picture at most, when the network gives it. The app's ceiling is in it, and in `rate`
 	uint32_t picture_pieces = 0; // the largest one that the app has room for, as it said in its greeting. Later its reports say it.
 	std::optional<SoundFormat> sound = {}; // none: there is no sound
+	// Whether the title's own picture is HDR, whatever `colour` it goes out in. Not there: the host does not say it, and does not know SdrLook either.
+	std::optional<bool> title_hdr = {};
 
 	bool operator==(const Agreement&) const = default;
 };

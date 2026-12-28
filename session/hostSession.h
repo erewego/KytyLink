@@ -24,7 +24,7 @@ namespace KytyLink {
 class HostPairing;
 
 enum class HostNews : uint8_t {
-	App,  // one has come or is gone (HostSession::Status, HostPairing::Devices)
+	App,  // one has come or is gone, or wants something else of the pictures (HostSession::Status, HostPairing::Devices)
 	Input // something new from its pads or its headset (HostSession::Pads)
 };
 

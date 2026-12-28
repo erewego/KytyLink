@@ -7,6 +7,7 @@
 #include "protocol/rate.h"
 #include "protocol/room.h"
 #include "protocol/times.h"
+#include "protocol/wishes.h"
 #include "session/mediaEnd.h"
 
 #include <array>
@@ -24,6 +25,7 @@ struct PictureWanted {
 	uint32_t height      = 0;
 	bool     eyes        = false;
 	Colour   colour      = Colour::Sdr709;
+	SdrLook  look        = {}; // where it is SDR and the title's picture is not
 	uint32_t bytes       = 0; // at most
 	// Bytes of one packet of the coder's: what gets through as one datagram. At first and in a VPN it is less than PIECE_BYTES. PyroWave makes a few larger ones
 	// in nearly every picture: these are cut here and joined by the app.
@@ -47,9 +49,10 @@ enum class PictureSent : uint8_t {
 // The pictures of all connections, one after the other. NextPicture and Send are the emulator's, from any thread; the others are the session's.
 class HostPictures {
 public:
-	void Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed);
+	void Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, const SdrLook& look);
 	// Another size or speed for the same app.
 	void Change(const Agreement& agreed);
+	void Change(const SdrLook& look);
 	void End();
 
 	// `again`: the last one, which was not wanted, once more: it counts only once.
@@ -89,6 +92,7 @@ private:
 	uint32_t                     m_connection = 0;
 	MediaEnd*                    m_media      = nullptr;
 	Agreement                    m_agreed;
+	SdrLook                      m_look;
 	std::optional<PictureSender> m_sender;
 	std::optional<RateControl>   m_rate;
 	Room<uint8_t>                m_facts;

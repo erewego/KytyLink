@@ -26,7 +26,7 @@ RateSettings HostPictures::Rate(const Agreement& agreed) {
 	        .period_us   = static_cast<uint32_t>(1000000000ull / std::max(agreed.rate, 1u))};
 }
 
-void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed) {
+void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, const SdrLook& look) {
 	const std::lock_guard lock(m_mutex);
 	const uint32_t        packets = std::min(agreed.picture_pieces, MAX_PACKETS);
 	m_sender.emplace(PictureSenderSettings {.most_packets = packets, .app_room = agreed.picture_pieces});
@@ -36,6 +36,7 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 	m_most_packets = packets;
 	m_packet_bytes = PACKET_BYTES;
 	m_agreed       = agreed;
+	m_look         = look;
 	m_media        = &media;
 	m_next_at      = 0;
 	m_begun_at     = 0;
@@ -56,6 +57,11 @@ void HostPictures::Change(const Agreement& agreed) {
 		m_agreed = agreed;
 		m_rate->Change(Rate(agreed));
 	}
+}
+
+void HostPictures::Change(const SdrLook& look) {
+	const std::lock_guard lock(m_mutex);
+	m_look = look;
 }
 
 void HostPictures::End() {
@@ -123,6 +129,7 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	        .height      = m_agreed.height,
 	        .eyes        = m_agreed.eyes,
 	        .colour      = m_agreed.colour,
+	        .look        = m_look,
 	        .bytes       = bytes,
 	        .most_packet = MostPiece()};
 }

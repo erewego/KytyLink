@@ -31,7 +31,10 @@ enum class Capability : uint16_t {
 	TwoEyes        = 13, // not 0: it shows a picture for each eye
 	Instance       = 14, // 16 bytes, random and new each time the app starts: the same one again is an app that is back before the host noticed that it was gone
 	EyesWidth      = 15, // as PictureWidth, of both eyes side by side: a flat picture that hangs in the room needs far fewer pixels. Not there: PictureWidth counts
-	EyesHeight     = 16
+	EyesHeight     = 16,
+	Ceiling        = 17, // the most that the pictures may take of the network, in kbit/s; 0 or not there: as much as they need (wishes.h)
+	SdrWhite       = 18, // for SDR made of an HDR picture: SdrLook::white_nits
+	Tone           = 19  // the same: ToneMapping
 };
 
 // Every greeting is as long as this, or twice or three times that: whoever listens would else see by its size how long the device's name is.

@@ -78,7 +78,7 @@ struct HostSession::Inside {
 	bool Talk(Agreement& agreed, Close& last);
 	void Look();
 	void Said(const AppFigures& figures);
-	bool SeesOtherScreen(std::span<const uint8_t> message);
+	bool WantsOther(std::span<const uint8_t> message);
 	bool MayStay();
 	void Tell(HostNews what) const {
 		if (settings.tell != nullptr) {
@@ -236,14 +236,17 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 	return false;
 }
 
-// The app greets once more: what its screen can show has changed. True: other colours than before.
-bool HostSession::Inside::SeesOtherScreen(std::span<const uint8_t> message) {
+// The app greets once more: what its screen can show has changed, or what its player wants. True: it is another thing than before.
+bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	AppCan now;
-	if (!IsGreeting(message) || !ReadAppGreeting(message, now) || !now.sdr || now.hdr == app.hdr) { // (one without SDR would end with no picture at all)
+	if (!IsGreeting(message) || !ReadAppGreeting(message, now) || !now.sdr) { // (one without SDR would end with no picture at all)
 		return false;
 	}
-	app.hdr = now.hdr;
-	return true;
+	const bool other = now.hdr != app.hdr || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look;
+	app.hdr          = now.hdr;
+	app.ceiling_kbit = now.ceiling_kbit;
+	app.look         = now.look;
+	return other;
 }
 
 // It may be taken off the list at any time.
@@ -275,7 +278,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 		if (const uint64_t theirs = line->TheirClock(now); theirs != 0) {
 			pads.ClocksAre(static_cast<int64_t>(now - theirs));
 		}
-		const bool other_screen = got == Line::Got::Message && SeesOtherScreen(message);
+		const bool wants_other = got == Line::Got::Message && WantsOther(message);
 		HostOffer  another;
 		{
 			const std::lock_guard lock(mutex);
@@ -283,8 +286,13 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 				last = why;
 				return true;
 			}
-			another = std::exchange(offered, false) || other_screen ? offer : HostOffer {.width = 0};
-			status.app.hdr = app.hdr;
+			another = std::exchange(offered, false) || wants_other ? offer : HostOffer {.width = 0};
+			status.app.hdr          = app.hdr;
+			status.app.ceiling_kbit = app.ceiling_kbit;
+			status.app.look         = app.look;
+		}
+		if (wants_other) {
+			pictures.Change(app.look);
 		}
 		Agreement next;
 		if (Settle(another, app, agreed.session, next)) {
@@ -295,6 +303,9 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 				const std::lock_guard lock(mutex);
 				status.agreed = agreed;
 			}
+		}
+		if (wants_other) { // (after all of it is in force)
+			Tell(HostNews::App);
 		}
 		if (pictures.Hopeless(NowUs())) {
 			last = Closing(CloseReason::NoRoom);
@@ -338,7 +349,7 @@ void HostSession::Inside::Connection() {
 		overlay.Begin();
 		pads.Begin(*media);
 		sound.Begin(*media, agreed.sound);
-		pictures.Begin(number, *media, agreed);
+		pictures.Begin(number, *media, agreed, app.look);
 		media_over = false;
 		last       = {}; // lost, unless it ends otherwise
 		if (media_thread.Start<&Inside::Datagrams>(*this, "link media")) {

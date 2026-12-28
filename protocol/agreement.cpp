@@ -8,7 +8,7 @@ namespace KytyLink {
 
 namespace {
 
-enum class Item : uint16_t { Session = 1, Coding = 2, Size = 3, Eyes = 4, Rate = 5, PictureBytes = 6, PicturePieces = 7, Sound = 8 };
+enum class Item : uint16_t { Session = 1, Coding = 2, Size = 3, Eyes = 4, Rate = 5, PictureBytes = 6, PicturePieces = 7, Sound = 8, TitleHdr = 9 };
 enum class WayItem : uint16_t { Session = 1, Port = 2, Addresses = 3 };
 
 constexpr uint32_t LEAST_RATE = 1000; // one picture a second
@@ -59,6 +59,9 @@ size_t WriteAgreement(const Agreement& a, std::span<uint8_t> out) {
 			w.U8(a.sound->channels);
 			w.U16(a.sound->frames);
 		}
+		if (a.title_hdr) {
+			e.Add(Item::TitleHdr).U8(*a.title_hdr ? 1 : 0);
+		}
 		e.End();
 	});
 }
@@ -89,6 +92,7 @@ bool ReadAgreement(std::span<const uint8_t> message, Agreement& agreement) {
 				s.frames   = v.U16();
 				break;
 			}
+			case Item::TitleHdr: a.title_hdr = v.Flag(); break;
 			default: return false;
 		}
 		return true;

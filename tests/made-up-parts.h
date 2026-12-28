@@ -264,6 +264,7 @@ public:
 	KytyLink::Introduction  by;
 	KytyLink::PlayerCan     can;
 	bool                    again = false;
+	int                     wishes = 0; // of Wish
 	MadeUpFeed              feed;
 	MadeUpPadsLink          pads;
 
@@ -280,7 +281,12 @@ public:
 		pads.End();
 		status = {};
 	}
-	void                    Hdr(bool hdr) override { can.hdr = hdr; }
+	void                    Wish(const KytyLink::PlayerCan& wish) override {
+		can.hdr          = wish.hdr;
+		can.ceiling_kbit = wish.ceiling_kbit;
+		can.look         = wish.look;
+		wishes++;
+	}
 	KytyLink::SessionStatus Status() override { return status; }
 	KytyLink::PlayerFeed&   Player() override { return feed; }
 	KytyLink::PadsLink&     Pads() override { return pads; }

@@ -4,6 +4,7 @@
 #include "protocol/agreement.h"
 #include "protocol/overlay.h"
 #include "protocol/pictureFacts.h"
+#include "protocol/wishes.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -12,7 +13,7 @@
 // What the session gives to those who show and play. All times are NowUs() (transport/sleeper.h).
 namespace KytyLink {
 
-// What the player's side can use: goes into the greeting, and the host sends no more than that.
+// What the player's side can use, and what the player wants of it: goes into the greeting, and the host sends no more than that.
 struct PlayerCan {
 	uint32_t width        = 0;     // of the picture; 0: whatever the title has
 	uint32_t height       = 0;
@@ -23,6 +24,8 @@ struct PlayerCan {
 	bool     hdr          = false;
 	bool     two_eyes     = false;
 	bool     sound        = true;
+	uint32_t ceiling_kbit = 0; // for the pictures; 0: none
+	SdrLook  look         = {};
 };
 
 // One coded picture. What it points to stays until TakePicture gives the next one.

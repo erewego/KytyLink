@@ -13,6 +13,10 @@ namespace {
 constexpr uint32_t LEAST_RATE = 1000;
 constexpr uint32_t MOST_RATE  = 1000000;
 constexpr uint32_t LEAST_SIZE = 16;
+// What goes over the network for each 5 bytes of the coder's, with some room: heads and seals, and the coarse parts once more. PyroWave's pictures take 1.10 times their bytes,
+// and 1.17 with small datagrams and many coarse parts. What was lost and is sent again comes on top.
+constexpr uint64_t OF_FIVE    = 6;
+constexpr uint32_t MOST_APART = 10; // so many of the title's pictures from one to the next
 constexpr uint32_t MOST_BYTES = MAX_PACKETS * static_cast<uint32_t>(PIECE_BYTES);
 
 uint32_t Number(const GreetingReader& r, Capability id, uint32_t otherwise) {
@@ -54,6 +58,9 @@ size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
 	w.Number(Capability::Head, can.head ? 1 : 0);
 	w.Number(Capability::Eyes, can.eyes ? 1 : 0);
 	w.Number(Capability::TwoEyes, can.two_eyes ? 1 : 0);
+	w.Number(Capability::Ceiling, can.ceiling_kbit);
+	w.Number(Capability::SdrWhite, can.look.white_nits);
+	w.Number(Capability::Tone, static_cast<uint16_t>(can.look.tone));
 	return w.Finish();
 }
 
@@ -83,6 +90,9 @@ bool ReadAppGreeting(std::span<const uint8_t> message, AppCan& can) {
 	can.head          = Number(r, Capability::Head, 0) != 0;
 	can.eyes          = Number(r, Capability::Eyes, 0) != 0;
 	can.pads          = static_cast<uint8_t>(std::min<uint32_t>(Number(r, Capability::Pads, 0), MAX_PADS));
+	can.ceiling_kbit  = CheckedCeiling(r.Number(Capability::Ceiling, 0));
+	const SdrLook usual;
+	can.look = Checked({Number(r, Capability::SdrWhite, usual.white_nits), static_cast<ToneMapping>(std::min<uint32_t>(Number(r, Capability::Tone, 0), UINT16_MAX))});
 	return true;
 }
 
@@ -126,15 +136,26 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 	if (can.picture_bytes != 0) {
 		bytes = std::min<uint64_t>(bytes, can.picture_bytes);
 	}
+	const uint32_t rate  = std::clamp(std::min(offer.rate, can.rate), LEAST_RATE, MOST_RATE);
+	uint32_t       every = 1; // so many of the title's pictures from one to the next
+	if (can.ceiling_kbit != 0) {
+		const uint64_t least = std::min(width * height * LEAST_MILLIBITS / 8000, bytes);
+		const uint64_t each  = uint64_t {can.ceiling_kbit} * 125 * 1000 / rate * 5 / OF_FIVE; // kbit/s are 125 bytes
+		while (each * every < least && every < MOST_APART && rate / (every + 1) >= LEAST_RATE) {
+			every++;
+		}
+		bytes = std::min(bytes, each * every);
+	}
 	agreement.session        = session;
 	agreement.colour         = hdr ? Colour::Hdr10 : Colour::Sdr709;
 	agreement.width          = static_cast<uint32_t>(width);
 	agreement.height         = static_cast<uint32_t>(height);
 	agreement.eyes           = eyes;
-	agreement.rate           = std::clamp(std::min(offer.rate, can.rate), LEAST_RATE, MOST_RATE);
+	agreement.rate           = rate / every;
 	agreement.picture_bytes  = static_cast<uint32_t>(std::clamp<uint64_t>(bytes, 1000, MOST_BYTES));
 	agreement.picture_pieces = std::min(can.pieces, MAX_FACTS_PIECES + MAX_PACKETS);
 	agreement.sound          = can.sound ? offer.sound : std::nullopt;
+	agreement.title_hdr      = offer.title_hdr;
 	return true;
 }
 
