@@ -36,6 +36,7 @@ private:
 	struct Found {
 		State    state = State::Unknown;
 		uint32_t us    = 0; // of the card's time, the middle one
+		std::string text = {}; // all that was measured, for the report
 	};
 	static constexpr size_t WAYS     = 2;
 	static constexpr size_t PICTURES = 60; // that are unpacked and measured, after some at the beginning that are not:

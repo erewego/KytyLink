@@ -69,6 +69,16 @@ void Lines(const std::filesystem::path& folder) {
 		report.Fault("no way to 192.0.2.7:47800");
 	}
 	CHECK(!Has(Read(file), "step: one") && Has(Read(file), "fault: no way to (address)\n"));
+	const auto text = [&](const char* what) { std::ofstream(file, std::ios::binary) << what; };
+	{ // Closed by the system or the player while it ran: nothing is said of that, but what it wrote is not lost.
+		text("    0.000  step: one\n    1.000  started\n    9.000  put away\n");
+		ReportFile report;
+		CHECK(report.Open(folder) && !report.BrokeBefore() && Has(Read(before), "  put away\n") && !Has(Read(file), "put away"));
+	}
+	{ // It came to its end: the one before is still that.
+		ReportFile report;
+		CHECK(report.Open(folder) && !report.BrokeBefore() && Has(Read(before), "  put away\n"));
+	}
 	{
 		ReportFile report;
 		CHECK(report.Open(folder) && !report.BrokeBefore());

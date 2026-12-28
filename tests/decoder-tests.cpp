@@ -81,6 +81,19 @@ void Choice(Gpu& gpu, const std::filesystem::path& folder) {
 	choice.End();
 	choice.Begin(gpu); // it is known now
 	CHECK(!choice.Looks() && choice.Way() == way);
+	{ // and each report says all that was measured, also that of a later start
+		choice.End();
+		const auto other = folder / "later";
+		std::filesystem::create_directory(other);
+		ReportFile later;
+		CHECK(later.Open(other));
+		choice.Use(&later, folder);
+		choice.Begin(gpu);
+		const std::string says = Read(later.File());
+		CHECK(!choice.Looks() && Has(says, "unpacking by compute, found out at an earlier start: right, 3840x1920: ") && Has(says, "unpacking by fragment, found out at an earlier start: right"));
+		CHECK(Has(says, " dB, worst spot ") && Has(says, " ms, 95 of 100 within "));
+		choice.Use(&report, folder);
+	}
 	choice.LookAgain();
 	CHECK(choice.Looks() && choice.Look() == VK_SUCCESS && Has(Read(kept), "\ncompute broke "));
 	choice.End(); // the player leaves in the middle

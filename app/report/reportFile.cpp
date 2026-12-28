@@ -101,16 +101,19 @@ std::string WithoutPlaces(std::string_view text) {
 	return out;
 }
 
-bool ReportFile::EndedBadly(const std::filesystem::path& file) {
+ReportFile::Ended ReportFile::HowEnded(const std::filesystem::path& file) {
 	std::ifstream     in(file, std::ios::binary);
 	const std::string text(std::istreambuf_iterator<char>(in), {});
 	if (text.empty()) {
-		return false;
+		return Ended::Well;
 	}
 	const auto last = [&](const char* line) { return text.rfind(std::string("  ") + line + "\n"); };
 	const auto none = std::string::npos;
 	const bool hung = last(HANGS) != none && (last(GOES_ON) == none || last(GOES_ON) < last(HANGS));
-	return text.find(CRASHED) != none || (last(THE_END) == none && (hung || last(STARTED) == none)); // (whoever closes it while it runs does no harm)
+	if (text.find(CRASHED) != none) {
+		return Ended::Badly;
+	}
+	return last(THE_END) != none ? Ended::Well : hung || last(STARTED) == none ? Ended::Badly : Ended::ByForce; // (whoever closes it while it runs does no harm)
 }
 
 bool ReportFile::Open(const std::filesystem::path& folder) {
@@ -119,9 +122,10 @@ bool ReportFile::Open(const std::filesystem::path& folder) {
 		return false;
 	}
 	m_path         = folder / FILE_NAME;
-	m_broke_before = EndedBadly(m_path);
+	const Ended before = HowEnded(m_path);
+	m_broke_before     = before == Ended::Badly;
 	std::error_code ignored;
-	if (m_broke_before) {
+	if (before != Ended::Well) {
 		std::filesystem::rename(m_path, folder / BEFORE_NAME, ignored);
 	}
 	m_file = OpenRaw(m_path);

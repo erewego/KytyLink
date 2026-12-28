@@ -17,7 +17,8 @@
 namespace KytyLink {
 
 // report.txt: what somebody sends who cannot say why it does not work. Each start writes it anew, each line at once, so that after a crash the last one says
-// where it was. A start that did not end well stays as report-before.txt until the next one of these.
+// where it was. One that never came to its end stays as report-before.txt until the next one of these: also when the system or the player has just closed the
+// app, since whoever starts it again before he sends the file would have nothing to send.
 //
 // Nothing in it says whose it is: no names, no addresses, no networks, no serial numbers, no titles. Whoever writes into it keeps to that; what comes from
 // elsewhere goes through Fault, which takes addresses and the user's folder out.
@@ -62,7 +63,8 @@ private:
 
 	void        Write(std::string_view text, bool matters);
 	void        Watch();
-	static bool EndedBadly(const std::filesystem::path& file);
+	enum class Ended : uint8_t { Well, ByForce, Badly };
+	static Ended HowEnded(const std::filesystem::path& file);
 
 	Raw                     m_file = NO_FILE;
 	std::filesystem::path   m_path;

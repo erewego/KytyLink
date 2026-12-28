@@ -15,6 +15,7 @@ namespace {
 constexpr const char*                FILE_NAME = "decoder.txt";
 constexpr std::array<const char*, 2> NAMES     = {"compute", "fragment"};
 constexpr std::array<const char*, 5> STATES    = {"unknown", "right", "wrong", "cannot", "broke"};
+constexpr const char*                NOTHING   = "-";
 constexpr float                      BETTER    = 0.9f; // a way has to be that much quicker than the one that PyroWave's author prefers here
 
 } // namespace
@@ -34,8 +35,13 @@ void DecoderChoice::Begin(Gpu& gpu) {
 		return;
 	}
 	m_gpu  = &gpu;
-	m_card = std::string("1 ") + gpu.Name() + ", " + gpu.Driver(); // 1: of this check
+	m_card = std::string("2 ") + gpu.Name() + ", " + gpu.Driver(); // 2: of this check
 	Load();
+	for (size_t i = 0; i < WAYS && m_report != nullptr; i++) { // each report is to say it, not only that of the start that found it out
+		if (!m_found[i].text.empty()) {
+			m_report->Line("unpacking by %s, found out at an earlier start: %s", NAMES[i], m_found[i].text.c_str());
+		}
+	}
 	m_at = 0;
 	Next();
 	Choose(); // until all is found out
@@ -71,12 +77,15 @@ void DecoderChoice::Load() {
 	for (Found& found: m_found) {
 		std::string name;
 		std::string state;
+		std::string text;
 		uint32_t    us = 0;
 		if (!(in >> name >> state >> us)) {
 			break;
 		}
+		std::getline(in, text);
+		text.erase(0, 1);
 		const auto at = std::ranges::find(STATES, state);
-		found         = {at != STATES.end() ? static_cast<State>(at - STATES.begin()) : State::Unknown, us};
+		found         = {at != STATES.end() ? static_cast<State>(at - STATES.begin()) : State::Unknown, us, text == NOTHING ? "" : text};
 	}
 }
 
@@ -84,7 +93,7 @@ void DecoderChoice::Store() const {
 	std::ofstream out(m_file, std::ios::trunc);
 	out << m_card << '\n';
 	for (size_t i = 0; i < WAYS; i++) {
-		out << NAMES[i] << ' ' << STATES[static_cast<size_t>(m_found[i].state)] << ' ' << m_found[i].us << '\n';
+		out << NAMES[i] << ' ' << STATES[static_cast<size_t>(m_found[i].state)] << ' ' << m_found[i].us << ' ' << (m_found[i].text.empty() ? NOTHING : m_found[i].text) << '\n';
 	}
 }
 
@@ -125,6 +134,7 @@ void DecoderChoice::Tell() const {
 
 void DecoderChoice::Note(State state, const char* text) {
 	m_found[m_at].state = state;
+	m_found[m_at].text  = text;
 	Store();
 	if (m_report != nullptr) {
 		m_report->Line("unpacking by %s: %s", NAMES[m_at], text);
