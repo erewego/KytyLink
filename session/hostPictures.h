@@ -2,6 +2,7 @@
 #define KYTYLINK_SESSION_HOSTPICTURES_H_
 
 #include "protocol/agreement.h"
+#include "protocol/figures.h"
 #include "protocol/pictureFacts.h"
 #include "protocol/pictureSender.h"
 #include "protocol/rate.h"
@@ -10,6 +11,7 @@
 #include "protocol/wishes.h"
 #include "session/mediaEnd.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <mutex>
@@ -81,6 +83,13 @@ public:
 		uint64_t              bytes     = 0;
 		uint32_t              not_whole = 0; // that the app got
 		std::array<char, 128> rate      = {}; // RateControl::Describe
+
+		// What is short here or in the app is no fault of the network's.
+		[[nodiscard]] bool IsTheNetworks() const { return why != RateControl::Reason::AppRoom && why != RateControl::Reason::HostRoom; }
+		// So many per cent of the bytes that were agreed on did the network leave a picture.
+		[[nodiscard]] uint32_t NetworksShare() const { return IsTheNetworks() && quality != 0 ? std::min(quality, 100u) : 100; }
+		// For the app, of a picture with this codec. The share is always of what 4:2:0 asks for: with the same bytes full colour is not coarser because it asks for more.
+		[[nodiscard]] NetworkFigures ForTheApp(Codec codec) const;
 	};
 	Figures TakeFigures();
 

@@ -239,6 +239,11 @@ bool HostPictures::Hopeless(uint64_t now_us) {
 	return m_no_room_at != 0 && now_us > m_no_room_at + NO_ROOM_US;
 }
 
+NetworkFigures HostPictures::Figures::ForTheApp(Codec codec) const {
+	const uint32_t share = IsFullColour(codec) ? static_cast<uint32_t>(FullColourBytes(NetworksShare())) : NetworksShare();
+	return {.share = std::min(share, 100u), .pictures = begun, .left_out = IsTheNetworks() ? left_out : 0};
+}
+
 HostPictures::Figures HostPictures::TakeFigures() {
 	const std::lock_guard lock(m_mutex);
 	Figures               f = std::exchange(m_figures, {});

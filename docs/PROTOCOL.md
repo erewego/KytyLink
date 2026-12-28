@@ -291,7 +291,7 @@ that draws little. It is only for the app's own display. A host may leave it out
 
 | Id | Size | What |
 |---|---|---|
-| 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100. |
+| 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100. With PyroWave1Full, of two thirds of those: of what the picture takes in 4:2:0 |
 | 2 | 8 | pictures sent, pictures not sent |
 
 ### Card

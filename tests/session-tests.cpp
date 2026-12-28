@@ -1348,6 +1348,21 @@ void InFullColour() {
 	CHECK(!comes(FULL, &wrong));
 }
 
+// What the app is told of a slow network: with as many bytes the same, whichever colour they are for.
+void ToldOfTheNetwork() {
+	HostPictures::Figures f;
+	f.begun    = 57;
+	f.left_out = 3;
+	f.why      = RateControl::Reason::Queue;
+	f.quality  = 47; // of 1.5 bits a pixel
+	CHECK(f.ForTheApp(Codec::PyroWave1Full) == (NetworkFigures {.share = 70, .pictures = 57, .left_out = 3}));
+	f.quality = 70; // of 1
+	CHECK(f.ForTheApp(Codec::PyroWave1) == (NetworkFigures {.share = 70, .pictures = 57, .left_out = 3}));
+	CHECK(f.ForTheApp(Codec::PyroWave1Full).share == 100);
+	f.why = RateControl::Reason::AppRoom;
+	CHECK(f.ForTheApp(Codec::PyroWave1) == (NetworkFigures {.share = 100, .pictures = 57, .left_out = 0}));
+}
+
 // When full colour is tried, runs and rests, by seconds that are made up.
 void WhenFullColour() {
 	using Sec = KytyLink::FullColour::Second;
@@ -2201,6 +2216,7 @@ int main(int argc, char** argv) {
 	run("drawn ahead", DrawnAhead);
 	run("colours", Colours);
 	run("full colour", InFullColour);
+	run("told of the network", ToldOfTheNetwork);
 	run("when full colour", WhenFullColour);
 	run("colour on a slow network", ColourOnASlowNetwork);
 	run("wishes", Wishes);

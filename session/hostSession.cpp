@@ -32,15 +32,6 @@ constexpr bool IsSet(const Address& a) {
 	return a.family != Family::None;
 }
 
-// What is short here or in the app is no fault of the network's.
-bool IsTheNetworks(const HostPictures::Figures& f) {
-	return f.why != RateControl::Reason::AppRoom && f.why != RateControl::Reason::HostRoom;
-}
-// Of the bytes that were asked for, in per cent.
-uint32_t NetworksShare(const HostPictures::Figures& f) {
-	return IsTheNetworks(f) && f.quality != 0 ? f.quality : 100;
-}
-
 } // namespace
 
 struct HostSession::Inside {
@@ -478,8 +469,8 @@ void HostSession::Inside::LookAtColour(uint64_t now_us, const HostPictures::Figu
 		}
 		const bool ran = full_colour.May(), slow = full_colour.TooSlow();
 		full_colour.Look(now_us, {.pictures = f.begun,
-		                          .left_out = IsTheNetworks(f) ? f.left_out : 0,
-		                          .share    = std::min(NetworksShare(f), 100u),
+		                          .left_out = f.IsTheNetworks() ? f.left_out : 0,
+		                          .share    = f.NetworksShare(),
 		                          .tried    = f.tried.pictures,
 		                          .waited   = f.tried.waited,
 		                          .large    = f.bytes * 2 > uint64_t {f.begun} * status.agreed.picture_bytes});
@@ -511,7 +502,7 @@ void HostSession::Inside::Look() {
 	status.in_all.left_out += f.left_out;
 	status.in_all.spare += f.spare;
 	if (f.begun + f.left_out != 0) {
-		tells = {.share = std::min(NetworksShare(f), 100u), .pictures = f.begun, .left_out = IsTheNetworks(f) ? f.left_out : 0};
+		tells = f.ForTheApp(status.agreed.codec);
 	}
 	if (input) {
 		status.input = input;
