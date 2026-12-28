@@ -74,6 +74,11 @@ struct HostSession::Inside {
 	bool Talk(Agreement& agreed, Close& last);
 	void Look();
 	bool MayStay();
+	void Tell(HostNews what) const {
+		if (settings.tell != nullptr) {
+			settings.tell(settings.tell_context, what);
+		}
+	}
 };
 
 // ---- The door's thread
@@ -245,8 +250,8 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			last = line->Word();
 			return true;
 		}
-		if (got == Line::Got::Message) { // one that nobody knows is from a later build
-			pads.Message(message);
+		if (got == Line::Got::Message && pads.Message(message)) { // one that nobody knows is from a later build
+			Tell(HostNews::Input);
 		}
 		HostOffer another;
 		{
@@ -311,6 +316,7 @@ void HostSession::Inside::Connection() {
 				const std::lock_guard lock(mutex);
 				status.connection = number;
 			}
+			Tell(HostNews::App);
 			goodbye = Talk(agreed, last);
 		} else {
 			last = Closing(CloseReason::NoRoom);
@@ -320,6 +326,10 @@ void HostSession::Inside::Connection() {
 			leaving = true; // first: who sees that nobody is there may knock at once
 			status  = {.last = last, .sent_away = status.sent_away, .refused = status.refused};
 		}
+		if (device) {
+			settings.pairing->Went(*device);
+		}
+		Tell(HostNews::App);
 		// First those who use the datagrams, then their thread, then the port.
 		pictures.End();
 		sound.End();
@@ -327,6 +337,8 @@ void HostSession::Inside::Connection() {
 		overlay.End();
 		media_over = true;
 		media_thread.Join();
+	} else if (device) {
+		settings.pairing->Went(*device);
 	}
 	{
 		const std::lock_guard lock(mutex);
@@ -336,11 +348,8 @@ void HostSession::Inside::Connection() {
 	if (goodbye && !replaced) {
 		line->Finish(last);
 	}
-	if (device) {
-		settings.pairing->Went(*device);
-		if (line->Word().reason == CloseReason::Unpaired) {
-			settings.pairing->Left(*device);
-		}
+	if (device && line->Word().reason == CloseReason::Unpaired) {
+		settings.pairing->Left(*device);
 	}
 	media.reset();
 	line.reset();
@@ -369,14 +378,19 @@ void HostSession::Inside::Datagrams() {
 	while (!media_over) {
 		const bool     something = media->Wait(sleeper, std::min(pictures.NextDue(NowUs()), pads.NextDue()));
 		const uint64_t now       = NowUs();
+		bool           input     = false;
 		if (something && media->Receive(now, [&](const Opened& opened) {
 			    if (opened.header.channel == Channel::Picture) {
 				    pictures.Receive(now, opened);
 			    } else {
 				    pads.Receive(now, opened);
+				    input = true;
 			    }
 		    })) {
 			line->Heard(now);
+		}
+		if (input) {
+			Tell(HostNews::Input);
 		}
 		pads.Repeat(now);
 		while (pictures.Fill(now, *media)) {

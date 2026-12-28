@@ -626,6 +626,48 @@ void Everything(Family family) {
 	            static_cast<double>(title.sound_calls.Us()) / 1000, static_cast<double>(watcher.calls.Us()) / 1000);
 }
 
+// The emulator hears of what is new, and finds it there when it looks at once.
+void News() {
+	struct Emulator {
+		HostSession           host;
+		std::atomic<uint32_t> came {0}, went {0}, inputs {0}, pads {0}, heads {0};
+
+		static void Told(void* self, HostNews what) {
+			auto& e = *static_cast<Emulator*>(self);
+			if (what == HostNews::App) {
+				(e.host.Status().connection != 0 ? e.came : e.went)++;
+				return;
+			}
+			HostPad     pad;
+			HostHeadset headset;
+			e.inputs++;
+			e.pads += e.host.Pads().Look(NowUs(), 2, pad) ? 1 : 0;
+			e.heads += e.host.Pads().Look(NowUs(), headset) ? 1 : 0;
+		}
+	} emulator;
+	AppSession   app("App");
+	Error        error;
+	HostSettings settings = At(Family::V4);
+	settings.tell         = Emulator::Told;
+	settings.tell_context = &emulator;
+	CHECK(emulator.host.Begin(settings, Offer(), error));
+	Pause(SECOND / 5);
+	CHECK(emulator.came == 0 && emulator.went == 0 && emulator.inputs == 0);
+	app.HasHeadset(false);
+	app.Connect(emulator.host.Door(0), Secret(), {});
+	CHECK(Connected(app) && Until(SECOND, [&] { return emulator.came == 1; }) && emulator.went == 0 && !emulator.host.Status().device);
+	app.Pads().Describe({.pad = 2, .maker = 1});
+	app.Pads().State(2, PadState {});
+	CHECK(Until(SECOND, [&] { return emulator.pads != 0; }) && emulator.heads == 0);
+	app.Headset({.number = 1, .worn = true, .head = Pose {}});
+	CHECK(Until(SECOND, [&] { return emulator.heads != 0; }));
+	app.Disconnect();
+	CHECK(Until(SECOND, [&] { return emulator.went == 1; }) && emulator.came == 1);
+	const uint32_t inputs = emulator.inputs;
+	Pause(SECOND / 5);
+	CHECK(emulator.inputs == inputs && emulator.went == 1);
+}
+
 // ---- A bad network
 
 struct Rig { // host, relay, app
@@ -1267,6 +1309,7 @@ int main(int argc, char** argv) {
 	}
 	run("v4", [] { Everything(Family::V4); });
 	run("v6", [] { Everything(Family::V6); });
+	run("news", News);
 	run("losses", Losses);
 	run("eyes", Eyes);
 	run("room", LittleRoom);

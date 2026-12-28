@@ -20,6 +20,11 @@ namespace KytyLink {
 
 class HostPairing;
 
+enum class HostNews : uint8_t {
+	App,  // one has come or is gone (HostSession::Status, HostPairing::Devices)
+	Input // something new from its pads or its headset (HostSession::Pads)
+};
+
 struct HostSettings {
 	// Where apps knock: one for each family, or only one. Port 0: the system chooses.
 	std::array<Address, 2> doors         = {};
@@ -28,6 +33,10 @@ struct HostSettings {
 	HostPairing*           pairing       = nullptr; // its devices may come in and new ones ask for a code (hostPairing.h). It stays longer than the session. Without
 	                                                // this and a secret nobody gets in
 	std::array<char, 64>   name          = {}; // for the app, UTF-8
+	// Called by the session's own threads, so that the emulator does not have to ask again and again, and needs no thread of its own while nobody is there. It has to
+	// return soon, and may not call Begin or End.
+	void (*tell)(void* context, HostNews what) = nullptr;
+	void* tell_context                         = nullptr;
 };
 
 struct HostStatus {

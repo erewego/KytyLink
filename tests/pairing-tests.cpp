@@ -1283,6 +1283,43 @@ void Whole() {
 	CHECK(!none.Begin({machine.folder.path / "key", damaged}, "System", machine.screen, error) && error.Any() && std::filesystem::file_size(damaged) == 3);
 }
 
+// When the emulator is told that a device has come or gone, the list says it already.
+void ToldOfTheList() {
+	struct Emulator {
+		Folder                folder;
+		Screen                screen;
+		HostPairing           pairing;
+		HostSession           session;
+		std::atomic<uint32_t> right {0}, wrong {0};
+
+		static void Told(void* self, HostNews what) {
+			auto& e = *static_cast<Emulator*>(self);
+			if (what == HostNews::App) {
+				const auto status = e.session.Status();
+				(status.device.has_value() == (status.connection != 0) && e.pairing.Devices()[0].connected == (status.connection != 0) ? e.right : e.wrong)++;
+			}
+		}
+	} emulator;
+	Error     error;
+	DeviceKey own;
+	CHECK(own.Make(error));
+	{
+		KnownDevices known;
+		CHECK(known.Add(own.Shown(), std::string_view("App"), 1, error) && known.Store(emulator.folder.path / "devices", error));
+	}
+	CHECK(emulator.pairing.Begin({emulator.folder.path / "key", emulator.folder.path / "devices"}, "System", emulator.screen, error));
+	HostSettings settings {.pairing = &emulator.pairing, .tell = Emulator::Told, .tell_context = &emulator};
+	settings.doors[0] = Address::Loopback(Family::V4, 0);
+	CHECK(emulator.session.Begin(settings, {.width = 1280, .height = 720}, error));
+	AppSession app("App");
+	for (uint32_t i = 1; i <= 3; i++) {
+		app.Connect(emulator.session.Door(0), {own, emulator.pairing.Shown()}, {});
+		CHECK(Connected(app) && Until(SECOND, [&] { return emulator.right == 2 * i - 1; }));
+		app.Disconnect();
+		CHECK(Until(2 * SECOND, [&] { return emulator.right == 2 * i; }) && emulator.wrong == 0);
+	}
+}
+
 // What the app says when it does not go well.
 void Unhappy() {
 	Error     error;
@@ -2274,6 +2311,7 @@ int main(int argc, char** argv) {
 	run("nothing said", NothingSaid);
 	run("flood", Flood);
 	run("whole", Whole);
+	run("told", ToldOfTheList);
 	run("unhappy", Unhappy);
 	run("not the host", NotTheHost);
 	run("in between", InBetween);
