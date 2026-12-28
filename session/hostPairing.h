@@ -74,7 +74,8 @@ public:
 
 	// ---- Any thread
 
-	// Whether new devices may ask for a code, which they may if nothing is said. Those that are paired come in all the same.
+	// Whether new devices may ask for a code, which they may if nothing is said. Those that are paired come in all the same. A code that is there goes; when that is
+	// said while PairingScreen::ShowCode is called, at once, and the device hears that it may not ask.
 	void Allow(bool new_devices) { m_allowed = new_devices; }
 	// The player does not want the code that is on the screen, or the device that asked. A tenth of a second later it is gone, and that device is not heard
 	// for ten minutes; nobody else for ten seconds. A stranger with many addresses is back then: Allow(false) keeps him out.

@@ -172,6 +172,9 @@ void HostPairing::Take(Door::Asker asker, uint64_t now_us) {
 	StrangersName(ReadPairingAsk(m_ask).name, device);
 	m_screen->ShowCode(reinterpret_cast<const char*>(m_code.bytes.data()), device.data(), Seconds(PairingLimits::CODE_US));
 	Say(m_connection, shown); // (now that it is there, or the player would look for it)
+	if (!m_allowed) {         // it was closed in this moment, and nobody has seen the code
+		Close();
+	}
 }
 
 void HostPairing::End(CodeGone why) {

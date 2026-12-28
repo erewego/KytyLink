@@ -660,6 +660,7 @@ struct Seen final: public PairingScreen {
 	uint32_t                 shown         = 0;
 	uint32_t                 at_once       = 0; // codes that are there
 	bool                     more_than_one = false;
+	bool                     closes        = false; // the player closes it while a code comes
 
 	void ShowCode(const char* c, const char* d, uint32_t seconds) override {
 		CHECK(seconds == 120);
@@ -669,6 +670,9 @@ struct Seen final: public PairingScreen {
 		more_than_one = more_than_one || ++at_once > 1;
 		if (pairing != nullptr) { // no lock is held
 			(void)pairing->Devices();
+			if (closes) {
+				pairing->Allow(false);
+			}
 		}
 	}
 	void TakeAway(CodeGone why) override {
@@ -951,6 +955,14 @@ void Rules() {
 	CHECK(!one.Ask(host) && one.closed);
 	host.pairing.Allow(true);
 	host.Turn();
+	// The same in the moment in which a code comes: it is gone with the call that brought it, also when new ones are let in again before the next step.
+	const uint32_t before = host.screen.shown;
+	host.screen.closes    = true;
+	CHECK(one.AskAndSee(host) && host.screen.shown == before + 1 && host.screen.at_once == 0 && host.screen.gone.back() == CodeGone::Closed);
+	host.screen.closes = false;
+	host.pairing.Allow(true);
+	CHECK(one.Hear(host) && one.last.kind == PairingKind::Over && one.last.why == static_cast<uint8_t>(PairingOver::Closed) && host.screen.at_once == 0);
+	host.now += 700 * SECOND;
 
 	// Five wrong ones, of three devices.
 	for (int i = 0; i < 5; i++) {
@@ -1584,7 +1596,11 @@ void Calendar() {
 	CHECK(ok);
 	CHECK(DaysBetween(LocalTime(5, 23, 0), LocalTime(5, 1, 0)) == 0); // set back a little
 	CHECK(DaysBetween(LocalTime(6, 1, 0), LocalTime(5, 23, 0)) == -1 && DaysBetween(0, LocalTime(5, 1, 0)) == -1 && DaysBetween(UINT64_MAX, LocalTime(5, 1, 0)) == -1);
-	CHECK(WallSeconds() > 1700000000);
+	CHECK(WallSeconds() > 1735689600);
+	// A clock that was wrong then, or is now: 1970, and the year of a firmware.
+	for (const uint64_t wrong: {uint64_t {5}, uint64_t {86400 * 3}, uint64_t {1577836800}, uint64_t {1733011199}}) {
+		CHECK(DaysBetween(wrong, LocalTime(5, 1, 0)) == -1 && DaysBetween(wrong, wrong) == -1);
+	}
 }
 
 // ---- The app's list of hosts
