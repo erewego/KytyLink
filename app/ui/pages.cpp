@@ -728,6 +728,7 @@ void Pages::Follow() {
 	if (s.link == LinkStep::Connected && m_link != LinkStep::Connected) {
 		// Other titles than those the focus was on, perhaps.
 		m_kept[static_cast<size_t>(Page::Library)] = 0;
+		m_ask = m_ask == Question::Unpair ? Question::None : m_ask; // it was about the list, not about the library that comes now
 		if (m_page != Page::Panel) {
 			GoTo(Page::Library);
 		}

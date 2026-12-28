@@ -1780,6 +1780,22 @@ void Unpairing() {
 	h.At(Kind::Point, 340, 300);
 	CHECK(brightest(h, "living") >= 150);
 
+	for (const bool seen: {true, false}) { // whether there is a frame while it connects
+		g_where = std::string("a connection begins by itself while the question is there, ") + (seen ? "seen" : "at once");
+		Player c(By::Pad, [](MadeUpData& x) { x.Boxes(); });
+		c.AskUnpair(c.FindId("living")->key);
+		CHECK(c.pages->Asked() == Question::Unpair);
+		if (seen) {
+			c.data.state.system = "living";
+			c.data.state.link   = LinkStep::Connecting;
+			c.Settle();
+			CHECK(c.pages->Asked() == Question::Connecting);
+		}
+		c.data.Connected(5);
+		c.Settle();
+		CHECK(c.pages->Where() == Page::Library && c.pages->Asked() == Question::None && c.data.wishes.empty());
+	}
+
 	g_where = "the cross under a pointer";
 	Player m(By::Pointer, [](MadeUpData& x) { x.Boxes(); });
 	const int  before = brightest(m, "living");
