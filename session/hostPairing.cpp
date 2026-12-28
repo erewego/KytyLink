@@ -19,6 +19,7 @@ namespace {
 constexpr uint64_t PROOF_US   = 5000000; // from an app's share to its proof
 constexpr uint64_t SWAP_US    = 2000000; // for the handshake and the two cards
 constexpr uint64_t GOODBYE_US = 300000;
+constexpr uint64_t SAVE_US    = 5000000; // until a file that could not be written is tried again: on Windows, while somebody reads it
 constexpr uint64_t SECOND_US  = 1000000;
 
 uint16_t Seconds(uint64_t us) {
@@ -107,9 +108,9 @@ void HostPairing::Look() {
 	}
 }
 
-void HostPairing::Save() {
+bool HostPairing::Save() {
 	if (!m_unsaved.exchange(false)) {
-		return;
+		return true;
 	}
 	const std::lock_guard file(m_file_mutex);
 	KnownDevices          all;
@@ -117,8 +118,11 @@ void HostPairing::Save() {
 		const std::lock_guard lock(m_mutex);
 		all = m_devices;
 	}
-	Error ignored; // then the file has an older time
-	all.Store(m_files.devices, ignored);
+	Error ignored; // until then the file has an older time
+	if (!all.Store(m_files.devices, ignored)) {
+		m_unsaved = true;
+	}
+	return !m_unsaved;
 }
 
 // Its few bytes always have room in the system: nobody says more than some hundred before the handshake.
@@ -180,7 +184,9 @@ void HostPairing::Close() {
 
 void HostPairing::Step(uint64_t now_us) {
 	Look();
-	Save();
+	if (now_us >= m_save_at && !Save()) {
+		m_save_at = now_us + SAVE_US;
+	}
 	if (m_has_left.exchange(false)) {
 		std::vector<KnownDevice> left;
 		{

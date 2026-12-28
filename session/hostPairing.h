@@ -100,8 +100,8 @@ public:
 	void Take(Door::Asker asker, uint64_t now_us);
 	// To be called about ten times in a second. It waits for nobody, but for the one that has just had the right code: up to two seconds.
 	void Step(uint64_t now_us);
-	// Writes down when a device was there. Step does it as well.
-	void Save();
+	// Writes down when a device was there, if that is still to be done. Step does it as well, and again when the file could not be written just then.
+	bool Save();
 	// No more of it: what is on the screen goes. It may go on with the next Step.
 	void Close();
 
@@ -138,6 +138,7 @@ private:
 	// The door's thread.
 	KnownDevices                                 m_at_door; // m_devices as of the last Step
 	uint32_t                                     m_seen = 0;
+	uint64_t                                     m_save_at = 0; // not before that
 	bool                                         m_asks = false;
 	PairingLimits                                m_limits;
 	At                                           m_at = At::Nothing;

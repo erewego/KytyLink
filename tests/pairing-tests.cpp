@@ -1245,8 +1245,22 @@ void Whole() {
 	CHECK(Until(SECOND, [&] { return last().connected; }) && Until(3 * SECOND, [&] { return WallSeconds() > then + 1; }));
 	stranger.Disconnect();
 	CHECK(Until(2 * SECOND, [&] { return !last().connected; }) && last().seen_s > then + 1 && last().paired_s == then);
-	KnownDevices in_file;
-	CHECK(Until(SECOND, [&] { return in_file.Load(machine.folder.path / "devices", error) == FileIs::Read && in_file.All().size() == 1 && in_file.All()[0].seen_s == last().seen_s; }));
+	const auto stored = [&](const std::filesystem::path& file) {
+		KnownDevices all;
+		return all.Load(file, error) == FileIs::Read && all.All().size() == 1 && all.All()[0].seen_s == last().seen_s;
+	};
+	Sleeper().Until(NowUs() + SECOND / 2); // (one who reads it all the time keeps it from being written on Windows)
+	CHECK(stored(machine.folder.path / "devices"));
+	// A file that cannot be written now is written later.
+	const auto list = machine.folder.path / "devices", aside = machine.folder.path / "aside";
+	std::filesystem::rename(list, aside);
+	std::filesystem::create_directory(list);
+	std::filesystem::create_directory(list / "full");
+	machine.pairing.Came(another.Shown());
+	Sleeper().Until(NowUs() + SECOND / 2);
+	std::filesystem::remove_all(list);
+	machine.pairing.Went(another.Shown());
+	CHECK(!last().connected && Until(8 * SECOND, [&] { return Sleeper().Until(NowUs() + SECOND / 4), stored(list); }));
 
 	// The host starts anew: its key and its list are the same.
 	const uint16_t port = machine.At().port;
