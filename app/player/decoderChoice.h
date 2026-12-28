@@ -1,0 +1,69 @@
+#ifndef KYTYLINK_APP_PLAYER_DECODERCHOICE_H_
+#define KYTYLINK_APP_PLAYER_DECODERCHOICE_H_
+
+#include "app/player/pictureDecoder.h"
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace KytyLink {
+
+class ReportFile;
+
+// Which of PyroWave's ways this graphics card unpacks by: the quicker one of those that are right. It is found out once for each card and driver with a picture
+// that is known (knownPicture.h), a little of it between two refreshes, and kept in a file. A way that the program did not survive stays marked in there and
+// is not tried again by itself.
+class DecoderChoice {
+public:
+	// Before Begin. Without a folder it is Compute, and nothing is found out.
+	void Use(ReportFile* report, const std::filesystem::path& folder);
+	void Begin(Gpu& gpu); // the card is there, or another one
+	void End();           // it goes. No frame may be out
+
+	[[nodiscard]] DecoderWay Way() const { return m_way; }
+	[[nodiscard]] bool       Looks() const { return m_step != Step::Rests; } // something is still to be found out
+	void                     LookAgain();                                    // from the beginning, also at what the program did not survive
+	// The next piece of it, some milliseconds. No frame may be out, and none is after it, unless the card is lost. Way() may be another then.
+	VkResult Look();
+
+private:
+	enum class Step : uint8_t { Rests, Begins, Unpacks, Compares };
+	enum class State : uint8_t { Unknown, Right, Wrong, Cannot, Broke }; // Broke: it was begun, and never ended
+
+	struct Found {
+		State    state = State::Unknown;
+		uint32_t us    = 0; // of the card's time, the middle one
+	};
+	static constexpr size_t WAYS     = 2;
+	static constexpr size_t PICTURES = 60; // that are unpacked and measured, after some at the beginning that are not:
+	static constexpr size_t WARM     = 5;  // the card is still slow and makes its programs
+
+	void               Load();
+	void               Store() const;
+	void               Next();
+	void               Choose();
+	void               Tell() const;
+	void               Note(State state, const char* text);
+	VkResult           Unpack(bool copy);
+	[[nodiscard]] DecoderWay Preferred() const;
+
+	ReportFile*                   m_report = nullptr;
+	std::filesystem::path         m_file;
+	Gpu*                          m_gpu = nullptr;
+	std::string                   m_card; // the first line of the file: for another one what is in it does not count
+	std::array<Found, WAYS>       m_found;
+	DecoderWay                    m_way  = DecoderWay::Compute;
+	Step                          m_step = Step::Rests;
+	size_t                        m_at   = 0; // the way that is looked at
+	PictureDecoder                m_decoder;
+	GpuBuffer                     m_copy;
+	std::vector<uint32_t>         m_times;
+	uint32_t                      m_unpacked = 0;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_PLAYER_DECODERCHOICE_H_

@@ -1,0 +1,13 @@
+# A file as a part of the program: `name`[] and `name`_BYTES in a source file that is added to `target`.
+include_guard(GLOBAL)
+function(kytylink_bytes target file name)
+	set(code "${CMAKE_CURRENT_BINARY_DIR}/bytes/${name}.cpp")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
+	if (NOT EXISTS "${code}" OR "${file}" IS_NEWER_THAN "${code}")
+		file(READ "${file}" hex HEX)
+		string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," hex "${hex}")
+		string(REGEX REPLACE "((0x..,)(0x..,)(0x..,)(0x..,)(0x..,)(0x..,)(0x..,)(0x..,))" "\\1\n" hex "${hex}")
+		file(WRITE "${code}" "#include <cstddef>\nextern const unsigned char ${name}[];\nextern const size_t ${name}_BYTES;\nconst unsigned char ${name}[] = {\n${hex}};\nconst size_t ${name}_BYTES = sizeof(${name});\n")
+	endif()
+	target_sources(${target} PRIVATE "${code}")
+endfunction()

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <type_traits>
 #include <utility>
 
 namespace KytyLink {
@@ -37,6 +38,17 @@ void SayResult(Error& error, const char* what, VkResult result) {
 bool Gpu::Begin(SDL_Window* window, Error& error) {
 	End();
 	m_window = window;
+	return Start(error);
+}
+
+bool Gpu::Begin(const GpuWish& wish, Error& error) {
+	End();
+	m_window = nullptr;
+	m_wish   = wish;
+	return Start(error);
+}
+
+bool Gpu::Start(Error& error) {
 	if (!MakeInstance(error) || !PickCard(error) || !MakeDevice(error)) {
 		End();
 		return false;
@@ -62,6 +74,9 @@ bool Gpu::MakeInstance(Error& error) {
 		const auto* names = SDL_Vulkan_GetInstanceExtensions(&count);
 		m_instance_extensions.assign(names, names + (names != nullptr ? count : 0));
 	}
+	for (const auto& name: m_wish.instance) {
+		m_instance_extensions.push_back(name.c_str());
+	}
 	m_app                                   = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
 	m_app.pApplicationName                  = "KytyLink";
 	m_app.apiVersion                        = VK_API_VERSION_1_3;
@@ -83,7 +98,51 @@ bool Gpu::MakeInstance(Error& error) {
 	return true;
 }
 
+// Takes this one when it has all that is needed.
+bool Gpu::Try(VkPhysicalDevice card) {
+	VkPhysicalDeviceProperties properties;
+	vkGetPhysicalDeviceProperties(card, &properties);
+	if (properties.apiVersion < VK_API_VERSION_1_3 || (m_surface != VK_NULL_HANDLE && !Has(ExtensionsOf(card), VK_KHR_SWAPCHAIN_EXTENSION_NAME))) {
+		return false;
+	}
+	uint32_t count = 0;
+	vkGetPhysicalDeviceQueueFamilyProperties(card, &count, nullptr);
+	std::vector<VkQueueFamilyProperties> families(count);
+	vkGetPhysicalDeviceQueueFamilyProperties(card, &count, families.data());
+	constexpr VkQueueFlags NEED = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+	for (uint32_t i = 0; i < count; i++) {
+		VkBool32 shows = VK_TRUE;
+		if (m_surface != VK_NULL_HANDLE && vkGetPhysicalDeviceSurfaceSupportKHR(card, i, m_surface, &shows) != VK_SUCCESS) {
+			shows = VK_FALSE;
+		}
+		if ((families[i].queueFlags & NEED) == NEED && shows == VK_TRUE) {
+			m_physical   = card;
+			m_family     = i;
+			m_properties = properties;
+			m_can_mark   = families[i].timestampValidBits != 0;
+			return true;
+		}
+	}
+	return false;
+}
+
 bool Gpu::PickCard(Error& error) {
+	if (m_wish.card) {
+		auto* const card = m_wish.card(m_instance);
+		if (card == VK_NULL_HANDLE) {
+			error.Set("The headset names no graphics card");
+			return false;
+		}
+		m_physical = card; // (so that a report can say what it is)
+		vkGetPhysicalDeviceProperties(card, &m_properties);
+		Describe();
+		if (!Try(card)) {
+			error.Set("The headset's graphics card has no Vulkan 1.3");
+			return false;
+		}
+		vkGetPhysicalDeviceMemoryProperties(m_physical, &m_memory);
+		return true;
+	}
 	uint32_t count = 0;
 	vkEnumeratePhysicalDevices(m_instance, &count, nullptr);
 	std::vector<VkPhysicalDevice> cards(count);
@@ -93,34 +152,12 @@ bool Gpu::PickCard(Error& error) {
 	for (auto* const card: cards) {
 		VkPhysicalDeviceProperties properties;
 		vkGetPhysicalDeviceProperties(card, &properties);
-		if (properties.apiVersion < VK_API_VERSION_1_3 || (m_surface != VK_NULL_HANDLE && !Has(ExtensionsOf(card), VK_KHR_SWAPCHAIN_EXTENSION_NAME))) {
-			continue;
-		}
 		const int rank = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 3
 		                 : properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
 		                 : properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU            ? 0
 		                                                                                   : 1;
-		if (rank <= best) {
-			continue;
-		}
-		uint32_t families_count = 0;
-		vkGetPhysicalDeviceQueueFamilyProperties(card, &families_count, nullptr);
-		std::vector<VkQueueFamilyProperties> families(families_count);
-		vkGetPhysicalDeviceQueueFamilyProperties(card, &families_count, families.data());
-		constexpr VkQueueFlags NEED = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
-		for (uint32_t i = 0; i < families_count; i++) {
-			VkBool32 shows = VK_TRUE;
-			if (m_surface != VK_NULL_HANDLE && vkGetPhysicalDeviceSurfaceSupportKHR(card, i, m_surface, &shows) != VK_SUCCESS) {
-				shows = VK_FALSE;
-			}
-			if ((families[i].queueFlags & NEED) == NEED && shows == VK_TRUE) {
-				best         = rank;
-				m_physical   = card;
-				m_family     = i;
-				m_properties = properties;
-				m_can_mark   = families[i].timestampValidBits != 0;
-				break;
-			}
+		if (rank > best && Try(card)) {
+			best = rank;
 		}
 	}
 	if (m_physical == VK_NULL_HANDLE) {
@@ -131,7 +168,41 @@ bool Gpu::PickCard(Error& error) {
 	return true;
 }
 
+void Gpu::Describe() {
+	VkPhysicalDeviceDriverProperties driver {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+	VkPhysicalDeviceProperties2      all {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver};
+	vkGetPhysicalDeviceProperties2(m_physical, &all);
+	std::array<char, 600> text;
+	std::snprintf(text.data(), text.size(), "%s %s (%08x), Vulkan %u.%u.%u", driver.driverName, driver.driverInfo, m_properties.driverVersion, VK_API_VERSION_MAJOR(m_properties.apiVersion),
+	              VK_API_VERSION_MINOR(m_properties.apiVersion), VK_API_VERSION_PATCH(m_properties.apiVersion));
+	m_driver = text.data();
+	for (char& c: m_driver) { // it is one line in a file
+		c = c == '\n' || c == '\r' ? ' ' : c;
+	}
+}
+
+// Only what PyroWave's shaders and Granite are built on, and what is used here.
+void Gpu::AskForLittle() {
+	const auto only = [](auto& features, auto... wanted) {
+		auto few  = std::remove_reference_t<decltype(features)> {};
+		few.sType = features.sType;
+		few.pNext = features.pNext;
+		((few.*wanted = features.*wanted), ...);
+		features = few;
+	};
+	VkPhysicalDeviceFeatures few {};
+	few.shaderInt16                          = m_features.features.shaderInt16;
+	few.shaderStorageImageWriteWithoutFormat = m_features.features.shaderStorageImageWriteWithoutFormat;
+	m_features.features                      = few;
+	only(m_features_11, &VkPhysicalDeviceVulkan11Features::storageBuffer16BitAccess);
+	only(m_features_12, &VkPhysicalDeviceVulkan12Features::storageBuffer8BitAccess, &VkPhysicalDeviceVulkan12Features::shaderFloat16, &VkPhysicalDeviceVulkan12Features::scalarBlockLayout,
+	     &VkPhysicalDeviceVulkan12Features::timelineSemaphore, &VkPhysicalDeviceVulkan12Features::hostQueryReset, &VkPhysicalDeviceVulkan12Features::descriptorBindingPartiallyBound);
+	only(m_features_13, &VkPhysicalDeviceVulkan13Features::subgroupSizeControl, &VkPhysicalDeviceVulkan13Features::computeFullSubgroups, &VkPhysicalDeviceVulkan13Features::synchronization2,
+	     &VkPhysicalDeviceVulkan13Features::dynamicRendering);
+}
+
 bool Gpu::MakeDevice(Error& error) {
+	Describe();
 	const auto there = ExtensionsOf(m_physical);
 	m_device_extensions.clear();
 	m_features     = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &m_features_11};
@@ -162,6 +233,9 @@ bool Gpu::MakeDevice(Error& error) {
 	} else {
 		m_features_13.pNext = nullptr;
 	}
+	for (const auto& name: m_wish.device) {
+		m_device_extensions.push_back(name.c_str());
+	}
 	m_queue_info                          = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
 	m_queue_info.queueFamilyIndex         = m_family;
 	m_queue_info.queueCount               = 1;
@@ -171,7 +245,11 @@ bool Gpu::MakeDevice(Error& error) {
 	m_device_info.pQueueCreateInfos       = &m_queue_info;
 	m_device_info.enabledExtensionCount   = static_cast<uint32_t>(m_device_extensions.size());
 	m_device_info.ppEnabledExtensionNames = m_device_extensions.data();
-	VkResult r                            = vkCreateDevice(m_physical, &m_device_info, nullptr, &m_device);
+	VkResult r                            = std::exchange(m_pretend_refuses, false) ? VK_ERROR_INITIALIZATION_FAILED : vkCreateDevice(m_physical, &m_device_info, nullptr, &m_device);
+	if (r != VK_SUCCESS && r != VK_ERROR_DEVICE_LOST) { // some drivers cannot do all at once that they say they can
+		AskForLittle();
+		r = vkCreateDevice(m_physical, &m_device_info, nullptr, &m_device);
+	}
 	if (r != VK_SUCCESS) {
 		m_device = VK_NULL_HANDLE;
 		SayResult(error, "GPU failed", r);
@@ -244,6 +322,7 @@ void Gpu::End() {
 	m_out              = false;
 	m_knows_when_shown = false;
 	m_pretend_lost     = false;
+	m_wish             = {};
 }
 
 uint32_t Gpu::MemoryType(uint32_t bits, VkMemoryPropertyFlags need, VkMemoryPropertyFlags like) const {

@@ -5,6 +5,7 @@ endif()
 include(cmake/pyrowave.cmake)
 include(cmake/imgui.cmake)
 include(cmake/sdl3.cmake)
+include(cmake/bytes.cmake)
 
 # ImGui's own renderer, as it comes.
 add_library(imgui_vulkan STATIC EXCLUDE_FROM_ALL "${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp")
@@ -13,10 +14,12 @@ target_compile_definitions(imgui_vulkan PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK)
 target_compile_options(imgui_vulkan PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 
 add_library(kytylink_player STATIC
+	app/player/decoderChoice.cpp app/player/decoderChoice.h
 	app/player/fit.cpp app/player/fit.h
 	app/player/fullscreenKeys.cpp
 	app/player/gpu.cpp app/player/gpu.h
 	app/player/gpuMemory.cpp app/player/gpuMemory.h
+	app/player/knownPicture.cpp app/player/knownPicture.h
 	app/player/layer.cpp app/player/layer.h
 	app/player/menuPicture.cpp app/player/menuPicture.h
 	app/player/pagesDrawing.cpp app/player/pagesDrawing.h
@@ -26,7 +29,8 @@ add_library(kytylink_player STATIC
 	app/player/soundOut.cpp
 	app/player/soundStore.cpp app/player/soundStore.h
 	app/player/swapchain.cpp app/player/swapchain.h)
-target_link_libraries(kytylink_player PUBLIC kytylink_app_parts PRIVATE imgui_vulkan pyrowave_c SDL3::SDL3-static)
+kytylink_bytes(kytylink_player "${CMAKE_CURRENT_SOURCE_DIR}/app/player/knownPicture.bits" KNOWN_PICTURE)
+target_link_libraries(kytylink_player PUBLIC kytylink_app_parts kytylink_report PRIVATE imgui_vulkan pyrowave_c SDL3::SDL3-static)
 # (Vulkan's structures are begun with their type, and the rest is meant to be nothing.)
 target_compile_options(kytylink_player PRIVATE
 	$<IF:$<CXX_COMPILER_ID:MSVC>,/W4;/GR-,-Wall;-Wextra;-Wno-missing-field-initializers;-fno-exceptions;-fno-rtti>)
@@ -40,15 +44,21 @@ if (PROJECT_IS_TOP_LEVEL)
 	add_executable(player_tests tests/player-tests.cpp)
 	target_link_libraries(player_tests PRIVATE kytylink_player SDL3::SDL3-static)
 	# With one, into memory and into a window that is not shown. Nothing to test with: skipped.
-	add_executable(screen_tests tests/screen-tests.cpp)
-	target_link_libraries(screen_tests PRIVATE kytylink_player made_up_video imgui roboto SDL3::SDL3-static)
+	add_executable(screen_tests tests/screen-tests.cpp tests/by-fragment.h)
+	target_link_libraries(screen_tests PRIVATE kytylink_player pyrowave_c made_up_video imgui roboto SDL3::SDL3-static)
 	# How long it takes: screen_bench [pictures]
 	add_executable(screen_bench tests/screen-bench.cpp)
 	target_link_libraries(screen_bench PRIVATE kytylink_player made_up_video SDL3::SDL3-static)
-	foreach (program made_up_video player_tests screen_tests screen_bench)
+	# Makes knownPicture.bits, when another picture is wanted.
+	add_executable(known_picture EXCLUDE_FROM_ALL tests/known-picture.cpp)
+	target_link_libraries(known_picture PRIVATE kytylink_player pyrowave_c)
+	add_executable(decoder_tests tests/decoder-tests.cpp tests/pads-check.h)
+	target_link_libraries(decoder_tests PRIVATE kytylink_player pyrowave_c)
+	foreach (program made_up_video player_tests screen_tests screen_bench known_picture decoder_tests)
 		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
 	endforeach()
 	add_test(NAME player_tests COMMAND player_tests)
 	add_test(NAME screen_tests COMMAND screen_tests)
-	set_tests_properties(screen_tests PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics)
+	add_test(NAME decoder_tests COMMAND decoder_tests)
+	set_tests_properties(screen_tests decoder_tests PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics)
 endif()

@@ -12,10 +12,14 @@ namespace KytyLink {
 
 inline constexpr uint64_t MOST_CODED_PIXELS = uint64_t {8192} * 4608; // what comes from the network must not take the whole card: this is about 0.8 GB
 
+// PyroWave's two: which of them is quicker differs from card to card, and there are drivers with which only one is right (decoderChoice.h).
+enum class DecoderWay : uint8_t { Compute, Fragment };
+
 // Coded pictures to planes: brightness, and two of colour at half the size.
 class PictureDecoder {
 public:
 	void Begin(Gpu& gpu) { m_gpu = &gpu; }
+	void Set(DecoderWay way); // no frame may be out
 	void End(); // no frame may be out
 
 	enum class Got : uint8_t {
@@ -35,6 +39,7 @@ private:
 	Got Fit(const PictureFacts& facts, VkResult& result);
 
 	Gpu*                    m_gpu     = nullptr;
+	DecoderWay              m_way     = DecoderWay::Compute;
 	pyrowave_decoder        m_decoder = nullptr;
 	uint32_t                m_width   = 0;
 	uint32_t                m_height  = 0;

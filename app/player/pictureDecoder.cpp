@@ -24,6 +24,13 @@ void PictureDecoder::End() {
 	m_filled = false;
 }
 
+void PictureDecoder::Set(DecoderWay way) {
+	if (way != m_way) {
+		End();
+		m_way = way;
+	}
+}
+
 // Planes of this size.
 PictureDecoder::Got PictureDecoder::Fit(const PictureFacts& f, VkResult& result) {
 	const uint32_t shown = f.flat_width != 0 ? f.flat_width : f.eye_width;
@@ -37,14 +44,15 @@ PictureDecoder::Got PictureDecoder::Fit(const PictureFacts& f, VkResult& result)
 	}
 	End();
 	const pyrowave_decoder_create_info info {m_gpu->Pyro(), static_cast<int>(f.coded_width), static_cast<int>(f.coded_height), PYROWAVE_CHROMA_SUBSAMPLING_420,
-	                                         false};
+	                                         m_way == DecoderWay::Fragment};
 	if (pyrowave_decoder_create(&info, &m_decoder) != PYROWAVE_SUCCESS) {
 		m_decoder = nullptr;
 		return Got::Refused;
 	}
 	for (size_t i = 0; i < m_planes.size(); i++) {
-		const uint32_t half = i == 0 ? 1 : 2;
-		result = m_planes[i].Make(*m_gpu, f.coded_width / half, f.coded_height / half, format, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+		const uint32_t          half = i == 0 ? 1 : 2;
+		const VkImageUsageFlags made = m_way == DecoderWay::Fragment ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_STORAGE_BIT;
+		result = m_planes[i].Make(*m_gpu, f.coded_width / half, f.coded_height / half, format, made | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 		if (result != VK_SUCCESS) {
 			End();
 			return result == VK_ERROR_DEVICE_LOST ? Got::Failed : Got::Refused; // no room for one of this size: the next may be smaller

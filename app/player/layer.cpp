@@ -25,12 +25,11 @@ VkResult MakeShader(VkDevice device, const uint32_t (&code)[N], VkShaderModule& 
 	return vkCreateShaderModule(device, &info, nullptr, &shader);
 }
 
-// Red from cr; green from cb and cr, taken away; blue from cb.
-constexpr std::array<float, 4> MatrixOf(Colour colour) {
+} // namespace
+
+std::array<float, 4> MatrixOf(Colour colour) {
 	return colour == Colour::Hdr10 ? std::array {1.4746f, 0.164553f, 0.571353f, 1.8814f} : std::array {1.5748f, 0.187324f, 0.468124f, 1.8556f};
 }
-
-} // namespace
 
 VkResult LayerPipes::Begin(Gpu& gpu) {
 	m_gpu                       = &gpu;
@@ -90,13 +89,11 @@ VkResult LayerPipes::Onto(VkFormat format) {
 	return VK_SUCCESS;
 }
 
-VkResult LayerPipes::Make(VkPipeline& pipeline, VkShaderModule shader, bool planes, bool blend, VkFormat format) {
-	const VkBool32                        from_planes = planes ? VK_TRUE : VK_FALSE;
-	const VkSpecializationMapEntry        entry {0, 0, sizeof(from_planes)};
-	const VkSpecializationInfo            special {1, &entry, sizeof(from_planes), &from_planes};
+VkResult MakeWholePipeline(VkDevice device, VkPipelineLayout layout, VkShaderModule whole, VkShaderModule shader, const VkSpecializationInfo* special, bool blend,
+                           VkFormat format, VkPipeline& pipeline) {
 	const VkPipelineShaderStageCreateInfo stages[2] {
-	    {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, m_whole, "main", nullptr},
-	    {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shader, "main", &special}};
+	    {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, whole, "main", nullptr},
+	    {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shader, "main", special}};
 	const VkPipelineVertexInputStateCreateInfo input {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
 	VkPipelineInputAssemblyStateCreateInfo     assembly {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
 	assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -134,8 +131,15 @@ VkResult LayerPipes::Make(VkPipeline& pipeline, VkShaderModule shader, bool plan
 	info.pMultisampleState   = &samples;
 	info.pColorBlendState    = &mixes;
 	info.pDynamicState       = &changes;
-	info.layout              = m_layout;
-	return vkCreateGraphicsPipelines(m_gpu->Device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+	info.layout              = layout;
+	return vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+}
+
+VkResult LayerPipes::Make(VkPipeline& pipeline, VkShaderModule shader, bool planes, bool blend, VkFormat format) {
+	const VkBool32                 from_planes = planes ? VK_TRUE : VK_FALSE;
+	const VkSpecializationMapEntry entry {0, 0, sizeof(from_planes)};
+	const VkSpecializationInfo     special {1, &entry, sizeof(from_planes), &from_planes};
+	return MakeWholePipeline(m_gpu->Device(), m_layout, m_whole, shader, &special, blend, format, pipeline);
 }
 
 void LayerPipes::End() {

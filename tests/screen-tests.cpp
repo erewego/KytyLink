@@ -4,6 +4,7 @@
 #include "app/player/player.h"
 #include "transport/sleeper.h"
 
+#include "by-fragment.h"
 #include "made-up-video.h"
 
 #include <SDL3/SDL.h>
@@ -55,6 +56,8 @@ struct Seen {
 	}
 };
 
+std::filesystem::path g_folder; // for how the card unpacks; empty: the usual way
+
 struct Stage {
 	MadeUpCoder&                  coder;
 	MadeUpFeed                    feed;
@@ -64,6 +67,7 @@ struct Stage {
 
 	explicit Stage(MadeUpCoder& c, uint32_t width, uint32_t height, SDL_Window* window = nullptr): coder(c) {
 		Size(width, height);
+		screen->Use(nullptr, g_folder);
 		if (!screen->Begin(window, feed, error)) {
 			std::printf("FAILED the screen does not begin: %s\n", error.Text());
 			g_failed++;
@@ -730,6 +734,16 @@ int main(int argc, char** argv) {
 	LostCard(coder);
 	KeepsNoMore(coder);
 	Pace(coder);
+	// PyroWave's other way of unpacking.
+	g_folder = FolderForFragment("screen-tests-fragment");
+	CHECK(!g_folder.empty());
+	Sizes(coder);
+	Holes(coder);
+	WhatIsHeld(coder);
+	LeftEye(coder);
+	LostCard(coder);
+	std::filesystem::remove_all(g_folder);
+	g_folder.clear();
 	for (int i = 1; i < argc; i++) {
 		if (std::string_view(argv[i]) == "damaged") {
 			Damaged(coder);

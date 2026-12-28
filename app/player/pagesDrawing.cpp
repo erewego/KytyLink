@@ -3,6 +3,8 @@
 #include <backends/imgui_impl_vulkan.h>
 #include <imgui.h>
 
+#include <algorithm>
+#include <cstring>
 #include <utility>
 
 namespace KytyLink {
@@ -85,6 +87,34 @@ void PagesDrawing::KeepUp(ImDrawData& pages) {
 			ImGui_ImplVulkan_UpdateTexture(texture);
 		}
 	}
+}
+
+uint64_t PagesDrawing::Print(const ImDrawData& pages) {
+	uint64_t   print = 1469598103934665603ull;
+	const auto add   = [&print](const void* data, size_t bytes) {
+		const auto* from = static_cast<const uint8_t*>(data);
+		for (size_t at = 0; at < bytes; at += sizeof(uint64_t)) {
+			uint64_t eight = 0;
+			std::memcpy(&eight, from + at, std::min(bytes - at, sizeof(eight)));
+			print = (print ^ eight) * 1099511628211ull;
+			print ^= print >> 29u;
+		}
+	};
+	if (pages.Textures != nullptr && std::any_of(pages.Textures->begin(), pages.Textures->end(), [](const ImTextureData* t) { return t->Status != ImTextureStatus_OK; })) {
+		return 0;
+	}
+	add(&pages.DisplaySize, sizeof(pages.DisplaySize));
+	for (const ImDrawList* list: pages.CmdLists) {
+		add(list->VtxBuffer.Data, static_cast<size_t>(list->VtxBuffer.size_in_bytes()));
+		add(list->IdxBuffer.Data, static_cast<size_t>(list->IdxBuffer.size_in_bytes()));
+		for (const ImDrawCmd& command: list->CmdBuffer) {
+			const ImTextureID texture = command.GetTexID();
+			add(&command.ClipRect, sizeof(command.ClipRect));
+			add(&texture, sizeof(texture));
+			add(&command.ElemCount, sizeof(command.ElemCount));
+		}
+	}
+	return std::max<uint64_t>(print, 1);
 }
 
 VkResult PagesDrawing::Result() {

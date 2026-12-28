@@ -13,6 +13,13 @@
 
 namespace KytyLink {
 
+// Red from cr; green from cb and cr, taken away; blue from cb.
+std::array<float, 4> MatrixOf(Colour colour);
+// One triangle over all that is drawn on (`whole`, shaders/whole.vert), and each pixel by `shader`. `blend`: its colours are multiplied by their alpha, and
+// go over what is there.
+VkResult MakeWholePipeline(VkDevice device, VkPipelineLayout layout, VkShaderModule whole, VkShaderModule shader, const VkSpecializationInfo* special, bool blend,
+                           VkFormat format, VkPipeline& pipeline);
+
 // How layers are drawn: one for all of them.
 class LayerPipes {
 public:

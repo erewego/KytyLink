@@ -93,7 +93,7 @@ void GpuBuffer::Release() {
 	m_size   = 0;
 }
 
-void Barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, VkImageLayout to) {
+void Barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, VkImageLayout to, uint32_t layers) {
 	VkImageMemoryBarrier2 barrier {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
 	barrier.srcStageMask        = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 	barrier.srcAccessMask       = VK_ACCESS_2_MEMORY_WRITE_BIT;
@@ -104,7 +104,7 @@ void Barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, VkImag
 	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	barrier.image               = image;
-	barrier.subresourceRange    = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+	barrier.subresourceRange    = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, layers};
 	VkDependencyInfo all {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
 	all.imageMemoryBarrierCount = 1;
 	all.pImageMemoryBarriers    = &barrier;

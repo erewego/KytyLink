@@ -4,9 +4,13 @@
 #include "app/parts.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <vector>
 
+namespace KytyLink {
+class ReportFile;
+}
 struct ImGuiContext;
 union SDL_Event;
 
@@ -36,6 +40,8 @@ struct ScreenFigures {
 	uint64_t    holes     = 0; // of these, with pieces missing
 	uint64_t    refused   = 0; // could not be shown
 	uint32_t    lost      = 0; // how often the graphics card was
+	uint64_t    missed    = 0; // refreshes for which nothing was ready in time. Only a headset tells
+	bool        looks     = false; // it is still being found out how this card unpacks best
 };
 
 class PlayerScreen: public Screen {
@@ -46,6 +52,9 @@ public:
 	// What was drawn last, red, green, blue and alpha. False: nothing, or not asked for.
 	virtual bool Pixels(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height) = 0;
 	virtual void PretendLost()                                                         = 0; // for a test: the graphics card, at the next frame
+	// Before Begin: where it says what it does, and the folder in which it keeps how this graphics card unpacks best (decoderChoice.h). Without: neither.
+	virtual void Use(ReportFile* report, const std::filesystem::path& folder) = 0;
+	virtual void LookAgain()                                                  = 0; // that is found out anew, with the next frames
 };
 std::unique_ptr<PlayerScreen> MakeScreen(const ScreenWish& wish = {});
 

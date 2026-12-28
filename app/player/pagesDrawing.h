@@ -22,6 +22,8 @@ public:
 	void Draw(ImDrawData& pages, VkCommandBuffer commands);
 	// Nothing can be seen now, but the pages' textures have to be kept up all the same.
 	void KeepUp(ImDrawData& pages);
+	// The same number: it would be the same picture. 0: something is to be done for its textures, so it has to be drawn whatever it looks like.
+	static uint64_t Print(const ImDrawData& pages);
 	// Of ImGui's calls since the last look.
 	static VkResult Result();
 

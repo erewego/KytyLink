@@ -61,7 +61,7 @@ private:
 };
 
 // All before it is done and seen by all after it: there are a handful of them in a frame, and each has to wait for just about everything.
-void Barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, VkImageLayout to);
+void Barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, VkImageLayout to, uint32_t layers = 1);
 
 } // namespace KytyLink
 

@@ -9,11 +9,20 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <string>
 #include <vector>
 
 struct SDL_Window;
 
 namespace KytyLink {
+
+// What somebody else needs of the graphics card who shows what is drawn on it: a headset's runtime.
+struct GpuWish {
+	std::vector<std::string>                    instance; // extensions
+	std::vector<std::string>                    device;
+	std::function<VkPhysicalDevice(VkInstance)> card; // the one to be used; null: any
+};
 
 // The graphics card, the way to it, and one frame at a time: the next one begins when the last is through. So nothing that a frame uses has to be there
 // twice, and nothing waits in a queue: the player wants the newest picture, not the most.
@@ -26,6 +35,7 @@ public:
 
 	// `window`: it can show in it; null: it draws into memory.
 	bool Begin(SDL_Window* window, Error& error);
+	bool Begin(const GpuWish& wish, Error& error);
 	void End();
 
 	[[nodiscard]] VkInstance       Instance() const { return m_instance; }
@@ -36,6 +46,7 @@ public:
 	[[nodiscard]] VkSurfaceKHR     Surface() const { return m_surface; }
 	[[nodiscard]] pyrowave_device  Pyro() const { return m_pyro; }
 	[[nodiscard]] const char*      Name() const { return m_properties.deviceName; }
+	[[nodiscard]] const std::string& Driver() const { return m_driver; } // whose it is, its version, and that of Vulkan
 	[[nodiscard]] uint32_t         MostSize() const { return m_properties.limits.maxImageDimension2D; }
 	[[nodiscard]] bool             KnowsWhenShown() const { return m_knows_when_shown; } // VK_KHR_present_wait
 	// Of memory that has `need`, one that has `like` as well if there is one. UINT32_MAX: none.
@@ -56,15 +67,22 @@ public:
 
 	// For a test: as if the card were lost by the next frame.
 	void PretendLost() { m_pretend_lost = true; }
+	// The same: as if the driver refused a device with all that it says it can do. Before Begin.
+	void PretendRefuses() { m_pretend_refuses = true; }
 
 private:
+	bool Start(Error& error);
 	bool MakeInstance(Error& error);
 	bool PickCard(Error& error);
+	bool Try(VkPhysicalDevice card);
+	void Describe();
 	bool MakeDevice(Error& error);
+	void AskForLittle();
 
 	static constexpr auto MOMENTS = static_cast<uint32_t>(Moment::Count);
 
 	SDL_Window*              m_window   = nullptr;
+	GpuWish                  m_wish;
 	VkInstance               m_instance = VK_NULL_HANDLE;
 	VkSurfaceKHR             m_surface  = VK_NULL_HANDLE;
 	VkPhysicalDevice         m_physical = VK_NULL_HANDLE;
@@ -78,12 +96,14 @@ private:
 	pyrowave_device          m_pyro     = nullptr;
 	VkPhysicalDeviceProperties            m_properties = {};
 	VkPhysicalDeviceMemoryProperties      m_memory     = {};
+	std::string                           m_driver;
 	std::array<uint64_t, MOMENTS>         m_at         = {};
 	uint32_t                              m_marked     = 0; // moments of the frame that is out
 	bool                                  m_out        = false; // a frame is
 	bool                                  m_can_mark   = false;
 	bool                                  m_knows_when_shown = false;
 	bool                                  m_pretend_lost     = false;
+	bool                                  m_pretend_refuses  = false;
 
 	// PyroWave reads them for as long as it lives.
 	VkApplicationInfo                     m_app           = {};

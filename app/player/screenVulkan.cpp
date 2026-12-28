@@ -1,3 +1,4 @@
+#include "app/player/decoderChoice.h"
 #include "app/player/gpu.h"
 #include "app/player/gpuMemory.h"
 #include "app/player/layer.h"
@@ -6,6 +7,7 @@
 #include "app/player/pictureDecoder.h"
 #include "app/player/player.h"
 #include "app/player/swapchain.h"
+#include "app/report/reportFile.h"
 #include "transport/sleeper.h"
 
 #include <SDL3/SDL_video.h>
@@ -64,12 +66,21 @@ public:
 	[[nodiscard]] ScreenFigures Figures() const override { return m_figures; }
 	bool                        Pixels(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height) override;
 	void                        PretendLost() override { m_gpu.PretendLost(); }
+	void                        Use(ReportFile* report, const std::filesystem::path& folder) override {
+		m_report = report;
+		m_choice.Use(report, folder);
+	}
+	void                        LookAgain() override {
+		m_choice.LookAgain();
+		m_figures.looks = m_choice.Looks();
+	}
 
 private:
 	bool     Start(Error& error);
 	void     Stop();
 	bool     StartAgain(Error& error);
 	VkResult Once(bool title, ImDrawData* pages);
+	VkResult LookAtCard();
 	bool     FitImage(VkResult& result);
 	void     WaitForTurn(bool title);
 	VkResult TakeAll(bool title, bool& changed);
@@ -86,12 +97,14 @@ private:
 	ScreenFigures m_figures;
 	SDL_Window*   m_window = nullptr;
 	PlayerFeed*   m_feed   = nullptr;
+	ReportFile*   m_report = nullptr;
 	Sleeper       m_sleeper;
 
 	Gpu            m_gpu; // before all that lives on it, so that it ends after them
 	Swapchain      m_swapchain;
 	GpuImage       m_memory; // without a window: what is drawn on
 	LayerPipes     m_pipes;
+	DecoderChoice  m_choice;
 	PictureDecoder m_decoder;
 	MenuPicture    m_menu;
 	Layer          m_title_layer;
@@ -126,7 +139,12 @@ bool ScreenVulkan::Start(Error& error) {
 		return false;
 	}
 	m_figures.card = m_gpu.Name();
+	if (m_report != nullptr) {
+		m_report->Line("graphics card: %s, %s", m_gpu.Name(), m_gpu.Driver().c_str());
+	}
+	m_choice.Begin(m_gpu);
 	m_decoder.Begin(m_gpu);
+	m_decoder.Set(m_choice.Way());
 	m_menu.Begin(m_gpu);
 	VkResult r = m_pipes.Begin(m_gpu);
 	if (r != VK_SUCCESS || (r = m_title_layer.Begin(m_gpu, m_pipes)) != VK_SUCCESS || (r = m_menu_layer.Begin(m_gpu, m_pipes)) != VK_SUCCESS) {
@@ -151,6 +169,7 @@ void ScreenVulkan::Stop() {
 	m_menu_layer.End();
 	m_menu.End();
 	m_decoder.End();
+	m_choice.End();
 	m_pipes.End();
 	m_memory.Release();
 	if (m_window != nullptr) {
@@ -445,11 +464,22 @@ void ScreenVulkan::RecordCopy(VkImage image, VkFormat format) {
 	m_copied_as = format;
 }
 
+// While nothing else is wanted of it.
+VkResult ScreenVulkan::LookAtCard() {
+	const VkResult r = m_choice.Look();
+	if (r == VK_SUCCESS && !m_choice.Looks()) {
+		m_decoder.Set(m_choice.Way());
+		m_undecoded = m_picture != nullptr; // for when the title is seen again
+	}
+	return r;
+}
+
 VkResult ScreenVulkan::Once(bool title, ImDrawData* pages) {
 	VkResult r = m_gpu.Finish();
-	if (r != VK_SUCCESS) {
+	if (r != VK_SUCCESS || (!title && m_choice.Looks() && (r = LookAtCard()) != VK_SUCCESS)) {
 		return r;
 	}
+	m_figures.looks = m_choice.Looks();
 	const uint32_t rate = m_window != nullptr ? Can().rate : m_wish.memory_rate; // the window may be on another screen now
 	m_refresh_us        = rate == 0 ? 0 : std::clamp<uint64_t>(SECOND_US * 1000 / rate, 1000, 100000);
 	if (const uint32_t took = m_gpu.TookUs(Gpu::Moment::Decoded, Gpu::Moment::End); took != 0) {

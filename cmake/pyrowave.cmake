@@ -30,6 +30,27 @@ set(GRANITE_PLATFORM "null" CACHE STRING "" FORCE)
 add_subdirectory("${granite_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/granite" EXCLUDE_FROM_ALL)
 add_subdirectory("${pyrowave_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/pyrowave" EXCLUDE_FROM_ALL)
 
+# On a card that has only some of three linear picture formats, as phones' chips do, the first picture is read through a view that was never made. Until its
+# author has a better way: the memory is then made anew, with its views.
+file(READ "${pyrowave_SOURCE_DIR}/pyrowave_decoder.cpp" pyrowave_was)
+string(REPLACE "		LOGI(\"Using linear textures instead of texel buffers.\\n\");
+" "		LOGI(\"Using linear textures instead of texel buffers.\\n\");
+	else
+	{
+		payload_r8_image.reset();
+		payload_r16_image.reset();
+		payload_r32_image.reset();
+		payload_data.reset();
+	}
+" pyrowave_is "${pyrowave_was}")
+if (pyrowave_is STREQUAL pyrowave_was)
+	message(FATAL_ERROR "pyrowave_decoder.cpp is another one: cmake/pyrowave.cmake changes it")
+endif()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/pyrowave-changed/pyrowave_decoder.cpp" CONTENT "${pyrowave_is}" @ONLY)
+get_target_property(pyrowave_sources pyrowave SOURCES)
+list(TRANSFORM pyrowave_sources REPLACE "^(.*/)?pyrowave_decoder\\.cpp$" "${CMAKE_CURRENT_BINARY_DIR}/pyrowave-changed/pyrowave_decoder.cpp")
+set_target_properties(pyrowave PROPERTIES SOURCES "${pyrowave_sources}")
+
 # Its own build makes this one only when it is built alone.
 add_library(pyrowave-shared SHARED EXCLUDE_FROM_ALL "${pyrowave_SOURCE_DIR}/pyrowave_c.cpp" "${granite_SOURCE_DIR}/video/scaler.cpp")
 target_link_libraries(pyrowave-shared PRIVATE pyrowave granite-vulkan granite-math)
@@ -44,6 +65,10 @@ if (WIN32)
 elseif (NOT APPLE)
 	target_link_libraries(pyrowave-shared PRIVATE -pthread)
 	target_link_options(pyrowave-shared PRIVATE "-Wl,--version-script=${pyrowave_SOURCE_DIR}/link.T")
+endif()
+if (ANDROID)
+	target_link_libraries(pyrowave-shared PRIVATE log)
+	target_link_options(pyrowave-shared PRIVATE -Wl,-z,max-page-size=16384)
 endif()
 
 add_library(volk STATIC EXCLUDE_FROM_ALL "${granite_SOURCE_DIR}/third_party/volk/volk.c")
