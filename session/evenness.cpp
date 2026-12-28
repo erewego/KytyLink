@@ -135,7 +135,7 @@ bool Evenness::Judge(Second& second) {
 	const auto within = [&](uint64_t at) { return at >= m_from && at < m_from + SECOND_US; };
 	size_t     count  = 0;
 	Sort(count);
-	second               = {.at_s = static_cast<uint32_t>((m_from - m_begin) / SECOND_US)};
+	second               = {.at_s = static_cast<uint32_t>((m_from - m_begin) / SECOND_US), .from_us = m_from};
 	bool           any   = false; // something was judged
 	uint32_t       worst = 0;     // so much too long
 	const Picture* whole = nullptr; // the last one that was,

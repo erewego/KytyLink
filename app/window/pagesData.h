@@ -46,6 +46,7 @@ public:
 		m_state.steam      = entry;
 		m_state.steam_step = step;
 	}
+	void HasWeakNetwork(bool is) { m_state.weak_network = is && m_state.settings.warns && !m_state.headset; }
 	bool TakeWantsSteam() { return std::exchange(m_wants_steam, false); }
 	bool TakeWantsReport() { return std::exchange(m_wants_report, false); }
 	// The app cannot be seen for a while, and is perhaps not even given time: the connection ends, and comes back with it.

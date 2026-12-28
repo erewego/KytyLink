@@ -448,7 +448,8 @@ void AppSession::Look(uint64_t now_us) {
 		             .frames_per_second = f.says.shown,
 		             .delay_ms          = f.says.total ? (f.says.total->middle_us + 500) / 1000 : 0,
 		             .mbit_per_second   = static_cast<uint32_t>(t.came_bytes * 8 / SECOND_US),
-		             .lost_per_mille    = lost};
+		             .lost_per_mille    = lost,
+		             .second            = s.figures.second + 1};
 	});
 }
 

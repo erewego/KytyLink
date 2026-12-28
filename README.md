@@ -121,6 +121,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Brightness *, Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
 | Sound | always here in this version |
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
+| Connection warning | On or Off: "Weak network" at the edge of the picture, [while it is so](#how-well-it-runs). Not in a headset |
 | Eye tracking | only in a headset that has it |
 | Add to Steam, Report, Quit | |
 
@@ -148,6 +149,9 @@ The app's panel has these, for the last second:
 | Delay | from the game's picture being ready in Kyty to the screen being given it. What the controller, the game and the screen take is not in it |
 | Network | what came |
 | Lost | data that had to be sent again or was missing |
+
+**"Weak network"** in the upper right corner of the game's picture comes when three of the last five seconds were weak, or had many pictures that came late on the way, and goes after five good
+ones. A game that stutters by itself, loads or stands still does not bring it, and neither does a bitrate that you have set.
 
 Kyty's performance overlay (F2 there, or Monitoring in its menu) says more while an app is connected: the delay in parts, pictures dropped and why, and **Limit**, which is what keeps it from being
 smooth: Game, Network or Device.
@@ -203,7 +207,7 @@ First: a game has to run in Kyty, KytyLink has to be on there, and Settings, Con
 | Not started, "Other version" | take the newest of both, KytyLink and Kyty |
 | No memory | take the smaller picture that it offers, or close what uses the graphics card |
 
-When it stutters or the picture is coarse, look at **Limit** in Kyty's performance overlay. Network: a cable, a smaller picture, or a lower bitrate. Game: Kyty itself is slow. `report.txt` has a
+When it stutters or the picture is coarse, look whether the app says "Weak network", and at **Limit** in Kyty's performance overlay. Network: a cable, a smaller picture, or a lower bitrate. Game: Kyty itself is slow. `report.txt` has a
 line for each second that was uneven, and says whether it came from the host, on the way or here: please send it with a report of stutter. When the colours are
 wrong from the start, the graphics card unpacks wrongly: please send `report.txt`.
 

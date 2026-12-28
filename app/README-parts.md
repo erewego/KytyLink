@@ -64,6 +64,9 @@ goes on between two refreshes while the pages are seen, is kept in `decoder.txt`
   asks for. Brightness and tone mapping count only where the host makes SDR of an HDR title (`AppState::makes_sdr`), and not for what this app turns into SDR itself while its window moves.
 - The frame rate is `PlayerCan::rate`, the lower of the screen's and the player's, and is said again when the window comes to another screen. The host sends no more than that, and Kyty has it as
   `HostStatus::app.rate` for the title's own limit. In a headset the row is not there.
+- Whether the network is the trouble is said in two places and reckoned in one: `Figures::quality`, once a second, for the panel. In it are what was lost and had holes, as the app sees it, and what the
+  host kept back (`NetworkFigures`), which the app cannot see: a slow network loses little, because the pictures become smaller and fewer. `NetworkSign` makes of these seconds, and of those that
+  `Evenness` finds uneven on the way, the sign over the title. It is drawn by the pages, which then have triangles though `Pages::Alone()` is true. In a headset there is none yet.
 - The settings are kept in the file `settings` beside the device's key (`SettingsFile`): without a folder, as with `--secret`, they are not.
 - Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect), service, titles.
 - Hidden (`--hidden`) the app calls into no network, but for `--asks-at ADDRESS`, the only one then that is asked which hosts there are. `--keys FOLDER` keeps a test off the user's own key and systems.

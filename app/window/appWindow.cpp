@@ -415,6 +415,8 @@ void AppWindow::Leave() {
 	m_made                                  = 0;
 	m_frames                                = 0;
 	m_uneven_lines                          = {};
+	m_network                               = {};
+	m_network_of = m_network_second         = 0;
 }
 
 bool AppWindow::Step(Error& error) {
@@ -439,6 +441,7 @@ bool AppWindow::Step(Error& error) {
 		m_screen->Set(m_screen_wish);
 	}
 	m_data->Follow(status, Can(), now);
+	FollowNetwork(status, now);
 	int width  = static_cast<int>(m_options.width);
 	int height = static_cast<int>(m_options.height);
 	if (m_headset != nullptr) {
@@ -451,7 +454,7 @@ bool AppWindow::Step(Error& error) {
 	m_alone           = m_pages->Alone();
 	ShareOut(now);
 	Report(now);
-	if (!m_screen->Draw(m_data->ShowsTitle(), m_alone && !IsBusy(*pages) ? nullptr : pages, error)) {
+	if (!m_screen->Draw(m_data->ShowsTitle(), m_alone && pages->TotalVtxCount == 0 && !IsBusy(*pages) ? nullptr : pages, error)) {
 		m_log.Line("the end: %s", error.Text());
 		m_report.Fault(error.Text());
 		return false;
@@ -557,10 +560,27 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	m_unpack_most  = 0;
 }
 
+// Whether the network is so weak that the player is told.
+void AppWindow::FollowNetwork(const SessionStatus& status, uint64_t now_us) {
+	if (status.connection != m_network_of) {
+		m_network_of     = status.connection;
+		m_network_second = 0;
+		m_network.Begin();
+	}
+	if (status.link == LinkStep::Connected) {
+		if (status.figures.second != std::exchange(m_network_second, status.figures.second)) {
+			m_network.Second(now_us, status.figures.quality != Quality::Good);
+		}
+		SayUneven(now_us, false);
+	}
+	m_data->HasWeakNetwork(m_network.Is());
+}
+
 // The seconds in which something was uneven, and at the end of a connection the sum. The report gets only some of them, the log all.
 void AppWindow::SayUneven(uint64_t now_us, bool over) {
 	std::array<char, 380> text;
 	for (Evenness::Second second; m_session->TakeUneven(now_us, over, second);) {
+		m_network.Uneven(second);
 		Evenness::Say(second, text);
 		m_log.Line(text.data());
 		if (m_uneven_lines.May(now_us, second.shown_gap_us)) {
@@ -793,7 +813,6 @@ void AppWindow::Report(uint64_t now_us) {
 		m_log.Line("the headset got %llu pictures, at %.0f Hz", static_cast<unsigned long long>(frames), Can().rate / 1000.0);
 	}
 	if (status.link == LinkStep::Connected) {
-		SayUneven(now_us, false);
 		const auto& f     = status.figures;
 		const auto  sound = m_sound->Figures();
 		m_log.Line("%u pictures/s of %ux%u, %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %u us, drawn in %u; sound waits %.0f ms, %llu pieces missing",

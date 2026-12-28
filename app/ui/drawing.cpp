@@ -357,6 +357,28 @@ void Pages::DrawTile(const Element& e, const Rect& r) {
 	m_tile_cut        = m_tile_cut || (!whole && e.key == m_focus);
 }
 
+// In the upper right corner of the title's picture, where the panel comes too, and not on the black beside it.
+void Pages::DrawSign() {
+	constexpr float HEIGHT = 34;
+	constexpr float PAD    = 14;
+	constexpr float DOT    = 10;
+	constexpr float EDGE   = 16;
+
+	const char* const text    = Say(Text::WeakNetwork);
+	const auto&       shown   = State().figures.shown;
+	const float       shape   = shown.width != 0 && shown.height != 0 ? static_cast<float>(shown.width) / static_cast<float>(shown.height) : m_width / m_height;
+	const Rect        picture = {(m_width - std::min(m_width, m_height * shape)) / 2, (m_height - std::min(m_height, m_width / shape)) / 2, 0, 0};
+	const float       wide    = m_painter.Width(text, TEXT_SMALL) + 1;
+	m_sign.w                  = PAD + DOT + 10 + wide + PAD;
+	m_sign.h                  = HEIGHT;
+	m_sign.x                  = m_width - picture.x - EDGE - m_sign.w;
+	m_sign.y                  = picture.y + EDGE;
+	m_painter.Fill(m_sign, PANEL_CLEAR, HEIGHT / 2);
+	m_painter.Outline(m_sign, LINE, 1, HEIGHT / 2);
+	m_painter.Disc(m_sign.x + PAD + DOT / 2, m_sign.CentreY(), DOT / 2, AMBER);
+	m_painter.Write({m_sign.x + PAD + DOT + 10, m_sign.y, wide, HEIGHT}, text, TEXT_SMALL, WHITE);
+}
+
 void Pages::DrawHelp() {
 	struct Hint {
 		Control control;

@@ -674,6 +674,7 @@ void Pages::BuildSettings() {
 	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
 	if (!s.headset) {
 		AddSetting(y, column, SETTING_MUTE_BEHIND, Text::MuteBehind, Say(s.settings.mute_behind ? Text::On : Text::Off), "", false);
+		AddSetting(y, column, SETTING_WARNS, Text::ConnectionWarning, Say(s.settings.warns ? Text::On : Text::Off), "", false);
 	}
 	if (s.follows_eyes) {
 		AddSetting(y, column, SETTING_EYES, Text::EyeTracking, Say(s.settings.eyes ? Text::On : Text::Off), "", false);
