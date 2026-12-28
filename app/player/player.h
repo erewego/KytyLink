@@ -73,6 +73,8 @@ struct SoundFigures {
 class PlayerSound: public SoundOut {
 public:
 	[[nodiscard]] virtual SoundFigures Figures() const = 0; // any thread
+	// While the app is put away the device is given back: an open one plays silence, and that takes power. False: it does not come back.
+	virtual bool Rest(bool rests) = 0;
 };
 std::unique_ptr<PlayerSound> MakeSound();
 

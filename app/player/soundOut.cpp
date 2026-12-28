@@ -28,13 +28,7 @@ public:
 		End();
 		m_feed  = &feed;
 		m_store = std::make_unique<SoundStore>();
-		m_rate = FIRST_RATE;
-		// 10 ms at once: SDL's own choice is twice as much. Only for this one, the pads open theirs in their own way.
-		SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "480");
-		const SDL_AudioSpec spec {SDL_AUDIO_F32, 2, FIRST_RATE};
-		m_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, Wanted, this); // when the usual output becomes another one it follows
-		SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
-		if (m_stream == nullptr || !SDL_ResumeAudioStreamDevice(m_stream)) {
+		if (!Open()) {
 			std::array<char, 150> text;
 			std::snprintf(text.data(), text.size(), "No sound here: %s", SDL_GetError());
 			error.Set(text.data());
@@ -43,11 +37,14 @@ public:
 		}
 		return true;
 	}
-	void End() override {
-		if (m_stream != nullptr) {
-			SDL_DestroyAudioStream(m_stream); // after it Wanted is not called any more
-			m_stream = nullptr;
+	bool Rest(bool rests) override {
+		if (rests) {
+			Close();
 		}
+		return rests || m_feed == nullptr || m_stream != nullptr || Open();
+	}
+	void End() override {
+		Close();
 		m_store.reset();
 		m_feed = nullptr;
 	}
@@ -58,6 +55,21 @@ public:
 	}
 
 private:
+	bool Open() {
+		m_rate = FIRST_RATE;
+		// 10 ms at once: SDL's own choice is twice as much. Only for this one, the pads open theirs in their own way.
+		SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "480");
+		const SDL_AudioSpec spec {SDL_AUDIO_F32, 2, FIRST_RATE};
+		m_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, Wanted, this); // when the usual output becomes another one it follows
+		SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
+		return m_stream != nullptr && SDL_ResumeAudioStreamDevice(m_stream);
+	}
+	void Close() {
+		if (m_stream != nullptr) {
+			SDL_DestroyAudioStream(m_stream); // after it Wanted is not called any more
+			m_stream = nullptr;
+		}
+	}
 	// In SDL's thread, which holds the stream's lock.
 	static void SDLCALL Wanted(void* self, SDL_AudioStream* stream, int more_bytes, int /*all_bytes*/) {
 		static_cast<SoundOutSdl*>(self)->Give(stream, more_bytes);

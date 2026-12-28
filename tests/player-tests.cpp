@@ -373,8 +373,21 @@ void SoundThroughSdl() {
 	std::printf("through SDL for 3 s: %u Hz, %llu pieces, %.0f ms waiting, dry %u times, cut %u times\n", f.rate, static_cast<unsigned long long>(f.pieces),
 	            static_cast<double>(f.waiting_ms), f.dry, f.cut);
 	CHECK(f.rate == 48000 && f.pieces > 780 && f.dry <= 1 && f.waiting_ms > 20 && f.waiting_ms < 120);
+	// Put away: the device is given back, and nobody takes what comes. Then it goes on.
+	const auto taken = [&] { return sound->Figures().pieces; };
+	CHECK(sound->Rest(true) && sound->Rest(true));
+	const auto resting = taken();
+	feed.Put(MadeUpPiece {.format = {.frames = 174}, .bytes = tone.Piece(0, 174), .missing = 0});
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	CHECK(taken() == resting);
+	CHECK(sound->Rest(false) && sound->Rest(false));
+	for (int i = 0; i < 200 && taken() == resting; i++) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	CHECK(taken() > resting);
 	sound->Silent(true);
 	sound->End();
+	CHECK(sound->Rest(true) && sound->Rest(false)); // there is nothing to be given back
 	CHECK(sound->Begin(feed, error)); // again
 	sound->End();
 	SDL_QuitSubSystem(SDL_INIT_AUDIO);

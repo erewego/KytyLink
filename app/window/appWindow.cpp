@@ -414,6 +414,9 @@ void AppWindow::Follow(uint64_t now_us) {
 		m_rests = m_behind;
 		Say("%s", m_rests ? "put away" : "in front again");
 		m_rests ? m_data->Rest() : m_data->WakeUp();
+		if (m_plays && !m_sound->Rest(m_rests)) {
+			Say("the sound does not come back: %s", SDL_GetError());
+		}
 	}
 	const auto status = m_session->Status();
 	ThisSystem::Use(m_rests                                 ? ThisSystem::Network::Rests
