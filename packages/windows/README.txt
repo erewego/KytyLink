@@ -22,6 +22,9 @@ F11                       full screen
 Escape                    the app's own panel
 L1 + R1 held, then Share  the same, on a controller
 
+Steam: Settings, Add to Steam puts it into your library. If Steam runs, close
+it while KytyLink is open.
+
 VR: start SteamVR first, then kytylink.exe. "kytylink.exe --window" stays in the
 window, "kytylink.exe --help" says what else there is.
 

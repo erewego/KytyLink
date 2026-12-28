@@ -1,6 +1,6 @@
 # KytyLink @VERSION@ on a Linux PC or a Steam Deck
 
-It needs x86-64, glibc 2.36 or newer (Debian 12, Ubuntu 24.04 and what is newer) and a graphics card with Vulkan 1.3. It changes nothing outside of `~/.local/share/kytylink`, where the app keeps its own files. To remove it, delete both.
+It needs x86-64, glibc 2.36 or newer (Debian 12, Ubuntu 24.04 and what is newer) and a graphics card with Vulkan 1.3. It changes nothing outside of `~/.local/share/kytylink`, where the app keeps its own files, unless you add it to Steam. To remove it, delete both.
 
 ## Start
 
@@ -9,7 +9,7 @@ The `.AppImage`: allow it to be run (`chmod +x kytylink-*.AppImage`, or its prop
 
 The `.tar.gz`, the same without FUSE: unpack it and start `AppRun` in the folder.
 
-On a Steam Deck do that on the desktop, and there add it to Steam: Games > Add a Non-Steam Game to My Library. Then it is also in Gaming Mode.
+**In Steam**: put it where it is to stay, then in the app Settings > Add to Steam. If Steam runs, close it while the app is open. On a Steam Deck do that on the desktop; then it is also in Gaming Mode.
 
 ## Connect
 

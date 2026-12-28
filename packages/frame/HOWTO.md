@@ -1,6 +1,6 @@
 # KytyLink on a Steam Frame, without a PC
 
-This folder runs from wherever it lies and changes nothing outside of it but `~/.local/share/kytylink`, where the app keeps its own files. To remove it, delete both.
+This folder runs from wherever it lies and changes nothing outside of it but `~/.local/share/kytylink`, where the app keeps its own files, unless you add it to Steam. To remove it, delete both.
 
 It has not been tried in a Steam Frame yet: only the unpacking of pictures was measured there.
 
@@ -17,7 +17,7 @@ If the name `frame` is not found, use the headset's address from its network set
 
 ## Start it
 
-**From Steam**, so that it is in the library: in the headset's desktop, Steam > Games > Add a Non-Steam Game to My Library > Browse, and pick `kytylink.sh` in the folder. That has to be done
+**From Steam**, so that it is in the library: start it from the PC once (below), then Settings > Add to Steam. That has not been tried yet; if it does not appear, in the headset's desktop, Steam > Games > Add a Non-Steam Game to My Library > Browse, and pick `kytylink.sh` in the folder. That has to be done
 once. Then **switch Steam Input off for it**: its page in the library > the gear > Properties > Controller > Disable Steam Input. Else Steam may offer the controllers as a gamepad as well, and
 each press counts twice.
 

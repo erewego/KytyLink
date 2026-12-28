@@ -54,7 +54,7 @@ The files are on the [page of releases](https://github.com/erewego/KytyLink/rele
 **Windows 10 and 11** (`windows.zip`): unpack the folder and start `kytylink.exe`. Windows may warn, because the program is not signed. If it asks about the network, allow private networks.
 
 **Linux, x86-64** (`linux-x86_64.AppImage`): `chmod +x` it and start it. It needs glibc 2.36 or newer: Debian 12, Ubuntu 24.04 and what is newer. Without FUSE, start it with
-`--appimage-extract-and-run`. On a Steam Deck do this on the desktop, then add it to Steam.
+`--appimage-extract-and-run`. On a Steam Deck do this on the desktop, then choose Settings, Add to Steam and close Steam.
 
 **Steam Frame** (`frame.tar.gz`): copy it into the headset with `scp`, unpack it, and add `kytylink.sh` to Steam. [Step by step](packages/frame/HOWTO.md)
 
@@ -62,7 +62,10 @@ The files are on the [page of releases](https://github.com/erewego/KytyLink/rele
 
 **SteamVR**: install it as for a window. Start SteamVR, then KytyLink, and it shows itself in the headset. `--window` keeps it in the window.
 
-**Pictures for Steam's library** are in [packages/steam-art](packages/steam-art), and in the folders for Windows and the Steam Frame: right-click KytyLink in the library, Manage, Set custom artwork
+**In Steam's library**: Settings, Add to Steam puts KytyLink there with its name, icon and pictures. While Steam runs, that waits until you close it. On a Steam Frame it asks Steam to
+take KytyLink as it runs; that has not been tried there yet.
+
+**The pictures alone** are in [packages/steam-art](packages/steam-art), and in the folders for Windows and the Steam Frame: right-click KytyLink in the library, Manage, Set custom artwork
 (`library.png`); on its page, right-click the background (`hero.png`) and then the name (`logo.png`). `header.png` is for the wide tile.
 
 ## Pair
