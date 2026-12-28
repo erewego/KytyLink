@@ -1,10 +1,11 @@
+#include "app/system/thisSystem.h"
 #include "app/window/appWindow.h"
 
 #include <SDL3/SDL_main.h>
-#include <SDL3/SDL_messagebox.h>
 
 #include <cstdio>
 #include <memory>
+#include <string>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -28,7 +29,7 @@ void WriteWhereItWasTyped() {
 int Fail(const char* why, bool hidden) {
 	std::printf("%s\n", why);
 	if (!hidden) {
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "KytyLink", why, nullptr);
+		KytyLink::ThisSystem::ShowFault(why);
 	}
 	return 1;
 }
@@ -39,7 +40,9 @@ int main(int argc, char** argv) {
 	using namespace KytyLink;
 	WriteWhereItWasTyped();
 	Options options;
-	if (!ReadOptions(argc - 1, argv + 1, options)) {
+	if (ThisSystem::ONLY_HEADSET) {
+		options.face = Face::Headset;
+	} else if (!ReadOptions(argc - 1, argv + 1, options)) {
 		std::printf("%s", USAGE);
 		return 2;
 	}
@@ -49,6 +52,7 @@ int main(int argc, char** argv) {
 		while (window->Step(error)) {
 		}
 	}
+	const std::string report = error.Any() ? window->WhereReport() : "";
 	window->End();
-	return error.Any() ? Fail(error.Text(), options.hidden) : 0;
+	return error.Any() ? Fail((error.Text() + (report.empty() ? "" : "\n\n" + report)).c_str(), options.hidden) : 0;
 }

@@ -1,0 +1,37 @@
+# The headset's face: a session with OpenXR, and the title, the menu and the pages in the room. Nothing in it knows of windows or of one maker's headset.
+if (NOT TARGET kytylink_player)
+	return()
+endif()
+include(cmake/openxr.cmake)
+
+add_library(kytylink_headset STATIC
+	app/headset/controllerPad.cpp app/headset/controllerPad.h
+	app/headset/controllersNow.h
+	app/headset/handControls.cpp app/headset/handControls.h
+	app/headset/handDrive.h
+	app/headset/headset.cpp app/headset/headset.h
+	app/headset/headsetImage.cpp app/headset/headsetImage.h
+	app/headset/headsetScreen.cpp app/headset/headsetScreen.h
+	app/headset/mayBeThere.cpp app/headset/mayBeThere.h
+	app/headset/poses.cpp app/headset/poses.h
+	app/headset/roomPipes.cpp app/headset/roomPipes.h
+	app/headset/runtime.cpp app/headset/runtime.h
+	app/headset/xrCalls.cpp app/headset/xrCalls.h app/headset/xrLoader.cpp
+	app/headset/xrStart.cpp app/headset/xrStart.h)
+target_link_libraries(kytylink_headset PUBLIC kytylink_player kytylink_ui kytylink_pad_for_title openxr_headers PRIVATE kytylink_report volk pyrowave_c openxr_loader SDL3::SDL3-static)
+target_compile_options(kytylink_headset PRIVATE
+	$<IF:$<CXX_COMPILER_ID:MSVC>,/W4;/GR-,-Wall;-Wextra;-Wno-missing-field-initializers;-fno-exceptions;-fno-rtti>)
+
+if (PROJECT_IS_TOP_LEVEL)
+	# A headset that is not there: OpenXR's calls, answered within the program.
+	add_library(made_up_headset STATIC tests/made-up-headset.cpp tests/made-up-headset.h)
+	target_include_directories(made_up_headset PUBLIC tests)
+	target_link_libraries(made_up_headset PUBLIC kytylink_headset volk)
+	add_executable(headset_tests tests/headset-tests.cpp tests/by-fragment.h tests/made-up-parts.h tests/pads-check.h)
+	target_link_libraries(headset_tests PRIVATE kytylink_window made_up_headset made_up_video pyrowave_c) # (with the whole app)
+	foreach (program made_up_headset headset_tests)
+		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
+	endforeach()
+	add_test(NAME headset_tests COMMAND headset_tests)
+	set_tests_properties(headset_tests PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics)
+endif()

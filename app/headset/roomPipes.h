@@ -1,0 +1,72 @@
+#ifndef KYTYLINK_APP_HEADSET_ROOMPIPES_H_
+#define KYTYLINK_APP_HEADSET_ROOMPIPES_H_
+
+#include "app/headset/headsetImage.h"
+#include "app/player/gpu.h"
+#include "app/player/gpuMemory.h"
+#include "protocol/pictureFacts.h"
+
+#include <array>
+#include <cstdint>
+#include <span>
+
+namespace KytyLink {
+
+// Draws the title's picture, what hangs in front of it, and the rays into the headset's images. Each of them whole: the runtime puts them into the room.
+class RoomPipes {
+public:
+	~RoomPipes() { End(); }
+
+	VkResult Begin(Gpu& gpu, VkFormat format);
+	void     End();
+
+	// Of the planes that the decoder made. Before the frame begins, and no other may be out: the tables are written into memory that it reads.
+	VkResult SetTitle(const PictureFacts& facts, std::span<const uint8_t> tables, const std::array<GpuImage, 3>& planes);
+	enum class Hanging : uint8_t { Menu, Pages, Count };
+	void SetPicture(Hanging which, const GpuImage& picture);
+
+	// Into the frame: all of `to`, which was taken.
+	void DrawTitle(const HeadsetImage& to); // one layer: the flat picture; two: the eyes
+	// `step`: so many pixels each way of the picture for one there.
+	void DrawPicture(Hanging which, const GpuImage& picture, uint32_t step, const HeadsetImage& to);
+	void DrawRay(const HeadsetImage& to);
+
+	// Where the headset's own pixels are too few for a picture so wide, so many of its pixels are made one before: a runtime mixes the nearest ones and
+	// would skip the others, so that small letters would sparkle with each move of the head. Two for one is still well.
+	static uint32_t StepFor(uint32_t width, float headset_pixels);
+
+private:
+	enum Pipe : size_t { TITLE, PICTURE, RAY, PIPES };
+	enum Set : size_t { TITLE_SET, MENU_SET, PAGES_SET, SETS };
+
+	struct TitlePush {
+		std::array<float, 4> colour  = {};
+		std::array<float, 2> coded   = {};
+		std::array<float, 2> part    = {};
+		std::array<float, 2> made    = {};
+		float                left    = 0;
+		int32_t              first   = 0;
+		int32_t              columns = 0;
+		int32_t              rows    = 0;
+		int32_t              looks   = 1;
+	};
+
+	VkResult Make(VkPipeline& pipeline, std::span<const uint32_t> code, VkFormat format);
+	void     Write(size_t set, uint32_t binding, VkImageView view);
+	void     Draw(Pipe pipe, size_t set, const void* push, uint32_t bytes, const HeadsetImage& to, uint32_t layer);
+
+	Gpu*                              m_gpu     = nullptr;
+	VkSampler                         m_sampler = VK_NULL_HANDLE;
+	VkDescriptorSetLayout             m_set     = VK_NULL_HANDLE;
+	VkPipelineLayout                  m_layout  = VK_NULL_HANDLE;
+	VkDescriptorPool                  m_pool    = VK_NULL_HANDLE;
+	VkShaderModule                    m_whole   = VK_NULL_HANDLE;
+	std::array<VkPipeline, PIPES>     m_pipes   = {};
+	std::array<VkDescriptorSet, SETS> m_sets    = {};
+	GpuBuffer                         m_tables;
+	TitlePush                         m_title;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_HEADSET_ROOMPIPES_H_

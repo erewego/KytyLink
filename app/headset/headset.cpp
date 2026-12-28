@@ -1,0 +1,311 @@
+#include "app/headset/headset.h"
+
+#include "app/headset/poses.h"
+#include "transport/sleeper.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace KytyLink {
+
+namespace {
+
+constexpr float  LEAST_VIEW  = 0.1f;                 // tangents: less is no lens
+constexpr float  MOST_RATE_HZ = 121;                 // more costs more than it shows
+constexpr Lenses SOME_LENSES = {1, 1, 1, 1, 0.032f}; // when nobody knows any
+
+} // namespace
+
+bool Headset::MakeSpace(XrReferenceSpaceType type, XrSpace& space) const {
+	const XrReferenceSpaceCreateInfo info {XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, type, {{0, 0, 0, 1}, {0, 0, 0}}};
+	if (XR_FAILED(m_runtime->Calls().CreateReferenceSpace(m_session, &info, &space))) {
+		space = XR_NULL_HANDLE;
+	}
+	return space != XR_NULL_HANDLE;
+}
+
+bool Headset::Begin(const Runtime& runtime, const Gpu& gpu, Error& error) {
+	End();
+	m_runtime = &runtime;
+	const XrGraphicsBindingVulkanKHR graphics {XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR, nullptr, gpu.Instance(), gpu.Physical(), gpu.Device(), gpu.Family(), 0};
+	const XrSessionCreateInfo        info {XR_TYPE_SESSION_CREATE_INFO, &graphics, 0, runtime.System()};
+	if (const XrResult r = runtime.Calls().CreateSession(runtime.Instance(), &info, &m_session); XR_FAILED(r)) {
+		m_session = XR_NULL_HANDLE;
+		runtime.Say(error, "Headset not started", r);
+		return false;
+	}
+	if (!MakeSpace(XR_REFERENCE_SPACE_TYPE_VIEW, m_head) || !MakeSpace(XR_REFERENCE_SPACE_TYPE_LOCAL, m_local)) {
+		error.Set("No tracking");
+		return false;
+	}
+	MakeSpace(XR_REFERENCE_SPACE_TYPE_STAGE, m_stage);
+	AskRates();
+	return m_controllers.Begin(runtime, m_session, error);
+}
+
+void Headset::AskRates() {
+	const auto& xr    = m_runtime->Calls();
+	uint32_t    count = 0;
+	m_rates.clear();
+	if (!m_runtime->Has(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME) || xr.EnumerateDisplayRefreshRatesFB == nullptr || xr.RequestDisplayRefreshRateFB == nullptr ||
+	    xr.GetDisplayRefreshRateFB == nullptr || XR_FAILED(xr.EnumerateDisplayRefreshRatesFB(m_session, 0, &count, nullptr))) {
+		return;
+	}
+	m_rates.resize(count);
+	if (XR_FAILED(xr.EnumerateDisplayRefreshRatesFB(m_session, count, &count, m_rates.data())) || XR_FAILED(xr.GetDisplayRefreshRateFB(m_session, &m_usual))) {
+		m_rates.clear();
+	}
+	std::erase_if(m_rates, [](float rate) { return !(rate > 0 && rate <= MOST_RATE_HZ); });
+	std::ranges::sort(m_rates);
+}
+
+uint32_t Headset::MostRate() const {
+	return m_rates.empty() ? 0 : static_cast<uint32_t>(std::lround(m_rates.back() * 1000));
+}
+
+void Headset::Pace(uint32_t title) {
+	if (m_state != State::Runs || m_paced == title) {
+		return;
+	}
+	const bool was_shown = m_paced.value_or(0) != 0;
+	m_paced              = title;
+	const auto& xr       = m_runtime->Calls();
+	if (!m_rates.empty() && (title != 0 || was_shown)) {
+		const float wanted = static_cast<float>(title) / 1000;
+		const auto  whole  = [&](float rate) { return rate >= wanted * 0.99f && std::abs(rate / wanted - std::round(rate / wanted)) < 0.01f; };
+		const auto  even   = std::ranges::find_if(m_rates, whole);
+		const auto  enough = std::ranges::find_if(m_rates, [&](float rate) { return rate >= wanted * 0.99f; });
+		const float rate   = title == 0 ? m_usual : even != m_rates.end() ? *even : enough != m_rates.end() ? *enough : m_rates.back();
+		xr.RequestDisplayRefreshRateFB(m_session, rate);
+	}
+	if (m_runtime->Has(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME) && xr.PerfSettingsSetPerformanceLevelEXT != nullptr) {
+		const auto level = title != 0 ? XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT : XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT;
+		xr.PerfSettingsSetPerformanceLevelEXT(m_session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, level);
+		xr.PerfSettingsSetPerformanceLevelEXT(m_session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, level);
+	}
+}
+
+void Headset::End() {
+	if (m_session != XR_NULL_HANDLE) { // and with it all its spaces
+		m_runtime->Calls().DestroySession(m_session);
+	}
+	m_controllers.End();
+	m_session     = XR_NULL_HANDLE;
+	m_head        = XR_NULL_HANDLE;
+	m_local       = XR_NULL_HANDLE;
+	m_stage       = XR_NULL_HANDLE;
+	m_seat        = XR_NULL_HANDLE;
+	m_seat_before = XR_NULL_HANDLE;
+	m_state       = State::Rests;
+	m_move = m_recentred = m_focused = m_begun = m_shows = false;
+	m_present                                            = true;
+	m_sat_at                                             = 0;
+	m_worn_at                                            = 0;
+	m_time                                               = 0;
+	m_rate                                               = 0;
+	m_refused_now                                        = 0;
+	m_lenses                                             = {};
+	m_rates.clear();
+	m_paced.reset();
+	// (m_number counts on: the pictures that were drawn for the last session may still be on their way.)
+}
+
+void Headset::Changed(XrSessionState state) {
+	const auto& xr = m_runtime->Calls();
+	m_focused      = state == XR_SESSION_STATE_FOCUSED;
+	switch (state) {
+		case XR_SESSION_STATE_READY: {
+			const XrSessionBeginInfo begin {XR_TYPE_SESSION_BEGIN_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
+			m_state = XR_SUCCEEDED(xr.BeginSession(m_session, &begin)) ? State::Runs : State::Lost;
+			break;
+		}
+		case XR_SESSION_STATE_STOPPING:
+			xr.EndSession(m_session);
+			m_state   = State::Rests;
+			m_worn_at = 0;
+			m_begun   = false;
+			m_time    = 0;
+			m_paced.reset(); // the next one may begin with the usual again
+			break;
+		case XR_SESSION_STATE_EXITING: m_state = State::Over; break;
+		case XR_SESSION_STATE_LOSS_PENDING: m_state = State::Lost; break;
+		default: break;
+	}
+}
+
+Headset::State Headset::Listen() {
+	while (m_state != State::Over && m_state != State::Lost) {
+		XrEventDataBuffer event {XR_TYPE_EVENT_DATA_BUFFER};
+		const XrResult    r = m_runtime->Calls().PollEvent(m_runtime->Instance(), &event);
+		if (XR_FAILED(r)) {
+			m_state = State::Lost;
+		}
+		if (r != XR_SUCCESS) {
+			break;
+		}
+		switch (event.type) {
+			case XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING: m_state = State::Lost; break;
+			case XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED: Changed(reinterpret_cast<const XrEventDataSessionStateChanged&>(event).state); break;
+			case XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT:
+				m_present = reinterpret_cast<const XrEventDataUserPresenceChangedEXT&>(event).isUserPresent == XR_TRUE;
+				break;
+			case XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED: m_controllers.ProfileChanged(); break;
+			case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING: {
+				const auto& change = reinterpret_cast<const XrEventDataReferenceSpaceChangePending&>(event);
+				if (change.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL && m_seat != XR_NULL_HANDLE && NowUs() - m_sat_at > SETTLES_US) {
+					m_move      = true;
+					m_move_from = change.changeTime;
+				}
+				break;
+			}
+			default: break;
+		}
+	}
+	m_focused = m_focused && m_state == State::Runs;
+	return m_state;
+}
+
+bool Headset::Wait() {
+	XrFrameState          next {XR_TYPE_FRAME_STATE};
+	const XrFrameWaitInfo info {XR_TYPE_FRAME_WAIT_INFO};
+	if (XR_FAILED(m_runtime->Calls().WaitFrame(m_session, &info, &next))) {
+		m_state = State::Lost;
+		return false;
+	}
+	const XrDuration period = next.predictedDisplayPeriod;
+	const XrDuration since  = next.predictedDisplayTime - m_time;
+	if (m_shows && next.shouldRender == XR_TRUE && m_time != 0 && period > 0 && since > period * 3 / 2 && since < period * 100) {
+		m_missed += static_cast<uint64_t>((since + period / 2) / period - 1);
+	}
+	m_time  = next.predictedDisplayTime;
+	m_shows = next.shouldRender == XR_TRUE;
+	m_rate  = next.predictedDisplayPeriod > 0 ? static_cast<uint32_t>(1000000000000 / next.predictedDisplayPeriod) : m_rate;
+	return true;
+}
+
+bool Headset::BeginPicture() {
+	const XrFrameBeginInfo info {XR_TYPE_FRAME_BEGIN_INFO};
+	m_begun = XR_SUCCEEDED(m_runtime->Calls().BeginFrame(m_session, &info));
+	m_state = m_begun ? m_state : State::Lost;
+	return m_begun;
+}
+
+bool Headset::EndPicture(std::span<const XrCompositionLayerBaseHeader* const> layers) {
+	if (!std::exchange(m_begun, false)) {
+		return true;
+	}
+	XrFrameEndInfo info {XR_TYPE_FRAME_END_INFO, nullptr, m_time, m_runtime->Blend(), static_cast<uint32_t>(layers.size()), layers.data()};
+	XrResult       r = m_runtime->Calls().EndFrame(m_session, &info);
+	if (XR_SUCCEEDED(r)) {
+		m_refused_now = 0;
+		return true;
+	}
+	if (r != XR_ERROR_SESSION_LOST && r != XR_ERROR_INSTANCE_LOST && ++m_refused_now < MOST_REFUSED) {
+		// It does not like something in this one, and the next may be right. The picture has to be ended all the same: without anything in it.
+		info.layerCount = 0;
+		m_runtime->Calls().EndFrame(m_session, &info);
+		return true;
+	}
+	m_state = State::Lost;
+	return false;
+}
+
+bool Headset::Eyes(std::array<XrView, 2>& eyes) const {
+	const XrViewLocateInfo info {XR_TYPE_VIEW_LOCATE_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, m_time, m_head};
+	XrViewState            state {XR_TYPE_VIEW_STATE};
+	uint32_t               count = 0;
+	eyes                         = {{{XR_TYPE_VIEW}, {XR_TYPE_VIEW}}};
+	return XR_SUCCEEDED(m_runtime->Calls().LocateViews(m_session, &info, &state, 2, &count, eyes.data())) && count == 2 &&
+	       (state.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) != 0;
+}
+
+// One field of view for both eyes, the larger one on each side: titles draw both alike, one the mirror of the other.
+void Headset::MeasureLenses() {
+	std::array<XrView, 2> eyes;
+	if (!Eyes(eyes)) {
+		return;
+	}
+	const auto& l = eyes[0].fov;
+	const auto& r = eyes[1].fov;
+	const auto& a = eyes[0].pose.position;
+	const auto& b = eyes[1].pose.position;
+	const Lenses lenses {std::max(std::tan(-l.angleLeft), std::tan(r.angleRight)), std::max(std::tan(l.angleRight), std::tan(-r.angleLeft)),
+	                     std::max(std::tan(l.angleUp), std::tan(r.angleUp)), std::max(std::tan(-l.angleDown), std::tan(-r.angleDown)),
+	                     std::hypot(a.x - b.x, a.y - b.y, a.z - b.z) / 2};
+	if (KytyLink::IsRight(lenses)) {
+		m_lenses = lenses;
+	}
+}
+
+// When it is first worn, and when the player recentres. The place and the direction count, never a tilt.
+void Headset::Sit() {
+	const auto& xr = m_runtime->Calls();
+	if (m_seat != XR_NULL_HANDLE && (!m_move || m_time < m_move_from)) {
+		return;
+	}
+	XrSpace    room = m_stage != XR_NULL_HANDLE ? m_stage : m_local;
+	const auto head = Locate(xr, m_head, room, m_time, PLACED);
+	const auto here = m_move ? Locate(xr, m_local, room, m_time, PLACED) : Pose {};
+	if (!head || !here) {
+		return;
+	}
+	XrReferenceSpaceCreateInfo info {XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, m_stage != XR_NULL_HANDLE ? XR_REFERENCE_SPACE_TYPE_STAGE : XR_REFERENCE_SPACE_TYPE_LOCAL};
+	info.poseInReferenceSpace = ToXr(Upright(Heading(here->orientation), {here->position[0], head->position[1], here->position[2]}));
+	XrSpace made              = XR_NULL_HANDLE;
+	if (XR_FAILED(xr.CreateReferenceSpace(m_session, &info, &made))) {
+		return;
+	}
+	if (m_seat_before != XR_NULL_HANDLE) {
+		xr.DestroySpace(m_seat_before);
+	}
+	m_seat_before = std::exchange(m_seat, made);
+	m_seat_from   = m_number;
+	m_sat_at      = NowUs();
+	m_recentred   = std::exchange(m_move, false);
+}
+
+HeadsetState Headset::Read(ControllersNow& controllers) {
+	HeadsetState state;
+	state.number = ++m_number;
+	controllers  = {};
+	if (m_state != State::Runs) {
+		return state;
+	}
+	const auto&    xr  = m_runtime->Calls();
+	const uint64_t now = NowUs();
+	m_worn_at          = (m_runtime->KnowsWorn() ? m_present : m_shows) ? now : m_worn_at;
+	state.worn         = m_worn_at != 0 && now - m_worn_at < LINGERS_US;
+	if (state.worn) {
+		Sit();
+	}
+	MeasureLenses();
+	state.head         = Locate(xr, m_head, m_seat, m_time, TURNED);
+	state.seat_in_room = Locate(xr, m_seat, m_stage, m_time, PLACED);
+	if (m_lenses != Lenses {}) {
+		state.lenses = m_lenses;
+	}
+	controllers    = m_controllers.Read(m_focused, Seat(), m_head, m_time);
+	state.hands[0] = controllers.hands[0].grip;
+	state.hands[1] = controllers.hands[1].grip;
+	state.gaze     = controllers.gaze;
+	return state;
+}
+
+XrSpace Headset::PlaceEyes(uint64_t state, const std::optional<Pose>& head, const Lenses& drawn_for, std::array<XrPosef, 2>& poses, std::array<XrFovf, 2>& views) const {
+	const auto            can_be = [](const Lenses& l) { return l.out + l.in > LEAST_VIEW && l.top + l.bottom > LEAST_VIEW; };
+	const Lenses&         lenses = can_be(drawn_for) ? drawn_for : can_be(m_lenses) ? m_lenses : SOME_LENSES;
+	std::array<XrView, 2> eyes;
+	const bool            known = Eyes(eyes);
+	for (size_t i = 0; i < 2; i++) {
+		const Pose eye = known ? FromXr(eyes[i].pose) : Pose {{0, 0, 0, 1}, {i == LEFT ? -lenses.eye_offset_m : lenses.eye_offset_m, 0, 0}};
+		poses[i]       = ToXr(head ? Joined(*head, eye) : eye);
+		views[i]       = {std::atan(i == LEFT ? -lenses.out : -lenses.in), std::atan(i == LEFT ? lenses.in : lenses.out), std::atan(lenses.top), std::atan(-lenses.bottom)};
+	}
+	if (!head || m_seat == XR_NULL_HANDLE) {
+		return m_head;
+	}
+	return state < m_seat_from && m_seat_before != XR_NULL_HANDLE ? m_seat_before : m_seat;
+}
+
+} // namespace KytyLink

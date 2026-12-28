@@ -63,7 +63,8 @@ void TheOptions() {
 	Options o;
 	CHECK(Reads({"--secret", "a b", "--connect", "192.0.2.7", "--fullscreen", "--log", "l", "--size", "1920x1080", "--picture", "2560x1440", "--hidden", "--seconds", "5"}, o));
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
-	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280);
+	CHECK(o.face == Face::Window && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && !o.fullscreen && !o.hidden && o.connect.empty() && o.width == 1280);
 	CHECK(Reads({}, o) && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
 	CHECK(!Reads({"--secret"}, o) && !Reads({"--secret", ""}, o) && !Reads({"--secret", "s", "--keys", "k"}, o));

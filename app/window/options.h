@@ -9,6 +9,8 @@
 
 namespace KytyLink {
 
+enum class Face : uint8_t { Automatic, Window, Headset };
+
 struct Options {
 	std::string           connect; // empty: the player types it on the page
 	std::filesystem::path secret;  // empty: by pairing
@@ -16,6 +18,8 @@ struct Options {
 	std::string           asks_at; // empty: hosts are looked for in the whole network, or not at all when it is hidden
 	std::filesystem::path log;
 	std::filesystem::path trace;
+	std::filesystem::path report; // the folder for it; empty: the app's own, or none if hidden
+	Face                  face           = Face::Automatic; // a headset when one is there, else the window
 	bool                  fullscreen     = false;
 	bool                  hidden         = false;
 	uint32_t              width          = 1280; // of the window

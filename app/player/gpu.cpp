@@ -130,14 +130,14 @@ bool Gpu::PickCard(Error& error) {
 	if (m_wish.card) {
 		auto* const card = m_wish.card(m_instance);
 		if (card == VK_NULL_HANDLE) {
-			error.Set("The headset names no graphics card");
+			error.Set("No headset GPU");
 			return false;
 		}
 		m_physical = card; // (so that a report can say what it is)
 		vkGetPhysicalDeviceProperties(card, &m_properties);
 		Describe();
 		if (!Try(card)) {
-			error.Set("The headset's graphics card has no Vulkan 1.3");
+			error.Set("No Vulkan 1.3");
 			return false;
 		}
 		vkGetPhysicalDeviceMemoryProperties(m_physical, &m_memory);

@@ -1,0 +1,215 @@
+#include "app/headset/roomPipes.h"
+
+#include "app/player/layer.h"
+
+#include <algorithm>
+
+namespace KytyLink {
+
+namespace {
+
+constexpr uint32_t WHOLE_VERT[] = {
+#include "app/player/shaders/whole.inc"
+};
+constexpr uint32_t EYE_FRAG[] = {
+#include "app/headset/shaders/eye.inc"
+};
+constexpr uint32_t PLANE_FRAG[] = {
+#include "app/headset/shaders/plane.inc"
+};
+constexpr uint32_t RAY_FRAG[] = {
+#include "app/headset/shaders/ray.inc"
+};
+
+constexpr uint32_t TABLES    = 3; // the binding of the tables, after three pictures
+constexpr uint32_t MOST_STEP = 8;
+
+struct PicturePush {
+	std::array<int32_t, 2> last = {};
+	int32_t                step = 1;
+};
+
+VkResult MakeShader(VkDevice device, std::span<const uint32_t> code, VkShaderModule& shader) {
+	const VkShaderModuleCreateInfo info {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, code.size_bytes(), code.data()};
+	return vkCreateShaderModule(device, &info, nullptr, &shader);
+}
+
+} // namespace
+
+VkResult RoomPipes::Begin(Gpu& gpu, VkFormat format) {
+	End();
+	m_gpu                      = &gpu;
+	VkDevice            device = gpu.Device();
+	VkSamplerCreateInfo sampler {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+	sampler.magFilter    = VK_FILTER_LINEAR;
+	sampler.minFilter    = VK_FILTER_LINEAR;
+	sampler.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	sampler.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	VkResult r           = vkCreateSampler(device, &sampler, nullptr, &m_sampler);
+	if (r != VK_SUCCESS) {
+		return r;
+	}
+	std::array<VkDescriptorSetLayoutBinding, TABLES + 1> bindings {};
+	std::array<VkDescriptorBindingFlags, TABLES + 1>     loose {}; // each names all of them, and uses only its own
+	loose.fill(VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT);
+	for (uint32_t i = 0; i < bindings.size(); i++) {
+		bindings[i] = {i, i == TABLES ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+	}
+	const VkDescriptorSetLayoutBindingFlagsCreateInfo flags {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO, nullptr, static_cast<uint32_t>(loose.size()),
+	                                                         loose.data()};
+	const VkDescriptorSetLayoutCreateInfo set {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, &flags, 0, static_cast<uint32_t>(bindings.size()), bindings.data()};
+	if ((r = vkCreateDescriptorSetLayout(device, &set, nullptr, &m_set)) != VK_SUCCESS) {
+		return r;
+	}
+	const VkPushConstantRange        push {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(TitlePush)};
+	const VkPipelineLayoutCreateInfo layout {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &m_set, 1, &push};
+	if ((r = vkCreatePipelineLayout(device, &layout, nullptr, &m_layout)) != VK_SUCCESS || (r = MakeShader(device, WHOLE_VERT, m_whole)) != VK_SUCCESS ||
+	    (r = Make(m_pipes[TITLE], EYE_FRAG, format)) != VK_SUCCESS || (r = Make(m_pipes[PICTURE], PLANE_FRAG, format)) != VK_SUCCESS ||
+	    (r = Make(m_pipes[RAY], RAY_FRAG, format)) != VK_SUCCESS) {
+		return r;
+	}
+	const std::array<VkDescriptorPoolSize, 2> sizes {VkDescriptorPoolSize {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLES * SETS},
+	                                                 VkDescriptorPoolSize {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SETS}};
+	const VkDescriptorPoolCreateInfo          pool {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, SETS, static_cast<uint32_t>(sizes.size()), sizes.data()};
+	if ((r = vkCreateDescriptorPool(device, &pool, nullptr, &m_pool)) != VK_SUCCESS) {
+		return r;
+	}
+	std::array<VkDescriptorSetLayout, SETS> alike {};
+	alike.fill(m_set);
+	const VkDescriptorSetAllocateInfo sets {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, m_pool, SETS, alike.data()};
+	return vkAllocateDescriptorSets(device, &sets, m_sets.data());
+}
+
+void RoomPipes::End() {
+	if (m_gpu == nullptr) {
+		return;
+	}
+	VkDevice device = m_gpu->Device();
+	for (auto& pipe: m_pipes) {
+		vkDestroyPipeline(device, pipe, nullptr);
+		pipe = VK_NULL_HANDLE;
+	}
+	vkDestroyShaderModule(device, m_whole, nullptr);
+	vkDestroyDescriptorPool(device, m_pool, nullptr);
+	vkDestroyPipelineLayout(device, m_layout, nullptr);
+	vkDestroyDescriptorSetLayout(device, m_set, nullptr);
+	vkDestroySampler(device, m_sampler, nullptr);
+	m_tables.Release();
+	m_whole   = VK_NULL_HANDLE;
+	m_pool    = VK_NULL_HANDLE;
+	m_layout  = VK_NULL_HANDLE;
+	m_set     = VK_NULL_HANDLE;
+	m_sampler = VK_NULL_HANDLE;
+	m_sets    = {};
+	m_gpu     = nullptr;
+}
+
+VkResult RoomPipes::Make(VkPipeline& pipeline, std::span<const uint32_t> code, VkFormat format) {
+	VkDevice       device = m_gpu->Device();
+	VkShaderModule shader = VK_NULL_HANDLE;
+	VkResult       r      = MakeShader(device, code, shader);
+	if (r == VK_SUCCESS) {
+		r = MakeWholePipeline(device, m_layout, m_whole, shader, nullptr, false, format, pipeline);
+	}
+	vkDestroyShaderModule(device, shader, nullptr);
+	return r;
+}
+
+void RoomPipes::Write(size_t set, uint32_t binding, VkImageView view) {
+	const VkDescriptorImageInfo image {m_sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	const VkWriteDescriptorSet  write {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_sets[set], binding, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &image,
+	                                   nullptr, nullptr};
+	vkUpdateDescriptorSets(m_gpu->Device(), 1, &write, 0, nullptr);
+}
+
+VkResult RoomPipes::SetTitle(const PictureFacts& f, std::span<const uint8_t> tables, const std::array<GpuImage, 3>& planes) {
+	const bool   flat   = f.flat_width != 0;
+	const size_t places = !flat && tables.size() >= f.Tables() * 2 ? f.Tables() : 0;
+	if (places != 0) {
+		if (const VkResult r = m_tables.AtLeast(*m_gpu, places * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT); r != VK_SUCCESS) {
+			return r;
+		}
+		auto* const place = reinterpret_cast<float*>(m_tables.Bytes().data());
+		for (size_t i = 0; i < places; i++) {
+			place[i] = static_cast<float>(TablePlace(tables, i)) / 65535.0f;
+		}
+		const VkDescriptorBufferInfo buffer {m_tables.Buffer(), 0, VK_WHOLE_SIZE};
+		const VkWriteDescriptorSet   write {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_sets[TITLE_SET], TABLES, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr,
+		                                    &buffer, nullptr};
+		vkUpdateDescriptorSets(m_gpu->Device(), 1, &write, 0, nullptr);
+	}
+	for (uint32_t i = 0; i < planes.size(); i++) {
+		Write(TITLE_SET, i, planes[i].View());
+	}
+	m_title        = {};
+	m_title.colour = MatrixOf(f.colour);
+	m_title.coded  = {static_cast<float>(f.coded_width), static_cast<float>(f.coded_height)};
+	m_title.part   = {static_cast<float>(flat ? f.flat_width : f.eye_width), static_cast<float>(flat ? f.flat_height : f.eye_height)};
+	if (places != 0) {
+		m_title.columns = static_cast<int32_t>(f.columns);
+		m_title.rows    = static_cast<int32_t>(f.rows);
+	}
+	return VK_SUCCESS;
+}
+
+void RoomPipes::SetPicture(Hanging which, const GpuImage& picture) {
+	Write(which == Hanging::Menu ? MENU_SET : PAGES_SET, 0, picture.View());
+}
+
+void RoomPipes::Draw(Pipe pipe, size_t set, const void* push, uint32_t bytes, const HeadsetImage& to, uint32_t layer) {
+	VkCommandBuffer           commands = m_gpu->Commands();
+	VkRenderingAttachmentInfo onto {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+	onto.imageView   = to.View(layer);
+	onto.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	onto.loadOp      = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	onto.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+	VkRenderingInfo info {VK_STRUCTURE_TYPE_RENDERING_INFO};
+	info.renderArea           = {{0, 0}, {to.Width(), to.Height()}};
+	info.layerCount           = 1;
+	info.colorAttachmentCount = 1;
+	info.pColorAttachments    = &onto;
+	const VkViewport view {0, 0, static_cast<float>(to.Width()), static_cast<float>(to.Height()), 0, 1};
+	vkCmdBeginRendering(commands, &info);
+	vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipes[pipe]);
+	vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &m_sets[set], 0, nullptr);
+	vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, bytes, push);
+	vkCmdSetViewport(commands, 0, 1, &view);
+	vkCmdSetScissor(commands, 0, 1, &info.renderArea);
+	vkCmdDraw(commands, 3, 1, 0, 0);
+	vkCmdEndRendering(commands);
+}
+
+void RoomPipes::DrawTitle(const HeadsetImage& to) {
+	Barrier(m_gpu->Commands(), to.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, to.Layers());
+	for (uint32_t eye = 0; eye < to.Layers(); eye++) {
+		TitlePush push = m_title;
+		push.made      = {static_cast<float>(to.Width()), static_cast<float>(to.Height())};
+		push.left      = static_cast<float>(eye) * m_title.part[0];
+		push.first     = static_cast<int32_t>(eye) * (m_title.columns + m_title.rows);
+		push.looks     = push.made == push.part && push.columns == 0 ? 1 : 4;
+		Draw(TITLE, TITLE_SET, &push, sizeof(push), to, eye);
+	}
+}
+
+void RoomPipes::DrawPicture(Hanging which, const GpuImage& picture, uint32_t step, const HeadsetImage& to) {
+	const PicturePush push {{static_cast<int32_t>(picture.Width()) - 1, static_cast<int32_t>(picture.Height()) - 1}, static_cast<int32_t>(step)};
+	Barrier(m_gpu->Commands(), to.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+	Draw(PICTURE, which == Hanging::Menu ? MENU_SET : PAGES_SET, &push, sizeof(push), to, 0);
+}
+
+void RoomPipes::DrawRay(const HeadsetImage& to) {
+	const std::array<float, 2> size = {static_cast<float>(to.Width()), static_cast<float>(to.Height())};
+	Barrier(m_gpu->Commands(), to.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+	Draw(RAY, TITLE_SET, &size, sizeof(size), to, 0);
+}
+
+uint32_t RoomPipes::StepFor(uint32_t width, float headset_pixels) {
+	uint32_t step = 1;
+	while (headset_pixels > 0 && static_cast<float>(width) > 2 * headset_pixels * static_cast<float>(step) && step < MOST_STEP) {
+		step *= 2;
+	}
+	return step;
+}
+
+} // namespace KytyLink

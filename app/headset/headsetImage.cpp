@@ -1,0 +1,116 @@
+#include "app/headset/headsetImage.h"
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+namespace KytyLink {
+
+VkFormat HeadsetImage::FormatOf(const XrCalls& calls, XrSession session) {
+	uint32_t count = 0;
+	calls.EnumerateSwapchainFormats(session, 0, &count, nullptr);
+	std::vector<int64_t> all(count);
+	if (XR_FAILED(calls.EnumerateSwapchainFormats(session, count, &count, all.data()))) {
+		return VK_FORMAT_UNDEFINED;
+	}
+	// The shaders give light. Of these the first two keep it as fine as a screen does, and the last one finer.
+	for (const VkFormat format: {VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R16G16B16A16_SFLOAT}) {
+		if (std::ranges::find(all, int64_t {format}) != all.end()) {
+			return format;
+		}
+	}
+	return VK_FORMAT_UNDEFINED;
+}
+
+XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers) {
+	if (m_chain != XR_NULL_HANDLE && m_width == width && m_height == height && m_layers == layers) {
+		return XR_SUCCESS;
+	}
+	Release();
+	m_calls  = &calls;
+	m_device = gpu.Device();
+	XrSwapchainCreateInfo info {XR_TYPE_SWAPCHAIN_CREATE_INFO};
+	info.usageFlags  = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+	info.format      = format;
+	info.sampleCount = 1;
+	info.width       = width;
+	info.height      = height;
+	info.faceCount   = 1;
+	info.arraySize   = layers;
+	info.mipCount    = 1;
+	uint32_t count   = 0;
+	XrResult r       = calls.CreateSwapchain(session, &info, &m_chain);
+	if (XR_FAILED(r)) {
+		m_chain = XR_NULL_HANDLE;
+		return r;
+	}
+	if (XR_FAILED(r = calls.EnumerateSwapchainImages(m_chain, 0, &count, nullptr))) {
+		Release();
+		return r;
+	}
+	m_images.assign(count, {XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
+	if (XR_FAILED(r = calls.EnumerateSwapchainImages(m_chain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(m_images.data())))) {
+		Release();
+		return r;
+	}
+	m_views.reserve(m_images.size() * layers);
+	for (const auto& image: m_images) {
+		for (uint32_t layer = 0; layer < layers; layer++) {
+			VkImageViewCreateInfo view {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+			view.image            = image.image;
+			view.viewType         = VK_IMAGE_VIEW_TYPE_2D;
+			view.format           = format;
+			view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, layer, 1};
+			if (vkCreateImageView(m_device, &view, nullptr, &m_views.emplace_back(VkImageView {VK_NULL_HANDLE})) != VK_SUCCESS) {
+				Release();
+				return XR_ERROR_OUT_OF_MEMORY;
+			}
+		}
+	}
+	m_width  = width;
+	m_height = height;
+	m_layers = layers;
+	return XR_SUCCESS;
+}
+
+void HeadsetImage::Release() {
+	for (auto* const view: m_views) {
+		vkDestroyImageView(m_device, view, nullptr);
+	}
+	m_views.clear();
+	m_images.clear();
+	if (m_chain != XR_NULL_HANDLE) {
+		m_calls->DestroySwapchain(std::exchange(m_chain, XR_NULL_HANDLE));
+	}
+	m_width = m_height = m_layers = m_at = 0;
+	m_ours = m_ready = m_given = false;
+}
+
+bool HeadsetImage::Take(XrResult& result) {
+	result = XR_SUCCESS;
+	if (!m_ours) {
+		if (XR_FAILED(result = m_calls->AcquireSwapchainImage(m_chain, nullptr, &m_at))) {
+			return false;
+		}
+		m_ours = true;
+	}
+	if (!m_ready) {
+		const XrSwapchainImageWaitInfo wait {XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO, nullptr, MOST_WAIT};
+		result  = m_calls->WaitSwapchainImage(m_chain, &wait);
+		m_ready = result == XR_SUCCESS; // (XR_TIMEOUT_EXPIRED: it is waited for again the next time)
+	}
+	return m_ready;
+}
+
+XrResult HeadsetImage::Give() {
+	m_ours = m_ready = false;
+	const XrResult r = m_calls->ReleaseSwapchainImage(m_chain, nullptr);
+	m_given          = m_given || XR_SUCCEEDED(r);
+	return r;
+}
+
+XrSwapchainSubImage HeadsetImage::Whole(uint32_t layer) const {
+	return {m_chain, {{0, 0}, {static_cast<int32_t>(m_width), static_cast<int32_t>(m_height)}}, layer};
+}
+
+} // namespace KytyLink

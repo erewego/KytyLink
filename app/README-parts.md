@@ -9,7 +9,10 @@ Each part sees of the others only the headers named here.
 | Player: decoder, picture, menu over it, sound | `app/player/` | `Screen`, `SoundOut` (`parts.h`) | `PlayerFeed` |
 | Pads | `app/pads/` | `Pads` (`parts.h`) | `PadsLink` |
 | Pages | `app/ui/`, `app/icon/` | `Pages`, `SdlEvents` | `AppData` |
-| Window: the loop (`AppWindow`), joins all of them; `PagesData` is the pages' `AppData` until there is a service; `WindowFeed` between session and screen | `app/window/`, `app/main.cpp` | the program | `Session`, `Screen`, `SoundOut`, `Pads`, `Pages` |
+| System: what each operating system does in its own way. One file for each | `app/system/` | `ThisSystem::` | - |
+| Report: `report.txt`, crashes, hangs | `app/report/` | `ReportFile` | what the window and the screens write |
+| Headset: OpenXR, what hangs in the room, its controllers. In place of the player's `Screen` | `app/headset/` | `HeadsetScreen` (a `PlayerScreen`), `ControllerPad` | `PlayerFeed`, `PadsLink` |
+| Window: the loop (`AppWindow`) for both faces, joins all of them; `PagesData` is the pages' `AppData` until there is a service; `WindowFeed` between session and screen | `app/window/`, `app/main.cpp` | the program | `Session`, `Screen` or `HeadsetScreen`, `SoundOut`, `Pads`, `Pages` |
 
 | Thread | Whose | Calls |
 |---|---|---|
@@ -26,11 +29,23 @@ One object in the session owns the `DatagramWay` and all that seals with its `En
 
 **Alone in a test**: `tests/made-up-parts.h` has a session without a network, its feed and its link. The other way round a test calls the feed and link of an
 `AppSession`, with a `HostSession` on the loopback and the made-up title of `tests/made-up-title.h`; the program `made_up_host` is that for trying the whole app by hand, on
-this machine or another. Pads: SDL's virtual ones, never a real one. Sound: SDL's dummy driver. Picture: `Screen::Begin` without a window.
+this machine or another. A headset: `tests/made-up-headset.h` answers OpenXR's calls within the program and shows what each eye sees; no test may ask the real loader, which would start
+SteamVR. Pads: SDL's virtual ones, never a real one. Sound: SDL's dummy driver. Picture: `Screen::Begin` without a window.
 
 **Build**: each part has its own `app/<folder>/part.cmake`, which `CMakeLists.txt` takes in at its end when it is there: its libraries, and its tests
 `if (PROJECT_IS_TOP_LEVEL)`. Paths in it begin at the repository. It links `kytylink_app_parts`; for SDL and ImGui it has `include(cmake/sdl3.cmake)` and
 `include(cmake/imgui.cmake)`, which several parts may do. Style, warnings, no exceptions and no RTTI as for `transport/`, which with `protocol/` needs none of the two.
+
+**In a headset** a refresh is `HeadsetScreen::Look` (waits for its turn; where the player is, the controllers), the pages, `Draw`. The headset's state goes to `AppSession` with each `Look`,
+also while nobody wears it. Its controllers are one pad with a number that `SdlPads::Reserve` keeps free, and the only one that the window's thread serves. Everything is placed
+from the seat: the room's forward at the head's height, or where the player recentred. `app/headset/` knows no SDL, no window and no maker's extension that it could not do without.
+
+**Another system** takes a file beside `app/system/thisSystem.h`: folders, names, how the network is kept awake, how a fault is shown. The clock (`NowUs`), the sockets and the threads are
+those of `transport/` and `session/`; window, sound, pads and what keeps the screen on are SDL's. On Android SDL's activity starts `main` (packages/quest), there is no window, and only
+`app/headset/xrStart.cpp` and `cmake/openxr.cmake` know of it beside that. When the system puts the app away the connection ends, and comes back with it (`PagesData::Rest`).
+
+**How pictures are unpacked** is found out for each graphics card and driver at the first start (`DecoderChoice`): PyroWave has two ways, and a known picture says which is right and quicker. It
+goes on between two refreshes while the pages are seen, is kept in `decoder.txt` beside the report, and a way that ended the program is not tried again until the player asks for a report.
 
 **To be known**
 - All times are `NowUs()`. `PadSoundReceiver::BestTrip` wants `Heartbeat::BestTrip` after each ping; `Heartbeat::Heard` wants each batch of opened datagrams.

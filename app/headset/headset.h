@@ -1,0 +1,117 @@
+#ifndef KYTYLINK_APP_HEADSET_HEADSET_H_
+#define KYTYLINK_APP_HEADSET_HEADSET_H_
+
+#include "app/headset/handControls.h"
+#include "app/headset/runtime.h"
+#include "protocol/headsetState.h"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace KytyLink {
+
+// A session with the headset: whether it is worn, where the head is, when the next picture is due, and what goes into it.
+class Headset {
+public:
+	Headset() = default;
+	~Headset() { End(); }
+	Headset(const Headset&)            = delete;
+	Headset& operator=(const Headset&) = delete;
+
+	// `gpu` was begun with the runtime's wish. After End, or when it is Lost, the runtime has to begin anew as well.
+	bool Begin(const Runtime& runtime, const Gpu& gpu, Error& error);
+	void End();
+
+	[[nodiscard]] XrSession Session() const { return m_session; }
+
+	enum class State : uint8_t {
+		Rests, // no pictures are wanted: it was taken off, or it is not ready yet
+		Runs,
+		Over,  // the player has ended the app from within the headset
+		Lost
+	};
+	// What the runtime has said since the last call. Not only while it runs.
+	State Listen();
+
+	// While it runs. Waits until it is time for the next picture. False: lost.
+	bool Wait();
+	// Then, each once: the beginning, and the layers from the farthest to the nearest. A picture that was waited for has to be ended.
+	bool BeginPicture();
+	bool EndPicture(std::span<const XrCompositionLayerBaseHeader* const> layers);
+
+	// Of the picture that was waited for:
+	[[nodiscard]] bool     Shows() const { return m_shows; } // somebody will see it
+	[[nodiscard]] XrTime   Time() const { return m_time; }
+	[[nodiscard]] uint32_t Rate() const { return m_rate; }   // pictures in 1000 s; 0: not known yet
+	[[nodiscard]] uint64_t Missed() const { return m_missed; } // refreshes that were passed over since the program began
+
+	// So many pictures the title gives in 1000 s; 0: no title is shown. The headset is asked for a rate of which that is a whole part, so that each picture
+	// is seen equally long, and to spend no more than it takes. To be called with every picture: only a change is told.
+	void                                 Pace(uint32_t title);
+	[[nodiscard]] uint32_t               MostRate() const; // of those that can be asked for; 0: it is not to be chosen
+	[[nodiscard]] std::span<const float> Rates() const { return m_rates; }
+
+	// Where the player is and looks, and what the controllers do. Also while it rests: then it is not worn.
+	HeadsetState Read(ControllersNow& controllers);
+	// The buttons are for this app: false while the headset's own menu is open.
+	[[nodiscard]] bool Focused() const { return m_focused; }
+	// The player has looked straight ahead anew. Once each time.
+	bool          TakeRecentred() { return std::exchange(m_recentred, false); }
+	HandControls& Hands() { return m_controllers; }
+
+	// Where the player sits: everything is placed from here. The room's middle and forward at the head's height, or what the player has chosen since.
+	[[nodiscard]] XrSpace Seat() const { return m_seat != XR_NULL_HANDLE ? m_seat : m_local; }
+	// What the title drew the eyes for, as layers: the pose from the seat that counted when it was told where the head is.
+	XrSpace PlaceEyes(uint64_t state, const std::optional<Pose>& head, const Lenses& drawn_for, std::array<XrPosef, 2>& poses, std::array<XrFovf, 2>& views) const;
+	[[nodiscard]] const Lenses& Glasses() const { return m_lenses; } // all 0: not known yet
+
+private:
+	bool MakeSpace(XrReferenceSpaceType type, XrSpace& space) const;
+	bool Eyes(std::array<XrView, 2>& eyes) const;
+	void Sit();
+	void Changed(XrSessionState state);
+	void AskRates();
+	void MeasureLenses();
+
+	static constexpr uint64_t LINGERS_US   = 1000000; // a short moment without pictures is not taking it off
+	static constexpr uint64_t SETTLES_US   = 2000000; // some runtimes say at the start that the player has recentred
+	static constexpr uint32_t MOST_REFUSED = 20;      // pictures in a row, and then it is taken for lost
+
+	const Runtime* m_runtime     = nullptr;
+	XrSession      m_session     = XR_NULL_HANDLE;
+	XrSpace        m_head        = XR_NULL_HANDLE;
+	XrSpace        m_local       = XR_NULL_HANDLE;
+	XrSpace        m_stage       = XR_NULL_HANDLE; // the room; null: the runtime does not know it
+	XrSpace        m_seat        = XR_NULL_HANDLE; // null: nobody has sat down yet
+	XrSpace        m_seat_before = XR_NULL_HANDLE; // for the pictures that were drawn before
+	uint64_t       m_seat_from   = 0;              // the first state that counts from m_seat
+	uint64_t       m_sat_at      = 0;
+	bool           m_move        = false; // to where the player wants it, from
+	XrTime         m_move_from   = 0;     // this time on
+	bool           m_recentred   = false;
+
+	HandControls m_controllers;
+	State        m_state       = State::Rests;
+	bool         m_focused     = false;
+	bool         m_begun       = false; // a picture was
+	uint32_t     m_refused_now = 0;     // in a row
+	bool         m_present     = true;
+	uint64_t     m_worn_at     = 0; // last
+	uint64_t     m_number      = 0; // of the last state
+	XrTime       m_time        = 0;
+	bool         m_shows       = false;
+	uint32_t     m_rate        = 0;
+	uint64_t     m_missed      = 0;
+	std::vector<float>      m_rates;     // that can be asked for, from the lowest
+	float                   m_usual = 0; // what it had before anything was
+	std::optional<uint32_t> m_paced;     // for what it was asked the last time
+	Lenses       m_lenses;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_HEADSET_HEADSET_H_

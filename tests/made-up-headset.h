@@ -1,0 +1,108 @@
+#ifndef KYTYLINK_TESTS_MADE_UP_HEADSET_H_
+#define KYTYLINK_TESTS_MADE_UP_HEADSET_H_
+
+#include "app/headset/poses.h"
+#include "app/headset/xrCalls.h"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+// A headset that is not there. It answers OpenXR's calls in this program, so that no real one is ever asked, keeps the pace, hands out real images of the
+// graphics card, and writes down what goes against OpenXR's rules. The test is the player who wears it, and can look through its lenses.
+//
+// There is one at a time, and all of it is one thread's.
+class MadeUpHeadset {
+public:
+	struct Wish {
+		bool        runtime      = true; // false: this machine has no software for headsets
+		bool        plugged      = true;
+		bool        worn         = true;
+		bool        stops        = false; // when it is taken off its session ends, as a standalone one's does; else it goes on without being seen
+		bool        follows_eyes = true;
+		bool        knows_worn   = true;
+		bool        knows_room   = true;
+		bool        has_aim      = true;
+		uint32_t    eye_width    = 1024;
+		uint32_t    eye_height   = 1024;
+		uint32_t    rate         = 0; // pictures a second; 0: as fast as it goes, and it says 90
+		VkFormat    format       = VK_FORMAT_R8G8B8A8_SRGB;
+		XrFovf      left         = {-0.94f, 0.70f, 0.78f, -0.78f}; // the right eye mirrors it
+		float       eyes_apart   = 0.064f;
+		std::string controllers  = "/interaction_profiles/valve/frame_controller_valve";
+		std::vector<float> rates = {};    // that the app can ask for, as a standalone one's; it begins with the first. None: it cannot
+		bool        has_levels   = false; // it takes hints how fast it is to be
+	};
+
+	explicit MadeUpHeadset(const Wish& wish);
+	~MadeUpHeadset();
+	MadeUpHeadset(const MadeUpHeadset&)            = delete;
+	MadeUpHeadset& operator=(const MadeUpHeadset&) = delete;
+
+	static PFN_xrGetInstanceProcAddr Way();
+
+	// What the player does. Places are in the room, whose middle is on the floor.
+	void PutOn();
+	void TakeOff();
+	void Plug(bool plugged);
+	void OwnMenu(bool open); // the headset's own
+	void Quit();             // from there
+	void Lose();             // its software ends without a word
+	void Head(const KytyLink::Pose& pose);
+	void Recentre(); // straight ahead is now where the head looks
+	void Hold(size_t hand, const std::optional<KytyLink::Pose>& pose); // none: that controller is off
+	void Set(const std::string& input, float value);                   // as in "right/input/a/click"
+	void Stick(size_t hand, float x, float y);
+	void Gaze(const std::optional<KytyLink::Vector3>& direction); // as the head sees it
+	// The next so many pictures are refused, or the images for them come too late.
+	void RefusePictures(uint32_t count);
+	void HoldBackImages(uint32_t count);
+
+	// What an eye sees of the last picture, red, green, blue and alpha.
+	struct Seen {
+		uint32_t             width  = 0;
+		uint32_t             height = 0;
+		std::vector<uint8_t> rgba;
+
+		[[nodiscard]] const uint8_t* At(float across, float down) const;
+	};
+	Seen See(size_t eye, uint32_t width, uint32_t height);
+	// Where in it a place in the room is, from 0 to 1.
+	std::array<float, 2> Find(size_t eye, const KytyLink::Vector3& place) const;
+
+	struct Layer {
+		bool                 around = false; // both eyes, and not a plane
+		uint32_t             width  = 0;     // of its image
+		uint32_t             height = 0;
+		KytyLink::Pose       pose; // of a plane, in the room
+		std::array<float, 2> size = {};
+	};
+	[[nodiscard]] std::vector<Layer> Layers() const; // of the last picture
+	[[nodiscard]] uint32_t           Pictures() const;
+	[[nodiscard]] uint32_t           Sessions() const; // that were begun so far
+	[[nodiscard]] bool               IsRunning() const;
+	[[nodiscard]] uint32_t           Drawn() const; // images that were given to it so far
+	[[nodiscard]] float              Rate() const;  // that was asked for last, or the first
+	[[nodiscard]] int                Level() const; // the last hint for the graphics card; -1: none came
+	void                             PassOver(uint32_t refreshes); // the next picture comes so much later
+
+	struct Shake {
+		size_t hand     = 0;
+		float  strength = 0; // 0: it was stopped
+		float  ms       = 0;
+	};
+	std::vector<Shake> TakeShakes(); // since the last call
+
+	// What was done against the rules.
+	[[nodiscard]] const std::vector<std::string>& Broken() const;
+
+	struct Parts;
+
+private:
+	std::unique_ptr<Parts> m;
+};
+
+#endif // KYTYLINK_TESTS_MADE_UP_HEADSET_H_

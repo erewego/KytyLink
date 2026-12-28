@@ -1,20 +1,26 @@
 #ifndef KYTYLINK_APP_WINDOW_APPWINDOW_H_
 #define KYTYLINK_APP_WINDOW_APPWINDOW_H_
 
+#include "app/headset/controllerPad.h"
+#include "app/headset/headsetScreen.h"
 #include "app/pads/sdlPads.h"
 #include "app/player/player.h"
+#include "app/report/reportFile.h"
 #include "app/window/log.h"
 #include "app/window/options.h"
 #include "app/window/pagesData.h"
 #include "app/window/windowFeed.h"
 #include "session/appSession.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 struct ImDrawData;
 struct SDL_Window;
+union SDL_Event;
 
 namespace KytyLink {
 
@@ -22,10 +28,12 @@ class Pages;
 class SdlEvents;
 struct PageEvent;
 
-// The app with a window: makes all its parts, and with each refresh of the screen brings them together. All of it in the program's first thread.
+// The app with its face, a window or a headset: makes all its parts, and with each refresh of the screen brings them together. All of it in the program's
+// first thread. With a headset there is a small window as well, if the system has any: a keyboard needs one, and it can be closed.
 class AppWindow {
 public:
-	AppWindow();
+	// `way`: in place of the headsets of this machine, for a test.
+	explicit AppWindow(PFN_xrGetInstanceProcAddr way = nullptr);
 	~AppWindow();
 	AppWindow(const AppWindow&)            = delete;
 	AppWindow& operator=(const AppWindow&) = delete;
@@ -35,6 +43,8 @@ public:
 	void End();
 	// One refresh. False: it is over, because the player wants it or because of `error`.
 	bool Step(Error& error);
+	// The file that says what went wrong, as the player finds it; empty: there is none. Until End.
+	[[nodiscard]] std::string WhereReport() const;
 
 	// For tests.
 	PagesData&                       Data() { return *m_data; }
@@ -45,22 +55,42 @@ public:
 	[[nodiscard]] SoundFigures       Sound() const { return m_sound->Figures(); }
 	[[nodiscard]] bool               TitleHasPads() const { return m_to_title; }
 	[[nodiscard]] bool               OnlyVirtualPads() const { return m_pads->IsOnlyVirtual(); }
+	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; }
+	HeadsetScreen&                   TheHeadset() { return *m_headset; }
 
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
 	static constexpr uint64_t HANDS_US  = 50000; // from the pages to the title
 
+	static constexpr uint64_t MINUTE_US = 60 * SECOND_US;
+
+	bool      BeginFace(const Options& options, Error& error);
+	void      Leave(); // End without the report's
+	void      OpenReport(const Options& options);
+	void      MakeReport();
+	void      ReportPlaying(uint64_t now_us);
+	void      Follow(uint64_t now_us);
+	template <typename... T>
+	void Say(const char* format, T... values); // into the log and the report
+	static bool Watch(void* self, SDL_Event* event);
+	bool      FindHeadset(Error& error);
 	bool      BeginSdl(Error& error);
 	bool      MakeWindow(Error& error);
 	bool      MakeData(Error& error);
+	void      FollowHeadset();
+	bool      LookAround(Error& error);
+	void      PaintWindow();
 	PlayerCan Can();
 	void      TakeEvents();
 	void      ShareOut(uint64_t now_us);
 	void      Report(uint64_t now_us);
 	void      Sum();
 
+	const PFN_xrGetInstanceProcAddr m_way;
 	Options                       m_options;
 	Log                           m_log;
+	ReportFile                    m_report;
+	std::filesystem::path         m_folder; // the report's; empty: there is none
 	SessionSecret                 m_secret;
 	SDL_Window*                   m_window = nullptr; // null: drawn into memory
 	std::unique_ptr<AppSession>   m_session;
@@ -70,6 +100,8 @@ private:
 	std::unique_ptr<Pages>        m_pages;
 	std::unique_ptr<SdlEvents>    m_events;
 	std::unique_ptr<PlayerScreen> m_screen;
+	HeadsetScreen*                m_headset = nullptr; // the same, if it is one
+	std::unique_ptr<ControllerPad> m_controllers;      // its
 	std::unique_ptr<PlayerSound>  m_sound;
 	std::unique_ptr<SdlPads>      m_pads;
 	FullscreenKeys                m_fullscreen;
@@ -80,16 +112,30 @@ private:
 	bool     m_over     = false;
 	bool     m_alone    = false; // the title has the screen, and what is pressed is its
 	bool     m_to_title = false; // and the pads know it
+	std::atomic<bool> m_behind = false; // the system has put the app away,
+	bool     m_rests    = false; // and all of it knows
+	bool     m_reports  = false; // the report is being made anew
+	bool     m_focused  = false; // the headset is worn, and its own menu closed
 	uint64_t m_alone_at = 0;     // since when; 0: not
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
 
 	// What the log said last.
-	LinkStep m_link      = LinkStep::None;
-	Problem  m_problem   = Problem::None;
-	PadsNow  m_pads_now;
-	uint32_t m_lost      = 0;
-	uint64_t m_report_at = 0;
+	LinkStep    m_link    = LinkStep::None;
+	Problem     m_problem = Problem::None;
+	PadsNow     m_pads_now;
+	std::string m_headset_name;
+	bool        m_worn              = false;
+	bool        m_worn_now          = false; // as the headset says
+	bool        m_controllers_there = false;
+	uint32_t    m_lost              = 0;
+	uint64_t    m_frames            = 0;
+	uint64_t    m_report_at         = 0;
+	uint64_t    m_minute_at         = 0;
+	uint64_t    m_unpacked          = 0; // pictures that were counted,
+	uint64_t    m_unpack_us         = 0; // and since the last line of the report: all of the time,
+	uint32_t    m_unpack_count      = 0;
+	uint32_t    m_unpack_most       = 0; // and the longest
 };
 
 } // namespace KytyLink

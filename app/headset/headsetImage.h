@@ -1,0 +1,58 @@
+#ifndef KYTYLINK_APP_HEADSET_HEADSETIMAGE_H_
+#define KYTYLINK_APP_HEADSET_HEADSETIMAGE_H_
+
+#include "app/headset/xrCalls.h"
+#include "app/player/gpu.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace KytyLink {
+
+// A picture that the headset's runtime shows: it stays there until the next one is given. A few images take turns.
+class HeadsetImage {
+public:
+	HeadsetImage() = default;
+	~HeadsetImage() { Release(); }
+	HeadsetImage(const HeadsetImage&)            = delete;
+	HeadsetImage& operator=(const HeadsetImage&) = delete;
+
+	// The kind that all of them have. VK_FORMAT_UNDEFINED: the runtime has none that is of use.
+	static VkFormat FormatOf(const XrCalls& calls, XrSession session);
+
+	// What was there goes first, unless it is just like that. No frame may be out.
+	XrResult Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers = 1);
+	void     Release(); // before the session and the graphics card
+
+	// The next image to be drawn into. False: the runtime still needs it, or `result` says what is wrong.
+	bool     Take(XrResult& result);
+	XrResult Give(); // after the frame that draws into it went out
+
+	[[nodiscard]] bool                  Shown() const { return m_given; } // there is something in it
+	[[nodiscard]] uint32_t              Width() const { return m_width; }
+	[[nodiscard]] uint32_t              Height() const { return m_height; }
+	[[nodiscard]] uint32_t              Layers() const { return m_layers; }
+	[[nodiscard]] VkImage               Image() const { return m_images[m_at].image; }
+	[[nodiscard]] VkImageView           View(uint32_t layer) const { return m_views[size_t {m_at} * m_layers + layer]; }
+	[[nodiscard]] XrSwapchainSubImage   Whole(uint32_t layer = 0) const;
+
+private:
+	static constexpr XrDuration MOST_WAIT = 100000000; // ns
+
+	const XrCalls*                         m_calls = nullptr;
+	VkDevice                               m_device = VK_NULL_HANDLE;
+	XrSwapchain                            m_chain  = XR_NULL_HANDLE;
+	std::vector<XrSwapchainImageVulkanKHR> m_images;
+	std::vector<VkImageView>               m_views; // for each image one of each layer
+	uint32_t                               m_width  = 0;
+	uint32_t                               m_height = 0;
+	uint32_t                               m_layers = 0;
+	uint32_t                               m_at     = 0;
+	bool                                   m_ours   = false; // that one is, but may still have to be waited for
+	bool                                   m_ready  = false;
+	bool                                   m_given  = false;
+};
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_HEADSET_HEADSETIMAGE_H_

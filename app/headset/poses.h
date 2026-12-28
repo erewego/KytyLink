@@ -1,0 +1,25 @@
+#ifndef KYTYLINK_APP_HEADSET_POSES_H_
+#define KYTYLINK_APP_HEADSET_POSES_H_
+
+#include "protocol/pose.h"
+
+#include <array>
+
+namespace KytyLink {
+
+using Vector3 = std::array<float, 3>;
+
+Vector3 Turned(const std::array<float, 4>& orientation, const Vector3& v);
+// `b` is given as `a` sees it: the same as seen from where `a` is given.
+Pose Joined(const Pose& a, const Pose& b);
+// What `a` is given in, as `a` sees it.
+Pose Inverse(const Pose& a);
+// How far it is turned to the left about the upright, in radians. A look almost straight up or down has no such direction: 0.
+float Heading(const std::array<float, 4>& orientation);
+Pose  Upright(float heading, const Vector3& position);
+// From one point to another, as a plane that is `length` high along that way and shows its front to `eye` as well as it can.
+Pose Along(const Vector3& from, const Vector3& to, const Vector3& eye, float& length);
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_HEADSET_POSES_H_

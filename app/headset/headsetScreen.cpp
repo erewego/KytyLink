@@ -1,0 +1,669 @@
+#include "app/headset/headsetScreen.h"
+
+#include "app/headset/handControls.h"
+#include "app/headset/headset.h"
+#include "app/headset/headsetImage.h"
+#include "app/headset/roomPipes.h"
+#include "app/player/decoderChoice.h"
+#include "app/player/gpu.h"
+#include "app/player/gpuMemory.h"
+#include "app/player/menuPicture.h"
+#include "app/player/pagesDrawing.h"
+#include "app/player/pictureDecoder.h"
+#include "app/report/reportFile.h"
+#include "app/ui/sizes.h"
+#include "transport/sleeper.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <span>
+#include <vector>
+
+namespace KytyLink {
+
+namespace {
+
+constexpr uint64_t SECOND_US = 1000000;
+constexpr uint64_t REST_US   = 50000;           // between two looks while nobody wears it
+constexpr uint64_t PATIENCE  = 60 * SECOND_US;  // a headset that was lost is looked for so long
+constexpr uint32_t ANY_RATE  = 120000;          // as long as the headset's own is not known: the title gives what it can
+
+// These were tried in a headset. A flat picture is 65 degrees wide, and what hangs before it covers the same part of the view, as on a screen. In a title
+// that is all around it hangs nearer: the title's own things, a dashboard at 0.7 m, are nearer still and it is drawn over them, which the eyes mind less
+// the smaller the step is.
+constexpr float FLAT_AWAY_M  = 2.5f;
+constexpr float FLAT_WIDTH_M = 3.2f;
+constexpr float NEAR_AWAY_M  = 2.4f; // of what hangs before a flat picture
+constexpr float ROOM_AWAY_M  = 1.5f; // and in a title that is all around
+constexpr float VIEW         = FLAT_WIDTH_M / FLAT_AWAY_M;
+
+constexpr float    RAY_WIDTH_M = 0.006f;
+constexpr float    RAY_FIRST_M = 0.06f; // the controller itself
+constexpr uint32_t RAY_WIDTH   = 16;
+constexpr uint32_t RAY_HEIGHT  = 256;
+
+constexpr uint32_t MOST_EYE     = 4096;
+constexpr uint32_t EVEN_EYE     = ~15u;
+constexpr VkFormat PAGES_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
+
+VkResult UnlessNoRoom(VkResult result) {
+	return result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY ? VK_SUCCESS : result;
+}
+
+class HeadsetVulkan final: public HeadsetScreen {
+public:
+	explicit HeadsetVulkan(XrWay way): m_runtime(way) {}
+	~HeadsetVulkan() override { End(); }
+
+	Found Find(Error& error) override { return m_runtime.Is() || m_runtime.Begin(error) ? Found::Yes : m_runtime.IsAway() ? Found::NotNow : Found::No; }
+	void WaitForOne() override { m_waits = true; }
+	void AskBefore(bool (*may_be_there)()) override { m_may_be_there = may_be_there; }
+
+	bool Begin(SDL_Window* window, PlayerFeed& feed, Error& error) override;
+	void End() override;
+	bool Look(HeadsetLook& look, Error& error) override;
+	bool Draw(bool title, ImDrawData* pages, Error& error) override;
+
+	void                        Use(ReportFile* report, const std::filesystem::path& folder) override {
+		m_report = report;
+		m_choice.Use(report, folder);
+	}
+	void                        LookAgain() override {
+		m_choice.LookAgain();
+		m_figures.looks = m_choice.Looks();
+	}
+	void                        Pace(uint32_t title) override { m_headset.Pace(title); }
+	void                        Shake(const std::array<float, 2>& strengths) override;
+	void                        Show(const std::optional<Ray>& ray) override { m_ray = ray; }
+	PlayerCan                   Can() override;
+	[[nodiscard]] PictureSize   PagesSize() const override;
+	[[nodiscard]] Plane         PagesPlane() const override;
+	[[nodiscard]] bool          FollowsEyes() const override { return m_runtime.FollowsEyes(); }
+	[[nodiscard]] std::string   Name() const override { return m_runtime.Name(); }
+	void                        Set(const ScreenWish& /*wish*/) override {}
+	[[nodiscard]] ScreenFigures Figures() const override { return m_figures; }
+	bool                        Pixels(std::vector<uint8_t>&, uint32_t&, uint32_t&) override { return false; } // they are the runtime's
+	void                        PretendLost() override { m_gpu.PretendLost(); }
+
+private:
+	bool Start(Error& error);
+	void Stop();
+	void Lose();
+	bool StartAgain(Error& error);
+	void Step(const char* what) { m_report != nullptr ? m_report->Step(what) : void(); }
+	void Describe();
+	void DescribeRates();
+
+	VkResult LookAtCard();
+	VkResult Fill(bool title, ImDrawData* pages);
+	VkResult TakeTitle();
+	VkResult TakeMenu();
+	bool     MakeRoomForPages(const ImDrawData& pages);
+	bool     Ready(HeadsetImage& image, uint32_t width, uint32_t height, uint32_t layers = 1);
+	void     DrawPages(ImDrawData& pages);
+	void     Compose(bool title, bool pages);
+
+	[[nodiscard]] float EyeAcross(float tangent) const; // the headset's own pixels across a part of the view; 0: not known yet
+	[[nodiscard]] bool  AllAround() const { return m_shows_title && m_held.flat_width == 0; }
+	[[nodiscard]] XrCompositionLayerQuad Hang(const HeadsetImage& image, const Pose& where, float width, float height, bool clear) const;
+
+	Runtime       m_runtime;
+	ScreenFigures m_figures;
+	PlayerFeed*   m_feed   = nullptr;
+	ReportFile*   m_report = nullptr;
+	Sleeper       m_sleeper;
+	bool (*m_may_be_there)() = nullptr;
+	bool          m_waits   = false;
+	bool          m_is_lost = false;
+	uint64_t      m_lost_at  = 0; // since then no picture was shown any more; 0: it was not lost
+	uint64_t      m_began_at = 0; // the last time that it could be begun
+	uint64_t      m_try_at   = 0;
+
+	Gpu            m_gpu; // before all that lives on it, so that it ends after them
+	Headset        m_headset;
+	RoomPipes      m_pipes;
+	DecoderChoice  m_choice;
+	PictureDecoder m_decoder;
+	MenuPicture    m_menu;
+	PagesDrawing   m_pages;
+	GpuImage       m_pages_picture;
+	HeadsetImage   m_eyes; // two layers
+	HeadsetImage   m_flat;
+	HeadsetImage   m_menu_image;
+	HeadsetImage   m_pages_image;
+	HeadsetImage   m_ray_image;
+	VkFormat       m_format = VK_FORMAT_UNDEFINED;
+
+	const PictureToShow* m_picture     = nullptr; // the last one: the feed keeps it, and a new graphics card needs it again
+	bool                 m_undecoded   = false;   // it is still to be unpacked
+	PictureFacts         m_held;                  // of the one that is in m_eyes or m_flat
+	bool                 m_holds       = false;   // it is what the title shows now, and not black
+	bool                 m_draws_title = false;   // in this frame
+	bool                 m_takes_menu  = false;   // something of it is new, and goes to the graphics card in this frame whatever else happens
+	bool                 m_menu_due    = false;   // it is not yet in m_menu_image as it is now
+	uint32_t             m_menu_step   = 0;
+	bool                 m_shows_title = false; // in the last frame
+	bool                 m_due         = false; // Look has waited for a picture, and Draw has to make it
+	bool                 m_decoded     = false; // the frame that is out unpacks a picture
+	uint64_t             m_printed     = 0;     // PagesDrawing::Print of what is in m_pages_image
+
+	std::optional<Ray>                                 m_ray;
+	std::array<XrCompositionLayerProjectionView, 2>    m_views = {};
+	XrCompositionLayerProjection                       m_around {};
+	std::array<XrCompositionLayerQuad, 4>              m_quads = {};
+	std::vector<const XrCompositionLayerBaseHeader*>   m_layers;
+};
+
+bool HeadsetVulkan::Begin(SDL_Window* /*window*/, PlayerFeed& feed, Error& error) {
+	if (m_feed != nullptr) {
+		End();
+	}
+	m_feed = &feed;
+	if (Start(error)) {
+		return true;
+	}
+	if (m_waits && m_runtime.IsAway()) {
+		error.Clear();
+		Lose();
+		return true;
+	}
+	End();
+	return false;
+}
+
+void HeadsetVulkan::End() {
+	Stop();
+	m_runtime.End();
+	m_feed    = nullptr;
+	m_picture = nullptr;
+	m_ray.reset();
+	m_undecoded = m_holds = m_is_lost = false;
+	m_lost_at                         = 0;
+}
+
+bool HeadsetVulkan::Start(Error& error) {
+	Step("the headset's software");
+	if (Find(error) != Found::Yes) {
+		return false;
+	}
+	Step("the graphics card");
+	const bool begun = m_gpu.Begin(m_runtime.Wish(), error);
+	m_figures.card   = m_gpu.Name();
+	Describe(); // also what is there and does not do
+	if (!begun) {
+		return false;
+	}
+	Step("a session with the headset");
+	if (!m_headset.Begin(m_runtime, m_gpu, error)) {
+		return false;
+	}
+	DescribeRates();
+	m_format       = HeadsetImage::FormatOf(m_runtime.Calls(), m_headset.Session());
+	if (m_format == VK_FORMAT_UNDEFINED) {
+		error.Set("Headset unsuited");
+		return false;
+	}
+	m_choice.Begin(m_gpu);
+	m_decoder.Begin(m_gpu);
+	m_decoder.Set(m_choice.Way());
+	m_menu.Begin(m_gpu);
+	if (const VkResult r = m_pipes.Begin(m_gpu, m_format); r != VK_SUCCESS) {
+		SayResult(error, "No GPU memory", r);
+		return false;
+	}
+	m_undecoded = m_picture != nullptr;
+	m_began_at  = NowUs();
+	return true;
+}
+
+void HeadsetVulkan::Describe() {
+	if (m_report == nullptr) {
+		return;
+	}
+	m_report->Line("headset: %s; %ux%u for an eye, %u at most%s%s", m_runtime.Name().c_str(), m_runtime.EyeWidth(), m_runtime.EyeHeight(), m_runtime.MostWidth(),
+	               m_runtime.FollowsEyes() ? ", follows the eyes" : "", m_runtime.KnowsWorn() ? ", knows whether it is worn" : "");
+	m_report->Line("it has %s", m_runtime.Extensions().c_str());
+	m_report->Line("graphics card: %s, %s", m_gpu.Name(), m_gpu.Driver().c_str());
+}
+
+void HeadsetVulkan::DescribeRates() {
+	if (m_report == nullptr) {
+		return;
+	}
+	std::string rates;
+	for (const float rate: m_headset.Rates()) {
+		rates += " " + std::to_string(std::lround(rate));
+	}
+	m_report->Line("rates to choose from:%s", rates.empty() ? " none" : rates.c_str());
+}
+
+void HeadsetVulkan::Stop() {
+	if (m_gpu.Device() != VK_NULL_HANDLE) {
+		vkDeviceWaitIdle(m_gpu.Device());
+	}
+	m_pages.End();
+	m_pages_picture.Release();
+	for (auto* const image: {&m_eyes, &m_flat, &m_menu_image, &m_pages_image, &m_ray_image}) {
+		image->Release();
+	}
+	m_menu.End();
+	m_decoder.End();
+	m_choice.End();
+	m_pipes.End();
+	m_headset.End();
+	m_gpu.End();
+	m_holds = m_due = m_decoded = m_shows_title = m_menu_due = false;
+	m_menu_step                                              = 0;
+	m_printed                                                = 0;
+}
+
+// The headset, its software or the graphics card. All of it is made anew, and what the feed still has is shown again.
+void HeadsetVulkan::Lose() {
+	Stop();
+	if (!m_runtime.IsAway()) {
+		m_runtime.End();
+	}
+	const uint64_t now = NowUs();
+	const bool     new_loss = !m_is_lost && now - m_began_at > PATIENCE; // it had been there for long, if perhaps nobody wore it
+	m_is_lost               = true;
+	m_lost_at               = m_lost_at == 0 || new_loss ? now : m_lost_at;
+	m_try_at                = now + SECOND_US;
+}
+
+bool HeadsetVulkan::StartAgain(Error& error) {
+	const uint64_t now = NowUs();
+	if (now < m_try_at) {
+		return true;
+	}
+	Error why;
+	why.Set("Headset lost");
+	const bool may = m_runtime.IsAway() || m_may_be_there == nullptr || m_may_be_there();
+	if (may && Start(why)) {
+		m_is_lost = false;
+		m_figures.lost += m_waits && m_figures.frames == 0 ? 0 : 1;
+		m_feed->TakeOverlayAgain();
+		return true;
+	}
+	const bool waits = m_waits && m_figures.frames == 0 && m_runtime.IsAway();
+	Lose();
+	if (!waits && now - m_lost_at > PATIENCE) {
+		error = why;
+		return false;
+	}
+	return true;
+}
+
+bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
+	look = {};
+	if (m_feed == nullptr) {
+		error.Set("No headset");
+		return false;
+	}
+	if (m_due) { // Draw was not called, and what was waited for has to be ended
+		m_due = false;
+		if (m_headset.BeginPicture()) {
+			m_headset.EndPicture({});
+		}
+	}
+	if (m_is_lost && !StartAgain(error)) {
+		return false;
+	}
+	Headset::State state = m_is_lost ? Headset::State::Lost : m_headset.Listen();
+	if (state == Headset::State::Runs && !m_headset.Wait()) {
+		state = Headset::State::Lost;
+	}
+	look.over = state == Headset::State::Over;
+	m_due     = state == Headset::State::Runs;
+	if (state == Headset::State::Lost && !m_is_lost) {
+		Lose();
+	}
+	look.state = m_headset.Read(look.controllers);
+	if (!m_due) {
+		m_sleeper.Until(NowUs() + REST_US);
+		return true;
+	}
+	look.focused   = m_headset.Focused();
+	look.recentred = m_headset.TakeRecentred();
+	return true;
+}
+
+void HeadsetVulkan::Shake(const std::array<float, 2>& strengths) {
+	if (m_due) {
+		m_headset.Hands().Shake(strengths, NowUs());
+	}
+}
+
+float HeadsetVulkan::EyeAcross(float tangent) const {
+	const auto& lenses = m_headset.Glasses();
+	return lenses.out + lenses.in > 0.1f ? static_cast<float>(m_runtime.EyeWidth()) * tangent / (lenses.out + lenses.in) : 0.0f;
+}
+
+PlayerCan HeadsetVulkan::Can() {
+	PlayerCan can;
+	can.two_eyes = true;
+	can.rate     = m_headset.MostRate() != 0 ? m_headset.MostRate() : m_headset.Rate() != 0 ? m_headset.Rate() : ANY_RATE;
+	if (!m_runtime.Is()) {
+		return can;
+	}
+	// Half as much again as the headset has: eyes that are squeezed at their edges have more in the middle than an even picture of that size.
+	can.eyes_width  = std::min(m_runtime.EyeWidth() * 3 / 2, MOST_EYE) * 2;
+	can.eyes_height = std::min(m_runtime.EyeHeight() * 3 / 2, MOST_EYE);
+	// The flat picture: of the usual sizes the first that has about as many pixels as the headset has for it.
+	const float across = EyeAcross(VIEW);
+	can.width          = 1920;
+	can.height         = 1080;
+	for (const auto& size: PICTURE_SIZES) {
+		if (size.width >= 1920 && across > 0) {
+			can.width  = size.width;
+			can.height = size.height;
+			if (static_cast<float>(size.width) * 1.15f >= across) {
+				break;
+			}
+		}
+	}
+	return can;
+}
+
+PictureSize HeadsetVulkan::PagesSize() const {
+	const float across = EyeAcross(VIEW);
+	return across >= 1920 ? PictureSize {1920, 1080} : across >= 1600 ? PictureSize {1600, 900} : PictureSize {1280, 720};
+}
+
+Plane HeadsetVulkan::PagesPlane() const {
+	const float away = AllAround() ? ROOM_AWAY_M : NEAR_AWAY_M;
+	return {.centre = {{0, 0, 0, 1}, {0, 0, -away}}, .width = VIEW * away, .height = VIEW * away * 9 / 16};
+}
+
+// Of this size, and the next one of its images ours. False: not in this frame.
+bool HeadsetVulkan::Ready(HeadsetImage& image, uint32_t width, uint32_t height, uint32_t layers) {
+	const uint32_t most_width  = m_runtime.MostWidth();
+	const uint32_t most_height = m_runtime.MostHeight();
+	XrResult       r           = image.Fit(m_runtime.Calls(), m_headset.Session(), m_gpu, m_format, std::min(width, most_width), std::min(height, most_height), layers);
+	return XR_SUCCEEDED(r) && image.Take(r);
+}
+
+VkResult HeadsetVulkan::TakeTitle() {
+	const uint64_t now = NowUs();
+	if (const auto* next = m_feed->TakePicture(now, now + SECOND_US * 1000 / std::max(m_headset.Rate(), 1000u)); next != nullptr) {
+		m_picture   = next;
+		m_undecoded = true;
+	}
+	if (!m_undecoded) {
+		return VK_SUCCESS;
+	}
+	const auto& f = m_picture->facts;
+	if (f.flat_width == 0 && f.eye_width == 0) { // there is nothing to show: black
+		m_undecoded = false;
+		m_holds     = false;
+		return VK_SUCCESS;
+	}
+	VkResult r = VK_SUCCESS;
+	switch (m_decoder.Prepare(*m_picture, r)) {
+		case PictureDecoder::Got::Failed: return r;
+		case PictureDecoder::Got::Refused:
+			m_figures.refused++;
+			m_undecoded = false;
+			return VK_SUCCESS;
+		case PictureDecoder::Got::Picture: break;
+	}
+	if ((r = UnlessNoRoom(m_pipes.SetTitle(f, m_picture->tables, m_decoder.Planes()))) != VK_SUCCESS) {
+		return r;
+	}
+	m_draws_title = f.flat_width != 0 ? Ready(m_flat, f.flat_width, f.flat_height)
+	                                  : Ready(m_eyes, std::min(m_runtime.EyeWidth(), MOST_EYE) & EVEN_EYE, std::min(m_runtime.EyeHeight(), MOST_EYE) & EVEN_EYE, 2);
+	return VK_SUCCESS;
+}
+
+VkResult HeadsetVulkan::TakeMenu() {
+	VkResult r = VK_SUCCESS;
+	if (m_menu.Take(*m_feed, r)) {
+		m_takes_menu = m_menu_due = true;
+	}
+	if (r == VK_ERROR_DEVICE_LOST) {
+		return r;
+	}
+	if (!m_menu.Shown()) {
+		m_menu_due = false;
+		m_menu_image.Release(); // so that nothing of it is seen when the next one comes
+		return VK_SUCCESS;
+	}
+	const uint32_t step = RoomPipes::StepFor(m_menu.Image().Width(), EyeAcross(VIEW));
+	m_menu_due          = m_menu_due || step != m_menu_step;
+	m_menu_step         = step;
+	if (m_menu_due) {
+		m_pipes.SetPicture(RoomPipes::Hanging::Menu, m_menu.Image());
+	}
+	return VK_SUCCESS;
+}
+
+bool HeadsetVulkan::MakeRoomForPages(const ImDrawData& pages) {
+	const auto width  = static_cast<uint32_t>(pages.DisplaySize.x * pages.FramebufferScale.x);
+	const auto height = static_cast<uint32_t>(pages.DisplaySize.y * pages.FramebufferScale.y);
+	if (width == 0 || height == 0 || !m_pages.Prepare(m_gpu, PAGES_FORMAT)) {
+		return false;
+	}
+	if (m_pages_picture.Width() != width || m_pages_picture.Height() != height) {
+		if (m_pages_picture.Make(m_gpu, width, height, PAGES_FORMAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) != VK_SUCCESS) {
+			return false;
+		}
+		m_pipes.SetPicture(RoomPipes::Hanging::Pages, m_pages_picture);
+	}
+	return true;
+}
+
+// By the screen's numbers and on nothing, as ImGui mixes them: then its colours are multiplied by the alpha that is left.
+void HeadsetVulkan::DrawPages(ImDrawData& pages) {
+	VkCommandBuffer commands = m_gpu.Commands();
+	Barrier(commands, m_pages_picture.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+	VkRenderingAttachmentInfo onto {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+	onto.imageView   = m_pages_picture.View();
+	onto.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	onto.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
+	onto.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+	VkRenderingInfo info {VK_STRUCTURE_TYPE_RENDERING_INFO};
+	info.renderArea           = {{0, 0}, {m_pages_picture.Width(), m_pages_picture.Height()}};
+	info.layerCount           = 1;
+	info.colorAttachmentCount = 1;
+	info.pColorAttachments    = &onto;
+	vkCmdBeginRendering(commands, &info);
+	m_pages.Draw(pages, commands);
+	vkCmdEndRendering(commands);
+	Barrier(commands, m_pages_picture.Image(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+}
+
+// While no title is shown.
+VkResult HeadsetVulkan::LookAtCard() {
+	const VkResult r = m_choice.Look();
+	if (r == VK_SUCCESS && !m_choice.Looks()) {
+		m_decoder.Set(m_choice.Way());
+		m_undecoded = m_picture != nullptr;
+	}
+	return r;
+}
+
+// All that is new, into the headset's images.
+VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
+	VkResult r = m_gpu.Finish();
+	if (r != VK_SUCCESS || (!title && m_choice.Looks() && (r = LookAtCard()) != VK_SUCCESS)) {
+		return r;
+	}
+	m_figures.looks = m_choice.Looks();
+	if (const uint32_t took = m_gpu.TookUs(Gpu::Moment::Decoded, Gpu::Moment::End); took != 0) {
+		m_figures.draw_us = took;
+	}
+	if (m_decoded) {
+		m_figures.decode_us = m_gpu.TookUs(Gpu::Moment::Begin, Gpu::Moment::Decoded);
+	}
+	m_draws_title = m_takes_menu = m_decoded = false;
+	if (title && ((r = TakeTitle()) != VK_SUCCESS || (r = TakeMenu()) != VK_SUCCESS)) {
+		return r;
+	}
+	const uint32_t menu_width  = m_menu_due ? (m_menu.Image().Width() + m_menu_step - 1) / m_menu_step : 0;
+	const uint32_t menu_height = m_menu_due ? (m_menu.Image().Height() + m_menu_step - 1) / m_menu_step : 0;
+	const bool     menu        = m_menu_due && Ready(m_menu_image, menu_width, menu_height);
+	const uint64_t print       = pages != nullptr ? PagesDrawing::Print(*pages) : 0;
+	const bool     same        = print != 0 && print == m_printed && m_pages_image.Shown(); // whoever only looks at a page wants its battery to last
+	const bool     has_pages   = pages != nullptr && !same && MakeRoomForPages(*pages);
+	const bool     hangs       = has_pages && Ready(m_pages_image, m_pages_picture.Width(), m_pages_picture.Height());
+	const bool     ray         = m_ray && pages != nullptr && !m_ray_image.Shown() && Ready(m_ray_image, RAY_WIDTH, RAY_HEIGHT);
+	if (!m_draws_title && !m_takes_menu && !menu && !has_pages && !ray) {
+		return VK_SUCCESS;
+	}
+
+	if ((r = m_gpu.BeginFrame()) != VK_SUCCESS) {
+		return r;
+	}
+	m_gpu.Mark(Gpu::Moment::Begin);
+	bool shows = false;
+	if (m_draws_title) {
+		m_undecoded = false;
+		m_decoded   = true;
+		shows       = m_decoder.Record() == PictureDecoder::Got::Picture;
+		m_figures.refused += shows ? 0 : 1;
+	}
+	m_gpu.Mark(Gpu::Moment::Decoded);
+	HeadsetImage& to = m_draws_title && m_picture->facts.flat_width != 0 ? m_flat : m_eyes;
+	if (shows) {
+		m_pipes.DrawTitle(to);
+	}
+	m_menu.Record();
+	if (menu) {
+		m_pipes.DrawPicture(RoomPipes::Hanging::Menu, m_menu.Image(), m_menu_step, m_menu_image);
+	}
+	if (has_pages) { // also when they cannot be seen now: ImGui brings its textures along with them
+		DrawPages(*pages);
+	}
+	if (hangs) {
+		m_pipes.DrawPicture(RoomPipes::Hanging::Pages, m_pages_picture, 1, m_pages_image);
+	}
+	if (ray) {
+		m_pipes.DrawRay(m_ray_image);
+	}
+	m_gpu.Mark(Gpu::Moment::End);
+	r = m_gpu.Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
+
+	// What was drawn into is given to the runtime. An image that was taken and could not be drawn into stays ours for the next picture.
+	if (shows && XR_SUCCEEDED(to.Give())) {
+		m_held  = m_picture->facts;
+		m_holds = true;
+		m_figures.pictures++;
+		m_figures.holes += m_picture->missing != 0 ? 1 : 0;
+		if (r == VK_SUCCESS) {
+			m_feed->Shown(m_picture->number, NowUs());
+		}
+	}
+	if (menu && XR_SUCCEEDED(m_menu_image.Give())) {
+		m_menu_due = false;
+	}
+	if (hangs) {
+		m_printed = XR_SUCCEEDED(m_pages_image.Give()) ? print : 0;
+	}
+	if (ray) {
+		m_ray_image.Give();
+	}
+	return r != VK_SUCCESS ? r : UnlessNoRoom(PagesDrawing::Result());
+}
+
+XrCompositionLayerQuad HeadsetVulkan::Hang(const HeadsetImage& image, const Pose& where, float width, float height, bool clear) const {
+	XrCompositionLayerQuad quad {XR_TYPE_COMPOSITION_LAYER_QUAD};
+	quad.layerFlags    = clear ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0; // its colours are multiplied by it already
+	quad.space         = m_headset.Seat();
+	quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+	quad.subImage      = image.Whole();
+	quad.pose          = ToXr(where);
+	quad.size          = {width, height};
+	return quad;
+}
+
+// The layers of this picture, from the farthest to the nearest.
+void HeadsetVulkan::Compose(bool title, bool pages) {
+	size_t     quads = 0;
+	const auto hang  = [&](const HeadsetImage& image, const Pose& where, float width, float height, bool clear) {
+		m_quads[quads] = Hang(image, where, width, height, clear);
+		m_layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&m_quads[quads++]));
+	};
+	const auto shape = [](const HeadsetImage& image) { return static_cast<float>(image.Height()) / static_cast<float>(image.Width()); };
+	m_layers.clear();
+	m_shows_title = title && m_holds;
+	if (m_shows_title && !AllAround()) {
+		hang(m_flat, {{0, 0, 0, 1}, {0, 0, -FLAT_AWAY_M}}, FLAT_WIDTH_M, FLAT_WIDTH_M * static_cast<float>(m_held.flat_height) / static_cast<float>(m_held.flat_width), false);
+	} else if (m_shows_title) {
+		std::array<XrPosef, 2> poses;
+		std::array<XrFovf, 2>  views;
+		m_around       = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+		m_around.space = m_headset.PlaceEyes(m_held.headset_state, m_held.head, m_held.lenses.value_or(Lenses {}), poses, views);
+		for (uint32_t i = 0; i < 2; i++) {
+			m_views[i] = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW, nullptr, poses[i], views[i], m_eyes.Whole(i)};
+		}
+		m_around.viewCount = 2;
+		m_around.views     = m_views.data();
+		m_layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&m_around));
+	}
+	const Plane plane = PagesPlane();
+	if (title && m_menu.Shown() && m_menu_image.Shown()) { // also without a picture of the title
+		hang(m_menu_image, plane.centre, plane.width, plane.width * shape(m_menu_image), true);
+	}
+	if (pages && m_pages_image.Shown()) {
+		hang(m_pages_image, plane.centre, plane.width, plane.width * shape(m_pages_image), true);
+		if (m_ray && m_ray_image.Shown()) {
+			float         length = 0;
+			const Vector3 way    = {m_ray->to[0] - m_ray->from[0], m_ray->to[1] - m_ray->from[1], m_ray->to[2] - m_ray->from[2]};
+			const float   all    = std::max(std::hypot(way[0], way[1], way[2]), 1e-3f);
+			const float   first  = std::min(RAY_FIRST_M / all, 0.5f);
+			const Pose    where  = Along({m_ray->from[0] + first * way[0], m_ray->from[1] + first * way[1], m_ray->from[2] + first * way[2]}, m_ray->to, {}, length);
+			if (length > 0) {
+				hang(m_ray_image, where, RAY_WIDTH_M, length, true);
+			}
+		}
+	}
+}
+
+bool HeadsetVulkan::Draw(bool title, ImDrawData* pages, Error& error) {
+	if (m_feed == nullptr) {
+		error.Set("No headset");
+		return false;
+	}
+	if (!std::exchange(m_due, false)) { // nobody wears it
+		if (pages != nullptr) {
+			m_pages.KeepUp(*pages);
+		}
+		return true;
+	}
+	if (!m_headset.BeginPicture()) {
+		Lose();
+		return true;
+	}
+	VkResult r = VK_SUCCESS;
+	m_layers.clear();
+	if (m_headset.Shows()) {
+		r = Fill(title, pages);
+		if (r == VK_SUCCESS) {
+			Compose(title, pages != nullptr);
+		}
+	} else if (pages != nullptr) {
+		m_pages.KeepUp(*pages);
+	}
+	const bool goes_on = m_headset.EndPicture(m_layers);
+	m_figures.frames += m_headset.Shows() ? 1 : 0;
+	m_figures.missed = m_headset.Missed();
+	if (r != VK_SUCCESS && r != VK_ERROR_DEVICE_LOST) {
+		SayResult(error, "Drawing failed", r);
+		return false;
+	}
+	if (r == VK_ERROR_DEVICE_LOST || !goes_on) {
+		Lose();
+	} else if (m_headset.Shows()) {
+		m_lost_at = 0;
+	}
+	return true;
+}
+
+} // namespace
+
+std::unique_ptr<HeadsetScreen> MakeHeadsetScreen(PFN_xrGetInstanceProcAddr way) {
+	return std::make_unique<HeadsetVulkan>(way);
+}
+
+} // namespace KytyLink

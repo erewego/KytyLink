@@ -1,0 +1,174 @@
+#include "app/headset/controllerPad.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <utility>
+
+namespace KytyLink {
+
+namespace {
+
+constexpr float    PULLED     = 0.6f; // a trigger, as a press for the pages
+constexpr float    LET_GO     = 0.4f;
+constexpr uint16_t GRIP_FREE  = 3000; // under this it is let go
+constexpr float    PAST_M     = 1.0f; // a ray that hits nothing
+
+constexpr uint32_t Bit(PadButton b) {
+	return 1u << static_cast<uint32_t>(b);
+}
+
+int16_t Stick(float x) {
+	return static_cast<int16_t>(std::lround(std::clamp(x, -1.0f, 1.0f) * 32767));
+}
+
+uint16_t Trigger(float x) {
+	return static_cast<uint16_t>(std::lround(std::clamp(x, 0.0f, 1.0f) * 32767));
+}
+
+} // namespace
+
+// Which button the one that opens a menu is, for as long as it is held.
+uint32_t ControllerPad::MenuButton(const ControllersNow& now) {
+	if ((now.held & Bit(PadButton::Start)) == 0) {
+		return m_menu_is = 0;
+	}
+	if (m_menu_is == 0) {
+		const auto held = [&](PadButton a, PadButton b) { return (now.held & (Bit(a) | Bit(b))) == (Bit(a) | Bit(b)); };
+		m_menu_is       = Bit(PadButton::Start);
+		if ((now.has & Bit(PadButton::Back)) == 0) {
+			if (held(PadButton::LeftShoulder, PadButton::RightShoulder) || held(PadButton::RightStick, PadButton::RightStick)) {
+				m_menu_is = Bit(PadButton::Back); // (with the shoulders it is the chord for the panel)
+			} else if (held(PadButton::LeftStick, PadButton::LeftStick)) {
+				m_menu_is = Bit(PadButton::Guide);
+			}
+		}
+	}
+	return m_menu_is;
+}
+
+void ControllerPad::Take(const ControllersNow& now, bool focused, const Plane& pages, uint64_t now_us, std::vector<PageEvent>& events) {
+	const bool there = now.hands[LEFT].there || now.hands[RIGHT].there;
+	m_seen_at        = there || (!focused && m_there) ? now_us : m_seen_at;
+	m_there          = there || (m_there && now_us - m_seen_at < GONE_US);
+	m_profile        = !now.profile.empty() ? now.profile : m_profile;
+
+	const uint32_t held = (now.held & ~Bit(PadButton::Start)) | MenuButton(now);
+	Press(held, now, events);
+	for (size_t i = 0; i < PAD_BUTTONS; i++) {
+		if (((held ^ m_held) >> i & 1u) != 0) {
+			m_title.Button(static_cast<PadButton>(i), (held >> i & 1u) != 0);
+		}
+	}
+	m_held               = held;
+	const auto& left     = now.hands[LEFT];
+	const auto& right    = now.hands[RIGHT];
+	m_title.Sticks({Stick(left.stick_x), Stick(-left.stick_y), Stick(right.stick_x), Stick(-right.stick_y)});
+	m_title.Triggers({Trigger(left.trigger), Trigger(right.trigger)});
+	for (size_t i = 0; i < m_grips.size(); i++) {
+		m_grips[i]      = Trigger(now.hands[i].squeeze);
+		m_grip_waits[i] = m_grip_waits[i] && m_grips[i] >= GRIP_FREE;
+	}
+	Point(now, pages, events);
+}
+
+// The hand that points, and the ray that shows it.
+void ControllerPad::Point(const ControllersNow& now, const Plane& pages, std::vector<PageEvent>& events) {
+	std::array<Hand, 2> hands;
+	for (size_t i = 0; i < hands.size(); i++) {
+		const auto& hand = now.hands[i];
+		m_pulled[i]      = hand.trigger > (m_pulled[i] ? LET_GO : PULLED);
+		hands[i]         = {.there = hand.there && hand.aim.has_value(), .aim = hand.aim.value_or(Pose {}), .trigger = m_pulled[i], .stick = hand.stick_y};
+	}
+	hands[RIGHT].back = (now.held & Bit(PadButton::East)) != 0;
+	hands[LEFT].back  = (now.held & Bit(PadButton::North)) != 0 && (now.has & Bit(PadButton::Up)) == 0; // (with a cross on the left Y is on the right)
+	m_pointer.Take(hands, pages, events);
+	m_ray.reset();
+	const Hand& hand = hands[m_pointer.Pointing()];
+	if (!hand.there) {
+		return;
+	}
+	float      x    = 0;
+	float      y    = 0;
+	const auto from = hand.aim.position;
+	Vector3    to   = Joined(hand.aim, {{0, 0, 0, 1}, {0, 0, -PAST_M}}).position;
+	if (RayOnPlane(hand.aim, pages, x, y) && x >= 0 && x < 1 && y >= 0 && y < 1) {
+		to = Joined(pages.centre, {{0, 0, 0, 1}, {(x - 0.5f) * pages.width, (0.5f - y) * pages.height, 0}}).position;
+	}
+	m_ray = Ray {from, to};
+}
+
+// What does the same for the pages as on a pad.
+void ControllerPad::Press(uint32_t held, const ControllersNow& now, std::vector<PageEvent>& events) const {
+	const uint32_t changed = held ^ m_held;
+	const auto     event   = [&](PageEvent::Kind kind, PadButton b) -> PageEvent& {
+		auto& e = events.emplace_back();
+		e.kind  = kind;
+		e.by    = By::Pad;
+		e.pad   = (now.has & Bit(PadButton::Up)) != 0 ? PadLook::Steam : PadLook::Xbox;
+		e.down  = (held & Bit(b)) != 0;
+		return e;
+	};
+	for (const auto& [button, direction]: {std::pair {PadButton::Left, Direction::Left}, std::pair {PadButton::Right, Direction::Right},
+	                                       std::pair {PadButton::Up, Direction::Up}, std::pair {PadButton::Down, Direction::Down}}) {
+		if ((changed & Bit(button)) != 0) {
+			event(PageEvent::Kind::Move, button).direction = direction;
+		}
+	}
+	for (const PadButton button: {PadButton::South, PadButton::West}) { // the lower one of either hand
+		if ((changed & held & Bit(button)) != 0 && (button == PadButton::South || (now.has & Bit(PadButton::Up)) == 0)) {
+			event(PageEvent::Kind::Press, button);
+		}
+	}
+	for (const PadButton button: {PadButton::LeftShoulder, PadButton::RightShoulder}) {
+		if ((changed & held & Bit(button)) != 0) {
+			event(PageEvent::Kind::Tab, button).down = button == PadButton::RightShoulder;
+		}
+	}
+}
+
+void ControllerPad::ToTitle(bool to_title) {
+	if (to_title != m_to_title) {
+		m_to_title   = to_title;
+		m_grip_waits = {true, true};
+		m_title.ToTitle(to_title);
+	}
+}
+
+void ControllerPad::Serve(PadsLink& link) {
+	if (const uint32_t connection = link.Connection(); connection != m_connection) {
+		m_connection = connection;
+		m_told.reset();
+		m_sent.reset();
+		m_title.Restart();
+		m_grip_waits = {true, true};
+	}
+	if (m_connection == 0) {
+		return;
+	}
+	if (!m_there) {
+		if (std::exchange(m_told, std::nullopt)) {
+			link.Gone(m_number);
+			m_sent.reset();
+			m_title.Restart();
+		}
+		return;
+	}
+	PadDescription is {.pad = m_number, .can = PAD_HAPTICS | PAD_MOTORS, .way = PadWay::Direct};
+	std::snprintf(is.name.data(), is.name.size(), "Headset controllers");
+	std::snprintf(is.profile.data(), is.profile.size(), "%s", m_profile.c_str());
+	if (m_told != is) {
+		link.Describe(is);
+		m_told = is;
+	}
+	PadState state = m_title.State();
+	for (size_t i = 0; i < m_grips.size(); i++) {
+		state.grips[i] = m_to_title && !m_grip_waits[i] ? m_grips[i] : uint16_t {0};
+	}
+	if (m_sent != state) {
+		link.State(m_number, state);
+		m_sent = state;
+	}
+}
+
+} // namespace KytyLink

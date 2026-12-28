@@ -1,0 +1,70 @@
+#ifndef KYTYLINK_APP_HEADSET_HEADSETSCREEN_H_
+#define KYTYLINK_APP_HEADSET_HEADSETSCREEN_H_
+
+#include "app/headset/controllersNow.h"
+#include "app/headset/poses.h"
+#include "app/player/player.h"
+#include "app/ui/ray.h"
+#include "protocol/headsetState.h"
+
+#ifndef XR_NO_PROTOTYPES
+#define XR_NO_PROTOTYPES
+#endif
+#include <openxr/openxr.h>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace KytyLink {
+
+// What came from the headset for one refresh.
+struct HeadsetLook {
+	HeadsetState   state;
+	ControllersNow controllers;
+	bool           focused   = false; // they are for this app, and not for the headset's own menu
+	bool           recentred = false; // the player looks straight ahead from here on
+	bool           over      = false; // and wants to leave the app
+};
+
+struct Ray {
+	Vector3 from = {};
+	Vector3 to   = {};
+};
+
+// A screen that is a headset. The title's flat picture hangs in the room and its eyes are all around; the emulator's menu hangs in front of both, and the
+// pages in front of all. Everything is placed from where the player sits.
+//
+// A refresh begins with Look, which waits for its turn, and ends with Draw. Nothing here knows of windows: Begin takes none.
+class HeadsetScreen: public PlayerScreen {
+public:
+	// Whether there is a headset. Before Begin; what it finds is used there.
+	enum class Found : uint8_t { Yes, NotNow, No }; // (not now: there is the software for one)
+	virtual Found Find(Error& error) = 0;
+	// Until a headset is there it is looked for again and again, and Begin does not fail for want of one.
+	virtual void WaitForOne() = 0;
+	// Asked before its software is started once more after it was lost: a player who has closed it does not want it to come up again. Null: always.
+	virtual void AskBefore(bool (*may_be_there)()) = 0;
+
+	// False: it is lost for good.
+	virtual bool Look(HeadsetLook& look, Error& error) = 0;
+	// How strong each controller is to shake, left and right, 0 to 1: the strongest since the last call. Once a refresh.
+	virtual void Shake(const std::array<float, 2>& strengths) = 0;
+	virtual void Show(const std::optional<Ray>& ray)          = 0; // from now on, with the pages
+	virtual void Pace(uint32_t title)                         = 0; // Headset::Pace
+
+	[[nodiscard]] virtual PictureSize PagesSize() const   = 0; // in which they are to be made
+	[[nodiscard]] virtual Plane       PagesPlane() const  = 0; // where they hang, from the seat
+	[[nodiscard]] virtual bool        FollowsEyes() const = 0;
+	[[nodiscard]] virtual std::string Name() const        = 0; // empty: there is none yet
+};
+// `way`: to the headset's software, from which come all of OpenXR's calls: the loader's, or a made-up one in a test.
+std::unique_ptr<HeadsetScreen> MakeHeadsetScreen(PFN_xrGetInstanceProcAddr way);
+// OpenXR's own loader, built in.
+PFN_xrGetInstanceProcAddr XrLoader();
+
+} // namespace KytyLink
+
+#endif // KYTYLINK_APP_HEADSET_HEADSETSCREEN_H_

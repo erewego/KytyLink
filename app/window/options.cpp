@@ -30,11 +30,13 @@ bool ReadSize(const char* text, uint32_t& width, uint32_t& height) {
 const char USAGE[] = "kytylink [...]\n"
                      "\n"
                      "  --connect ADDRESS  of the host, ADDRESS:PORT or [ADDRESS]:PORT; the port is 47800 if not said\n"
-                     "  --window           not full screen; this is how it starts if nothing is said\n"
-                     "  --fullscreen\n"
+                     "  --window           in a window, also when there is a headset; if nothing is said, a headset that is there is taken\n"
+                     "  --fullscreen       the same, over the whole screen\n"
+                     "  --headset          in the headset, and waits for it when it is not there yet\n"
                      "  --size WxH         of the window, 1280x720 if not said\n"
                      "  --picture WxH      of the title at most; if not said, what the screen has. Also on the settings page\n"
                      "  --log FILE         writes there what happens, and each second how it goes\n"
+                     "  --report FOLDER    for report.txt, which is written at each start; if not said, the app's own. With --hidden there is none\n"
                      "\n"
                      "For tests:\n"
                      "  --secret FILE      in place of pairing. The host needs the same; \"two_ends secret FILE\" makes one\n"
@@ -49,11 +51,17 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 	for (int i = 0; i < count; i++) {
 		const std::string_view word = args[i];
 		if (word == "--window") {
+			options.face       = Face::Window;
 			options.fullscreen = false;
 			continue;
 		}
 		if (word == "--fullscreen") {
+			options.face       = Face::Window;
 			options.fullscreen = true;
+			continue;
+		}
+		if (word == "--headset") {
+			options.face = Face::Headset;
 			continue;
 		}
 		if (word == "--hidden") {
@@ -79,6 +87,8 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			}
 		} else if (word == "--log") {
 			options.log = PathOf(value);
+		} else if (word == "--report") {
+			options.report = PathOf(value);
 		} else if (word == "--trace") {
 			options.trace = PathOf(value);
 		} else if (word == "--size") {
