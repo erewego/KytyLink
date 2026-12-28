@@ -74,7 +74,11 @@ bool HostPairing::Remove(const PublicKey& device, Error& error) {
 		left = m_devices;
 		m_changes++;
 	}
-	return left.Store(m_files.devices, error);
+	if (!left.Store(m_files.devices, error)) {
+		m_unsaved = true; // Step tries it again
+		return false;
+	}
+	return true;
 }
 
 void HostPairing::Left(const PublicKey& device) {
@@ -85,7 +89,7 @@ void HostPairing::Left(const PublicKey& device) {
 			m_has_left = true;
 		}
 	}
-	Error ignored; // then it is there again after the next start, and has to be removed here
+	Error ignored; // (Remove)
 	Remove(device, ignored);
 }
 

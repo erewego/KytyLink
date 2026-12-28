@@ -80,8 +80,8 @@ public:
 	void TurnAway() { m_turn_away = true; }
 	// All that are paired, in the order in which they came.
 	[[nodiscard]] std::vector<PairedDevice> Devices() const;
-	// It is not let in any more, and a HostSession tells it so and ends its connection. One that is not there finds out when it comes. False: it was not there; or, with an error, it is still in the file and will be back
-	// with the next start.
+	// It is not let in any more, and a HostSession tells it so and ends its connection. One that is not there finds out when it comes. False: it was not there; or, with
+	// an error, it is still in the file. Then that is written later (Save), and only if it never can be the device is back with the next start.
 	bool                           Remove(const PublicKey& device, Error& error);
 	[[nodiscard]] bool             IsKnown(const PublicKey& device) const;
 	[[nodiscard]] const PublicKey& Shown() const { return m_key.Shown(); } // MarkOf(it) is what Announcer says

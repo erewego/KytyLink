@@ -1320,6 +1320,37 @@ void ToldOfTheList() {
 	}
 }
 
+// A device that is unpaired stays so, also when the file cannot be written in that moment.
+void UnpairedLater() {
+	Machine   machine;
+	Error     error;
+	DeviceKey one, two;
+	const auto list = machine.folder.path / "devices";
+	CHECK(one.Make(error) && two.Make(error));
+	for (const auto* key: {&one, &two}) {
+		AppPairing app("App");
+		const auto codes = machine.screen.Shown();
+		app.Ask(machine.At(), *key);
+		CHECK(Until(3 * SECOND, [&] { return machine.screen.Shown() == codes + 1 && app.Status().code_shown; }));
+		app.Send(machine.screen.Code());
+		CHECK(Until(3 * SECOND, [&] { return app.Status().paired; }));
+	}
+	const auto stored = [&] {
+		KnownDevices all;
+		Error        ignored;
+		return all.Load(list, ignored) == FileIs::Read ? static_cast<int>(all.All().size()) : -1;
+	};
+	CHECK(stored() == 2);
+	std::filesystem::rename(list, machine.folder.path / "aside");
+	std::filesystem::create_directory(list);
+	std::filesystem::create_directory(list / "full");
+	CHECK(!machine.pairing.Remove(one.Shown(), error) && error.Any() && !machine.pairing.IsKnown(one.Shown()));
+	Sleeper().Until(NowUs() + SECOND / 2);
+	std::filesystem::remove_all(list);
+	std::filesystem::rename(machine.folder.path / "aside", list); // as it was, with both
+	CHECK(Until(8 * SECOND, [&] { return Sleeper().Until(NowUs() + SECOND / 4), stored() == 1; }));
+}
+
 // What the app says when it does not go well.
 void Unhappy() {
 	Error     error;
@@ -2312,6 +2343,7 @@ int main(int argc, char** argv) {
 	run("flood", Flood);
 	run("whole", Whole);
 	run("told", ToldOfTheList);
+	run("unpaired later", UnpairedLater);
 	run("unhappy", Unhappy);
 	run("not the host", NotTheHost);
 	run("in between", InBetween);
