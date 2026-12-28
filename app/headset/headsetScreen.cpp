@@ -589,6 +589,7 @@ void HeadsetVulkan::Compose(bool title, bool pages) {
 	const auto shape = [](const HeadsetImage& image) { return static_cast<float>(image.Height()) / static_cast<float>(image.Width()); };
 	m_layers.clear();
 	m_shows_title = title && m_holds;
+	m_shows_title = m_shows_title && (AllAround() ? m_eyes : m_flat).Shown(); // (one of another size begins without a picture)
 	if (m_shows_title && !AllAround()) {
 		hang(m_flat, {{0, 0, 0, 1}, {0, 0, -FLAT_AWAY_M}}, FLAT_WIDTH_M, FLAT_WIDTH_M * static_cast<float>(m_held.flat_height) / static_cast<float>(m_held.flat_width), false);
 	} else if (m_shows_title) {

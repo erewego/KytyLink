@@ -736,6 +736,16 @@ void Troubles(MadeUpCoder& coder) {
 		s.Steps(3);
 		CHECK(s.headset.See(0, 200, 200).rgba != first.rgba && s.feed.AllShown().size() == 2);
 	}
+	{ // One of another size meanwhile: nothing goes out that was never drawn into.
+		Stage s(coder);
+		s.feed.Put(s.Coded(video, 1));
+		s.Steps(3);
+		s.headset.HoldBackImages(30);
+		s.feed.Put(s.Coded({.width = 1280, .height = 720, .marks = false}, 2));
+		s.Steps(25);
+		CHECK(s.headset.Layers().empty() && s.screen->Figures().lost == 0);
+		CHECK(s.Until([&] { return s.headset.Layers().size() == 1 && s.headset.Layers()[0].width == 1280; }, 2 * SECOND_US));
+	}
 	{ // There is none yet.
 		MadeUpHeadset headset({.plugged = false});
 		MadeUpFeed    feed;
