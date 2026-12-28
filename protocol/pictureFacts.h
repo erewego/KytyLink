@@ -14,8 +14,13 @@ namespace KytyLink {
 
 // The number stands for one form of the bytes: another one that a coder's author makes gets another number.
 enum class Codec : uint16_t {
-	PyroWave1 = 1 // PyroWave's bitstream version 1, 4:2:0
+	PyroWave1     = 1, // PyroWave's bitstream version 1, 4:2:0
+	PyroWave1Full = 2  // the same in full colour, 4:4:4
 };
+// Colour at every pixel, and not only at every second one each way.
+constexpr bool IsFullColour(Codec codec) {
+	return codec == Codec::PyroWave1Full;
+}
 
 // Whichever it is, the picture's pixels are what a screen of that kind takes, not linear light.
 enum class Colour : uint16_t {
@@ -24,6 +29,8 @@ enum class Colour : uint16_t {
 };
 
 inline constexpr uint32_t MAX_PICTURE_SIZE = 16384; // one way, as coded: PyroWave has 14 bits for it
+// PyroWave counts its blocks with 16 bits while it makes a picture as small as it has to be: as much as this in full colour, and twice that in 4:2:0. Both take the same memory.
+inline constexpr uint64_t MOST_FULL_COLOUR_PIXELS = uint64_t {8192} * 2304;
 inline constexpr uint32_t MAX_TABLE        = 8192;  // places of one eye's columns, or rows
 
 // What is shown begins in the upper left corner of the coded picture, which can be larger. It is one picture for a screen (`flat`) or

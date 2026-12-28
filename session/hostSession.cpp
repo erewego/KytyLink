@@ -244,8 +244,9 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 		return false;
 	}
 	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)
-	const bool other = now.hdr != app.hdr || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light;
+	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light;
 	app.hdr          = now.hdr;
+	app.full_colour  = now.full_colour;
 	app.rate         = now.rate;
 	app.ceiling_kbit = now.ceiling_kbit;
 	app.look         = now.look;
@@ -292,6 +293,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			}
 			another = std::exchange(offered, false) || wants_other ? offer : HostOffer {.width = 0};
 			status.app.hdr          = app.hdr;
+			status.app.full_colour  = app.full_colour;
 			status.app.rate         = app.rate;
 			status.app.ceiling_kbit = app.ceiling_kbit;
 			status.app.look         = app.look;

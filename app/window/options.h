@@ -28,6 +28,7 @@ struct Options {
 	uint32_t              height         = 720;
 	uint32_t              picture_width  = 0; // of the title; 0: automatic
 	uint32_t              picture_height = 0;
+	bool                  full_colour    = false;
 	uint32_t              seconds        = 0; // 0: until it is closed
 };
 

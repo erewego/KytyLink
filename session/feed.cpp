@@ -24,13 +24,14 @@ uint32_t Feed::Prepare(uint32_t most_packets) {
 	return m_receiver != nullptr ? std::min(m_receiver->RoomNow(), most_packets) : 0;
 }
 
-void Feed::Begin(const Agreement& agreed, bool hdr) {
+void Feed::Begin(const Agreement& agreed, bool hdr, bool full_colour) {
 	{
 		const std::lock_guard lock(m_picture_mutex);
 		// So that a lack of memory shows now; the host hears of it with the first report.
 		m_receiver->Reserve(agreed.picture_bytes / 1024 + 1, 1);
 		m_running      = true;
 		m_hdr          = hdr;
+		m_full         = full_colour;
 		m_whole        = 0;
 		m_marks        = {};
 		m_asked        = {};
@@ -58,9 +59,10 @@ void Feed::Begin(const Agreement& agreed, bool hdr) {
 	m_overlay = OverlayReceiver();
 }
 
-void Feed::MayBeHdr() {
+void Feed::MayBe(bool hdr, bool full_colour) {
 	const std::lock_guard lock(m_picture_mutex);
-	m_hdr = true;
+	m_hdr  = m_hdr || hdr;
+	m_full = m_full || full_colour;
 }
 
 void Feed::Forget() {
@@ -194,7 +196,8 @@ const PictureToShow* Feed::TakePicture(uint64_t now_us, uint64_t next_us) {
 	std::span<const uint8_t> joined;
 	const bool read = ReadPictureFacts(picture->facts, m_out.facts, m_out.tables, &joined) &&
 	                  (joined.empty() || TablePlace(joined, joined.size() / 2 - 1) < picture->packets);
-	if (!read || m_out.facts.codec != Codec::PyroWave1 || (m_out.facts.colour != Colour::Sdr709 && !(m_hdr && m_out.facts.colour == Colour::Hdr10))) {
+	const bool known = m_out.facts.codec == Codec::PyroWave1 || (m_full && m_out.facts.codec == Codec::PyroWave1Full);
+	if (!read || !known || (m_out.facts.colour != Colour::Sdr709 && !(m_hdr && m_out.facts.colour == Colour::Hdr10))) {
 		m_out    = {};
 		m_broken = true;
 		return nullptr;

@@ -4,7 +4,7 @@
 // The second step: what source.frag has scaled across is scaled down the screen, and is numbers of the screen again.
 layout(set = 0, binding = 3) uniform sampler2D across;
 layout(std430, set = 0, binding = 4) readonly buffer Filter { float data[]; };
-layout(push_constant) uniform Push { // as in source.frag
+layout(push_constant) uniform Push { // as in source.frag, but for the last
 	vec4  colour;
 	vec2  chroma_most;
 	ivec2 offset;

@@ -115,6 +115,7 @@ struct MadeUpCoder::Parts {
 	int                  width  = 0;
 	int                  height = 0;
 	KytyLink::Colour     colour = KytyLink::Colour::Sdr709; // PyroWave keeps to the bits of its first picture
+	KytyLink::Codec      codec  = KytyLink::Codec::PyroWave1;
 	std::vector<uint8_t>  planes;
 	std::vector<uint16_t> wide; // the same of HDR
 	std::vector<uint8_t>  bits;
@@ -130,14 +131,14 @@ bool MadeUpCoder::Parts::Fit(const KytyLink::PictureFacts& facts) {
 	if (device == nullptr || w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0) {
 		return false;
 	}
-	if (coder != nullptr && width == w && height == h && colour == facts.colour) {
+	if (coder != nullptr && width == w && height == h && colour == facts.colour && codec == facts.codec) {
 		return true;
 	}
 	if (coder != nullptr) {
 		pyrowave_encoder_destroy(coder);
 		coder = nullptr;
 	}
-	const pyrowave_encoder_create_info info {device, w, h, PYROWAVE_CHROMA_SUBSAMPLING_420};
+	const pyrowave_encoder_create_info info {device, w, h, KytyLink::IsFullColour(facts.codec) ? PYROWAVE_CHROMA_SUBSAMPLING_444 : PYROWAVE_CHROMA_SUBSAMPLING_420};
 	if (pyrowave_encoder_create(&info, &coder) != PYROWAVE_SUCCESS) {
 		coder = nullptr;
 		return false;
@@ -145,6 +146,7 @@ bool MadeUpCoder::Parts::Fit(const KytyLink::PictureFacts& facts) {
 	width  = w;
 	height = h;
 	colour = facts.colour;
+	codec  = facts.codec;
 	return true;
 }
 
@@ -171,6 +173,7 @@ bool MadeUpCoder::Begin() {
 bool MadeUpCoder::Make(const MadeUpVideo& video, uint32_t frame, size_t bytes, MadeUpPicture& picture, size_t most_packet) {
 	KytyLink::PictureFacts facts;
 	facts.frame = frame;
+	facts.codec = video.full ? KytyLink::Codec::PyroWave1Full : KytyLink::Codec::PyroWave1;
 	(video.eyes ? facts.eye_width : facts.flat_width)   = video.width;
 	(video.eyes ? facts.eye_height : facts.flat_height) = video.height;
 	const uint32_t shown = video.width * (video.eyes ? 2 : 1);
@@ -212,11 +215,13 @@ bool MadeUpCoder::Code(std::span<const uint8_t> rgba, const KytyLink::PictureFac
 		return false;
 	}
 
-	// BT.709, all 256 steps; colour is the mean of each four pixels.
-	m->planes.resize(count + count / 2);
+	// BT.709, all 256 steps; colour is the mean of each four pixels, or that of each.
+	const bool   full   = KytyLink::IsFullColour(facts.codec);
+	const size_t colour = full ? count : count / 4;
+	m->planes.resize(count + colour * 2);
 	uint8_t* const y  = m->planes.data();
 	uint8_t* const cb = y + count;
-	uint8_t* const cr = cb + count / 4;
+	uint8_t* const cr = cb + colour;
 	for (size_t row = 0; row < facts.coded_height; row += 2) {
 		for (size_t column = 0; column < facts.coded_width; column += 2) {
 			float sum_cb = 0;
@@ -228,8 +233,15 @@ bool MadeUpCoder::Code(std::span<const uint8_t> rgba, const KytyLink::PictureFac
 				const auto   b  = static_cast<float>(rgba[at * 4 + 2]);
 				const float  l  = 0.2126f * r + 0.7152f * g + 0.0722f * b;
 				y[at]           = static_cast<uint8_t>(l + 0.5f);
+				if (full) {
+					cb[at] = static_cast<uint8_t>(std::clamp((b - l) / 1.8556f + 128.0f, 0.0f, 255.0f));
+					cr[at] = static_cast<uint8_t>(std::clamp((r - l) / 1.5748f + 128.0f, 0.0f, 255.0f));
+				}
 				sum_cb += (b - l) / 1.8556f;
 				sum_cr += (r - l) / 1.5748f;
+			}
+			if (full) {
+				continue;
 			}
 			const size_t at = row / 2 * (facts.coded_width / 2) + column / 2;
 			// The middle is a half, and not one of the 256 steps.
@@ -238,17 +250,17 @@ bool MadeUpCoder::Code(std::span<const uint8_t> rgba, const KytyLink::PictureFac
 		}
 	}
 	pyrowave_cpu_buffer from {};
-	const size_t        half = facts.coded_width / 2;
+	const size_t        half = full ? facts.coded_width : facts.coded_width / 2;
 	from.data[0]             = y;
 	from.data[1]             = cb;
 	from.data[2]             = cr;
 	for (size_t i = 0; i < 3; i++) {
 		from.row_stride_in_bytes[i] = i == 0 ? facts.coded_width : half;
-		from.plane_size_in_bytes[i] = i == 0 ? count : count / 4;
+		from.plane_size_in_bytes[i] = i == 0 ? count : colour;
 	}
 	from.width  = m->width;
 	from.height = m->height;
-	from.format = PYROWAVE_CPU_BUFFER_FORMAT_YUV420P;
+	from.format = full ? PYROWAVE_CPU_BUFFER_FORMAT_YUV444P : PYROWAVE_CPU_BUFFER_FORMAT_YUV420P;
 	return m->Encode(from, facts, tables, bytes, picture, most_packet);
 }
 
@@ -258,11 +270,13 @@ bool MadeUpCoder::CodeHdr(std::span<const uint16_t> rgb, const KytyLink::Picture
 		return false;
 	}
 	// BT.2020, and all steps of 16 bits.
-	m->wide.resize(count + count / 2);
+	const bool   full   = KytyLink::IsFullColour(facts.codec);
+	const size_t colour = full ? count : count / 4;
+	m->wide.resize(count + colour * 2);
 	uint16_t* const y    = m->wide.data();
 	uint16_t* const cb   = y + count;
-	uint16_t* const cr   = cb + count / 4;
-	const size_t    half = facts.coded_width / 2;
+	uint16_t* const cr   = cb + colour;
+	const size_t    half = full ? facts.coded_width : facts.coded_width / 2;
 	const auto      step = [](float x) { return static_cast<uint16_t>(std::lround(std::clamp(x, 0.0f, 1.0f) * 65535.0f)); };
 	for (size_t row = 0; row < facts.coded_height; row += 2) {
 		for (size_t column = 0; column < facts.coded_width; column += 2) {
@@ -275,11 +289,17 @@ bool MadeUpCoder::CodeHdr(std::span<const uint16_t> rgb, const KytyLink::Picture
 				const float  b  = static_cast<float>(rgb[at * 3 + 2]) / 1023;
 				const float  l  = 0.2627f * r + 0.678f * g + 0.0593f * b;
 				y[at]           = step(l);
+				if (full) {
+					cb[at] = step((b - l) / 1.8814f + 0.5f);
+					cr[at] = step((r - l) / 1.4746f + 0.5f);
+				}
 				sum_cb += (b - l) / 1.8814f;
 				sum_cr += (r - l) / 1.4746f;
 			}
-			cb[row / 2 * half + column / 2] = step(sum_cb / 4 + 0.5f);
-			cr[row / 2 * half + column / 2] = step(sum_cr / 4 + 0.5f);
+			if (!full) {
+				cb[row / 2 * half + column / 2] = step(sum_cb / 4 + 0.5f);
+				cr[row / 2 * half + column / 2] = step(sum_cr / 4 + 0.5f);
+			}
 		}
 	}
 	pyrowave_cpu_buffer from {};
@@ -288,11 +308,11 @@ bool MadeUpCoder::CodeHdr(std::span<const uint16_t> rgb, const KytyLink::Picture
 	from.data[2] = cr;
 	for (size_t i = 0; i < 3; i++) {
 		from.row_stride_in_bytes[i] = (i == 0 ? facts.coded_width : half) * 2;
-		from.plane_size_in_bytes[i] = (i == 0 ? count : count / 4) * 2;
+		from.plane_size_in_bytes[i] = (i == 0 ? count : colour) * 2;
 	}
 	from.width  = m->width;
 	from.height = m->height;
-	from.format = PYROWAVE_CPU_BUFFER_FORMAT_YUV420P16;
+	from.format = full ? PYROWAVE_CPU_BUFFER_FORMAT_YUV444P16 : PYROWAVE_CPU_BUFFER_FORMAT_YUV420P16;
 	return m->Encode(from, facts, {}, bytes, picture, most_packet);
 }
 

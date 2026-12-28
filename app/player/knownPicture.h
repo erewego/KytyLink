@@ -10,15 +10,17 @@
 #include <vector>
 
 // A picture that the app brings along coded and can also calculate, to see whether a graphics card unpacks right, and how fast. It is as large as both eyes of
-// a headset, and made up: soft waves, and fine stripes in its lower part.
+// a headset, and made up: soft waves, and fine stripes in its lower part. There are two of it: in 4:2:0, and in full colour (`full`) with stripes in colour as well.
 namespace KytyLink::KnownPicture {
 
 inline constexpr uint32_t WIDTH  = 3840;
 inline constexpr uint32_t HEIGHT = 1920;
 
-// Brightness, then the two of colour at half the size, a byte each.
-std::vector<uint8_t> Planes();
-inline constexpr size_t BYTES = size_t {WIDTH} * HEIGHT * 3 / 2;
+// Brightness, then the two of colour at half the size or the same, a byte each.
+std::vector<uint8_t> Planes(bool full);
+constexpr size_t     Bytes(bool full) {
+	return size_t {WIDTH} * HEIGHT * 3 / (full ? 1 : 2);
+}
 
 // How near `seen` comes to it, in dB: more is nearer.
 struct Closeness {
@@ -27,10 +29,10 @@ struct Closeness {
 
 	[[nodiscard]] bool Right() const;
 };
-Closeness Compare(std::span<const uint8_t> seen, std::span<const uint8_t> right);
+Closeness Compare(std::span<const uint8_t> seen, std::span<const uint8_t> right, bool full);
 
 // Good as long as the program.
-const PictureToShow& Coded();
+const PictureToShow& Coded(bool full);
 
 } // namespace KytyLink::KnownPicture
 

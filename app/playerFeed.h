@@ -24,6 +24,7 @@ struct PlayerCan {
 	uint32_t rate         = 60000; // refreshes of the screen in 1000 s, or fewer pictures when the player wants that
 	uint32_t most_packets = 2048;  // of one picture
 	bool     hdr          = false;
+	bool     full_colour  = false; // it can unpack Codec::PyroWave1Full, and the player wants it: flat pictures come so when the host can make them
 	bool     two_eyes     = false;
 	bool     sound        = true;
 	uint32_t ceiling_kbit = 0; // for the pictures; 0: none

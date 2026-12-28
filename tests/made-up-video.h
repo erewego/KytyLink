@@ -19,6 +19,7 @@ struct MadeUpVideo {
 	uint32_t columns = 0; // not 0: each eye is squeezed at its edges, and the tables spread it out to this size
 	uint32_t rows    = 0;
 	bool     marks   = true; // the box and the number
+	bool     full    = false; // full colour, 4:4:4
 	bool     hdr     = false; // its numbers are PQ: soft colours of up to 92 nits, the number in SDR's white of 203 and the box about as bright as 1000
 };
 

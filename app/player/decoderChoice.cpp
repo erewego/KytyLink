@@ -13,7 +13,7 @@ namespace KytyLink {
 namespace {
 
 constexpr const char*                FILE_NAME = "decoder.txt";
-constexpr std::array<const char*, 2> NAMES     = {"compute", "fragment"};
+constexpr std::array<const char*, 3> NAMES     = {"compute", "fragment", "full-colour"}; // (the last by one of the first two)
 constexpr std::array<const char*, 5> STATES    = {"unknown", "right", "wrong", "cannot", "broke"};
 constexpr const char*                NOTHING   = "-";
 constexpr float                      BETTER    = 0.9f; // a way has to be that much quicker than the one that PyroWave's author prefers here
@@ -37,7 +37,7 @@ void DecoderChoice::Begin(Gpu& gpu) {
 	m_gpu  = &gpu;
 	m_card = std::string("2 ") + gpu.Name() + ", " + gpu.Driver(); // 2: of this check
 	Load();
-	for (size_t i = 0; i < WAYS && m_report != nullptr; i++) { // each report is to say it, not only that of the start that found it out
+	for (size_t i = 0; i < ALL && m_report != nullptr; i++) { // each report is to say it, not only that of the start that found it out
 		if (!m_found[i].text.empty()) {
 			m_report->Line("unpacking by %s, found out at an earlier start: %s", NAMES[i], m_found[i].text.c_str());
 		}
@@ -92,20 +92,20 @@ void DecoderChoice::Load() {
 void DecoderChoice::Store() const {
 	std::ofstream out(m_file, std::ios::trunc);
 	out << m_card << '\n';
-	for (size_t i = 0; i < WAYS; i++) {
+	for (size_t i = 0; i < ALL; i++) {
 		out << NAMES[i] << ' ' << STATES[static_cast<size_t>(m_found[i].state)] << ' ' << m_found[i].us << ' ' << (m_found[i].text.empty() ? NOTHING : m_found[i].text) << '\n';
 	}
 }
 
-// To the first way that nothing is known of.
+// To the first that nothing is known of.
 void DecoderChoice::Next() {
 	m_decoder.End();
 	m_times.clear();
 	m_unpacked = 0;
-	while (m_at < WAYS && m_found[m_at].state != State::Unknown) {
+	while (m_at < ALL && m_found[m_at].state != State::Unknown) {
 		m_at++;
 	}
-	m_step = m_at < WAYS ? Step::Begins : Step::Rests;
+	m_step = m_at < ALL ? Step::Begins : Step::Rests;
 	if (m_step == Step::Rests) {
 		m_copy.Release();
 		Choose();
@@ -129,6 +129,9 @@ void DecoderChoice::Tell() const {
 		if (m_found[static_cast<size_t>(m_way)].state != State::Right) {
 			m_report->Fault("this graphics card unpacks no picture right");
 		}
+		if (m_found[FULL].state != State::Right) {
+			m_report->Line("not in full colour (%s): it is not asked for", STATES[static_cast<size_t>(m_found[FULL].state)]);
+		}
 	}
 }
 
@@ -143,7 +146,7 @@ void DecoderChoice::Note(State state, const char* text) {
 }
 
 VkResult DecoderChoice::Unpack(bool copy) {
-	VkResult r = m_copy.AtLeast(*m_gpu, KnownPicture::BYTES, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+	VkResult r = m_copy.AtLeast(*m_gpu, KnownPicture::Bytes(m_at == FULL), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
 	if (r != VK_SUCCESS || (r = m_gpu->BeginFrame()) != VK_SUCCESS) {
 		return r;
 	}
@@ -196,18 +199,22 @@ VkResult DecoderChoice::Look() {
 		case Step::Rests: break;
 		case Step::Begins: {
 			if (m_report != nullptr) {
-				m_report->Step(m_at == 0 ? "try unpacking by compute" : "try unpacking by fragment");
+				constexpr std::array<const char*, ALL> STEPS = {"try unpacking by compute", "try unpacking by fragment", "try unpacking in full colour"};
+				m_report->Step(STEPS[m_at]);
 			}
 			m_found[m_at].state = State::Broke; // until it is through
 			Store();
 			m_decoder.Begin(*m_gpu);
-			m_decoder.Set(static_cast<DecoderWay>(m_at));
+			if (m_at == FULL) {
+				Choose();
+			}
+			m_decoder.Set(m_at == FULL ? m_way : static_cast<DecoderWay>(m_at));
 			m_times.reserve(PICTURES);
 			m_step = Step::Unpacks;
 			break;
 		}
 		case Step::Unpacks: {
-			const auto got = m_decoder.Prepare(KnownPicture::Coded(), r);
+			const auto got = m_decoder.Prepare(KnownPicture::Coded(m_at == FULL), r);
 			if (got != PictureDecoder::Got::Picture) {
 				return fails(r != VK_SUCCESS ? r : VK_ERROR_FORMAT_NOT_SUPPORTED);
 			}
@@ -222,8 +229,8 @@ VkResult DecoderChoice::Look() {
 			break;
 		}
 		case Step::Compares: {
-			const std::vector<uint8_t> seen(m_copy.Bytes().begin(), m_copy.Bytes().begin() + static_cast<std::ptrdiff_t>(KnownPicture::BYTES)); // (this memory may be slow to read twice)
-			const auto                 close = KnownPicture::Compare(seen, KnownPicture::Planes());
+			const std::vector<uint8_t> seen(m_copy.Bytes().begin(), m_copy.Bytes().begin() + static_cast<std::ptrdiff_t>(KnownPicture::Bytes(m_at == FULL))); // (this memory may be slow to read twice)
+			const auto                 close = KnownPicture::Compare(seen, KnownPicture::Planes(m_at == FULL), m_at == FULL);
 			std::ranges::sort(m_times);
 			const auto ms = [this](size_t at) { return static_cast<double>(m_times[at]) / 1000.0; };
 			m_found[m_at].us = m_times[PICTURES / 2];

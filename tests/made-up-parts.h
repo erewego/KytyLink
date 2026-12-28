@@ -283,6 +283,7 @@ public:
 	}
 	void                    Wish(const KytyLink::PlayerCan& wish) override {
 		can.hdr          = wish.hdr;
+		can.full_colour  = wish.full_colour;
 		can.rate         = wish.rate;
 		can.ceiling_kbit = wish.ceiling_kbit;
 		can.look         = wish.look;

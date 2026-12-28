@@ -15,7 +15,7 @@ inline std::filesystem::path FolderForFragment(const char* name) {
 	}
 	const auto folder = std::filesystem::absolute(name);
 	std::filesystem::create_directories(folder);
-	std::ofstream(folder / "decoder.txt", std::ios::binary) << "1 " << gpu.Name() << ", " << gpu.Driver() << "\ncompute wrong 0\nfragment right 1\n";
+	std::ofstream(folder / "decoder.txt", std::ios::binary) << "2 " << gpu.Name() << ", " << gpu.Driver() << "\ncompute wrong 0\nfragment right 1\nfull-colour right 1\n";
 	return folder;
 }
 

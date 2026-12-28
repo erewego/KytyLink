@@ -24,6 +24,7 @@ struct PictureWanted {
 	uint32_t width       = 0; // of what is shown, both eyes side by side with `eyes`
 	uint32_t height      = 0;
 	bool     eyes        = false;
+	Codec    codec       = Codec::PyroWave1; // PyroWave1Full only when HostOffer::full_colour is said
 	Colour   colour      = Colour::Sdr709;
 	SdrLook  look        = {}; // where it is SDR and the title's picture is not
 	uint32_t bytes       = 0; // at most

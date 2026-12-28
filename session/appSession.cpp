@@ -89,6 +89,7 @@ void AppSession::Wish(const PlayerCan& can) {
 void AppSession::TakeWish(AppCan& can) {
 	const std::lock_guard lock(m_mutex);
 	can.hdr          = m_wish.hdr;
+	can.full_colour  = m_wish.full_colour;
 	can.rate         = CheckedPictureRate(m_wish.rate);
 	can.ceiling_kbit = CheckedCeiling(m_wish.ceiling_kbit);
 	can.look         = Checked(m_wish.look);
@@ -290,7 +291,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 			continue;
 		}
 		if (head.kind == static_cast<uint16_t>(ControlKind::Agreement)) {
-			const bool right = ReadAgreement(message, agreed) && agreed.codec == Codec::PyroWave1 &&
+			const bool right = ReadAgreement(message, agreed) && (agreed.codec == Codec::PyroWave1 || (can.full_colour && agreed.codec == Codec::PyroWave1Full)) &&
 			                   (agreed.colour == Colour::Sdr709 || (can.hdr && agreed.colour == Colour::Hdr10)) && (!agreed.eyes || can.two_eyes) &&
 			                   (!agreed.sound || (can.sound && agreed.sound->coding == SoundCoding::Pcm16));
 			if (!right) {
@@ -313,7 +314,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 				Note(m_line->Why());
 				return {.problem = Problem::NotFound};
 			}
-			m_feed.Begin(agreed, can.hdr);
+			m_feed.Begin(agreed, can.hdr, can.full_colour);
 			m_pads.Begin(*m_media, ++m_connections);
 			return {.ran = true};
 		}
@@ -397,9 +398,7 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 		if (can != m_said) { // said once more. A host that does not know this has none of it either
 			std::array<uint8_t, MAX_CONTROL> out;
 			m_said = can;
-			if (can.hdr) {
-				m_feed.MayBeHdr();
-			}
+			m_feed.MayBe(can.hdr, can.full_colour);
 			m_line->Say(std::span<const uint8_t>(out).first(WriteAppGreeting(m_said, out)));
 		}
 		if (const uint64_t heard = m_heard_at; now > std::max(heard, began) + NO_MEDIA_US) {

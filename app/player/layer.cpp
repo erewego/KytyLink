@@ -266,9 +266,10 @@ VkResult Layer::Set(const Source& source, const Placed& placed, const Target& ta
 	vkUpdateDescriptorSets(m_gpu->Device(), count, writes.data(), 0, nullptr);
 
 	m_push.colour = MatrixOf(source.colour);
-	// Colour has half the pixels. At an odd edge half of the last one is outside: that is the picture's own, or already the other eye's.
-	const auto half    = [&](uint32_t size, bool beside) { return static_cast<float>(beside ? size / 2 : (size + 1) / 2) - 0.5f; };
-	m_push.chroma_most = {half(source.width, source.beside), half(source.height, false)};
+	// Colour has half the pixels, if not all. At an odd edge half of the last one is outside: that is the picture's own, or already the other eye's.
+	const auto most    = [&](uint32_t size, bool beside) { return static_cast<float>(source.full_colour ? size : beside ? size / 2 : (size + 1) / 2) - 0.5f; };
+	m_push.chroma      = source.full_colour ? 1.0f : 0.5f;
+	m_push.chroma_most = {most(source.width, source.beside), most(source.height, false)};
 	m_push.last        = {static_cast<int32_t>(source.width) - 1, static_cast<int32_t>(source.height) - 1};
 	// What becomes smaller is mixed as light, or fine bright lines would become too dark. What becomes larger is not: the filter's swing at edges would show
 	// on the dark side. PQ is so far from light that it is left alone.

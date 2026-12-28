@@ -705,7 +705,7 @@ void ManyDevices() {
 }
 
 // A day with one who guesses from so many addresses, asks each second and always before the player does. The player comes at any time, asks when he is told to, has typed
-// his code after five seconds, and comes again a quarter of an hour later.
+// his code after five seconds, and comes again a quarter of an hour later, but not so late that the day ends while he waits.
 struct ADay {
 	uint32_t tries = 0, wanted = 0, got = 0;
 	uint64_t longest_s = 0; // that the player waited for a code, also if he waits still
@@ -729,7 +729,7 @@ ADay Guesses(uint32_t addresses, uint32_t holds_s, bool types, bool player, uint
 		if (holder != NOBODY && s >= until) {
 			if (holder == addresses) {
 				l.Right(Device(1));
-				came = asks = s + 900;
+				came = asks = s + 900 < DAY - 1200 ? s + 900 : DAY;
 			} else if (types) {
 				tries(holder);
 			} else {

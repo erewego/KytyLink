@@ -327,6 +327,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	if (options.picture_width != 0) { // (what was said at the start counts, and is what the settings page says)
 		settings.picture = {options.picture_width, options.picture_height};
 	}
+	settings.full_colour = settings.full_colour || options.full_colour;
 	m_data->Set(settings);
 	if (!options.connect.empty()) {
 		const std::string system = m_data->AddSystem(options.connect);
@@ -542,8 +543,8 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	if (status.link == LinkStep::Connected) {
 		const auto& f     = status.figures;
 		const auto  sound = m_sound->Figures();
-		m_report.Line("%u pictures/s of %ux%u%s, delay %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %.2f ms, %.2f at most; sound: %llu pieces missing, ran dry %u times", f.frames_per_second,
-		              f.shown.width, f.shown.height, status.agreed.eyes ? " for both eyes" : "", f.delay_ms, f.mbit_per_second, f.lost_per_mille / 10, f.lost_per_mille % 10,
+		m_report.Line("%u pictures/s of %ux%u%s%s, delay %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %.2f ms, %.2f at most; sound: %llu pieces missing, ran dry %u times", f.frames_per_second,
+		              f.shown.width, f.shown.height, status.agreed.eyes ? " for both eyes" : "", IsFullColour(status.agreed.codec) ? " in 4:4:4" : "", f.delay_ms, f.mbit_per_second, f.lost_per_mille / 10, f.lost_per_mille % 10,
 		              ms(m_unpack_count != 0 ? m_unpack_us / m_unpack_count : 0), ms(m_unpack_most), n(sound.missing), sound.dry);
 	}
 	const std::string heat = ThisSystem::Heat();
@@ -815,8 +816,8 @@ void AppWindow::Report(uint64_t now_us) {
 	if (status.link == LinkStep::Connected) {
 		const auto& f     = status.figures;
 		const auto  sound = m_sound->Figures();
-		m_log.Line("%u pictures/s of %ux%u, %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %u us, drawn in %u; sound waits %.0f ms, %llu pieces missing",
-		           f.frames_per_second, f.shown.width, f.shown.height, f.delay_ms, f.mbit_per_second, f.lost_per_mille / 10, f.lost_per_mille % 10, screen.decode_us,
+		m_log.Line("%u pictures/s of %ux%u%s, %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %u us, drawn in %u; sound waits %.0f ms, %llu pieces missing",
+		           f.frames_per_second, f.shown.width, f.shown.height, IsFullColour(status.agreed.codec) ? " in 4:4:4" : "", f.delay_ms, f.mbit_per_second, f.lost_per_mille / 10, f.lost_per_mille % 10, screen.decode_us,
 		           screen.draw_us, static_cast<double>(sound.waiting_ms), static_cast<unsigned long long>(sound.missing));
 	}
 }

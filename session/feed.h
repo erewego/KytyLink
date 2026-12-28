@@ -42,8 +42,8 @@ public:
 
 	// Before the greeting: how many pieces the largest picture may have; 0: there is no memory at all.
 	uint32_t Prepare(uint32_t most_packets);
-	void     Begin(const Agreement& agreed, bool hdr);
-	void     MayBeHdr(); // from now on, too: said to the host next
+	void     Begin(const Agreement& agreed, bool hdr, bool full_colour);
+	void     MayBe(bool hdr, bool full_colour); // from now on, too: said to the host next. What was right before stays so, for what is on its way
 	void     End();
 	// Nothing came of it: what Prepare made goes again.
 	void     Forget();
@@ -100,6 +100,7 @@ private:
 	bool                             m_running = false;
 	bool                             m_handed  = false; // the last one is m_receiver's
 	bool                             m_hdr     = false;
+	bool                             m_full    = false; // full colour is right
 	uint64_t                         m_whole   = 0;
 	PictureToShow                    m_out;
 	Room<std::span<const uint8_t>>   m_packets;

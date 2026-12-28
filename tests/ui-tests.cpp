@@ -1273,13 +1273,13 @@ void PictureOverTitle() {
 			CHECK(p.pages->Where() == Page::Panel);
 			p.Press(p.Find(Act::GoTo, static_cast<int>(Page::PicturePanel)));
 			CHECK(p.pages->Where() == Page::PicturePanel && p.data.state.show == Show::Panel && p.pages->Cut().empty());
-			for (const int which: {SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE}) {
+			for (const int which: {SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE}) {
 				const auto* e = p.Find(Act::Change, which);
 				CHECK(e != nullptr && p.pages->Shown(*e).x >= 0 && p.pages->Shown(*e).Bottom() <= static_cast<float>(height) / p.pages->Scale());
 				p.Press(e);
 			}
 			const auto& set = p.data.state.settings;
-			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && !set.hdr && set.brightness == 1 && set.tone == ToneStyle::Highlights);
+			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && !set.hdr && set.full_colour && set.brightness == 1 && set.tone == ToneStyle::Highlights);
 			p.Send(Kind::Back);
 			p.Settle();
 			CHECK(p.pages->Where() == Page::Panel && p.data.state.show == Show::Panel);
@@ -1355,6 +1355,23 @@ void SettingsValues() {
 		CHECK(!p.data.state.settings.hdr && p.Find(Act::Change, SETTING_HDR)->value == "Off");
 		p.Press(p.Find(Act::Change, SETTING_HDR));
 		CHECK(p.data.state.settings.hdr);
+		// Full colour: off at first, and what runs is said when it is not what was set. In a headset there is no such row.
+		CHECK(p.Find(Act::Change, SETTING_FULL_COLOUR) == nullptr);
+		p.data.state.headset = p.data.state.follows_eyes = false;
+		p.data.state.figures.shown = {1920, 1080};
+		p.Settle();
+		const auto full = [&] { return p.Find(Act::Change, SETTING_FULL_COLOUR); };
+		CHECK(full() != nullptr && full()->value == "Off" && full()->note.empty() && p.Says("Full colour"));
+		p.Press(full());
+		CHECK(p.data.state.settings.full_colour && full()->value == "On" && full()->note == "Now 4:2:0" && full()->warns);
+		p.data.state.figures.full_colour = true;
+		p.Settle();
+		CHECK(full()->value == "On" && full()->note.empty());
+		p.Press(full());
+		CHECK(!p.data.state.settings.full_colour && full()->note.empty());
+		p.data.state.figures = {};
+		p.data.state.headset = p.data.state.follows_eyes = true;
+		p.Settle();
 		// The frame rate: what the screen can show, round and round, both ways. In a headset there is no such row.
 		CHECK(p.Find(Act::Change, SETTING_FRAME_RATE) == nullptr && !p.Says("Frame rate"));
 		p.data.state.headset = p.data.state.follows_eyes = false;
@@ -2643,7 +2660,7 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";
