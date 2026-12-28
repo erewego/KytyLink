@@ -71,6 +71,7 @@ public:
 	bool                        Pixels(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height) override;
 	bool                        HdrPixels(std::vector<uint16_t>& rgb, uint32_t& width, uint32_t& height) override;
 	void                        PretendLost() override { m_gpu.PretendLost(); }
+	void                        TryFullColourAgain() override { m_decoder.TryFullColourAgain(); }
 	void                        PretendNoRoom() override { m_decoder.PretendNoRoom(); }
 	void                        PretendHdr(bool on) override { m_hdr_screen.Pretend(on); }
 	void                        Use(ReportFile* report, const std::filesystem::path& folder) override {

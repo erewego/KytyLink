@@ -484,6 +484,11 @@ void AppWindow::Follow(uint64_t now_us) {
 	}
 	FollowSteam(now_us);
 	FollowFullscreen();
+	if (const bool wants = m_data->State().settings.full_colour; status.connection != m_connection || wants != m_wants_full) {
+		m_connection = status.connection;
+		m_wants_full = wants;
+		m_screen->TryFullColourAgain();
+	}
 	const auto screen = m_screen->Figures();
 	if (m_reports && !screen.looks) {
 		m_reports = false;

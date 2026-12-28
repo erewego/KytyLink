@@ -814,13 +814,23 @@ void FullColour(MadeUpCoder& coder) {
 	CHECK(s.screen->Figures().refused == 2 && !s.screen->Can().full_colour);
 	s.feed.Put(half);
 	CHECK(Near(s.Draw(), dots) == grey && !s.screen->Can().full_colour);
+	s.screen->TryFullColourAgain(); // another connection
+	CHECK(s.screen->Can().full_colour);
+	s.feed.Put(full);
+	CHECK(s.Draw().rgba == seen.rgba);
+	s.feed.Put(half);
+	s.Draw();
+	s.screen->PretendNoRoom();
+	s.feed.Put(full);
+	s.Draw();
+	CHECK(s.screen->Figures().refused == 3 && !s.screen->Can().full_colour);
 	s.feed.Put(s.Coded({.width = 320, .height = 180}, 7));
 	s.Draw();
 	CHECK(s.screen->Can().full_colour);
 	s.screen->PretendNoRoom(); // for one in 4:2:0 it says nothing about full colour
 	s.feed.Put(half);
 	s.Draw();
-	CHECK(s.screen->Figures().refused == 3 && s.screen->Can().full_colour);
+	CHECK(s.screen->Figures().refused == 4 && s.screen->Can().full_colour);
 	// Noise in all three planes takes more than PyroWave has room for at first: what comes is coarse, and the next one is right.
 	std::mt19937         random(8);
 	std::vector<uint8_t> noise(dots.size(), 255);
