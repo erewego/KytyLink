@@ -100,6 +100,37 @@ void Drives() {
 	CHECK(engine.Next(0, 3 * SECOND_US).strength == 0);
 }
 
+// Whether a headset's software may be started once more, and what this machine says it is.
+void Software() {
+	static_assert(AsksAgain(false, false) && !AsksAgain(true, false) && !AsksAgain(false, true) && !AsksAgain(true, true));
+#ifdef __linux__
+	const char* const was    = std::getenv("XR_RUNTIME_JSON");
+	const std::string before = was != nullptr ? was : "";
+	const auto        folder = std::filesystem::absolute("headset-tests-config");
+	const auto        at     = folder / "openxr/1";
+	std::filesystem::create_directories(at);
+	unsetenv("XR_RUNTIME_JSON");
+	setenv("XDG_CONFIG_HOME", folder.c_str(), 1);
+	std::ofstream(at / "active_runtime.json") << "for all";
+	CHECK(NamedRuntime() == "for all");
+#if defined(__aarch64__)
+	std::ofstream(at / "active_runtime.aarch64.json") << "for this one";
+#else
+	std::ofstream(at / "active_runtime.x86_64.json") << "for this one";
+#endif
+	CHECK(NamedRuntime() == "for this one"); // as on a Steam Frame, where there may be no other
+	std::filesystem::remove(at / "active_runtime.json");
+	CHECK(NamedRuntime() == "for this one");
+	setenv("XDG_CONFIG_HOME", (folder / "nothing").c_str(), 1);
+	setenv("XDG_CONFIG_DIRS", ("/nowhere:" + folder.string()).c_str(), 1);
+	CHECK(NamedRuntime() == "for this one");
+	std::filesystem::remove_all(folder);
+	unsetenv("XDG_CONFIG_HOME");
+	unsetenv("XDG_CONFIG_DIRS");
+	was != nullptr ? setenv("XR_RUNTIME_JSON", before.c_str(), 1) : 0;
+#endif
+}
+
 void Small() {
 	CHECK(RoomPipes::StepFor(1920, 0) == 1 && RoomPipes::StepFor(1920, 1000) == 1 && RoomPipes::StepFor(3840, 1500) == 2 && RoomPipes::StepFor(3840, 1) == 8);
 	CHECK(IsSteamVr("C:\\Program Files (x86)\\Steam\\steamapps\\common\\SteamVR\\steamxr_win64.json") && IsSteamVr("{\"runtime\": {\"name\": \"SteamVR\"}}"));
@@ -1370,6 +1401,7 @@ int main(int argc, char** argv) {
 	Places();
 	Drives();
 	Small();
+	Software();
 	Buttons();
 	MadeUpCoder coder;
 	{

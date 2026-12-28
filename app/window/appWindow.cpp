@@ -87,7 +87,7 @@ bool AppWindow::FindHeadset(Error& error) {
 		error.Clear();
 		m_headset = headset.get();
 		m_screen  = std::move(headset);
-		m_headset->AskBefore(test ? nullptr : HeadsetMayBeThere);
+		m_headset->AskBefore(!test && AsksAgain(wanted, ThisSystem::ONLY_HEADSET) ? HeadsetMayBeThere : nullptr);
 		wanted ? m_headset->WaitForOne() : void();
 		return true;
 	}

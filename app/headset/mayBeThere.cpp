@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <system_error>
 #include <vector>
 #endif
@@ -27,7 +28,7 @@ namespace {
 
 #ifdef _WIN32
 
-std::string Runtime() {
+std::string FindRuntime() {
 	std::array<char, 1024> path = {};
 	if (const DWORD size = GetEnvironmentVariableA("XR_RUNTIME_JSON", path.data(), static_cast<DWORD>(path.size())); size != 0 && size < path.size()) {
 		return path.data();
@@ -53,17 +54,35 @@ bool SteamVrRuns() {
 
 #else
 
+// The processor's name in the loader's own words (its src/common/platform_utils.hpp): a file for just this one comes before that for all.
+#if defined(__aarch64__)
+constexpr const char* PROCESSOR = "aarch64";
+#elif defined(__x86_64__)
+constexpr const char* PROCESSOR = "x86_64";
+#else
+constexpr const char* PROCESSOR = "";
+#endif
+
 // What the loader would take: the user's choice before the system's.
-std::string Runtime() {
+std::string FindRuntime() {
 	namespace fs = std::filesystem;
 	std::vector<fs::path> places;
 	const auto            from = [](const char* name) { const char* value = std::getenv(name); return std::string(value != nullptr ? value : ""); };
 	if (const auto named = from("XR_RUNTIME_JSON"); !named.empty()) {
 		places.emplace_back(named);
 	} else {
-		constexpr const char* FILE = "openxr/1/active_runtime.json";
-		const auto            own  = from("XDG_CONFIG_HOME");
-		places = {own.empty() ? fs::path(from("HOME")) / ".config" / FILE : fs::path(own) / FILE, fs::path("/etc/xdg") / FILE, fs::path("/etc") / FILE};
+		const auto own    = from("XDG_CONFIG_HOME");
+		const auto shared = from("XDG_CONFIG_DIRS");
+		std::vector<fs::path> folders = {own.empty() ? fs::path(from("HOME")) / ".config" : fs::path(own)};
+		std::istringstream    list(shared.empty() ? "/etc/xdg" : shared);
+		for (std::string folder; std::getline(list, folder, ':');) {
+			folders.emplace_back(folder);
+		}
+		folders.emplace_back("/etc");
+		for (const auto& folder: folders) {
+			places.push_back(folder / "openxr/1" / (std::string("active_runtime.") + PROCESSOR + ".json"));
+			places.push_back(folder / "openxr/1/active_runtime.json");
+		}
 	}
 	for (const auto& place: places) {
 		if (std::ifstream file(place); file) {
@@ -94,8 +113,12 @@ bool IsSteamVr(std::string_view runtime) {
 	return text.find("steamvr") != std::string::npos || text.find("steamxr") != std::string::npos;
 }
 
+std::string NamedRuntime() {
+	return FindRuntime();
+}
+
 bool HeadsetMayBeThere() {
-	const std::string runtime = Runtime();
+	const std::string runtime = NamedRuntime();
 	return !runtime.empty() && (!IsSteamVr(runtime) || SteamVrRuns());
 }
 
