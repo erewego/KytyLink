@@ -992,7 +992,13 @@ public:
 	// And presses what does this.
 	bool Press(Act act, int which = 0) {
 		const auto& pages = app.ThePages();
-		const auto  at    = std::ranges::find_if(pages.Elements(), [&](const Element& e) { return e.act == act && e.which == which && e.enabled; });
+		const auto  find  = [&] { return std::ranges::find_if(pages.Elements(), [&](const Element& e) { return e.act == act && e.which == which && e.enabled; }); };
+		auto        at    = find();
+		for (int i = 0; i < 20 && at != pages.Elements().end() && at->scrolls && (pages.Shown(*at).y < pages.View().y || pages.Shown(*at).Bottom() > pages.View().Bottom()); i++) {
+			Tap("left/input/dpad_down/click"); // it is farther down the page
+			For(200000);
+			at = find();
+		}
 		if (at == pages.Elements().end()) {
 			return false;
 		}
