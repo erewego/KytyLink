@@ -51,6 +51,7 @@ constexpr char USAGE[] =
     "  --eyes WxH          and both eyes, for an app that shows two\n"
     "  --hdr               the picture is HDR, for an app whose screen shows that; with --hdr-turns N another way every N seconds\n"
     "  --rate N            pictures a second, 60 if not said\n"
+    "  --late N:MS         one in N pictures goes out so many ms late, as from a title that stutters\n"
     "  --bytes N           of a coded picture at that size; if not said, one bit a pixel, in HDR a quarter more\n"
     "  --bytes-only        made-up bytes in any case\n"
     "  --seconds N         ends after that\n"
@@ -309,7 +310,7 @@ int main(int argc, char** argv) {
 	HostOffer    offer {.width = 1920, .height = 1080, .sound = SOUND};
 	std::string  secret, keys, trace, name = "Made-up host";
 	Address      tells_at;
-	uint32_t     rate = 60, seconds = 0, turns = 0;
+	uint32_t     rate = 60, seconds = 0, turns = 0, late_one = 0, late_ms = 0;
 	bool         understood = true, bytes_only = false;
 	for (int i = 1; i < argc; i += 2) {
 		const std::string word  = argv[i];
@@ -351,6 +352,11 @@ int main(int argc, char** argv) {
 			understood = understood && ReadSize(value, offer.eyes_width, offer.eyes_height);
 		} else if (word == "--rate") {
 			rate = number(1, 240);
+		} else if (word == "--late") {
+			char* end  = nullptr;
+			late_one   = static_cast<uint32_t>(std::strtoul(value, &end, 10));
+			late_ms    = *end == ':' ? static_cast<uint32_t>(std::strtoul(end + 1, &end, 10)) : 0;
+			understood = understood && *end == '\0' && late_one != 0 && late_ms != 0 && late_ms <= 1000;
 		} else if (word == "--hdr-turns") {
 			turns        = number(1, 3600);
 			offer.colour = Colour::Hdr10;
@@ -419,8 +425,10 @@ int main(int argc, char** argv) {
 	uint32_t       connection = 0;
 	const uint64_t begin      = NowUs();
 	uint64_t       tell_at    = begin;
+	uint32_t       count      = 0;
 	for (uint64_t at = begin; !g_over && (seconds == 0 || NowUs() < begin + seconds * uint64_t {1000000}); at += 1000000 / rate) {
-		const uint64_t now    = sleeper.Until(at);
+		const bool     late   = late_one != 0 && ++count % late_one == 0;
+		const uint64_t now    = sleeper.Until(late ? at + uint64_t {late_ms} * 1000 : at);
 		const bool     hdr    = (now - begin) / 1000000 / std::max(turns, 1u) % 2 == 0;
 		if (const auto colour = hdr ? Colour::Hdr10 : Colour::Sdr709; turns != 0 && colour != offer.colour) {
 			offer.colour = colour;

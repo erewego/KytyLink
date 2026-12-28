@@ -4,6 +4,7 @@
 #include "app/player/gpu.h"
 #include "app/player/player.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -40,6 +41,14 @@ public:
 	// Where the screen takes one picture after the other, one that waits would only be late: until the last one is shown, but not for long.
 	void WaitUntilShown() const;
 
+	// When the screen began with a picture, where the driver says it: some refreshes later, each once, in the order of Present.
+	struct Seen {
+		uint64_t number = 0; // Number() after its Present
+		uint64_t at_us  = 0; // NowUs. 0: it was never seen
+	};
+	bool                   TakeSeen(Seen& seen);
+	[[nodiscard]] uint64_t Number() const { return m_number; }
+
 	[[nodiscard]] VkFormat    Format() const { return m_format; }
 	[[nodiscard]] VkExtent2D  Size() const { return m_size; }
 	[[nodiscard]] VkImage     Image() const { return m_images[m_index].image; }
@@ -48,6 +57,7 @@ public:
 	[[nodiscard]] VkSemaphore Acquired() const { return m_acquired; }           // a frame waits for it
 	[[nodiscard]] VkSemaphore Drawn() const { return m_images[m_index].drawn; } // and gives this one
 	[[nodiscard]] VkPresentModeKHR Mode() const { return m_mode; }
+	[[nodiscard]] const char* InWords() const; // the same
 
 private:
 	struct Shown {
@@ -57,6 +67,10 @@ private:
 	};
 
 	void     Drop();
+	bool     CanSay() const;
+	void     FollowTimes();
+	bool     SetClock();
+	void     NoTimes() { m_times = false, m_no_times = true, m_asked = 0; }
 	VkResult Make(const Wish& wish, const VkSurfaceCapabilitiesKHR& can, VkExtent2D size);
 
 	Gpu*               m_gpu       = nullptr;
@@ -75,6 +89,18 @@ private:
 	bool               m_stale     = true; // the system said so
 	uint64_t           m_number    = 0;    // of the last picture
 	uint32_t           m_made      = 0;
+
+	static constexpr uint32_t MOST_TIMES = 32; // that are out at once
+	bool                         m_no_times  = false; // the driver said it could, and then did not
+	bool                         m_times     = false; // it says when these images were seen
+	uint64_t                     m_clock     = 0;     // on which of its clocks,
+	VkTimeDomainKHR              m_domain    = VK_TIME_DOMAIN_DEVICE_KHR; // of what kind,
+	int64_t                      m_apart_ns  = 0;     // that less ours,
+	uint64_t                     m_set_at    = 0;     // and when it was looked at last
+	uint32_t                     m_asked     = 0;     // so many are still out
+	std::array<Seen, MOST_TIMES> m_seen      = {};
+	uint32_t                     m_seen_count = 0;
+	uint32_t                     m_seen_next  = 0;
 };
 
 } // namespace KytyLink

@@ -41,6 +41,7 @@ void Feed::Begin(const Agreement& agreed, bool hdr) {
 		(void)m_display.Take();
 		(void)m_total.Take();
 		(void)m_pose.Take();
+		m_evenness.Begin();
 	}
 	m_broken      = false;
 	m_has_picture = false;
@@ -71,6 +72,7 @@ void Feed::End() {
 	{
 		const std::lock_guard lock(m_picture_mutex);
 		m_running = false;
+		m_evenness.End();
 		if (std::exchange(m_handed, false)) {
 			m_kept = std::move(m_receiver); // and the one before that goes: its picture is not the last one any more
 		}
@@ -108,9 +110,11 @@ void Feed::Receive(uint64_t now_us, const Opened& message) {
 		auto& mark = m_marks[head.picture % m_marks.size()];
 		if (head.picture > mark.number) {
 			mark = {.number = head.picture, .started_us = head.started_us};
+			m_evenness.Began(head.picture, head.started_us, now_us);
 		}
 		if (mark.number == head.picture && m_receiver->Counts().whole != whole) {
 			mark.whole_at = now_us;
+			m_evenness.Whole(head.picture, now_us);
 			m_came_whole++;
 		}
 	}
@@ -201,6 +205,9 @@ const PictureToShow* Feed::TakePicture(uint64_t now_us, uint64_t next_us) {
 	}
 	m_out.number = picture->number;
 
+	m_evenness.Watched(!std::exchange(m_unwatched, false));
+	m_evenness.Taken(m_out.number, now_us);
+
 	const auto& f = m_out.facts;
 	m_has_picture = true;
 	m_figures.not_whole += picture->missing != 0 ? 1 : 0;
@@ -244,6 +251,7 @@ void Feed::Shown(uint32_t number, uint64_t at_us) {
 	}
 	const Mark mark  = m_marks[number % m_marks.size()].number == number ? m_marks[number % m_marks.size()] : Mark {};
 	const bool whole = mark.whole_at != 0;
+	m_evenness.Shown(number, at_us);
 	m_figures.says.shown++;
 	m_figures.says.damaged += m_out.missing != 0 ? 1 : 0;
 	CountNotShown(number, at_us, whole);
@@ -260,6 +268,25 @@ void Feed::Shown(uint32_t number, uint64_t at_us) {
 	if (since >= 0 && since < MOST_DELAY_US) {
 		m_total.Note(static_cast<uint32_t>(since) + std::min<uint32_t>(m_out.facts.code_us, MOST_DELAY_US));
 	}
+}
+
+void Feed::Seen(uint32_t number, uint64_t at_us, bool ever) {
+	const std::lock_guard lock(m_picture_mutex);
+	m_evenness.Seen(number, at_us, ever);
+}
+
+bool Feed::TakeUneven(uint64_t now_us, bool over, Evenness::Second& second) {
+	const std::lock_guard lock(m_picture_mutex);
+	m_evenness.Refreshes(m_refresh_us);
+	if (over) {
+		m_evenness.End();
+	}
+	return m_evenness.TakeUneven(now_us, second);
+}
+
+Evenness::Sum Feed::AllEvenness() {
+	const std::lock_guard lock(m_picture_mutex);
+	return m_evenness.All();
 }
 
 void Feed::HeadsetAsked(uint64_t state, bool worn, uint64_t now_us) {

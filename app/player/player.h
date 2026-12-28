@@ -51,6 +51,10 @@ struct ScreenFigures {
 	bool        tells     = false; // the driver hands HDR metadata to the screen
 	std::optional<ScreenLight> told = {}; // the screen was, of the title's picture
 	float       sdr_nits  = 0;     // white of SDR on it; 0: it is no HDR screen
+	uint32_t    made      = 0;     // how often the window got new images: another size, colour or screen, or the system wanted it
+	uint32_t    width     = 0;     // of them
+	uint32_t    height    = 0;
+	const char* showing   = "";    // how they get to the screen
 	bool        looks     = false; // it is still being found out how this card unpacks best
 };
 

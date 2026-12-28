@@ -43,6 +43,11 @@ public:
 	// As PadsEnd::Strongest.
 	std::array<float, 2> Strongest(uint8_t pad) { return m_pads.Strongest(pad); }
 
+	// How evenly the pictures come and are shown, for a log: Feed says more. The window's thread.
+	void          Watched(bool is) { m_feed.Watched(is); }
+	bool          TakeUneven(uint64_t now_us, bool over, Evenness::Second& second) { return m_feed.TakeUneven(now_us, over, second); }
+	Evenness::Sum AllEvenness() { return m_feed.AllEvenness(); }
+
 	// The last thing that went wrong, for a log: more than the player is told. The window's thread.
 	Error LastError();
 

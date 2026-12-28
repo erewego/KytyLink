@@ -1,6 +1,7 @@
 #include "app/player/swapchain.h"
 
 #include "app/player/hdrScreen.h"
+#include "transport/sleeper.h"
 
 #include <SDL3/SDL_video.h>
 
@@ -12,6 +13,7 @@ namespace KytyLink {
 namespace {
 constexpr uint64_t FREE_NS  = 100000000; // a hidden window may get no image at all
 constexpr uint64_t SHOWN_NS = 50000000;
+constexpr uint64_t SET_AGAIN_US = 10000000; // no two clocks run alike
 } // namespace
 
 void Swapchain::Drop() {
@@ -141,14 +143,23 @@ VkResult Swapchain::Make(const Wish& wish, const VkSurfaceCapabilitiesKHR& can, 
 	info.presentMode  = m_mode;
 	info.clipped      = VK_TRUE;
 	info.oldSwapchain = old;
+	m_times           = CanSay();
+	info.flags        = m_times ? VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR : 0;
 	VkResult r        = vkCreateSwapchainKHR(m_gpu->Device(), &info, nullptr, &m_swapchain);
 	vkDestroySwapchainKHR(m_gpu->Device(), old, nullptr);
+	if (r != VK_SUCCESS && m_times) { // whatever it was: the picture matters more than when it was seen
+		NoTimes();
+		info.flags        = 0;
+		info.oldSwapchain = VK_NULL_HANDLE;
+		r                 = vkCreateSwapchainKHR(m_gpu->Device(), &info, nullptr, &m_swapchain);
+	}
 	if (r != VK_SUCCESS) {
 		m_swapchain = VK_NULL_HANDLE;
 		return r;
 	}
 	m_number = 0;
-	count    = 0;
+	FollowTimes();
+	count = 0;
 	vkGetSwapchainImagesKHR(m_gpu->Device(), m_swapchain, &count, nullptr);
 	std::vector<VkImage> images(count);
 	if ((r = vkGetSwapchainImagesKHR(m_gpu->Device(), m_swapchain, &count, images.data())) != VK_SUCCESS) {
@@ -214,18 +225,111 @@ bool Swapchain::Acquire(VkResult& result) {
 VkResult Swapchain::Present() {
 	m_number++;
 	const VkPresentIdKHR id {VK_STRUCTURE_TYPE_PRESENT_ID_KHR, nullptr, 1, &m_number};
-	VkPresentInfoKHR     info {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, m_gpu->KnowsWhenShown() ? &id : nullptr};
+	const VkPresentId2KHR id_2 {VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR, m_gpu->KnowsWhenShown() ? &id : nullptr, 1, &m_number};
+	VkPresentTimingInfoEXT when {VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT};
+	when.timeDomainId        = m_clock;
+	when.presentStageQueries = VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT;
+	const VkPresentTimingsInfoEXT times {VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT, &id_2, 1, &when};
+	const bool                    asks = m_times && m_asked < MOST_TIMES; // one more than it has room for, and it does not show it
+	m_asked += asks ? 1 : 0;
+	const void* const with = asks ? static_cast<const void*>(&times) : m_gpu->KnowsWhenShown() ? &id : nullptr;
+	VkPresentInfoKHR  info {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, with};
 	info.waitSemaphoreCount = 1;
 	info.pWaitSemaphores    = &m_images[m_index].drawn;
 	info.swapchainCount     = 1;
 	info.pSwapchains        = &m_swapchain;
 	info.pImageIndices      = &m_index;
 	const VkResult r        = vkQueuePresentKHR(m_gpu->Queue(), &info);
+	if (r == VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT) { // (it has room for as many as are out)
+		NoTimes();
+		m_stale = true;
+		return VK_SUCCESS;
+	}
 	if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) {
 		m_stale = true;
 		return VK_SUCCESS;
 	}
 	return r;
+}
+
+const char* Swapchain::InWords() const {
+	switch (m_mode) {
+		case VK_PRESENT_MODE_MAILBOX_KHR: return "the newest one at each refresh";
+		case VK_PRESENT_MODE_IMMEDIATE_KHR: return "at once";
+		default: return "one after the other";
+	}
+}
+
+// Whether the driver says of this window's pictures when they were seen.
+bool Swapchain::CanSay() const {
+	if (!m_gpu->SaysWhenSeen() || m_no_times) {
+		return false;
+	}
+	VkPresentTimingSurfaceCapabilitiesEXT times {VK_STRUCTURE_TYPE_PRESENT_TIMING_SURFACE_CAPABILITIES_EXT};
+	VkSurfaceCapabilitiesPresentId2KHR    ids {VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_ID_2_KHR, &times};
+	VkSurfaceCapabilities2KHR             can {VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR, &ids};
+	const VkPhysicalDeviceSurfaceInfo2KHR of {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR, nullptr, m_gpu->Surface()};
+	return vkGetPhysicalDeviceSurfaceCapabilities2KHR(m_gpu->Physical(), &of, &can) == VK_SUCCESS && ids.presentId2Supported == VK_TRUE && times.presentTimingSupported == VK_TRUE &&
+	       (times.presentStageQueries & VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT) != 0;
+}
+
+// How far the clock on which the times are told is from ours.
+bool Swapchain::SetClock() {
+	const VkSwapchainCalibratedTimestampInfoEXT which {VK_STRUCTURE_TYPE_SWAPCHAIN_CALIBRATED_TIMESTAMP_INFO_EXT, nullptr, m_swapchain, VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT, m_clock};
+	const bool                         own = m_domain == VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT || m_domain == VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT;
+	const VkCalibratedTimestampInfoKHR info {VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, own ? &which : nullptr, m_domain};
+	uint64_t                           at = 0, off = 0;
+	const uint64_t                     before = NowUs();
+	const VkResult                     r      = vkGetCalibratedTimestampsKHR(m_gpu->Device(), 1, &info, &at, &off);
+	m_set_at                                  = NowUs();
+	m_apart_ns                                = static_cast<int64_t>(at) - static_cast<int64_t>((before + m_set_at) / 2 * 1000);
+	return r == VK_SUCCESS;
+}
+
+// For new images: room for the times, and the clock they are told on.
+void Swapchain::FollowTimes() {
+	m_asked = m_seen_count = m_seen_next = 0;
+	if (!m_times) {
+		return;
+	}
+	m_clock = 0;
+	VkSwapchainTimeDomainPropertiesEXT clocks {VK_STRUCTURE_TYPE_SWAPCHAIN_TIME_DOMAIN_PROPERTIES_EXT, nullptr, 1, &m_domain, &m_clock}; // the first will do
+	const VkResult r = vkGetSwapchainTimeDomainPropertiesEXT(m_gpu->Device(), m_swapchain, &clocks, nullptr);
+	m_times          = (r == VK_SUCCESS || r == VK_INCOMPLETE) && clocks.timeDomainCount != 0 && SetClock() &&
+	          vkSetSwapchainPresentTimingQueueSizeEXT(m_gpu->Device(), m_swapchain, MOST_TIMES) == VK_SUCCESS;
+}
+
+bool Swapchain::TakeSeen(Seen& seen) {
+	if (m_seen_next == m_seen_count && m_asked != 0) {
+		if (NowUs() - m_set_at > SET_AGAIN_US && !SetClock()) {
+			NoTimes();
+			return false;
+		}
+		std::array<VkPresentStageTimeEXT, MOST_TIMES>       stages = {};
+		std::array<VkPastPresentationTimingEXT, MOST_TIMES> all    = {};
+		for (size_t i = 0; i < all.size(); i++) {
+			all[i].sType             = VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_EXT;
+			all[i].presentStageCount = 1;
+			all[i].pPresentStages    = &stages[i];
+		}
+		const VkPastPresentationTimingInfoEXT of {VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_INFO_EXT, nullptr, 0, m_swapchain};
+		VkPastPresentationTimingPropertiesEXT past {VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_PROPERTIES_EXT};
+		past.presentationTimingCount = MOST_TIMES;
+		past.pPresentationTimings    = all.data();
+		const VkResult r             = vkGetPastPresentationTimingEXT(m_gpu->Device(), &of, &past);
+		m_seen_count                 = r == VK_SUCCESS || r == VK_INCOMPLETE ? std::min(past.presentationTimingCount, MOST_TIMES) : 0;
+		m_seen_next                  = 0;
+		for (uint32_t i = 0; i < m_seen_count; i++) {
+			const uint64_t at = all[i].presentStageCount != 0 ? stages[i].time : 0;
+			m_seen[i]         = {all[i].presentId, at != 0 ? static_cast<uint64_t>(static_cast<int64_t>(at) - m_apart_ns) / 1000 : 0};
+			m_asked           = static_cast<uint32_t>(std::min<uint64_t>(m_asked - 1, m_number - std::min(m_number, all[i].presentId))); // (they come in order)
+		}
+	}
+	if (m_seen_next == m_seen_count) {
+		return false;
+	}
+	seen = m_seen[m_seen_next++];
+	return true;
 }
 
 void Swapchain::WaitUntilShown() const {

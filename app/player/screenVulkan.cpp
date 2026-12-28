@@ -29,6 +29,8 @@ constexpr uint64_t SECOND_US    = 1000000;
 constexpr uint64_t AGAIN_US     = 500000; // when nothing changes it is still drawn so often, should the system have lost it
 constexpr size_t   MOST_LOST    = 3;      // times the graphics card is made anew
 constexpr uint64_t LOST_WITHIN  = 60 * SECOND_US;
+constexpr uint64_t SOONER_US    = 1000;   // before it was handed over the screen has never begun with a picture, but for what the clocks are apart
+constexpr uint64_t LATER_US     = 500000;
 constexpr int      MOST_TRIES   = 3;      // to get an image of a window that is just being changed
 constexpr VkFormat MEMORY_IMAGE = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkFormat MEMORY_HDR   = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
@@ -90,6 +92,7 @@ private:
 	void     ChooseColour(bool title);
 	bool     ColourFits(VkResult& result);
 	void     WaitForTurn(bool title);
+	void     TellSeen();
 	VkResult TakeAll(bool title, bool& changed);
 	VkResult Place(const PictureFacts& facts, std::span<const uint8_t> tables);
 	VkResult PlaceHeld();
@@ -148,6 +151,15 @@ private:
 	uint64_t             m_drawn_at     = 0;
 	uint64_t             m_turn_at      = 0;
 	uint64_t             m_refresh_us   = 0;
+
+	// Pictures that went to the screen, by the number of their Present.
+	struct Gone {
+		uint64_t present = 0;
+		uint64_t at_us   = 0;
+		uint32_t number  = 0;
+	};
+	std::array<Gone, 64> m_gone    = {};
+	size_t               m_gone_at = 0;
 
 	std::array<uint64_t, MOST_LOST> m_lost = {}; // when it was, 0: it was not
 };
@@ -285,7 +297,10 @@ bool ScreenVulkan::FitWindow(VkResult& result) {
 	if (fits && !m_swapchain.Tell(m_target.hdr ? m_wish.title_light : std::nullopt)) {
 		fits = m_swapchain.Fit(wish, result);
 	}
-	m_due = m_due || made != m_swapchain.Made(); // nothing is on these yet
+	if (made != m_swapchain.Made()) {
+		m_due  = true; // nothing is on these yet
+		m_gone = {};   // and their pictures are counted anew
+	}
 	if (fits) {
 		return true;
 	}
@@ -336,6 +351,22 @@ void ScreenVulkan::WaitForTurn(bool title) {
 	// Even steps as long as nothing pushes it: what one wait is too long the next one is shorter.
 	const uint64_t now = NowUs();
 	m_turn_at          = now >= turn && now - turn < m_refresh_us / 2 ? turn : now;
+}
+
+// What the driver knows by now of the pictures that went out.
+void ScreenVulkan::TellSeen() {
+	for (Swapchain::Seen seen; m_window != nullptr && m_swapchain.TakeSeen(seen);) {
+		for (auto& gone: m_gone) {
+			if (gone.present == seen.number) {
+				// There are drivers that say, in full screen, that a picture was seen long before it was there. Then nothing is known.
+				if (seen.at_us == 0 || (seen.at_us + SOONER_US >= gone.at_us && seen.at_us <= gone.at_us + LATER_US)) {
+					m_feed->Seen(gone.number, seen.at_us, seen.at_us != 0);
+				}
+				gone = {};
+				break;
+			}
+		}
+	}
 }
 
 VkResult ScreenVulkan::TakeAll(bool title, bool& changed) {
@@ -626,6 +657,7 @@ VkResult ScreenVulkan::Once(bool title, ImDrawData* pages) {
 		}
 		return r;
 	}
+	TellSeen();
 	WaitForTurn(title);
 	bool changed = m_due || pages != nullptr || m_had_pages || title != m_had_title || NowUs() - m_drawn_at >= AGAIN_US;
 	if ((r = TakeAll(title, changed)) != VK_SUCCESS) {
@@ -662,12 +694,19 @@ VkResult ScreenVulkan::Once(bool title, ImDrawData* pages) {
 	m_due       = false;
 	m_had_pages = pages != nullptr;
 	m_figures.tells = m_gpu.TellsLight();
+	m_figures.made = m_swapchain.Made();
+	m_figures.width = m_size.width;
+	m_figures.height = m_size.height;
+	m_figures.showing = m_window == nullptr ? "into memory" : m_swapchain.InWords();
 	m_figures.told = m_window != nullptr ? m_swapchain.Told() : std::nullopt;
 	m_figures.hdr = title && HasTitle() && m_held.colour == Colour::Hdr10 && m_target.hdr;
 	m_figures.frames++;
 	if (m_unshown && title) {
 		m_unshown = false;
 		m_feed->Shown(m_picture->number, m_drawn_at);
+		if (m_window != nullptr) {
+			m_gone[m_gone_at++ % m_gone.size()] = {m_swapchain.Number(), m_drawn_at, m_picture->number};
+		}
 	}
 	return VK_SUCCESS;
 }

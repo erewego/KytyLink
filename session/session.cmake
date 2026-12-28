@@ -23,6 +23,7 @@ if (KYTYLINK_APP)
 		session/appPairing.cpp session/appPairing.h
 		session/appSession.cpp session/appSession.h
 		session/bell.cpp session/bell.h
+		session/evenness.cpp session/evenness.h
 		session/systemList.cpp session/systemList.h
 		session/feed.cpp session/feed.h
 		session/finder.cpp session/finder.h
@@ -42,6 +43,9 @@ endforeach()
 if (PROJECT_IS_TOP_LEVEL AND KYTYLINK_APP)
 	add_executable(session_tests tests/session-tests.cpp tests/made-up-title.h tests/relay.h tests/some-of-them.h)
 	target_link_libraries(session_tests PRIVATE kytylink_app_session)
+	add_executable(evenness_tests tests/evenness-tests.cpp tests/pads-check.h)
+	target_link_libraries(evenness_tests PRIVATE kytylink_app_session)
+	add_test(NAME evenness_tests COMMAND evenness_tests)
 	add_executable(pairing_tests tests/pairing-tests.cpp tests/cpace-vectors.h tests/some-of-them.h)
 	target_link_libraries(pairing_tests PRIVATE kytylink_app_session sodium)
 	add_executable(made_up_host tests/made-up-host.cpp tests/made-up-title.h)
@@ -50,7 +54,7 @@ if (PROJECT_IS_TOP_LEVEL AND KYTYLINK_APP)
 		target_link_libraries(made_up_host PRIVATE made_up_video)
 		target_compile_definitions(made_up_host PRIVATE KYTYLINK_MADE_UP_VIDEO)
 	endif()
-	foreach (program session_tests pairing_tests made_up_host)
+	foreach (program session_tests evenness_tests pairing_tests made_up_host)
 		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>)
 	endforeach()
 	kytylink_test_in_parts(session_tests 4)

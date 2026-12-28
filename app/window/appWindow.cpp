@@ -401,7 +401,9 @@ void AppWindow::Leave() {
 	m_light_of   = 0;
 	m_light_room = 0;
 	m_lost                                  = 0;
+	m_made                                  = 0;
 	m_frames                                = 0;
+	m_uneven_lines                          = {};
 }
 
 bool AppWindow::Step(Error& error) {
@@ -418,6 +420,7 @@ bool AppWindow::Step(Error& error) {
 	if (((m_controllers != nullptr && m_controllers->TakeChord()) || chord) && m_alone) {
 		m_data->OpenPanel();
 	}
+	m_session->Watched(m_data->ShowsTitle() && !m_rests && (m_headset != nullptr ? m_worn_now : m_window == nullptr || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) == 0));
 	auto status        = m_session->Status();
 	status.figures.hdr = m_screen->Figures().hdr;
 	if (m_headset == nullptr && status.agreed.title_light != m_screen_wish.title_light) {
@@ -523,9 +526,29 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	if (m_headset != nullptr) {
 		m_report.Line("%llu refreshes of the headset missed, at %.0f Hz", n(screen.missed), Can().rate / 1000.0);
 	}
+	if (const auto more = m_uneven_lines.TakeLeftOut(); more.lines != 0) {
+		m_report.Line("%u more seconds were uneven, a picture stayed %.1f ms at most", more.lines, ms(more.gap_us));
+	}
 	m_unpack_us    = 0;
 	m_unpack_count = 0;
 	m_unpack_most  = 0;
+}
+
+// The seconds in which something was uneven, and at the end of a connection the sum. The report gets only some of them, the log all.
+void AppWindow::SayUneven(uint64_t now_us, bool over) {
+	std::array<char, 380> text;
+	for (Evenness::Second second; m_session->TakeUneven(now_us, over, second);) {
+		Evenness::Say(second, text);
+		m_log.Line(text.data());
+		if (m_uneven_lines.May(now_us, second.shown_gap_us)) {
+			m_report.Line(text.data());
+		}
+	}
+	if (const auto all = m_session->AllEvenness(); over && all.seconds != 0) {
+		Evenness::Say(all, text);
+		m_log.Line(text.data());
+		m_report.Last(text.data());
+	}
 }
 
 // What kind of headset it is: one that is waited for may come at any time.
@@ -663,6 +686,7 @@ void AppWindow::Report(uint64_t now_us) {
 	const auto screen = m_screen->Figures();
 	if (status.link != m_link || status.problem != m_problem) {
 		if (m_link == LinkStep::Connected) {
+			SayUneven(now_us, true);
 			ReportPlaying(now_us);
 		}
 		m_link            = status.link;
@@ -716,6 +740,11 @@ void AppWindow::Report(uint64_t now_us) {
 		return;
 	}
 	m_report_at = std::max(m_report_at + SECOND_US, now_us);
+	if (screen.made != m_made) {
+		const bool whole = m_window != nullptr && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0;
+		Say("the window got new images%s: %ux%u%s, pictures are shown %s", m_made == 0 ? "" : " again", screen.width, screen.height, whole ? ", the whole screen" : "", screen.showing);
+		m_made = screen.made;
+	}
 	if (const auto nits = static_cast<uint32_t>(screen.sdr_nits + 0.5f); m_headset == nullptr && (nits != m_hdr_nits || screen.hdr != m_hdr_runs || screen.told != m_hdr_told || screen.hdr_why != m_hdr_why)) {
 		m_hdr_nits = nits;
 		m_hdr_runs = screen.hdr;
@@ -739,6 +768,7 @@ void AppWindow::Report(uint64_t now_us) {
 		m_log.Line("the headset got %llu pictures, at %.0f Hz", static_cast<unsigned long long>(frames), Can().rate / 1000.0);
 	}
 	if (status.link == LinkStep::Connected) {
+		SayUneven(now_us, false);
 		const auto& f     = status.figures;
 		const auto  sound = m_sound->Figures();
 		m_log.Line("%u pictures/s of %ux%u, %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %u us, drawn in %u; sound waits %.0f ms, %llu pieces missing",
@@ -750,6 +780,9 @@ void AppWindow::Report(uint64_t now_us) {
 void AppWindow::Sum() {
 	if (m_feed == nullptr || m_sound == nullptr) { // it did not get that far
 		return;
+	}
+	if (m_link == LinkStep::Connected) {
+		SayUneven(NowUs(), true);
 	}
 	ReportPlaying(NowUs());
 	const auto pictures = m_feed->All();

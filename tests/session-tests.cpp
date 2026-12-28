@@ -979,6 +979,39 @@ void NotShown() {
 	}
 }
 
+// What the feed notes of that for the report (evenness-tests.cpp has the sums): one that is lost, a while in which the title cannot be seen, and the end.
+void HowEven() {
+	constexpr uint64_t     R = Seen::REFRESH;
+	Seen                   s;
+	uint64_t               t = SECOND;
+	std::vector<Evenness::Second> uneven;
+	const auto             look = [&](bool over) {
+		for (Evenness::Second one; s.feed.TakeUneven(t, over, one);) {
+			uneven.push_back(one);
+		}
+	};
+	for (uint32_t i = 1; i <= 600; i++, t += R) {
+		if (i != 200) {
+			s.Comes(i, t - 12000, t - 4000);
+		}
+		const bool seen = i <= 300 || i > 400;
+		s.feed.Watched(seen);
+		if (seen) {
+			CHECK(s.Refresh(t) == (i == 200 ? 0 : i));
+		}
+		look(false);
+	}
+	CHECK(uneven.size() == 1 && uneven[0].where == Evenness::Where::Way && uneven[0].lost == 1 && uneven[0].shown_gap_us == 2 * R && uneven[0].handed_us == 5000);
+	CHECK(s.feed.AllEvenness().seconds < 9);
+	s.feed.End();
+	look(true);
+	const auto all = s.feed.AllEvenness();
+	CHECK(uneven.size() == 1 && all.uneven == 1 && all.seconds >= 7 && all.seconds <= 9 && all.longest_us == 2 * R && all.still == 0 && !all.by_screen);
+	CHECK(s.feed.Prepare(100) != 0);
+	s.feed.Begin({.session = 2, .width = 640, .height = 360, .picture_bytes = 20000, .picture_pieces = 100}, false);
+	CHECK(s.feed.AllEvenness().seconds == 0);
+}
+
 // All of it over a network that takes its time: the host has each figure within two seconds, they are about what was arranged, and they are gone with the app.
 void ToldTheHost() {
 	Rig rig;
@@ -1774,6 +1807,7 @@ int main(int argc, char** argv) {
 	};
 	run("settling", Settling);
 	run("what is not shown", NotShown);
+	run("how even", HowEven);
 	run("told the host", ToldTheHost);
 	run("secret", SecretFiles);
 	run("often", Often); // first, while nothing else takes memory

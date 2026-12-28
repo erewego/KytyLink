@@ -47,6 +47,7 @@ public:
 		Write(text.data(), false);
 	}
 	void Line(const char* text) { Write(text, false); }
+	void Last(const char* text) { Write(text, true); } // of something that is over: there is room for it also when the ordinary lines have used up theirs
 	void Fault(std::string_view what);
 
 	// The app is not stuck. When this does not come for long, the report says so, and again when it goes on.

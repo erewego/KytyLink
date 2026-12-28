@@ -59,7 +59,14 @@ const PictureToShow* WindowFeed::TakePicture(uint64_t now_us, uint64_t next_us) 
 void WindowFeed::Shown(uint32_t number, uint64_t at_us) {
 	m_feed.Shown(number, at_us);
 	if (m_trace != nullptr && number == m_number) {
-		std::fprintf(m_trace.get(), "%" PRIu64 " %" PRIu64 " %" PRIu64 " %u\n", m_frame, m_taken, at_us, m_missing);
+		std::fprintf(m_trace.get(), "%" PRIu64 " %" PRIu64 " %" PRIu64 " %u %u\n", m_frame, m_taken, at_us, m_missing, number);
+	}
+}
+
+void WindowFeed::Seen(uint32_t number, uint64_t at_us, bool ever) {
+	m_feed.Seen(number, at_us, ever);
+	if (m_trace != nullptr) {
+		std::fprintf(m_trace.get(), "seen %u %" PRIu64 "\n", number, ever ? at_us : 0);
 	}
 }
 
