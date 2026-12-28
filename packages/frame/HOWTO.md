@@ -2,7 +2,7 @@
 
 This folder runs from wherever it lies and changes nothing outside of it but `~/.local/share/kytylink`, where the app keeps its own files, unless you add it to Steam. To remove it, delete both.
 
-It has not been tried in a Steam Frame yet: only the unpacking of pictures was measured there.
+The app itself has not been started in a Steam Frame yet. Measured there with test programs: the unpacking of pictures, and the way of the pictures over its Wi-Fi.
 
 ## Copy it there
 
@@ -23,13 +23,15 @@ each press counts twice.
 
 **From the PC**, while the headset is worn: `ssh steamos@frame ./kytylink-0.1.0-frame/kytylink.sh`
 
-On the machine with the game, in Kyty's menu, choose Settings, Console, KytyLink, **Pair device**. In the headset "Systems" lists what it finds in your network. Pick yours, and type the six
+On the machine with Kyty, start a game. In Kyty's menu choose Settings, Console, KytyLink, **Pair device**. In the headset "Systems" lists what it finds in your network. Pick yours, and type the six
 digits that are on the TV, with the ray of either controller, a gamepad or a keyboard; the code is good for two
 minutes. That is needed once. If yours is not in the list, choose "Address". If the pages are not before you, recentre the view in the headset's own menu.
 
-`./kytylink.sh --window` shows it in a window instead, `--help` says what else there is.
+`./kytylink.sh --window` shows it in a window instead, `--help` says what else there is. To quit: Settings > Quit. The game goes on.
+
+Games in HDR are shown in SDR in the headset; Brightness and Tone mapping in the settings are for these.
 
 ## If something is wrong
 
-Send `~/.local/share/kytylink/report.txt`, and `report-before.txt` if it is there. The app writes the first at each start, and keeps the one before if that start was cut off; Settings > Report makes
-a new one. There are no names, addresses or serial numbers in it, and it can be read before it is sent. The files beside them are this headset's key and its pairing: give them to nobody.
+Send `~/.local/share/kytylink/report.txt`, and `report-before.txt` if it is there. The app writes the first at each start, and keeps the one before if that start was cut off; Settings > Report adds
+how it runs now. There are no names, addresses or serial numbers in it, and it can be read before it is sent. The files beside them are this headset's key and its pairing: give them to nobody.

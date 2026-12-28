@@ -10,29 +10,39 @@ It needs
 Start
 1. Unpack the whole folder. The two files kytylink.exe and
    libpyrowave-shared-1.dll have to stay together.
-2. On the other machine, in Kyty's menu: Settings, Console, KytyLink,
-   Pair device.
+2. On the other machine start a game in Kyty. Then in Kyty's menu: Settings,
+   Console, KytyLink, Pair device.
 3. Start kytylink.exe. Windows may ask whether you trust it, because it is not
    signed. If it asks about the network, allow private networks.
 4. Systems lists what was found. Pick yours and type the six digits that are on
    the TV. That is needed once. If yours is not in the list, choose Address.
+   The other machine's firewall has to let in TCP 47800 and UDP 5353.
 
 Keys
 F11                       full screen
 Escape                    the app's own panel
 L1 + R1 held, then Share  the same, on a controller
 
-Steam: Settings, Add to Steam puts it into your library. If Steam runs, close
-it while KytyLink is open.
+The panel has the state of the connection and, under Picture, bitrate, HDR,
+brightness and tone mapping. An HDR game is shown in HDR when Windows has HDR
+switched on for that screen, else in SDR.
 
-VR: start SteamVR first, then kytylink.exe. "kytylink.exe --window" stays in the
-window, "kytylink.exe --help" says what else there is.
+To quit: Settings, Quit, or Escape under Systems. The game goes on in Kyty.
+
+Steam: Settings, Add to Steam puts it into your library. If Steam runs, close
+it while KytyLink is open, and start it again when the row says "In Steam".
+That has not been tried with a real Steam yet.
+
+VR: start SteamVR first, then kytylink.exe. No real headset has been tried yet.
+"kytylink.exe --window" stays in the window, "kytylink.exe --help" says what
+else there is.
 
 If something is wrong
-Send report.txt, and report-before.txt if it is there. Settings, Report shows
-where they are: %APPDATA%\kytylink. There are no names, addresses or titles in
-them, and you can read them before you send them. Give nobody the other files
-there: they are this PC's key and its pairing.
+Press Settings, Report while the fault is there. Then send report.txt, and
+report-before.txt if it is there. The row Report shows where they are:
+%APPDATA%\kytylink. There are no names, addresses or titles in them, and you
+can read them before you send them. Give nobody the other files there: they are
+this PC's key and its pairing.
 
 To remove it, delete this folder and %APPDATA%\kytylink.
 
