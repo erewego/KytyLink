@@ -736,7 +736,8 @@ void Pages::BuildPanel() {
 	};
 	char lost[32];
 	std::snprintf(lost, sizeof(lost), "%u.%u %%", f.lost_per_mille / 10, f.lost_per_mille % 10);
-	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()) + (f.full_colour ? " 4:4:4" : ""), other);
+	const char* const colour = f.full_colour ? " 4:4:4" : s.settings.full_colour && !s.headset && f.shown.width != 0 ? " 4:2:0" : "";
+	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()) + colour, other);
 	if (other) {
 		figure(Text::Asked, SizeText(f.asked));
 	}

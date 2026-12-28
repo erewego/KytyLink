@@ -1,5 +1,7 @@
 #include "session/hostPictures.h"
 
+#include "session/meeting.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -54,14 +56,22 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 void HostPictures::Change(const Agreement& agreed) {
 	const std::lock_guard lock(m_mutex);
 	if (m_rate) {
-		m_agreed = agreed;
-		m_rate->Change(Rate(agreed));
+		const bool carried = IsFullColour(agreed.codec) && !IsFullColour(m_agreed.codec); // (it comes only after a try)
+		m_agreed           = agreed;
+		m_rate->Change(Rate(agreed), carried);
 	}
 }
 
 void HostPictures::Change(const SdrLook& look) {
 	const std::lock_guard lock(m_mutex);
 	m_look = look;
+}
+
+void HostPictures::TryFullColour(bool on) {
+	const std::lock_guard lock(m_mutex);
+	if (m_rate) {
+		m_rate->Try(on ? static_cast<uint32_t>(FullColourBytes(100)) : 100);
+	}
 }
 
 void HostPictures::End() {
@@ -242,7 +252,8 @@ HostPictures::Figures HostPictures::TakeFigures() {
 		const uint64_t bytes = c.first_bytes + c.second_bytes + c.again_bytes;
 		f.bytes              = bytes - std::exchange(m_bytes_before, bytes);
 		m_rate->Describe(f.rate);
-		f.why = m_rate->Why();
+		f.why   = m_rate->Why();
+		f.tried = m_rate->TakeTried();
 	}
 	return f;
 }

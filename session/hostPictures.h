@@ -54,6 +54,8 @@ public:
 	// Another size or speed for the same app.
 	void Change(const Agreement& agreed);
 	void Change(const SdrLook& look);
+	// Whether the network would carry them in full colour as well (RateControl::Try).
+	void TryFullColour(bool on);
 	void End();
 
 	// `again`: the last one, which was not wanted, once more: it counts only once.
@@ -72,6 +74,7 @@ public:
 		uint32_t              left_out  = 0; // or given and not sent: the network or the memory did not allow it
 		uint32_t              spare     = 0; // more than were agreed on
 		uint32_t              quality   = 0; // HostStatus's
+		RateControl::Tried    tried;
 		std::optional<Times>  encode;
 		std::optional<Times>  network;
 		RateControl::Reason   why       = RateControl::Reason::AsAsked;

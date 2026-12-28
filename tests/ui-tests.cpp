@@ -1279,7 +1279,7 @@ void PictureOverTitle() {
 				p.Press(e);
 			}
 			const auto& set = p.data.state.settings;
-			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && !set.hdr && set.full_colour && set.brightness == 1 && set.tone == ToneStyle::Highlights);
+			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && !set.hdr && !set.full_colour && set.brightness == 1 && set.tone == ToneStyle::Highlights);
 			p.Send(Kind::Back);
 			p.Settle();
 			CHECK(p.pages->Where() == Page::Panel && p.data.state.show == Show::Panel);
@@ -1355,14 +1355,13 @@ void SettingsValues() {
 		CHECK(!p.data.state.settings.hdr && p.Find(Act::Change, SETTING_HDR)->value == "Off");
 		p.Press(p.Find(Act::Change, SETTING_HDR));
 		CHECK(p.data.state.settings.hdr);
-		// Full colour: off at first, and what runs is said when it is not what was set. In a headset there is no such row.
+		// Full colour: on at first, and what runs is said when it is not what was set. In a headset there is no such row.
 		CHECK(p.Find(Act::Change, SETTING_FULL_COLOUR) == nullptr);
 		p.data.state.headset = p.data.state.follows_eyes = false;
 		p.data.state.figures.shown = {1920, 1080};
 		p.Settle();
 		const auto full = [&] { return p.Find(Act::Change, SETTING_FULL_COLOUR); };
-		CHECK(full() != nullptr && full()->value == "Off" && full()->note.empty() && p.Says("Full colour"));
-		p.Press(full());
+		CHECK(full() != nullptr && full()->value == "On" && p.Says("Full colour"));
 		CHECK(p.data.state.settings.full_colour && full()->value == "On" && full()->note == "Now 4:2:0" && full()->warns);
 		p.data.state.figures.full_colour = true;
 		p.Settle();

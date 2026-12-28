@@ -49,6 +49,7 @@ struct HostStatus {
 	AppCan                 app        = {};
 	std::optional<PublicKey> device   = {}; // its lasting key, if it came in by that and not by the secret
 	Agreement              agreed     = {};
+	HalfColour             half_colour = HalfColour::Wanted; // why it is not in full colour
 	Close                  last       = {}; // how the one before ended. Other without a text: it was lost
 	uint32_t               sent_away  = 0;  // so many came while another one was there
 	uint32_t               refused    = 0;  // or did not get past the door: they knew no secret or are not paired, said nothing, or had to go because others came
@@ -61,7 +62,7 @@ struct HostStatus {
 	uint32_t               trip_us    = 0; // there and back, the shortest lately
 	std::array<char, 128>  rate       = {}; // what is asked, what runs, why
 	RateControl::Reason    why        = RateControl::Reason::AsAsked; // the last of these
-	uint32_t               quality    = 0;  // so much of Agreement::picture_bytes, which is what the size asks for, was a picture allowed on average, in per cent; 0: there was none
+	uint32_t               quality    = 0;  // so much of Agreement::picture_bytes, which is what the size asks for in this colour, was a picture allowed on average, in per cent; 0: there was none
 	std::optional<Times>   input      = {}; // from the app hearing of a press or a move to the title reading it (HostPads::WasRead). The last ones, for five seconds
 	std::optional<Times>   encode     = {}; // PictureFacts::code_us
 	std::optional<Times>   network    = {}; // PictureReport::on_way_us, of those that became whole

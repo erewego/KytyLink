@@ -59,8 +59,9 @@ void RateControl::Scale(uint64_t to, uint64_t from) {
 	}
 }
 
-void RateControl::Change(const RateSettings& settings) {
-	const bool as_asked = m_bytes >= m_asked.most_bytes && m_limit == 0;
+void RateControl::Change(const RateSettings& settings, bool carried) {
+	m_limit             = carried ? 0 : m_limit;
+	const bool as_asked = carried || (m_bytes >= m_asked.most_bytes && m_limit == 0);
 	m_asked             = Checked(settings);
 	m_period_us         = std::max(m_interval.Shorter(m_asked.period_us), 1000u);
 	m_bytes             = as_asked ? m_asked.most_bytes : std::clamp(m_bytes, m_asked.least_bytes, m_asked.most_bytes);
@@ -132,7 +133,8 @@ void RateControl::Sent(uint64_t now_us, uint32_t picture, uint32_t coded_bytes, 
 	m_facts_bytes = facts_bytes;
 
 	const uint64_t bytes = static_cast<uint64_t>(coded_bytes) + facts_bytes * uint64_t {2}; // the facts go out twice
-	m_pictures[picture % m_pictures.size()] = {picture, coded_bytes, static_cast<uint32_t>(std::min<uint64_t>(bytes, UINT32_MAX)), FirstUs(), now_us};
+	const auto     first = static_cast<uint32_t>(uint64_t {m_period_us} * NextPace().first_percent / 100);
+	m_pictures[picture % m_pictures.size()] = {picture, coded_bytes, static_cast<uint32_t>(std::min<uint64_t>(bytes, UINT32_MAX)), first, now_us, TriesNow()};
 	// The report about this one comes late when the network is slow, so what it adds is reckoned ahead.
 	if (m_reason == Reason::Queue) {
 		m_busy_until = std::min(std::max(m_busy_until, now_us) + bytes * 8000 / m_through_kbit, now_us + MOST_QUEUE_US);
@@ -239,6 +241,10 @@ void RateControl::Reported(uint64_t now_us, const PictureReport& report) {
 	m_waited                = grew > m_asked.waiting_us ? m_waited + 1 : 0;
 
 	const bool measured = report.arrived_us != 0 && report.arrived_bytes >= LEAST_MEASURED;
+	if (measured && sent.number == report.picture && sent.tried) {
+		m_tried.pictures++;
+		m_tried.waited += !report.whole || grew > m_asked.waiting_us ? 1 : 0;
+	}
 	const bool slowly   = !after_silence && measured && (much || long_way || m_waited >= 2);
 	const bool empties  = stands && measured && m_emptied == 0;
 	if (slowly || empties) {

@@ -6,6 +6,7 @@
 #include "relay.h"
 #include "some-of-them.h"
 #include "session/appSession.h"
+#include "session/fullColour.h"
 #include "session/hostSession.h"
 #include "session/hostSound.h"
 #include "session/line.h"
@@ -31,6 +32,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <functional>
 #include <optional>
 #include <random>
 #include <string>
@@ -348,27 +350,44 @@ void Settling() {
 		HostOffer gives = Offer(1920, 1080);
 		wants.width = wants.height = 0;
 		wants.hdr = wants.two_eyes = true;
+		HalfColour half = HalfColour::No;
+		wants.pieces    = 5000;
 		const auto codec = [&](bool app, bool host) {
 			wants.full_colour = app;
 			gives.full_colour = host;
-			CHECK(Settle(gives, wants, 7, a));
+			CHECK(Settle(gives, wants, 7, a, &half) && (half == HalfColour::No) == IsFullColour(a.codec));
 			return a.codec;
 		};
 		CHECK(codec(false, false) == Codec::PyroWave1 && codec(true, false) == Codec::PyroWave1 && codec(false, true) == Codec::PyroWave1 && a.picture_bytes == 1920 * 1080 / 8);
 		CHECK(codec(true, true) == Codec::PyroWave1Full && a.picture_bytes == 1920 * 1080 / 8 * 3 / 2 && a.width == 1920 && a.height == 1080);
 		gives.colour = Colour::Hdr10;
 		CHECK(codec(true, true) == Codec::PyroWave1Full && a.colour == Colour::Hdr10 && a.picture_bytes == 1920 * 1080 / 8 * 5 / 4 * 3 / 2);
-		wants.ceiling_kbit = 50000;
-		CHECK(codec(true, true) == Codec::PyroWave1Full && a.picture_bytes == 86805);
+		// Under a quarter more than 4:2:0 has, that looks better: the player's ceiling, the app's wish, or its room.
+		gives.colour           = Colour::Sdr709;
+		const uint32_t quarter = 1920 * 1080 / 8 * 5 / 4, enough = quarter * 60 / 125 * 6 / 5 + 1;
+		wants.ceiling_kbit     = enough;
+		CHECK(codec(true, true) == Codec::PyroWave1Full && a.picture_bytes >= quarter && a.picture_bytes < quarter + 50 && a.rate == 60000);
+		wants.ceiling_kbit = enough - 5;
+		CHECK(codec(true, true) == Codec::PyroWave1 && half == HalfColour::Bitrate && a.picture_bytes == 1920 * 1080 / 8);
+		gives.rate = 30000; // fewer of them: it is enough again
+		CHECK(codec(true, true) == Codec::PyroWave1Full && a.picture_bytes == 1920 * 1080 / 8 * 3 / 2);
+		gives.rate         = 60000;
 		wants.ceiling_kbit = 0;
+		wants.picture_bytes = quarter - 1;
+		CHECK(codec(true, true) == Codec::PyroWave1 && half == HalfColour::Bitrate);
+		wants.picture_bytes = 0;
+		wants.pieces        = 300;
+		CHECK(codec(true, true) == Codec::PyroWave1 && half == HalfColour::Room);
+		wants.pieces = 5000;
+		CHECK(codec(false, true) == Codec::PyroWave1 && half == HalfColour::Wanted && codec(true, false) == Codec::PyroWave1 && half == HalfColour::Host);
 		gives.eyes_width = gives.eyes_height = 2048;
-		CHECK(codec(true, true) == Codec::PyroWave1 && a.eyes);
+		CHECK(codec(true, true) == Codec::PyroWave1 && a.eyes && half == HalfColour::Eyes);
 		gives.eyes_width = 0;
 		gives.width      = 8192;
 		gives.height     = 2304;
 		CHECK(codec(true, true) == Codec::PyroWave1Full);
 		gives.height = 2306;
-		CHECK(codec(true, true) == Codec::PyroWave1 && a.height == 2306);
+		CHECK(codec(true, true) == Codec::PyroWave1 && a.height == 2306 && half == HalfColour::Size);
 	}
 	AppCan headset     = any; // which wants a flat picture smaller than its eyes
 	headset.width      = 1920;
@@ -1260,7 +1279,7 @@ void Colours() {
 }
 
 // The player wants colour at every pixel, and then not any more; the host cannot make it for a while. One connection, and what is on its way in the former kind is taken.
-void FullColour() {
+void InFullColour() {
 	HostOffer offer   = Offer(1280, 720);
 	offer.full_colour = true;
 	Rig rig(offer);
@@ -1269,7 +1288,20 @@ void FullColour() {
 	const uint32_t connection = rig.host.Status().connection;
 	MadeUpPictures pictures;
 	PictureWanted  before;
-	const auto     agreed = [&](Codec codec) { return Until(2 * SECOND, [&] { return rig.host.Status().agreed.codec == codec && rig.app.Status().agreed.codec == codec; }); };
+	const auto     agreed = [&](Codec codec) { // (the title goes on meanwhile: by its pictures it is found out whether the network carries it)
+		uint64_t at = NowUs();
+		return Until(6 * SECOND, [&] {
+			if (NowUs() >= at) {
+				at += SECOND / 60;
+				if (const auto wanted = rig.host.NextPicture(NowUs()); wanted.connection != 0) {
+					const auto coded = pictures.Next(wanted);
+					rig.host.SendPicture(NowUs(), wanted, pictures.facts, {}, coded);
+				}
+				(void)rig.app.Player().TakePicture(NowUs(), NowUs());
+			}
+			return rig.host.Status().agreed.codec == codec && rig.app.Status().agreed.codec == codec;
+		});
+	};
 	const auto     comes  = [&](Codec codec, const PictureWanted* by = nullptr) {
 		const uint64_t until = NowUs() + 2 * SECOND;
 		while (NowUs() < until) {
@@ -1293,11 +1325,11 @@ void FullColour() {
 	CHECK(agreed(HALF) && comes(HALF) && !rig.host.Status().app.full_colour);
 	const uint32_t bytes = rig.app.Status().agreed.picture_bytes;
 	rig.app.Wish({.full_colour = true});
-	CHECK(agreed(FULL) && comes(FULL) && rig.host.Status().app.full_colour && rig.app.Status().agreed.picture_bytes == bytes + bytes / 2);
+	CHECK(agreed(FULL) && comes(FULL) && rig.host.Status().app.full_colour && rig.host.Status().half_colour == HalfColour::No && rig.app.Status().agreed.picture_bytes == bytes + bytes / 2);
 	const auto full = before;
 	offer.full_colour = false; // no memory for it there
 	rig.host.Offer(offer);
-	CHECK(agreed(HALF) && comes(FULL, &full) && comes(HALF) && rig.host.Status().app.full_colour);
+	CHECK(agreed(HALF) && comes(FULL, &full) && comes(HALF) && rig.host.Status().app.full_colour && rig.host.Status().half_colour == HalfColour::Host);
 	offer.full_colour = true;
 	offer.colour      = Colour::Hdr10;
 	rig.host.Offer(offer);
@@ -1314,6 +1346,132 @@ void FullColour() {
 	auto wrong  = before;
 	wrong.codec = FULL;
 	CHECK(!comes(FULL, &wrong));
+}
+
+// When full colour is tried, runs and rests, by seconds that are made up.
+void WhenFullColour() {
+	using Sec = KytyLink::FullColour::Second;
+	constexpr Sec fine {.pictures = 60, .tried = 60, .waited = 3, .large = true}, slow {.pictures = 60, .tried = 60, .waited = 58, .large = true}, still {}, small {.pictures = 60, .tried = 60};
+	constexpr Sec low {.pictures = 60, .share = 70, .large = true}, out {.pictures = 50, .left_out = 10, .large = true};
+	constexpr Sec memory {.pictures = 60, .share = 100}, sluggish {.pictures = 12, .tried = 12, .large = true};
+	KytyLink::FullColour c;
+	uint64_t             now = 1000000;
+	const auto           look = [&](const Sec& s, int times = 1) {
+		for (int i = 0; i < times; i++) {
+			c.Look(now += SECOND, s);
+		}
+		return c.May();
+	};
+	// So long until it is tried again, in seconds.
+	const auto rests = [&] {
+		int seconds = 0;
+		for (; !c.Tries() && seconds < 2000; seconds++) {
+			look(small);
+		}
+		return seconds;
+	};
+	const auto begin = [&](uint64_t kbit = 200000) {
+		c.Begin();
+		c.Asks(kbit);
+		CHECK(!c.May() && c.Tries() && !c.TooSlow());
+	};
+	begin();
+	CHECK(!look(still, 100) && c.Tries()); // while it loads nobody knows
+	CHECK(look(fine) && !c.Tries() && look(fine, 100)); // the first second that says something
+	CHECK(look(low) && look(fine, 2) && look(low) && look(fine, 9)); // a bad one now and then
+	CHECK(look(still, 50) && look(memory, 50) && look(sluggish, 50));
+	CHECK(look(low, 2) && look(still, 20) && !look(low) && c.TooSlow()); // three, with a pause of the title's in between
+	begin(); // at once, when the player has set it anew
+	CHECK(look(sluggish)); // a title that is slow by itself is as good as any
+	begin();
+	CHECK(look(fine) && look(fine, 5) && look(out, 2) && !look(out)); // left out is as bad as made small
+
+	// Too slow from the start: it is never shown, and the tries become rare.
+	begin();
+	CHECK(!look(slow, 2) && c.Tries() && !look(slow) && !c.Tries() && c.TooSlow());
+	for (const int pause: {60, 120, 240, 480, 600, 600}) {
+		CHECK(rests() == pause && c.TooSlow() && !look(slow, 3));
+	}
+	CHECK(rests() == 600 && look(fine) && c.TooSlow() && look(fine, 5) && !c.TooSlow()); // it became quicker
+	CHECK(!look(low, 3) && rests() == 600); // not to and fro
+	CHECK(look(fine, 700) && !look(low, 3) && rests() == 60); // but long ago does not count
+	begin();
+	CHECK(!look(low, 2) && !c.TooSlow() && !look(low) && c.TooSlow() && !look(out, 100) && c.Tries()); // 4:2:0 itself is too much. As soon as it is not any more, it is tried
+	CHECK(look(fine));
+	begin();
+	CHECK(!look(slow) && look(fine)); // a first second that is uneven
+
+	// Quick for a moment only, or shown by pictures that were small: it is soon over.
+	begin();
+	CHECK(look(fine) && look(low) && !look(low) && c.TooSlow());
+	begin();
+	CHECK(look(small) && look(small, 100) && look(low) && !look(low));
+
+	// Another size.
+	begin(900000);
+	CHECK(!look(slow, 3));
+	c.Asks(800000);
+	CHECK(!c.Tries());
+	c.Asks(400000);
+	CHECK(c.Tries() && look(fine));
+	c.Asks(200000);
+	c.Asks(420000);
+	CHECK(c.May());
+	c.Asks(900000);
+	CHECK(!c.May() && c.Tries());
+}
+
+// The same through a network. 1920x1080 needs some 190 Mbit/s while a picture goes out, and in full colour 290.
+void ColourOnASlowNetwork() {
+	HostOffer offer   = Offer(1920, 1080);
+	offer.full_colour = true;
+	Rig rig(offer);
+	rig.relay.mbit = 230;
+	Title      title(rig.host);
+	Watcher    watcher(rig.app.Player());
+	uint32_t   full = 0, weak = 0;
+	const auto runs = [&](uint64_t us, const std::function<bool()>& until) { // and counts looks ten times a second
+		full = weak = 0;
+		for (const uint64_t end = NowUs() + us; NowUs() < end;) {
+			if (until()) {
+				return true;
+			}
+			full += IsFullColour(rig.app.Status().agreed.codec) ? 1 : 0;
+			weak += rig.app.Status().figures.quality == Quality::Weak ? 1 : 0;
+			Pause(SECOND / 10);
+		}
+		return false;
+	};
+	const auto half = [&](HalfColour why) { return rig.host.Status().half_colour == why && IsFullColour(rig.app.Status().agreed.codec) == (why == HalfColour::No); };
+	rig.app.Connect(rig.relay.Door(), Secret(), {.full_colour = true});
+	CHECK(Connected(rig.app));
+	runs(9 * SECOND, [] { return false; });
+	const auto h = rig.host.Status();
+	std::printf("230 Mbit/s for 1920x1080: full colour seen %u times of 90, weak %u; %u %% of the bytes, %u left out, %s\n", full, weak, h.quality, h.left_out, h.rate.data());
+	CHECK(full == 0 && weak == 0 && half(HalfColour::Network) && h.quality >= 95);
+	rig.relay.mbit = 0; // quicker, and the player sets it anew
+	rig.app.Wish({});
+	CHECK(runs(SECOND, [&] { return half(HalfColour::Wanted); }));
+	rig.app.Wish({.full_colour = true});
+	const uint64_t from = NowUs();
+	CHECK(runs(5 * SECOND, [&] { return half(HalfColour::No); }));
+	std::printf("  full colour after %.1f s\n", static_cast<double>(NowUs() - from) / 1e6);
+	CHECK(!runs(8 * SECOND, [&] { return !half(HalfColour::No); }) && weak == 0);
+	rig.relay.mbit = 180; // slower while it runs
+	const uint64_t slower = NowUs();
+	CHECK(runs(10 * SECOND, [&] { return half(HalfColour::Network); }));
+	std::printf("  180 Mbit/s: 4:2:0 after %.1f s, weak %u times\n", static_cast<double>(NowUs() - slower) / 1e6, weak);
+	CHECK(weak <= 10);
+	CHECK(!runs(5 * SECOND, [&] { return !half(HalfColour::Network); }) && weak <= 10);
+	// The ceiling is known at once, and one that is high enough is tried at once.
+	rig.relay.mbit = 0;
+	rig.app.Wish({.full_colour = true, .ceiling_kbit = 100000});
+	CHECK(runs(SECOND, [&] { return half(HalfColour::Bitrate); }));
+	rig.app.Wish({.full_colour = true, .ceiling_kbit = 400000});
+	const uint64_t higher = NowUs();
+	CHECK(runs(15 * SECOND, [&] { return half(HalfColour::No); })); // (as soon as 4:2:0 has all of its bytes again: after a limit that was found the way up is slow)
+	std::printf("  a higher ceiling: full colour after %.1f s\n", static_cast<double>(NowUs() - higher) / 1e6);
+	CHECK(watcher.wrong == 0 && rig.host.Status().connection == 1);
 }
 
 // What the player sets while the title runs: the same connection, and the next picture has it.
@@ -2042,7 +2200,9 @@ int main(int argc, char** argv) {
 	run("slow network", SlowNetwork);
 	run("drawn ahead", DrawnAhead);
 	run("colours", Colours);
-	run("full colour", FullColour);
+	run("full colour", InFullColour);
+	run("when full colour", WhenFullColour);
+	run("colour on a slow network", ColourOnASlowNetwork);
 	run("wishes", Wishes);
 	run("frame rate", FrameRates);
 	run("eyes", Eyes);

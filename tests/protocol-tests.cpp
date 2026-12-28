@@ -812,6 +812,41 @@ void Rates() {
 		one(true, 0, 2000, 12000, 1220000);
 	}
 	CHECK(rate.Bytes() == s.most_bytes);
+	// Whether it would carry half as much again: as many bytes in two thirds of their time. What is asked for stays, also where that is too fast for the network.
+	{
+		RateControl two(s);
+		uint64_t    at = 0;
+		uint32_t    n  = 0;
+		const auto  tried = [&](uint32_t mbit) {
+			for (int i = 0; i < 60; i++) {
+				const uint32_t first = s.period_us * two.NextPace().first_percent / 100, takes = std::max(first, s.most_bytes * 8 / mbit);
+				two.Sent(at += s.period_us, ++n, two.Bytes(), 0);
+				two.Reported(at + takes + 1000, {.picture = n, .whole = true, .pieces = 900, .here = 900, .waited_us = takes - first, .arrived_us = takes, .arrived_bytes = s.most_bytes, .queue_us = 0});
+			}
+			const auto all = two.TakeTried();
+			CHECK(two.Bytes() == s.most_bytes && two.Why() == RateControl::Reason::AsAsked);
+			return all;
+		};
+		CHECK(two.NextPace().first_percent == 65 && tried(5000).pictures == 0);
+		two.Try(150);
+		CHECK(two.NextPace().first_percent == 43);
+		const auto quick = tried(5000), slow = tried(1000); // (it takes 900 Mbit/s as it is and 1360 for this)
+		CHECK(quick.pictures == 60 && quick.waited == 0 && slow.pictures == 60 && slow.waited == 60);
+		two.Try(100);
+		CHECK(two.NextPace().first_percent == 65);
+		(void)tried(1000);
+		two.Try(150);
+		for (int i = 0; i < 3; i++) { // one that has less than was asked for is not tried with
+			two.Sent(at += s.period_us, ++n, two.Bytes(), 0);
+			two.Reported(at + 40000, {.picture = n, .whole = true, .pieces = 900, .here = 900, .waited_us = 25000, .arrived_us = 40000, .arrived_bytes = s.most_bytes, .queue_us = 25000});
+		}
+		CHECK(two.Bytes() < s.most_bytes && two.NextPace().first_percent >= 55);
+		// After a limit that was found once the way up is slow, but not when the new size was tried.
+		RateSettings more = s;
+		more.most_bytes   = s.most_bytes * 3 / 2;
+		two.Change(more, true);
+		CHECK(two.Bytes() == more.most_bytes && two.Why() == RateControl::Reason::AsAsked);
+	}
 	one(true, 0, 15000, 30000, 1220000); // the network gives 325 Mbit/s
 	CHECK(rate.Bytes() < 440000 && rate.Why() == RateControl::Reason::Queue && rate.GetsThroughKbit() / 1000 == 325);
 	rate.Describe(text);

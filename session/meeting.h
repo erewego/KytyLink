@@ -82,14 +82,32 @@ uint64_t UsualBytes(Colour colour, uint64_t width, uint64_t height);
 constexpr uint64_t FullColourBytes(uint64_t bytes) {
 	return bytes + bytes / 2;
 }
+// And no less than a quarter more: under that 4:2:0 looks better.
+constexpr uint64_t LeastFullColourBytes(uint64_t bytes) {
+	return bytes + bytes / 4;
+}
+
+// Why an app gets 4:2:0. The first that is true.
+enum class HalfColour : uint8_t {
+	No,      // it gets 4:4:4
+	Wanted,  // it does not want anything else
+	Host,    // the emulator cannot make 4:4:4 now (HostOffer::full_colour)
+	Eyes,    // both eyes always go out so
+	Size,    // more than MOST_FULL_COLOUR_PIXELS
+	Room,    // the app has no room for such large pictures
+	Bitrate, // the ceiling that the player has set, or the bytes that the app wants for a picture at most, are too low for it
+	Trying,  // it is being found out whether the network carries it
+	Network  // it does not. It is tried again after a while
+};
 
 // Of a pixel in thousandths of a bit: with less, PyroWave has nothing left for the colour, and all that has an edge gets a halo.
 inline constexpr uint64_t LEAST_MILLIBITS = 100;
 
 // The best that both can do: the title's picture, made smaller in its own shape when the app's screen is, and never larger. False: they have no
 // codec, colour or kind of picture in common. A ceiling of the app's makes each picture smaller in bytes. Where they would fall under LEAST_MILLIBITS so, there are fewer
-// pictures instead, every second one, or third: `rate` says it.
-bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement);
+// pictures instead, every second one, or third: `rate` says it. Full colour only when all that is known here leaves it LeastFullColourBytes; `half` gets the reason if not. Whether the network
+// carries it is not looked at (fullColour.h).
+bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement, HalfColour* half = nullptr);
 
 size_t WriteHostGreeting(std::span<const char> name, std::span<uint8_t> out);
 
