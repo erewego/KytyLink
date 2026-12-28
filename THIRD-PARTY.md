@@ -168,8 +168,14 @@ The licence is the one in Roboto-LICENSE.txt: the text of Apache 2.0 is the same
 
 ## The compilers' own libraries
 
-The packages for headsets have the C++ library of the compiler built in: on Android LLVM's (Apache 2.0 with LLVM's exceptions), on Linux GNU's (GPL 3 with the GCC Runtime Library
-Exception). Both exceptions let a program that was built with them be handed on without conditions of theirs.
+The packages have the C++ library of the compiler built in: on Android LLVM's (Apache 2.0 with LLVM's exceptions), on Linux GNU's (GPL 3 with the GCC Runtime Library
+Exception), on Windows Microsoft's with its C library (the licence of Visual Studio). All three let a program that was built with them be handed on without conditions of theirs.
+
+## What starts the AppImage
+
+The `.AppImage` for Linux begins with [type2-runtime](https://github.com/AppImage/type2-runtime), release 20251108, unchanged: a small program of its own that opens the rest of the file.
+MIT, Copyright (c) 2004-23 probonopd; the text is the one above. In it are libfuse (LGPL 2.1), squashfuse (BSD, two clauses), musl and mimalloc (MIT), zlib (Zlib) and zstd (BSD, three
+clauses); that repository has their sources and how it is built. The `.tar.gz` has none of it.
 
 ## Roboto (Apache 2.0)
 
