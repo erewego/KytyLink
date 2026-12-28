@@ -27,7 +27,7 @@ public:
 	AppSession(const AppSession&)            = delete;
 	AppSession& operator=(const AppSession&) = delete;
 
-	void          Connect(const Address& to, const SessionSecret& secret, const PlayerCan& can) override;
+	void          Connect(const Address& to, const Introduction& by, const PlayerCan& can) override;
 	void          Disconnect() override;
 	SessionStatus Status() override;
 	PlayerFeed&   Player() override { return m_feed; }
@@ -44,10 +44,10 @@ public:
 
 private:
 	struct Target {
-		uint32_t      number = 0; // of the call of Connect
-		Address       to;
-		SessionSecret secret;
-		PlayerCan     can;
+		uint32_t     number = 0; // of the call of Connect
+		Address      to;
+		Introduction by;
+		PlayerCan    can;
 	};
 	// How one try ended.
 	struct Outcome {

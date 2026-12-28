@@ -44,6 +44,10 @@ public:
 	// or with this device's own key and that of the host it is paired with. One is never tried after the other.
 	bool Begin(TcpSocket connection, const DeviceKey& own, const PublicKey& host, CipherSet ciphers, uint64_t until_us, Error& error);
 
+	// The host's end without a door, on a connection that it has already: only where one secret was just made for one app, as pairing does. Not for strangers:
+	// they could hold up the caller until then.
+	bool Answer(TcpSocket connection, const SessionSecret& secret, uint64_t until_us, Error& error);
+
 	// 1 to MAX_CONTROL bytes. False: the connection is over. Messages of several threads go one behind the other.
 	bool Send(std::span<const uint8_t> message, Error& error);
 	// Its bytes stay until the next call.

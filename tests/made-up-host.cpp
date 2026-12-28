@@ -5,6 +5,7 @@
 #define _CRT_SECURE_NO_WARNINGS // for strcpy and fopen
 #endif
 #include "made-up-title.h"
+#include "session/hostPairing.h"
 #include "session/hostSession.h"
 #include "session/secretFile.h"
 #include "transport/sleeper.h"
@@ -20,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <utility>
@@ -30,9 +32,12 @@ using namespace KytyLink;
 namespace {
 
 constexpr char USAGE[] =
-    "made_up_host --secret FILE [...]   waits for the app and sends to it, until Ctrl+C\n"
+    "made_up_host --keys FOLDER [...]    waits for the app and sends to it, until Ctrl+C\n"
     "\n"
-    "  --secret FILE       both ends need the same; \"two_ends secret FILE\" makes one\n"
+    "  --keys FOLDER       for this host's key and the devices that are paired with it; it has to be there. A new device asks for a code, which is\n"
+    "                      written here\n"
+    "  --secret FILE       in place of that: both ends need the same; \"two_ends secret FILE\" makes one\n"
+    "  --name TEXT         for the apps\n"
     "  --at ADDRESS:PORT   where it listens, 127.0.0.1:47800 if not said; [ADDRESS]:PORT when it is IPv6. Twice for one of each\n"
     "  --datagram-port N   UDP; if not said, the system chooses one for each app\n"
     "  --size WxH          of the title's picture, 1920x1080 if not said\n"
@@ -47,6 +52,24 @@ constexpr SoundFormat SOUND {.frames = 120};
 constexpr double      PI = 3.14159265358979323846;
 
 std::atomic<bool> g_over {false};
+
+// Where the emulator would draw over the title.
+class Screen final: public PairingScreen {
+public:
+	void ShowCode(const char* code, const char* device, uint32_t seconds) override {
+		std::printf("code %s, good for %u s\n  asked for by a device that calls itself \"%s\"\n", code, seconds, device);
+		std::fflush(stdout);
+	}
+	void TakeAway(CodeGone why) override {
+		constexpr std::array WORDS = {"it was right", "it was wrong", "nobody typed it", "it was turned away", "the device left", "it is over"};
+		std::printf("the code is gone: %s\n", WORDS[static_cast<size_t>(why)]);
+		std::fflush(stdout);
+	}
+	void Paired(const KnownDevice& device) override {
+		std::printf("paired with \"%s\"\n", device.name.data());
+		std::fflush(stdout);
+	}
+};
 
 void Play(HostSession& host) {
 	constexpr size_t               BLOCK = 512;
@@ -243,7 +266,7 @@ bool ReadSize(const char* text, uint32_t& width, uint32_t& height) {
 int main(int argc, char** argv) {
 	HostSettings settings;
 	HostOffer    offer {.width = 1920, .height = 1080, .sound = SOUND};
-	std::string  secret, trace;
+	std::string  secret, keys, trace, name = "Made-up host";
 	uint32_t     rate = 60, seconds = 0;
 	bool         understood = true, bytes_only = false;
 	for (int i = 1; i < argc; i += 2) {
@@ -261,6 +284,10 @@ int main(int argc, char** argv) {
 		};
 		if (word == "--secret") {
 			secret = value;
+		} else if (word == "--keys") {
+			keys = value;
+		} else if (word == "--name") {
+			name = value;
 		} else if (word == "--trace") {
 			trace = value;
 		} else if (word == "--at") {
@@ -283,18 +310,28 @@ int main(int argc, char** argv) {
 			understood = false;
 		}
 	}
-	if (!understood || secret.empty()) {
+	if (!understood || (secret.empty() && keys.empty())) {
 		std::printf("%s", USAGE);
 		return 2;
 	}
 	if (settings.doors[0].family == Family::None && settings.doors[1].family == Family::None) {
 		settings.doors[0] = Address::Loopback(Family::V4, 47800);
 	}
-	std::strcpy(settings.name.data(), "Made-up host");
+	std::snprintf(settings.name.data(), settings.name.size(), "%s", name.c_str());
 	offer.rate = rate * 1000;
 	Error       error;
+	Screen      screen;
+	HostPairing pairing;
 	HostSession host;
-	if (!ReadSecretFile(secret, settings.secret, error) || !host.Begin(settings, offer, error)) {
+	if (!keys.empty()) {
+		const auto folder = std::filesystem::path(keys);
+		if (!pairing.Begin({.key = folder / "host-key", .devices = folder / "devices"}, name.c_str(), screen, error)) {
+			std::printf("%s\n", error.Text());
+			return 1;
+		}
+		settings.pairing = &pairing;
+	}
+	if ((!secret.empty() && !ReadSecretFile(secret, settings.secret, error)) || !host.Begin(settings, offer, error)) {
 		std::printf("%s\n", error.Text());
 		return 1;
 	}

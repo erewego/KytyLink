@@ -6,7 +6,7 @@
 #include "app/ui/data.h"
 #include "protocol/agreement.h"
 #include "transport/address.h"
-#include "transport/keys.h"
+#include "transport/handshake.h"
 
 #include <array>
 #include <cstdint>
@@ -39,9 +39,9 @@ public:
 
 	// Ends what there was. A connection that is lost without a word is looked for again for half a minute, and `link` is Connecting meanwhile; one that
 	// the host ended is not.
-	virtual void          Connect(const Address& to, const SessionSecret& secret, const PlayerCan& can) = 0;
-	virtual void          Disconnect()                                                                  = 0;
-	virtual SessionStatus Status()                                                                      = 0;
+	virtual void          Connect(const Address& to, const Introduction& by, const PlayerCan& can) = 0;
+	virtual void          Disconnect()                                                             = 0;
+	virtual SessionStatus Status()                                                                 = 0;
 
 	virtual PlayerFeed& Player() = 0;
 	virtual PadsLink&   Pads()   = 0;

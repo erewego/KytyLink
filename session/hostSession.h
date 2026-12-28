@@ -17,11 +17,15 @@
 
 namespace KytyLink {
 
+class HostPairing;
+
 struct HostSettings {
 	// Where apps knock: one for each family, or only one. Port 0: the system chooses.
 	std::array<Address, 2> doors         = {};
 	uint16_t               datagram_port = 0;  // UDP; 0: the system chooses another one for each app
-	SessionSecret          secret        = {}; // without one nobody gets in
+	SessionSecret          secret        = {};
+	HostPairing*           pairing       = nullptr; // its devices may come in and new ones ask for a code (hostPairing.h). It stays longer than the session. Without
+	                                                // this and a secret nobody gets in
 	std::array<char, 64>   name          = {}; // for the app, UTF-8
 };
 
@@ -31,7 +35,7 @@ struct HostStatus {
 	Agreement              agreed     = {};
 	Close                  last       = {}; // how the one before ended. Other without a text: it was lost
 	uint32_t               sent_away  = 0;  // so many came while another one was there
-	uint32_t               refused    = 0;  // or did not get past the door: they knew no secret, said nothing, or had to go because others came
+	uint32_t               refused    = 0;  // or did not get past the door: they knew no secret or are not paired, said nothing, or had to go because others came
 	// Of the last second:
 	uint32_t               pictures   = 0;
 	uint32_t               left_out   = 0; // for want of a faster network

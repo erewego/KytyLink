@@ -3,6 +3,7 @@ find_package(Threads REQUIRED)
 add_library(kytylink_host STATIC
 	session/hostOverlay.cpp session/hostOverlay.h
 	session/hostPads.cpp session/hostPads.h
+	session/hostPairing.cpp session/hostPairing.h
 	session/hostPictures.cpp session/hostPictures.h
 	session/hostSession.cpp session/hostSession.h
 	session/hostSound.h
@@ -17,6 +18,7 @@ target_link_libraries(kytylink_host PUBLIC kytylink_transport Threads::Threads P
 set(session_targets kytylink_host)
 if (KYTYLINK_APP)
 	add_library(kytylink_app_session STATIC
+		session/appPairing.cpp session/appPairing.h
 		session/appSession.cpp session/appSession.h
 		session/bell.cpp session/bell.h
 		session/feed.cpp session/feed.h

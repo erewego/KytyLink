@@ -40,7 +40,7 @@ public:
 	};
 
 	// The app's end.
-	bool Begin(TcpSocket connection, const SessionSecret& secret, uint64_t until_us, Error& error);
+	bool Begin(TcpSocket connection, const Introduction& by, uint64_t until_us, Error& error);
 	// The host's: its Door connects Way(), and then it begins.
 	void                      Begin();
 	[[nodiscard]] ControlWay& Way() { return m_way; }

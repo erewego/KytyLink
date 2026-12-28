@@ -890,6 +890,7 @@ bool Host(const Address& at, const Acquaintance& know, const Options& options, s
 			case Door::Got::Refused:
 				Say("host: %s was not let in: %s (%llu so far)\n", AddressText(from).data(), error.Text(), static_cast<unsigned long long>(door.SentAway()));
 				break;
+			case Door::Got::Asks: // (not open here)
 			case Door::Got::Nothing:
 				if (error.Any()) {
 					Say("host: %s\n", error.Text());

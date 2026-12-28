@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <mutex>
 #include <span>
+#include <utility>
 
 namespace KytyLink {
 
@@ -61,15 +62,25 @@ public:
 
 	enum class Got : uint8_t {
 		App,     // `way` is connected with one that may come in
+		Asks,    // somebody wants to be paired: TakeAsker
 		Refused, // somebody said something wrong, or nothing, and was sent away, `error` says why: for the log, he does not hear it. There may be thousands
 		         // in a second, so it tells of one in each at most, and SentAway counts all
 		Nothing  // until then; with an error when the system does not let anybody in
+	};
+
+	// Who asks for a code (protocol/pairing.h). He has said it whole, and has no answer yet.
+	struct Asker {
+		TcpSocket                              connection;
+		Address                                from;
+		std::array<uint8_t, PAIRING_ASK_BYTES> said = {};
 	};
 
 	// `answered` is the same for all doors of this host, and stays.
 	bool Open(const Address& local, const Admits& admits, FirstMessages& answered, Error& error, CipherSet ciphers = CiphersHere());
 	Got  Next(uint64_t until_us, ControlWay& way, Address& from, Error& error);
 	void Close(); // sends away all who wait; nobody who is in
+	// After Got::Asks, once.
+	Asker TakeAsker() { return std::move(m_asker); }
 
 	[[nodiscard]] Address Local() const { return m_listening.Local(); }
 	// How many since it was opened: the refused ones, and those who had to go because others came.
@@ -86,7 +97,7 @@ private:
 		size_t                                     here     = 0;
 		std::array<uint8_t, Handshake::MOST_ASKED> in       = {};
 	};
-	enum class Step : uint8_t { Waits, In, Out };
+	enum class Step : uint8_t { Waits, In, Asks, Out };
 
 	bool   LetCome(Error& error);
 	Guest& PlaceFor(const Address& from);
@@ -96,11 +107,12 @@ private:
 
 	TcpSocket                     m_listening;
 	Admits                        m_admits;
-	CipherSet                     m_ciphers = 0;
+	CipherSet                     m_ciphers  = 0;
 	FirstMessages*                m_answered = nullptr;
 	std::array<Guest, MAX_GUESTS> m_guests; // one without a connection is a free place
 	TcpSocket                     m_next;   // has no place yet: the one who is to go for him is heard first
 	Address                       m_next_from;
+	Asker                         m_asker;
 	size_t                        m_turn      = 0; // whose is the next one: they are heard in turn
 	uint64_t                      m_sent_away = 0;
 	uint64_t                      m_tell_us   = 0; // when the next refusal may be told

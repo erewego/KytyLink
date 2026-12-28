@@ -59,11 +59,11 @@ void AppSession::Note(const Error& error) {
 
 // ---- The window's thread
 
-void AppSession::Connect(const Address& to, const SessionSecret& secret, const PlayerCan& can) {
+void AppSession::Connect(const Address& to, const Introduction& by, const PlayerCan& can) {
 	bool start = false;
 	{
 		const std::lock_guard lock(m_mutex);
-		m_target = {.number = ++m_number, .to = to, .secret = secret, .can = can};
+		m_target = {.number = ++m_number, .to = to, .by = by, .can = can};
 		m_wanted = true;
 		m_status = {.link = LinkStep::Connecting};
 		m_error.Clear();
@@ -181,7 +181,7 @@ AppSession::Outcome AppSession::Said(const Close& word) {
 AppSession::Outcome AppSession::Try(const Target& target) {
 	TcpSocket connection;
 	Error     error;
-	if (!target.secret.Is()) {
+	if (!target.by.Is()) {
 		return {.final = true, .problem = Problem::OtherKey};
 	}
 	if (!connection.Connect(target.to, NowUs() + ANSWER_US, error)) {
@@ -195,7 +195,7 @@ AppSession::Outcome AppSession::Try(const Target& target) {
 	if (m_line == nullptr || m_media == nullptr) {
 		return {.final = true, .problem = Problem::NoMemory};
 	}
-	if (!m_line->Begin(std::move(connection), target.secret, until, error)) {
+	if (!m_line->Begin(std::move(connection), target.by, until, error)) {
 		Note(error);
 		// One who does not take our word for it hangs up at once; so does one that is just ending. One who has too many callers cuts the connection.
 		return {.problem = m_line->WasCut() ? Problem::Busy : NowUs() < until ? Problem::OtherKey : Problem::NotFound};

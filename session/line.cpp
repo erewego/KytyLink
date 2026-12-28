@@ -11,8 +11,10 @@ Close Closing(CloseReason reason, const char* text) {
 	return close;
 }
 
-bool Line::Begin(TcpSocket connection, const SessionSecret& secret, uint64_t until_us, Error& error) {
-	if (!m_way.Begin(std::move(connection), secret, CiphersHere(), until_us, error)) {
+bool Line::Begin(TcpSocket connection, const Introduction& by, uint64_t until_us, Error& error) {
+	const bool ok = by.own.Is() ? m_way.Begin(std::move(connection), by.own, by.host, CiphersHere(), until_us, error)
+	                            : m_way.Begin(std::move(connection), by.secret, CiphersHere(), until_us, error);
+	if (!ok) {
 		return false;
 	}
 	Begin();

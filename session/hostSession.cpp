@@ -1,5 +1,6 @@
 #include "session/hostSession.h"
 
+#include "session/hostPairing.h"
 #include "session/hostSound.h"
 #include "session/line.h"
 #include "session/mediaEnd.h"
@@ -72,6 +73,7 @@ struct HostSession::Inside {
 	bool Agree(Agreement& agreed, Close& last);
 	bool Talk(Agreement& agreed, Close& last);
 	void Look();
+	bool MayStay();
 };
 
 // ---- The door's thread
@@ -84,6 +86,9 @@ void HostSession::Inside::Wait() {
 		for (size_t i = 0; i < doors.size() && !over; i++) {
 			if (!IsSet(settings.doors[i])) {
 				continue;
+			}
+			if (settings.pairing != nullptr) {
+				settings.pairing->Step(NowUs());
 			}
 			if (caller == nullptr) {
 				caller.reset(new (std::nothrow) Line);
@@ -101,10 +106,15 @@ void HostSession::Inside::Wait() {
 			}
 			if (got == KytyLink::Door::Got::App) {
 				LetIn(std::move(caller), from);
+			} else if (got == KytyLink::Door::Got::Asks) {
+				settings.pairing->Take(doors[i].TakeAsker(), NowUs());
 			} else if (got == KytyLink::Door::Got::Nothing && error.Any()) { // too many files open, for instance: that does not get better by asking at once
 				sleeper.Until(NowUs() + each);
 			}
 		}
+	}
+	if (settings.pairing != nullptr) {
+		settings.pairing->Close();
 	}
 	line_thread.Join();
 }
@@ -114,6 +124,9 @@ void HostSession::Inside::LetIn(std::unique_ptr<Line> caller, const Address& fro
 	const uint64_t           until = NowUs() + GREETING_US;
 	std::span<const uint8_t> message;
 	AppCan                   can;
+	if (const auto* device = caller->Way().Device(); device != nullptr && !settings.pairing->IsKnown(*device)) {
+		return; // taken off the list in this moment: hung up on, as the door does it from now on
+	}
 	caller->Begin();
 	if (caller->Hear(until, message) != Line::Got::Message || !ReadAppGreeting(message, can)) {
 		caller->Finish(Closing(CloseReason::Broken, "No greeting"));
@@ -201,6 +214,12 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 	return false;
 }
 
+// It may be taken off the list at any time.
+bool HostSession::Inside::MayStay() {
+	const PublicKey* const device = line->Way().Device();
+	return device == nullptr || settings.pairing->IsKnown(*device);
+}
+
 // Until one of the two ends it. False: without a word, so that there is nobody to say goodbye to.
 bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 	std::array<uint8_t, MAX_CONTROL> out;
@@ -239,6 +258,10 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 		}
 		if (pictures.Hopeless(NowUs())) {
 			last = Closing(CloseReason::NoRoom);
+			return true;
+		}
+		if (!MayStay()) {
+			last = Closing(CloseReason::Other, "No longer paired");
 			return true;
 		}
 		pads.Send(NowUs(), *line);
@@ -353,17 +376,19 @@ HostSession::~HostSession() {
 bool HostSession::Begin(const HostSettings& settings, const HostOffer& offer, Error& error) {
 	End();
 	auto& in = *m_inside;
-	if (!settings.secret.Is()) {
-		error.Set("there is no secret: nobody could be let in");
+	if (!settings.secret.Is() && settings.pairing == nullptr) {
+		error.Set("there is no secret and no list of devices: nobody could be let in");
 		return false;
 	}
 	if (!IsSet(settings.doors[0]) && !IsSet(settings.doors[1])) {
 		error.Set("there is no address to listen at");
 		return false;
 	}
-	in.settings = settings;
+	in.settings   = settings;
+	Admits admits = settings.pairing != nullptr ? settings.pairing->Admitted() : Admits {};
+	admits.secret = &in.settings.secret;
 	for (size_t i = 0; i < in.doors.size(); i++) {
-		if (IsSet(settings.doors[i]) && !in.doors[i].Open(settings.doors[i], {.secret = &in.settings.secret}, in.answered, error)) {
+		if (IsSet(settings.doors[i]) && !in.doors[i].Open(settings.doors[i], admits, in.answered, error)) {
 			in.doors[0].Close();
 			in.settings.secret = {};
 			return false;

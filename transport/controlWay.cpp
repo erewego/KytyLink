@@ -69,6 +69,34 @@ bool ControlWay::Begin(TcpSocket connection, const DeviceKey& own, const PublicK
 	             [&](Handshake& handshake, std::span<uint8_t> asked) { return handshake.Ask(own, host, ciphers, asked, error); });
 }
 
+bool ControlWay::Answer(TcpSocket connection, const SessionSecret& secret, uint64_t until_us, Error& error) {
+	Handshake                                   handshake;
+	std::array<uint8_t, Handshake::SECRET_ASKS> asked  = {};
+	Handshake::Answer                           answer = {};
+	Handshake::Here                             here   = {};
+	m_over                                             = true;
+	m_connection.Close();
+	Forget();
+	const auto read = [&](std::span<uint8_t> left) {
+		while (!left.empty()) {
+			Error        why;
+			const size_t got = connection.Receive(left, until_us, why);
+			if (got == 0) {
+				error.Set(why.Any() ? "it went away" : "it says nothing");
+				return false;
+			}
+			left = left.subspan(got);
+		}
+		return true;
+	};
+	if (!read(asked) || !handshake.Asked(asked, {.secret = &secret}, CiphersHere(), answer, error) || !connection.Send(answer, until_us, error) || !read(here) ||
+	    !handshake.IsHere(here, error)) {
+		return false;
+	}
+	Start(std::move(connection), Side::Host, handshake);
+	return true;
+}
+
 void ControlWay::Start(TcpSocket connection, Side own, Handshake& handshake) {
 	Forget();
 	m_connection = std::move(connection);

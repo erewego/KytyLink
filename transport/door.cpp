@@ -141,6 +141,11 @@ Door::Got Door::Next(uint64_t until_us, ControlWay& way, Address& from, Error& e
 			if (step == Step::In) {
 				way.Start(std::move(guest.connection), Side::Host, guest.handshake);
 			}
+			if (step == Step::Asks) {
+				m_asker.connection = std::move(guest.connection);
+				m_asker.from       = who;
+				std::copy_n(guest.in.begin(), m_asker.said.size(), m_asker.said.begin());
+			}
 			if (step == Step::Out && !late) { // the system cuts a connection that is closed with something unread
 				std::array<uint8_t, 2048> rest;
 				guest.connection.Receive(rest, 0, ignored);
@@ -149,6 +154,10 @@ Door::Got Door::Next(uint64_t until_us, ControlWay& way, Address& from, Error& e
 			if (step == Step::In) {
 				from = who;
 				return Got::App;
+			}
+			if (step == Step::Asks) {
+				from = who;
+				return Got::Asks;
 			}
 			m_sent_away++;
 			if (now >= m_tell_us) {
@@ -183,6 +192,9 @@ Door::Step Door::Go(Guest& guest, Error& error) {
 				return Step::Out;
 			}
 		}
+	}
+	if (!guest.answered && static_cast<Handshake::Way>(guest.in[1]) == Handshake::Way::Asks) {
+		return Step::Asks;
 	}
 	if (!guest.answered) {
 		return Answer(guest, error);

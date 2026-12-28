@@ -41,6 +41,8 @@ public:
 	void Cut() { System::CutSocket(m_socket); }
 
 	[[nodiscard]] bool    IsOpen() const { return m_socket != System::NO_SOCKET; }
+	// Something can be received, or the connection is over.
+	[[nodiscard]] bool    HasMore() const { return System::WaitFor(m_socket, false, 0); }
 	[[nodiscard]] Address Local() const { return System::LocalAddress(m_socket); }
 	// The connection did not end but was cut by the other end, or by what is in between. Stays until the next Connect.
 	[[nodiscard]] bool    WasCut() const { return m_was_cut; }
