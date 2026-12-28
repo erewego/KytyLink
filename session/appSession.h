@@ -98,6 +98,7 @@ private:
 	SessionStatus           m_status;
 	Error                   m_error;
 	std::optional<AppFigures> m_says; // for the host, from the datagrams' thread to the connection's
+	std::optional<NetworkFigures> m_network; // from the host, the other way
 	bool                    m_head = false;
 	bool                    m_eyes = false;
 
@@ -111,6 +112,9 @@ private:
 	AppCan                     m_said; // our last greeting
 	PictureSize                m_asked;
 	std::atomic<uint64_t>      m_heard_at {0}; // a datagram
+	// The datagrams' thread:
+	bool                       m_coarse      = false; // are the pictures, because the network does not carry more
+	uint32_t                   m_untold      = 0;     // so many seconds the host has not said how it is
 	std::atomic<bool>          m_media_over {false};
 };
 

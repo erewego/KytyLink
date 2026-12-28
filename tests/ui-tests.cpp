@@ -1112,8 +1112,8 @@ void ShortTexts() {
 	for (size_t i = 1; i < static_cast<size_t>(Text::Count); i++) {
 		const std::string text = Say(static_cast<Text>(i));
 		g_where                = text;
-		CHECK(!text.empty() && text.size() <= 16);
-		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam;
+		CHECK(!text.empty() && text.size() <= 18);
+		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind;
 		CHECK(std::count(text.begin(), text.end(), ' ') <= (three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
@@ -1290,6 +1290,44 @@ void PictureOverTitle() {
 	}
 }
 
+// The sign for a weak network: over the title when it is alone, within its picture, and nowhere else. It takes nothing from the title.
+void SignOverTitle() {
+	for (const auto [width, height]: {std::pair {1280, 800}, {1920, 1080}, {3840, 2160}, {800, 1280}, {640, 360}}) {
+		for (const PictureSize shown: {PictureSize {1920, 1080}, PictureSize {1440, 1080}, PictureSize {2560, 1080}, PictureSize {}}) {
+			g_where = "sign at " + std::to_string(width) + " over " + std::to_string(shown.width);
+			Player p(By::Pad, [&](MadeUpData& d) { d.Connected(3); d.Run(TitleStep::Running); d.state.show = Show::Nothing; d.state.figures.shown = shown; }, width, height);
+			const auto drawn = [&] {
+				ImGui::SetCurrentContext(p.pages->Context());
+				return ImGui::GetDrawData()->TotalVtxCount;
+			};
+			CHECK(p.pages->Alone() && p.pages->Sign().w == 0 && drawn() == 0);
+			p.data.state.weak_network = true;
+			p.Settle();
+			const Rect  sign  = p.pages->Sign();
+			const float wide  = static_cast<float>(width) / p.pages->Scale();
+			const float high  = static_cast<float>(height) / p.pages->Scale();
+			const float shape = shown.width != 0 ? static_cast<float>(shown.width) / static_cast<float>(shown.height) : wide / high;
+			const float w     = std::min(wide, high * shape);
+			const float h     = std::min(high, wide / shape);
+			CHECK(p.pages->Alone() && drawn() > 0 && p.pages->Cut().empty() && sign.w > 100 && sign.w < 220 && sign.h < 40);
+			CHECK(sign.x >= (wide - w) / 2 && sign.Right() <= (wide + w) / 2 && sign.y >= (high - h) / 2 && sign.Bottom() <= (high + h) / 2);
+			CHECK((wide + w) / 2 - sign.Right() < 20 && sign.y - (high - h) / 2 < 20); // at the edge
+			p.data.state.show = Show::Panel; // which says it itself
+			p.Settle();
+			CHECK(p.pages->Where() == Page::Panel && p.pages->Sign().w == 0);
+			p.data.state.show = Show::Pages;
+			p.Settle();
+			CHECK(p.pages->Sign().w == 0);
+			p.data.state.show = Show::Nothing;
+			p.Settle();
+			CHECK(p.pages->Sign().w > 0);
+			p.data.state.weak_network = false;
+			p.Settle();
+			CHECK(p.pages->Alone() && p.pages->Sign().w == 0 && drawn() == 0);
+		}
+	}
+}
+
 void SettingsValues() {
 	g_where = "settings";
 	CHECK(NextSize({0, 0}, -1) == PICTURE_SIZES.back() && NextSize(PICTURE_SIZES.back(), 1) == PICTURE_SIZES[0]);
@@ -1348,6 +1386,28 @@ void SettingsValues() {
 		CHECK(p.Find(Act::Change, SETTING_FRAME_RATE)->value == "120/s" && p.Find(Act::Change, SETTING_FRAME_RATE)->note == "Now 60/s");
 		p.ChangeBack(p.Find(Act::Change, SETTING_FRAME_RATE)->key);
 		CHECK(p.data.state.settings.frame_rate == 60 && p.Find(Act::Change, SETTING_FRAME_RATE)->note.empty());
+		// On or off, and not there in a headset: how the window opens, and what is heard while it is not in front, and the sign.
+		for (const auto& [which, name]: {std::pair {SETTING_FULLSCREEN, "Full screen"}, {SETTING_MUTE_BEHIND, "Mute in background"}, {SETTING_WARNS, "Connection warning"}}) {
+			const auto value = [&, which = which] { return p.Find(Act::Change, which)->value; };
+			const auto first = value();
+			CHECK(p.Says(name) && p.Find(Act::Change, which)->enabled);
+			p.Press(p.Find(Act::Change, which));
+			CHECK(value() != first && (value() == "On" || value() == "Off"));
+			p.ChangeBack(p.Find(Act::Change, which)->key);
+			CHECK(value() == first);
+			p.data.state.headset = true;
+			p.Settle();
+			CHECK(p.Find(Act::Change, which) == nullptr && !p.Says(name));
+			p.data.state.headset = false;
+			p.Settle();
+		}
+		CHECK(!p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind && p.data.state.settings.warns);
+		p.Press(p.Find(Act::Change, SETTING_FULLSCREEN));
+		CHECK(p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind);
+		p.Press(p.Find(Act::Change, SETTING_MUTE_BEHIND));
+		CHECK(p.data.state.settings.fullscreen && p.data.state.settings.mute_behind && p.data.state.settings.warns);
+		p.Press(p.Find(Act::Change, SETTING_WARNS));
+		CHECK(p.data.state.settings.fullscreen && p.data.state.settings.mute_behind && !p.data.state.settings.warns);
 		// The most that the pictures may take: round and round.
 		for (const char* next: {"50 Mbit/s", "100 Mbit/s", "200 Mbit/s", "400 Mbit/s", "Automatic", "50 Mbit/s"}) {
 			p.Press(p.Find(Act::Change, SETTING_BITRATE));
@@ -2583,7 +2643,7 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";
@@ -3786,6 +3846,7 @@ int main(int argc, char** argv) {
 		{"more fonts", MoreFonts},
 		{"settings' values", SettingsValues},
 		{"picture over the title", PictureOverTitle},
+		{"sign over the title", SignOverTitle},
 		{"ray", TheRay},
 		{"code", TheCode},
 		{"code by two hands", TheCodeByTwoHands},

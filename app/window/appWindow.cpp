@@ -156,11 +156,24 @@ bool AppWindow::MakeWindow(Error& error) {
 		PaintWindow();
 		return true;
 	}
-	const SDL_WindowFlags how = m_options.hidden ? SDL_WINDOW_HIDDEN : m_options.fullscreen ? SDL_WINDOW_FULLSCREEN : 0;
+	const SDL_WindowFlags how = (m_options.hidden ? SDL_WINDOW_HIDDEN : 0) | (m_options.fullscreen.value_or(false) ? SDL_WINDOW_FULLSCREEN : 0);
 	m_window = SDL_CreateWindow("KytyLink", static_cast<int>(m_options.width), static_cast<int>(m_options.height),
 	                            SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | how);
 	if (m_window == nullptr) {
 		SetFromSdl(error, "No window");
+		return false;
+	}
+	return true;
+}
+
+// For what is kept: with a secret there is none.
+bool AppWindow::FindOwnFolder(Error& error) {
+	if (!m_options.secret.empty()) {
+		return true;
+	}
+	m_own = !m_options.keys.empty() ? m_options.keys : ThisSystem::OwnFolder();
+	if (m_own.empty()) {
+		SetFromSdl(error, "No folder");
 		return false;
 	}
 	return true;
@@ -171,21 +184,12 @@ bool AppWindow::MakeData(Error& error) {
 		m_data = std::make_unique<PagesData>(*m_session, m_secret);
 		return ReadSecretFile(m_options.secret, m_secret, error);
 	}
-	std::filesystem::path folder = m_options.keys;
-	if (folder.empty()) {
-		folder = ThisSystem::OwnFolder();
-		if (folder.empty()) {
-			SetFromSdl(error, "No folder");
-			return false;
-		}
-	}
-	m_own = folder;
 	FinderSettings finding;
 	const bool     finds = !m_options.hidden || !m_options.asks_at.empty(); // (a test does not call into the network)
 	ReadAddress(m_options.asks_at.c_str(), finding.only);
 	m_systems = std::make_unique<SystemList>(ThisSystem::DeviceName().c_str());
 	m_data    = std::make_unique<PagesData>(*m_session, *m_systems);
-	return m_systems->Begin(folder, finds ? &finding : nullptr, error);
+	return m_systems->Begin(m_own, finds ? &finding : nullptr, error);
 }
 
 // The small one beside the headset: there is nothing on it.
@@ -260,7 +264,14 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		error.Set("Log unwritable");
 		return false;
 	}
-	if (!FindHeadset(error) || !BeginSdl(error) || !MakeWindow(error)) {
+	if (!FindHeadset(error) || !BeginSdl(error) || !FindOwnFolder(error)) {
+		return false;
+	}
+	Settings settings;
+	m_kept.Open(m_own.empty() ? m_own : m_own / "settings", settings);
+	m_whole              = settings.fullscreen;
+	m_options.fullscreen = m_options.fullscreen.value_or(settings.fullscreen); // (at once: a window that grows after it was seen flickers)
+	if (!MakeWindow(error)) {
 		return false;
 	}
 	m_session = std::make_unique<AppSession>(ThisSystem::DeviceName().c_str());
@@ -313,8 +324,6 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	Say("%s, %s, the screen: %ux%u, %.3f Hz", m_headset != nullptr ? "in a headset" : m_window != nullptr ? SDL_GetCurrentVideoDriver() : "into memory",
 	           m_screen->Figures().card, can.width, can.height, can.rate / 1000.0);
 	m_data->Follow(m_session->Status(), can, NowUs());
-	Settings settings;
-	m_kept.Open(m_own.empty() ? m_own : m_own / "settings", settings);
 	if (options.picture_width != 0) { // (what was said at the start counts, and is what the settings page says)
 		settings.picture = {options.picture_width, options.picture_height};
 	}
@@ -384,10 +393,12 @@ void AppWindow::Leave() {
 	m_log        = {};
 	m_fullscreen = {};
 	m_settings   = {};
+	m_whole      = false;
 	m_pads_now   = {};
 	m_headset_name.clear();
 	m_plays = m_over = m_alone = m_to_title = m_focused = false;
-	m_worn = m_worn_now = m_controllers_there = false;
+	m_worn = m_worn_now = m_controllers_there = m_silent = false;
+	m_front                                 = true;
 	m_alone_at                              = 0;
 	m_link                                  = LinkStep::None;
 	m_problem                               = Problem::None;
@@ -404,6 +415,8 @@ void AppWindow::Leave() {
 	m_made                                  = 0;
 	m_frames                                = 0;
 	m_uneven_lines                          = {};
+	m_network                               = {};
+	m_network_of = m_network_second         = 0;
 }
 
 bool AppWindow::Step(Error& error) {
@@ -428,6 +441,7 @@ bool AppWindow::Step(Error& error) {
 		m_screen->Set(m_screen_wish);
 	}
 	m_data->Follow(status, Can(), now);
+	FollowNetwork(status, now);
 	int width  = static_cast<int>(m_options.width);
 	int height = static_cast<int>(m_options.height);
 	if (m_headset != nullptr) {
@@ -440,7 +454,7 @@ bool AppWindow::Step(Error& error) {
 	m_alone           = m_pages->Alone();
 	ShareOut(now);
 	Report(now);
-	if (!m_screen->Draw(m_data->ShowsTitle(), m_alone && !IsBusy(*pages) ? nullptr : pages, error)) {
+	if (!m_screen->Draw(m_data->ShowsTitle(), m_alone && pages->TotalVtxCount == 0 && !IsBusy(*pages) ? nullptr : pages, error)) {
 		m_log.Line("the end: %s", error.Text());
 		m_report.Fault(error.Text());
 		return false;
@@ -468,6 +482,7 @@ void AppWindow::Follow(uint64_t now_us) {
 		MakeReport();
 	}
 	FollowSteam(now_us);
+	FollowFullscreen();
 	const auto screen = m_screen->Figures();
 	if (m_reports && !screen.looks) {
 		m_reports = false;
@@ -497,6 +512,17 @@ void AppWindow::FollowSteam(uint64_t now_us) {
 	m_data->HasSteam(m_steam->Entry(), m_steam->Step());
 	if (const std::string news = m_steam->TakeNews(); !news.empty()) {
 		Say("Steam: %s", news.c_str());
+	}
+}
+
+// Only when the player changes it on the page. F11 and what was said at the start are for now, and stay until then.
+void AppWindow::FollowFullscreen() {
+	const bool wanted = m_data->State().settings.fullscreen;
+	if (wanted == std::exchange(m_whole, wanted) || m_window == nullptr || m_headset != nullptr) {
+		return;
+	}
+	if (((SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0) != wanted) {
+		SDL_SetWindowFullscreen(m_window, wanted);
 	}
 }
 
@@ -534,10 +560,27 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	m_unpack_most  = 0;
 }
 
+// Whether the network is so weak that the player is told.
+void AppWindow::FollowNetwork(const SessionStatus& status, uint64_t now_us) {
+	if (status.connection != m_network_of) {
+		m_network_of     = status.connection;
+		m_network_second = 0;
+		m_network.Begin();
+	}
+	if (status.link == LinkStep::Connected) {
+		if (status.figures.second != std::exchange(m_network_second, status.figures.second)) {
+			m_network.Second(now_us, status.figures.quality != Quality::Good);
+		}
+		SayUneven(now_us, false);
+	}
+	m_data->HasWeakNetwork(m_network.Is());
+}
+
 // The seconds in which something was uneven, and at the end of a connection the sum. The report gets only some of them, the log all.
 void AppWindow::SayUneven(uint64_t now_us, bool over) {
 	std::array<char, 380> text;
 	for (Evenness::Second second; m_session->TakeUneven(now_us, over, second);) {
+		m_network.Uneven(second);
 		Evenness::Say(second, text);
 		m_log.Line(text.data());
 		if (m_uneven_lines.May(now_us, second.shown_gap_us)) {
@@ -637,7 +680,7 @@ void AppWindow::TakeEvents() {
 
 // Whose the pads, keyboard and mouse are, and what the player has set.
 void AppWindow::ShareOut(uint64_t now_us) {
-	const bool front = m_headset != nullptr ? m_focused : m_window == nullptr || m_options.hidden || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+	const bool front = m_headset != nullptr ? m_focused : m_window == nullptr || m_options.hidden ? m_front : (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 	const bool title = m_alone && front;
 	m_alone_at       = !title ? 0 : m_alone_at != 0 ? m_alone_at : now_us;
 	// The pads' thread hears of a press a little after this one: the one that has sent the pages away must not be the title's too.
@@ -668,8 +711,10 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	if (wanted.controllers != m_settings.controllers) {
 		m_pads->Set({.controllers = wanted.controllers});
 	}
-	if (wanted.sound != m_settings.sound) {
-		m_sound->Silent(wanted.sound == SoundAt::Tv);
+	// It goes on all the same, and the host hears nothing of it: so it is there again at once.
+	if (const bool silent = wanted.sound == SoundAt::Tv || (wanted.mute_behind && m_headset == nullptr && !front); silent != m_silent) {
+		m_silent = silent;
+		m_sound->Silent(silent);
 	}
 	m_settings = wanted;
 	if (!m_kept.Keep(wanted, now_us)) {
@@ -768,7 +813,6 @@ void AppWindow::Report(uint64_t now_us) {
 		m_log.Line("the headset got %llu pictures, at %.0f Hz", static_cast<unsigned long long>(frames), Can().rate / 1000.0);
 	}
 	if (status.link == LinkStep::Connected) {
-		SayUneven(now_us, false);
 		const auto& f     = status.figures;
 		const auto  sound = m_sound->Figures();
 		m_log.Line("%u pictures/s of %ux%u, %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %u us, drawn in %u; sound waits %.0f ms, %llu pieces missing",

@@ -45,7 +45,7 @@ endif()
 
 if (PROJECT_IS_TOP_LEVEL)
 	# All of it, hidden, against a host in the same program or in another one.
-	add_executable(window_tests tests/window-tests.cpp tests/made-up-parts.h tests/made-up-title.h tests/pads-check.h)
+	add_executable(window_tests tests/window-tests.cpp tests/made-up-parts.h tests/made-up-title.h tests/pads-check.h tests/relay.h)
 	target_link_libraries(window_tests PRIVATE kytylink_window made_up_video)
 	# A bad network between two programs on one machine.
 	add_executable(bad_network tests/bad-network.cpp tests/relay.h)

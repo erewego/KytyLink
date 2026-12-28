@@ -65,7 +65,10 @@ enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
 struct Settings {
 	Controllers controllers = Controllers::Direct;
 	PictureSize picture;
+	bool        fullscreen = false; // how the window opens. Not in a headset
 	SoundAt     sound = SoundAt::Here;
+	bool        mute_behind = false; // the title is silent here while the window is not in front. Not in a headset
+	bool        warns = true; // of a weak network, over the title's picture. Not in a headset
 	bool        eyes  = true; // the title may know where the player looks
 	bool        hdr   = true; // when the title and the screen have it. False: never
 	uint32_t    frame_rate = 0; // of the title at most, frames a second; 0: as many as the screen shows. In a headset only the headset's own counts
@@ -84,6 +87,7 @@ struct Figures {
 	uint32_t    delay_ms          = 0;
 	uint32_t    mbit_per_second   = 0;
 	uint32_t    lost_per_mille    = 0;
+	uint32_t    second            = 0;     // of the connection that they are of; 0: there was none yet
 	bool        hdr               = false; // the title's picture is, and is shown so
 };
 
@@ -131,6 +135,7 @@ struct AppState {
 	SteamEntry             steam         = SteamEntry::NotHere;
 	SteamStep              steam_step    = SteamStep::None;
 	Figures                figures;
+	bool                   weak_network  = false; // for some seconds: the sign for it is shown while the title has the screen alone
 };
 
 // The title's own pictures, as they are, from its folder sce_sys.

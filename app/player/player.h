@@ -86,6 +86,7 @@ struct SoundFigures {
 	uint64_t missing    = 0; // never came, and were filled
 	uint32_t dry        = 0; // times that the store was empty
 	uint32_t cut        = 0; // times that something was left out, because too much was waiting
+	float    loud       = 0; // so much of it is heard: 1 is all, 0 with Silent
 };
 
 class PlayerSound: public SoundOut {

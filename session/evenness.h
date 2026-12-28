@@ -31,6 +31,7 @@ public:
 		uint32_t taken_us     = 0; // the longest from whole to where it was taken to be drawn,
 		uint32_t handed_us    = 0; // and to where it was handed to the screen
 		Where    where        = Where::Host;
+		uint64_t from_us      = 0; // when it began, NowUs()
 	};
 	struct Sum { // of a connection
 		struct Bad {

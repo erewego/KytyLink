@@ -44,6 +44,20 @@ struct AppFigures {
 size_t WriteAppFigures(const AppFigures& figures, std::span<uint8_t> out);
 bool   ReadAppFigures(std::span<const uint8_t> message, AppFigures& figures);
 
+// The other way: what only the host can know of the network. A slow one loses little, because the pictures become smaller and fewer until they fit, and the app sees neither. The host
+// tells it about once a second while the title draws. An app that does not know the message skips it.
+struct NetworkFigures {
+	uint32_t share    = 100; // so many per cent of Agreement::picture_bytes was a picture allowed on average. A lack of memory is not in it: then it is 100
+	uint32_t pictures = 0;   // that were sent,
+	uint32_t left_out = 0;   // and that were not, since the network was still busy with those before
+
+	bool operator==(const NetworkFigures&) const = default;
+};
+
+// As with those above.
+size_t WriteNetworkFigures(const NetworkFigures& figures, std::span<uint8_t> out);
+bool   ReadNetworkFigures(std::span<const uint8_t> message, NetworkFigures& figures);
+
 } // namespace KytyLink
 
 #endif // KYTYLINK_PROTOCOL_FIGURES_H_

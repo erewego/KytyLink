@@ -13,6 +13,7 @@
 #include "app/window/settingsFile.h"
 #include "app/window/windowFeed.h"
 #include "session/appSession.h"
+#include "session/networkSign.h"
 
 #include <atomic>
 #include <cstdint>
@@ -58,7 +59,9 @@ public:
 	[[nodiscard]] bool               TitleHasPads() const { return m_to_title; }
 	[[nodiscard]] bool               OnlyVirtualPads() const { return m_pads->IsOnlyVirtual(); }
 	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; }
+	[[nodiscard]] SDL_Window*        TheWindow() const { return m_window; } // null: drawn into memory
 	HeadsetScreen&                   TheHeadset() { return *m_headset; }
+	void                             PretendFront(bool is) { m_front = is; } // the hidden window
 
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
@@ -73,11 +76,13 @@ private:
 	void      ReportPlaying(uint64_t now_us);
 	void      Follow(uint64_t now_us);
 	void      FollowSteam(uint64_t now_us);
+	void      FollowFullscreen();
 	template <typename... T>
 	void Say(const char* format, T... values); // into the log and the report
 	static bool Watch(void* self, SDL_Event* event);
 	bool      FindHeadset(Error& error);
 	bool      BeginSdl(Error& error);
+	bool      FindOwnFolder(Error& error);
 	bool      MakeWindow(Error& error);
 	bool      MakeData(Error& error);
 	void      FollowHeadset();
@@ -89,6 +94,7 @@ private:
 	void      Report(uint64_t now_us);
 	void      Sum();
 	void      SayUneven(uint64_t now_us, bool over);
+	void      FollowNetwork(const SessionStatus& status, uint64_t now_us);
 
 	const PFN_xrGetInstanceProcAddr m_way;
 	Options                       m_options;
@@ -121,9 +127,12 @@ private:
 	bool     m_rests    = false; // and all of it knows
 	bool     m_reports  = false; // the report is being made anew
 	bool     m_focused  = false; // the headset is worn, and its own menu closed
+	bool     m_front    = true;  // for a window that is hidden or none: as if it were in front
+	bool     m_silent   = false; // the sound is
 	uint64_t m_alone_at = 0;     // since when; 0: not
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
+	bool     m_whole    = false; // Settings::fullscreen, as the window has followed it
 	SettingsFile          m_kept; // and as they are at the next start
 	std::filesystem::path m_own;  // the folder for that; empty: there is none
 
@@ -153,6 +162,9 @@ private:
 	uint64_t    m_report_at         = 0;
 	uint64_t    m_minute_at         = 0;
 	FewLines    m_uneven_lines;
+	NetworkSign m_network;
+	uint32_t    m_network_of        = 0; // connection,
+	uint32_t    m_network_second    = 0; // and Figures::second
 	uint64_t    m_unpacked          = 0; // pictures that were counted,
 	uint64_t    m_unpack_us         = 0; // and since the last line of the report: all of the time,
 	uint32_t    m_unpack_count      = 0;

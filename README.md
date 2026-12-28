@@ -93,8 +93,8 @@ A code on the TV that you did not ask for: press the PS button and choose **Turn
 
 ## Play
 
-F11 is full screen. Escape, or L1 and R1 held and then Share, opens the app's panel over the game: how the connection is, **Picture** with the settings for it, and **Library**, which leads to the
-other pages. Escape again goes back to the game.
+F11 is full screen and back, until the app ends; how it opens is in the settings. Escape, or L1 and R1 held and then Share, opens the app's panel over the game: how the connection is, **Picture**
+with the settings for it, and **Library**, which leads to the other pages. Escape again goes back to the game.
 
 **To quit**: Settings, Quit, or Escape (Circle) under Systems. The game goes on in Kyty.
 
@@ -114,11 +114,14 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 |---|---|
 | Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
+| Full screen | how the window opens: Off or On. A change counts at once, too. `--fullscreen` and `--window` go before it. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
 | Bitrate * | the most that pictures may take: Automatic, 50, 100, 200 or 400 Mbit/s |
 | HDR * | Automatic or Off. Grey when the screen has no HDR |
 | Brightness *, Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
 | Sound | always here in this version |
+| Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
+| Connection warning | On or Off: "Weak network" at the edge of the picture, [while it is so](#how-well-it-runs). Not in a headset |
 | Eye tracking | only in a headset that has it |
 | Add to Steam, Report, Quit | |
 
@@ -140,12 +143,15 @@ The app's panel has these, for the last second:
 
 | | |
 |---|---|
-| Good, Weak, No connection | Weak: more than 2 % of the data was lost, or more than one picture in 20 had holes or did not come |
+| Good, Weak, No connection | Weak: more than 2 % of the data was lost, more than one picture in 20 had holes or did not come, or the network carries less than half of what the size asks for |
 | Picture, Asked | its size, and the size that was asked for if that is another one |
 | Frames | pictures shown |
 | Delay | from the game's picture being ready in Kyty to the screen being given it. What the controller, the game and the screen take is not in it |
 | Network | what came |
 | Lost | data that had to be sent again or was missing |
+
+**"Weak network"** in the upper right corner of the game's picture comes when three of the last five seconds were weak, or had many pictures that came late on the way, and goes after five good
+ones. A game that stutters by itself, loads or stands still does not bring it, and neither does a bitrate that you have set.
 
 Kyty's performance overlay (F2 there, or Monitoring in its menu) says more while an app is connected: the delay in parts, pictures dropped and why, and **Limit**, which is what keeps it from being
 smooth: Game, Network or Device.
@@ -201,7 +207,7 @@ First: a game has to run in Kyty, KytyLink has to be on there, and Settings, Con
 | Not started, "Other version" | take the newest of both, KytyLink and Kyty |
 | No memory | take the smaller picture that it offers, or close what uses the graphics card |
 
-When it stutters or the picture is coarse, look at **Limit** in Kyty's performance overlay. Network: a cable, a smaller picture, or a lower bitrate. Game: Kyty itself is slow. `report.txt` has a
+When it stutters or the picture is coarse, look whether the app says "Weak network", and at **Limit** in Kyty's performance overlay. Network: a cable, a smaller picture, or a lower bitrate. Game: Kyty itself is slow. `report.txt` has a
 line for each second that was uneven, and says whether it came from the host, on the way or here: please send it with a report of stutter. When the colours are
 wrong from the start, the graphics card unpacks wrongly: please send `report.txt`.
 

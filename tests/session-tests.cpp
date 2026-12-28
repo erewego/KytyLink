@@ -819,6 +819,41 @@ void Losses() {
 	}
 }
 
+// A network that carries less than the title asks for loses next to nothing, because the host makes the pictures smaller and fewer. The app has to know it all the same.
+void SlowNetwork() {
+	Rig rig(Offer(1920, 1080));
+	rig.relay.delay_us = 1000;
+	std::optional<Title> title(std::in_place, rig.host);
+	Watcher              watcher(rig.app.Player());
+	const auto           quality = [&] { return rig.app.Status().figures.quality; };
+	rig.Connect();
+	CHECK(Connected(rig.app));
+	Pause(2500000);
+	CHECK(quality() == Quality::Good);
+	rig.relay.mbit = 30;
+	Pause(3 * SECOND);
+	uint32_t weak = 0;
+	for (int i = 0; i < 20; i++) {
+		Pause(SECOND / 5);
+		weak += quality() == Quality::Weak ? 1 : 0;
+	}
+	const auto h = rig.host.Status();
+	const auto f = rig.app.Status().figures;
+	std::printf("30 Mbit/s for 1920x1080: %u sent, %u left out, %u %% of the bytes; at the app %u shown, %u of 1000 lost, weak %u times of 20\n", h.pictures, h.left_out, h.quality, f.frames_per_second,
+	            f.lost_per_mille, weak);
+	CHECK(weak == 20 && h.left_out > 3 && h.quality < 50);
+	// While the title stands still nobody can say how it is.
+	title.reset();
+	Pause(3500000);
+	CHECK(quality() == Quality::Good);
+	// The least that the player allows is as good as it gets: no fault of the network's.
+	rig.relay.mbit = 0;
+	rig.app.Wish({.ceiling_kbit = 50000});
+	title.emplace(rig.host);
+	Pause(4 * SECOND);
+	CHECK(quality() == Quality::Good && rig.host.Status().kbit < 60000 && rig.app.Status().figures.frames_per_second > 15);
+}
+
 // The app's end of the pictures by itself, with clocks that are made up: what it says of pictures that came, were lost, or came when there was no time for them.
 class Seen {
 public:
@@ -1907,6 +1942,7 @@ int main(int argc, char** argv) {
 	run("v6", [] { Everything(Family::V6); });
 	run("news", News);
 	run("losses", Losses);
+	run("slow network", SlowNetwork);
 	run("drawn ahead", DrawnAhead);
 	run("colours", Colours);
 	run("wishes", Wishes);

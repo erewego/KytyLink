@@ -1620,6 +1620,9 @@ void Figures() {
 		spoil(bad);
 		CHECK(WriteAppFigures(bad, buffer) == 0);
 	}
+	Message("network", NetworkFigures {.share = 43, .pictures = 47, .left_out = 13}, 6, WriteNetworkFigures, ReadNetworkFigures);
+	Message("network, least", NetworkFigures {.share = 0}, 6, WriteNetworkFigures, ReadNetworkFigures);
+	CHECK(WriteNetworkFigures({.share = 101}, buffer) == 0 && WriteNetworkFigures({.left_out = UINT32_MAX}, buffer) == 0);
 
 	// A pad's state with the moment, and one without it, as an app says it that does not know of it.
 	PadState state, read;
