@@ -23,6 +23,8 @@ rm -rf "$OUT/$name"
 cmake --install "$OUT/cmake" --prefix "$OUT/$name" --component kytylink --strip > /dev/null
 install -m 755 "$here/kytylink.sh" "$OUT/$name/kytylink.sh"
 install -m 644 "$here/HOWTO.md" "$OUT/$name/HOWTO.md"
+mkdir -p "$OUT/$name/steam-art"
+install -m 644 "$here"/../steam-art/*.png "$OUT/$name/steam-art/"
 tar -C "$OUT" --owner=0 --group=0 --numeric-owner --sort=name -czf "$OUT/$name.tar.gz" "$name"
 echo "needs of the C library: $(aarch64-linux-gnu-objdump -T "$OUT/$name/bin/kytylink" "$OUT/$name"/lib/kytylink/*.so.* | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
 (cd "$OUT" && sha256sum "$name.tar.gz" | tee "$name.tar.gz.sha256")

@@ -21,6 +21,7 @@ name=kytylink-$VERSION-windows
 rm -rf "$OUT/$name" "$OUT/$name.zip"
 cmake --install "$OUT/cmake" --config Release --prefix "$OUT/$name" --component kytylink > /dev/null
 sed -e "s/@VERSION@/$VERSION/g" -e 's/$/\r/' "$here/README.txt" > "$OUT/$name/README.txt"
+mkdir -p "$OUT/$name/steam-art"; cp "$here"/../steam-art/*.png "$OUT/$name/steam-art/"
 
 # It has to start where nothing of Visual Studio is, and Windows is to know its version.
 dumpbin=$("$(cygpath -u "$(printenv 'ProgramFiles(x86)')")/Microsoft Visual Studio/Installer/vswhere.exe" -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | tail -1 | tr -d '\r')

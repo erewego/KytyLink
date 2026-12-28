@@ -62,6 +62,9 @@ The files are on the [page of releases](https://github.com/erewego/KytyLink/rele
 
 **SteamVR**: install it as for a window. Start SteamVR, then KytyLink, and it shows itself in the headset. `--window` keeps it in the window.
 
+**Pictures for Steam's library** are in [packages/steam-art](packages/steam-art), and in the folders for Windows and the Steam Frame: right-click KytyLink in the library, Manage, Set custom artwork
+(`library.png`); on its page, right-click the background (`hero.png`) and then the name (`logo.png`). `header.png` is for the wide tile.
+
 ## Pair
 
 Once for each device:
