@@ -174,6 +174,7 @@ void HostPairing::End(CodeGone why) {
 
 void HostPairing::Wrong(uint64_t now_us) {
 	m_limits.Wrong(m_from, now_us);
+	m_shut_until = m_limits.ShutUntil();
 	Say(m_connection, {.kind = PairingKind::Wrong, .seconds = Seconds(m_limits.ShutFor(now_us))});
 	End(CodeGone::Wrong);
 }

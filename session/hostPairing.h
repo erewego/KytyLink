@@ -76,10 +76,12 @@ public:
 	// Whether new devices may ask for a code, which they may if nothing is said. Those that are paired come in all the same.
 	void Allow(bool new_devices) { m_allowed = new_devices; }
 	// The player does not want the code that is on the screen, or the device that asked. A tenth of a second later it is gone, and that device is not heard
-	// for ten minutes.
+	// for ten minutes; nobody else for ten seconds. A stranger with many addresses is back then: Allow(false) keeps him out.
 	void TurnAway() { m_turn_away = true; }
 	// All that are paired, in the order in which they came.
 	[[nodiscard]] std::vector<PairedDevice> Devices() const;
+	// Until when nobody gets a code, because of wrong ones (PairingLimits), by NowUs(). 0, or a time that has gone: that is not so.
+	[[nodiscard]] uint64_t ShutUntil() const { return m_shut_until; }
 	// It is not let in any more, and a HostSession tells it so and ends its connection. One that is not there finds out when it comes. False: it was not there; or, with
 	// an error, it is still in the file. Then that is written later (Save), and only if it never can be the device is back with the next start.
 	bool                           Remove(const PublicKey& device, Error& error);
@@ -125,6 +127,7 @@ private:
 	DeviceKey         m_key;
 	std::atomic<bool> m_allowed {true};
 	std::atomic<bool> m_turn_away {false};
+	std::atomic<uint64_t> m_shut_until {0}; // m_limits'
 
 	std::mutex               m_file_mutex; // who changes the list has it until the file is written, so that the others need not wait for the disk
 	mutable std::mutex       m_mutex;      // for these

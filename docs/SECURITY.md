@@ -13,7 +13,7 @@ device is paired with [CPace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-c
 |---|---|---|
 | Somebody who listens in the network | see that the two talk, when, how much, and by which of the two ways they know each other; of each datagram its number, channel (picture, sound, pads), kind and session number. While a device is paired: both names, and whether the code was right. What a host announces (below) | read or change anything else. He sees no lasting key, and nothing by which he could try codes at home |
 | The same with recordings, who later steals the host's key or the secret | read the first message of each connection: the list of ciphers and, by lasting keys, which device it was | read anything said after it: that needs the throwaway keys, and they are gone |
-| A stranger who can reach the host's port | learn that a KytyLink host listens there, its name and by which ways it lets in, use its time (below), bring up a code on its screen now and then, guess at it 5 times in ten minutes, and keep others from being paired (below) | get any other answer, unless he has recorded a first message (below); learn whether a name or a device is known there |
+| A stranger who can reach the host's port | learn that a KytyLink host listens there, its name and by which ways it lets in, use its time (below), bring up a code on its screen now and then, guess at it some 735 times in a day, and keep others from being paired (below) | get any other answer, unless he has recorded a first message (below); learn whether a name or a device is known there |
 | Somebody in between, who can change or hold back packets | cut the connection, or not let it come about; guess once at each code that the player types | read, change, repeat or leave out a message unnoticed, make the two use a weaker cipher or another version |
 | The finder of a paired device | connect as this device, until it is removed from the host's list | read recordings of earlier connections, or be another device |
 | Somebody with the host's key file | pretend to the paired devices that he is the host | be one of the devices towards the real host |
@@ -95,19 +95,20 @@ keys are not in it either: they come afterwards, inside the encryption, so that 
 **What limits guessing and noise** (`session/pairingLimits.h`):
 
 - A code is good for one try and two minutes. The try begins with the app's share. Whoever hangs up after that has used it up as well.
-- After five wrong codes, each less than ten minutes after the one before, there is none for ten minutes, for nobody. One who does nothing else all day has 720 tries, one chance in 1,400,
-  with 720 codes on the screen. This is in memory only: a host that starts anew counts from the beginning. One that did so each minute, all day, would allow 7,200, one chance in 140. No
-  way is known by which a stranger could make it do so.
+- After five wrong codes, each less than ten minutes after the one before, there is none for a while, for nobody: for a minute, then two, four, eight and ten. A right code, or an hour
+  without a wrong one, and it is a minute again. One who does nothing else all day has 735 tries, one chance in 1,360, with 735 codes on the screen; one who waits for the hour has
+  fewer. With ten minutes from the first time on it would be 720, and a player who mistypes, or whom somebody else has locked out, would wait for ten. This is in memory only: a host that
+  starts anew counts from the beginning. One that did so each minute, all day, would allow 7,200, one chance in 140. No way is known by which a stranger could make it do so.
 - One code at a time. Who asked and did not try his code gets the next one a minute after that one went, then after two, four, eight and ten minutes; anybody else after ten seconds. The
-  player at the host can turn a code away, and that device is not heard for ten minutes. Devices are told apart by their address, for a stranger has nothing else that he cannot change at
-  will.
+  player at the host can turn a code away: that device is not heard for ten minutes, and anybody else for ten seconds. Devices are told apart by their address, for a stranger has nothing
+  else that he cannot change at will. One that has several, IPv4 and IPv6 for instance, counts as several.
 - The app asks for no more after five codes that were tried and wrong. A host would have said so itself; it is for somebody in between who shows the player the same code again and again.
 - The host says "wrong" only after the app has shown its proof. The answers do not depend on what is on the host's list.
 - The program can shut it altogether (`HostPairing::Allow`): then asking is a way that is not open, and nobody gets an answer.
 
 **What is left:**
 
-- **A stranger in the network can keep new devices from being paired for as long as he is there**: with five wrong codes every ten minutes, or from half a dozen addresses that take
+- **A stranger in the network can keep new devices from being paired for as long as he is there**: with five wrong codes each time that it is open, or from half a dozen addresses that take
   turns. From one, and without wrong codes, he has the screen for a sixth of the time. Those who are paired already do not notice. The program can end it by letting new devices ask only for
   a short time after the player has said so at the host (`HostPairing::Allow`); then he has to be there in just that time.
 - **The name beside a code is the stranger's own words.** He could write another code there, one that he knows, and be in the system's place at the app: who types that one is paired with him. So of

@@ -39,6 +39,7 @@ void PairingLimits::NotTried(const Address& from, uint64_t now_us) {
 
 void PairingLimits::TurnedAway(const Address& from, uint64_t now_us) {
 	PlaceOf(from).until = now_us + SHUT_US;
+	m_others_until      = std::max(m_others_until, now_us + OTHERS_US); // he may have another address
 }
 
 void PairingLimits::Tried(const Address& from) {
@@ -49,16 +50,17 @@ void PairingLimits::Tried(const Address& from) {
 void PairingLimits::Wrong(const Address& from, uint64_t now_us) {
 	Tried(from);
 	m_wrong    = now_us < m_wrong_at + SHUT_US ? m_wrong + 1 : 1; // one a week is nobody who guesses
+	m_shuts    = now_us < m_wrong_at + CALM_US ? m_shuts : 0;
 	m_wrong_at = now_us;
 	if (m_wrong >= MOST_WRONG) {
 		m_wrong      = 0;
-		m_shut_until = now_us + SHUT_US;
+		m_shut_until = now_us + std::min(SAME_US << std::min(m_shuts++, 4u), SHUT_US);
 	}
 }
 
 void PairingLimits::Right(const Address& from) {
 	Tried(from);
-	m_wrong = 0;
+	m_wrong = m_shuts = 0;
 }
 
 } // namespace KytyLink
