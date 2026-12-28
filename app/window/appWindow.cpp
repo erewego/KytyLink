@@ -89,17 +89,17 @@ bool AppWindow::BeginSdl(Error& error) {
 	m_begun = true;
 	if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
 		if (!m_options.hidden) {
-			SetFromSdl(error, "There is no screen");
+			SetFromSdl(error, "No screen");
 			return false;
 		}
 		SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE); // for its events
 		if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
-			SetFromSdl(error, "SDL does not start");
+			SetFromSdl(error, "SDL failed");
 			return false;
 		}
 	}
 	if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
-		SetFromSdl(error, "SDL has no gamepads");
+		SetFromSdl(error, "No gamepads");
 		return false;
 	}
 	m_plays = SDL_InitSubSystem(SDL_INIT_AUDIO);
@@ -114,7 +114,7 @@ bool AppWindow::MakeWindow(Error& error) {
 	m_window = SDL_CreateWindow("KytyLink", static_cast<int>(m_options.width), static_cast<int>(m_options.height),
 	                            SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | how);
 	if (m_window == nullptr) {
-		SetFromSdl(error, "There is no window");
+		SetFromSdl(error, "No window");
 		return false;
 	}
 	return true;
@@ -124,7 +124,7 @@ bool AppWindow::Begin(const Options& options, Error& error) {
 	End();
 	m_options = options;
 	if (!options.log.empty() && !m_log.Open(options.log)) {
-		error.Set("The log cannot be written there");
+		error.Set("Log unwritable");
 		return false;
 	}
 	if (!ReadSecretFile(options.secret, m_secret, error) || !BeginSdl(error) || !MakeWindow(error)) {
@@ -133,7 +133,7 @@ bool AppWindow::Begin(const Options& options, Error& error) {
 	m_session = std::make_unique<AppSession>(DeviceName().c_str());
 	m_feed    = std::make_unique<WindowFeed>(m_session->Player());
 	if (!options.trace.empty() && !m_feed->Trace(options.trace)) {
-		error.Set("The trace cannot be written there");
+		error.Set("Trace unwritable");
 		return false;
 	}
 	m_data   = std::make_unique<PagesData>(*m_session, m_secret);
@@ -166,7 +166,7 @@ bool AppWindow::Begin(const Options& options, Error& error) {
 	if (!options.connect.empty()) {
 		const std::string box = m_data->AddBox(options.connect);
 		if (box.empty()) {
-			error.Set("Not an address: --connect 192.0.2.7 or 192.0.2.7:47800");
+			error.Set("Wrong address");
 			return false;
 		}
 		m_data->Connect(box);

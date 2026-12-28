@@ -20,7 +20,7 @@ void SdlPads::BeforeSdl() {
 
 bool SdlPads::Begin(PadsLink& link, Error& error) {
 	if ((SDL_WasInit(SDL_INIT_GAMEPAD) & SDL_INIT_GAMEPAD) == 0 || !m_events.Begin()) {
-		error.Set("SDL has no gamepads");
+		error.Set("No gamepads");
 		return false;
 	}
 	m_link = &link;
@@ -28,7 +28,7 @@ bool SdlPads::Begin(PadsLink& link, Error& error) {
 	m_sounds.Begin(); // (without sound the pads do all the rest)
 	m_thread = SDL_CreateThread(Run, "pads", this);
 	if (m_thread == nullptr) {
-		error.Set("no thread for the pads");
+		error.Set("No thread");
 		End();
 		return false;
 	}

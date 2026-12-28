@@ -269,14 +269,14 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 			                   (agreed.colour == Colour::Sdr709 || (can.hdr && agreed.colour == Colour::Hdr10)) && (!agreed.eyes || can.two_eyes) &&
 			                   (!agreed.sound || (can.sound && agreed.sound->coding == SoundCoding::Pcm16));
 			if (!right) {
-				m_line->Finish(Closing(CloseReason::NoneShared, "The app cannot show it"));
+				m_line->Finish(Closing(CloseReason::NoneShared, "Other version"));
 				return {.final = true, .problem = Problem::NotStarted, .note = "Other version"};
 			}
 		} else if (head.kind == static_cast<uint16_t>(ControlKind::MediaWay)) {
 			SessionKeys keys = m_line->TakeKeys();
 			Address     to   = target.to;
 			if (agreed.session == 0 || agreed.session != keys.Session() || !ReadWay(message, agreed.session, to.port)) {
-				m_line->Finish(Closing(CloseReason::Broken, "No way for datagrams"));
+				m_line->Finish(Closing(CloseReason::Broken, "No UDP"));
 				return {.problem = Problem::NotStarted};
 			}
 			if (!m_media->Open(local, 0, error) || !m_media->Begin(std::move(keys), to, error)) {
@@ -354,7 +354,7 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 			Error error;
 			error.Set("the connection works, but no datagram comes: does a firewall hold back UDP?");
 			Note(error);
-			goodbye = Closing(CloseReason::Broken, "No datagrams");
+			goodbye = Closing(CloseReason::Broken, "No UDP");
 			o       = heard != 0 ? o : Outcome {.final = true, .unless = true, .problem = Problem::NotStarted, .note = "Firewall?"};
 		}
 	}

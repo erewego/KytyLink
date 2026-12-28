@@ -130,7 +130,7 @@ bool ScreenVulkan::Start(Error& error) {
 	m_menu.Begin(m_gpu);
 	VkResult r = m_pipes.Begin(m_gpu);
 	if (r != VK_SUCCESS || (r = m_title_layer.Begin(m_gpu, m_pipes)) != VK_SUCCESS || (r = m_menu_layer.Begin(m_gpu, m_pipes)) != VK_SUCCESS) {
-		SayResult(error, "The graphics card gives no memory", r);
+		SayResult(error, "No GPU memory", r);
 		return false;
 	}
 	if (m_window != nullptr) {
@@ -166,7 +166,7 @@ bool ScreenVulkan::StartAgain(Error& error) {
 	const uint64_t now = NowUs();
 	auto&          oldest = *std::min_element(m_lost.begin(), m_lost.end());
 	if (oldest != 0 && now - oldest < LOST_WITHIN) {
-		error.Set("The graphics card does not come back");
+		error.Set("GPU lost");
 		return false;
 	}
 	oldest = now;
@@ -515,7 +515,7 @@ VkResult ScreenVulkan::Once(bool title, ImDrawData* pages) {
 
 bool ScreenVulkan::Draw(bool title, ImDrawData* pages, Error& error) {
 	if (m_feed == nullptr) {
-		error.Set("The screen was not begun");
+		error.Set("No screen");
 		return false;
 	}
 	while (true) {
@@ -524,7 +524,7 @@ bool ScreenVulkan::Draw(bool title, ImDrawData* pages, Error& error) {
 			return true;
 		}
 		if (r != VK_ERROR_DEVICE_LOST) {
-			SayResult(error, "The graphics card cannot draw", r);
+			SayResult(error, "Drawing failed", r);
 			return false;
 		}
 		if (!StartAgain(error)) {

@@ -25,7 +25,7 @@ bool ReadSecretFile(const std::filesystem::path& file, SessionSecret& secret, Er
 	std::error_code code;
 	const auto      rights = std::filesystem::status(file, code).permissions();
 	if (!code && (rights & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) != std::filesystem::perms::none) {
-		error.Set("others can read the file with the secret: chmod 600");
+		error.Set("Secret: chmod 600");
 		return false;
 	}
 #endif
@@ -39,7 +39,7 @@ bool ReadSecretFile(const std::filesystem::path& file, SessionSecret& secret, Er
 		key.bytes[i]   = static_cast<uint8_t>(ok ? high * 16 + low : 0);
 	}
 	if (!ok) {
-		error.Set("there is no secret in the file");
+		error.Set("No secret");
 		return false;
 	}
 	return secret.Set(key.bytes, error);

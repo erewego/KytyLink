@@ -48,12 +48,12 @@ bool Gpu::MakeInstance(Error& error) {
 	if (m_window != nullptr) { // the same loader as SDL's, which has loaded it for the window
 		const auto way = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
 		if (way == nullptr) {
-			error.Set("The window is not one for Vulkan");
+			error.Set("Wrong window");
 			return false;
 		}
 		volkInitializeCustom(way);
 	} else if (volkInitialize() != VK_SUCCESS) {
-		error.Set("There is no Vulkan");
+		error.Set("No Vulkan");
 		return false;
 	}
 	m_instance_extensions.clear();
@@ -71,13 +71,13 @@ bool Gpu::MakeInstance(Error& error) {
 	m_instance_info.ppEnabledExtensionNames = m_instance_extensions.data();
 	if (const VkResult r = vkCreateInstance(&m_instance_info, nullptr, &m_instance); r != VK_SUCCESS) {
 		m_instance = VK_NULL_HANDLE;
-		SayResult(error, "Vulkan does not start", r);
+		SayResult(error, "Vulkan failed", r);
 		return false;
 	}
 	volkLoadInstance(m_instance); // for whichever device: a lost one is made anew
 	if (m_window != nullptr && !SDL_Vulkan_CreateSurface(m_window, m_instance, nullptr, &m_surface)) {
 		m_surface = VK_NULL_HANDLE;
-		error.Set("Vulkan cannot show in the window");
+		error.Set("No surface");
 		return false;
 	}
 	return true;
@@ -124,7 +124,7 @@ bool Gpu::PickCard(Error& error) {
 		}
 	}
 	if (m_physical == VK_NULL_HANDLE) {
-		error.Set("No graphics card has Vulkan 1.3");
+		error.Set("No Vulkan 1.3");
 		return false;
 	}
 	vkGetPhysicalDeviceMemoryProperties(m_physical, &m_memory);
@@ -149,7 +149,7 @@ bool Gpu::MakeDevice(Error& error) {
 	m_features_11.protectedMemory          = VK_FALSE;
 	m_features_13.robustImageAccess        = VK_FALSE;
 	if (m_features_13.dynamicRendering == VK_FALSE || m_features_13.synchronization2 == VK_FALSE || m_features_12.descriptorBindingPartiallyBound == VK_FALSE) {
-		error.Set("The graphics card's driver is too old");
+		error.Set("Old driver");
 		return false;
 	}
 	m_knows_when_shown = may_know && m_present_id.presentId == VK_TRUE && m_present_wait.presentWait == VK_TRUE;
@@ -174,7 +174,7 @@ bool Gpu::MakeDevice(Error& error) {
 	VkResult r                            = vkCreateDevice(m_physical, &m_device_info, nullptr, &m_device);
 	if (r != VK_SUCCESS) {
 		m_device = VK_NULL_HANDLE;
-		SayResult(error, "The graphics card does not start", r);
+		SayResult(error, "GPU failed", r);
 		return false;
 	}
 	vkGetDeviceQueue(m_device, m_family, 0, &m_queue);
@@ -186,12 +186,12 @@ bool Gpu::MakeDevice(Error& error) {
 	moments.queryCount = MOMENTS;
 	if ((r = vkCreateCommandPool(m_device, &pool, nullptr, &m_pool)) != VK_SUCCESS || (r = vkCreateFence(m_device, &fence, nullptr, &m_fence)) != VK_SUCCESS ||
 	    (r = vkCreateQueryPool(m_device, &moments, nullptr, &m_moments)) != VK_SUCCESS) {
-		SayResult(error, "The graphics card gives no memory", r);
+		SayResult(error, "No GPU memory", r);
 		return false;
 	}
 	const VkCommandBufferAllocateInfo commands {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, m_pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
 	if ((r = vkAllocateCommandBuffers(m_device, &commands, &m_commands)) != VK_SUCCESS) {
-		SayResult(error, "The graphics card gives no memory", r);
+		SayResult(error, "No GPU memory", r);
 		return false;
 	}
 
@@ -207,7 +207,7 @@ bool Gpu::MakeDevice(Error& error) {
 	pyro.queue_info_count     = 1;
 	if (pyrowave_create_device(&pyro, &m_pyro) != PYROWAVE_SUCCESS) {
 		m_pyro = nullptr;
-		error.Set("The graphics card cannot unpack the pictures");
+		error.Set("GPU unsuited");
 		return false;
 	}
 	return true;

@@ -160,7 +160,7 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 	}
 	SessionKeys keys = line->TakeKeys();
 	if (!Settle(now, app, keys.Session(), agreed)) {
-		last = Closing(CloseReason::NoneShared, "No picture for it");
+		last = Closing(CloseReason::NoneShared, "No picture");
 		return false;
 	}
 	media.reset(new (std::nothrow) MediaEnd);
@@ -173,7 +173,7 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 		return false;
 	}
 	const auto say = [&](size_t size) { return line->Say(std::span<const uint8_t>(out).first(size)); };
-	last = Closing(CloseReason::Broken, "No way for datagrams"); // unless it ends otherwise
+	last = Closing(CloseReason::Broken, "No UDP"); // unless it ends otherwise
 	if (!say(WriteHostGreeting(settings.name, out)) || !say(WriteAgreement(agreed, out)) || !say(WriteWay(local, media->Port(), agreed.session, out))) {
 		return false;
 	}
