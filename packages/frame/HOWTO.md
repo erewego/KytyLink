@@ -23,7 +23,8 @@ each press counts twice.
 
 **From the PC**, while the headset is worn: `ssh steamos@frame ./kytylink-0.1.0-frame/kytylink.sh`
 
-"Systems" lists what it finds in your network. Pick yours, and type the six digits that it shows on its screen, with the ray of either controller, a gamepad or a keyboard; the code is good for two
+On the machine with the game, in Kyty's menu, choose Settings, Console, KytyLink, **Pair device**. In the headset "Systems" lists what it finds in your network. Pick yours, and type the six
+digits that are on the TV, with the ray of either controller, a gamepad or a keyboard; the code is good for two
 minutes. That is needed once. If yours is not in the list, choose "Address". If the pages are not before you, recentre the view in the headset's own menu.
 
 `./kytylink.sh --window` shows it in a window instead, `--help` says what else there is.
