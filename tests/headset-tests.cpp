@@ -1262,7 +1262,7 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directory(folder);
 	std::ofstream(file, std::ios::binary) << "    0.000  step: the graphics card\ncrashed: signal 11\n"; // the last start
-	Whole w(coder, secret, {.stops = true, .follows_eyes = false, .rate = 90, .controllers = "/interaction_profiles/meta/touch_controller_plus", .rates = {72, 80, 90, 120, 144}, .has_levels = true});
+	Whole w(coder, secret, {.stops = true, .follows_eyes = false, .rate = 90, .controllers = "/interaction_profiles/meta/touch_controller_plus", .rates = {72, 80, 90, 120, 144, 60}, .has_levels = true});
 	Options options = Hidden("", SECRET_FILE, Face::Headset);
 	options.report  = folder;
 	CHECK(w.app.Begin(options, w.error));
@@ -1276,7 +1276,9 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.app.Data().State().problem_note.ends_with("report-before.txt") && Read(folder / "report-before.txt").ends_with("signal 11\n"));
 	CHECK(w.Press(Act::Answer) && w.app.ThePages().Asked() == Question::None);
 
-	// While it is found out how the card unpacks best the pages go on, and then nothing is drawn as long as nothing changes.
+	// While it is found out how the card unpacks best the pages go on, and then nothing is drawn as long as nothing changes. It is measured as fast as it is
+	// when a title plays.
+	CHECK(w.app.TheScreen().Figures().looks && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT && w.headset.Rate() == 72);
 	CHECK(w.Until([&] { return says("pictures are unpacked by "); }, PATIENT_US) && says("unpacking by compute: right") && says("unpacking by fragment: right"));
 	w.For(300000);
 	uint32_t drawn = w.headset.Drawn();
@@ -1317,11 +1319,15 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.For(700000);
 	w.headset.Stick(1, 0, 0);
 	CHECK(w.Press(Act::MakeReport));
-	CHECK(w.app.Data().State().reporting && w.Until([&] { return !w.app.Data().State().reporting; }, PATIENT_US) && says("step: a new report\n") && says("  made\n"));
+	w.For(50000);
+	CHECK(w.app.Data().State().reporting && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+	CHECK(w.Until([&] { return !w.app.Data().State().reporting; }, PATIENT_US) && says("step: a new report\n") && says("  made\n"));
 	CHECK(w.app.Data().State().report.ends_with("report.txt"));
 	w.app.Data().Continue();
 	CHECK(w.Until(plays, PATIENT_US)); // also when the way of unpacking was looked at meanwhile
+	CHECK(w.headset.Rate() == 120);
 	w.app.End();
+	CHECK(w.headset.Rate() == 72); // as it was before us
 	const std::string all = report();
 	std::printf("---- the report\n%s----\n", all.c_str());
 	CHECK(all.ends_with("  the end\n") && all.find("127.0.0.1") == std::string::npos && all.find("put away") != std::string::npos && all.find("both eyes") != std::string::npos);

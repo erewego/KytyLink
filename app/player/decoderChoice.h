@@ -40,7 +40,7 @@ private:
 	};
 	static constexpr size_t WAYS     = 2;
 	static constexpr size_t PICTURES = 60; // that are unpacked and measured, after some at the beginning that are not:
-	static constexpr size_t WARM     = 5;  // the card is still slow and makes its programs
+	static constexpr size_t WARM     = 20; // the card is still slow and makes its programs
 
 	void               Load();
 	void               Store() const;

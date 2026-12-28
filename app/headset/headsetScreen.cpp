@@ -74,7 +74,7 @@ public:
 		m_choice.LookAgain();
 		m_figures.looks = m_choice.Looks();
 	}
-	void                        Pace(uint32_t title) override { m_headset.Pace(title); }
+	void                        Pace(uint32_t title) override { m_headset.Pace(title, m_choice.Looks()); } // (what is measured at rest would say too much)
 	void                        MayFollow(bool may) override { m_headset.MayFollow(may); }
 	void                        Shake(const std::array<float, 2>& strengths) override;
 	void                        Show(const std::optional<Ray>& ray) override { m_ray = ray; }
@@ -207,6 +207,7 @@ bool HeadsetVulkan::Start(Error& error) {
 		return false;
 	}
 	m_choice.Begin(m_gpu);
+	m_figures.looks = m_choice.Looks();
 	m_decoder.Begin(m_gpu);
 	m_decoder.Set(m_choice.Way());
 	m_menu.Begin(m_gpu);

@@ -14,6 +14,7 @@ namespace {
 constexpr float  LEAST_VIEW    = 0.1f; // tangents: less is no lens
 constexpr float  MOST_VIEW     = 4;    // and more, 76 degrees to one side, nobody can draw flat
 constexpr float  MOST_RATE_HZ  = 121;  // more costs more than it shows
+constexpr float  LEAST_RATE_HZ = 71;   // less flickers so near to the eyes
 constexpr float  RIGHT_ANGLE   = 1.5707963f;
 
 // Where a player still is on the seat, though not in its middle.
@@ -87,29 +88,36 @@ void Headset::AskRates() {
 	}
 	std::erase_if(m_rates, [](float rate) { return !(rate > 0 && rate <= MOST_RATE_HZ); });
 	std::ranges::sort(m_rates);
+	if (!m_rates.empty() && m_rates.back() >= LEAST_RATE_HZ) {
+		std::erase_if(m_rates, [](float rate) { return rate < LEAST_RATE_HZ; });
+	}
+}
+
+void Headset::AskRate(float rate) {
+	m_runtime->Calls().RequestDisplayRefreshRateFB(m_session, rate);
+	m_asked = rate != m_usual;
 }
 
 uint32_t Headset::MostRate() const {
 	return m_rates.empty() ? 0 : static_cast<uint32_t>(std::lround(m_rates.back() * 1000));
 }
 
-void Headset::Pace(uint32_t title) {
-	if (m_state != State::Runs || m_paced == title) {
+void Headset::Pace(uint32_t title, bool works) {
+	if (m_state != State::Runs || m_paced == std::pair(title, works)) {
 		return;
 	}
-	const bool was_shown = m_paced.value_or(0) != 0;
-	m_paced              = title;
-	const auto& xr       = m_runtime->Calls();
-	if (!m_rates.empty() && (title != 0 || was_shown)) {
+	const auto  before = std::exchange(m_paced, std::pair(title, works)).value_or(std::pair(0u, false));
+	const auto& xr     = m_runtime->Calls();
+	if (!m_rates.empty() && (title != before.first || (title == 0 && m_asked))) {
 		const float wanted = static_cast<float>(title) / 1000;
 		const auto  whole  = [&](float rate) { return rate >= wanted * 0.99f && std::abs(rate / wanted - std::round(rate / wanted)) < 0.01f; };
 		const auto  even   = std::ranges::find_if(m_rates, whole);
 		const auto  enough = std::ranges::find_if(m_rates, [&](float rate) { return rate >= wanted * 0.99f; });
 		const float rate   = title == 0 ? m_usual : even != m_rates.end() ? *even : enough != m_rates.end() ? *enough : m_rates.back();
-		xr.RequestDisplayRefreshRateFB(m_session, rate);
+		AskRate(rate);
 	}
 	if (m_runtime->Has(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME) && xr.PerfSettingsSetPerformanceLevelEXT != nullptr) {
-		const auto level = title != 0 ? XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT : XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT;
+		const auto level = title != 0 || works ? XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT : XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT;
 		xr.PerfSettingsSetPerformanceLevelEXT(m_session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, level);
 		xr.PerfSettingsSetPerformanceLevelEXT(m_session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, level);
 	}
@@ -117,6 +125,9 @@ void Headset::Pace(uint32_t title) {
 
 void Headset::End() {
 	if (m_session != XR_NULL_HANDLE) { // and with it all its spaces
+		if (m_asked) { // what comes after us is to find it as we did
+			AskRate(m_usual);
+		}
 		m_runtime->Calls().DestroySession(m_session);
 	}
 	m_controllers.End();
@@ -129,7 +140,7 @@ void Headset::End() {
 	m_state       = State::Rests;
 	m_move = m_recentred = m_focused = m_begun = m_shows = false;
 	m_present                                            = true;
-	m_may_follow                                         = false;
+	m_asked = m_may_follow                               = false;
 	m_still_at = m_unseen_at                             = 0;
 	m_sat_at                                             = 0;
 	m_worn_at                                            = 0;

@@ -53,8 +53,8 @@ public:
 	[[nodiscard]] uint64_t Missed() const { return m_missed; } // refreshes that were passed over since the program began
 
 	// So many pictures the title gives in 1000 s; 0: no title is shown. The headset is asked for a rate of which that is a whole part, so that each picture
-	// is seen equally long, and to spend no more than it takes. To be called with every picture: only a change is told.
-	void                                 Pace(uint32_t title);
+	// is seen equally long, and to spend no more than it takes. `works`: it has to be quick all the same. To be called with every picture: only a change is told.
+	void                                 Pace(uint32_t title, bool works);
 	[[nodiscard]] uint32_t               MostRate() const; // of those that can be asked for; 0: it is not to be chosen
 	[[nodiscard]] std::span<const float> Rates() const { return m_rates; }
 
@@ -82,6 +82,7 @@ private:
 	bool HasMoved(const Pose& head, const Pose& seat, uint64_t now_us);
 	void Changed(XrSessionState state);
 	void AskRates();
+	void AskRate(float rate);
 	void MeasureLenses();
 
 	static constexpr uint64_t LINGERS_US   = 1000000; // a short moment without pictures is not taking it off
@@ -121,7 +122,8 @@ private:
 	uint64_t     m_missed      = 0;
 	std::vector<float>      m_rates;     // that can be asked for, from the lowest
 	float                   m_usual = 0; // what it had before anything was
-	std::optional<uint32_t> m_paced;     // for what it was asked the last time
+	bool                    m_asked = false; // it has another one now
+	std::optional<std::pair<uint32_t, bool>> m_paced; // for what it was asked the last time
 	Lenses       m_lenses;
 };
 
