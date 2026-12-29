@@ -8,6 +8,7 @@ add_library(kytylink_headset STATIC
 	app/headset/controllerPad.cpp app/headset/controllerPad.h
 	app/headset/controllersNow.h
 	app/headset/eyeSize.cpp app/headset/eyeSize.h
+	app/headset/gripNotes.cpp app/headset/gripNotes.h
 	app/headset/handControls.cpp app/headset/handControls.h
 	app/headset/handDrive.h
 	app/headset/handPlaces.cpp app/headset/handPlaces.h

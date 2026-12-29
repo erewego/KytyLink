@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_HEADSET_HANDCONTROLS_H_
 
 #include "app/headset/controllersNow.h"
+#include "app/headset/gripNotes.h"
 #include "app/headset/handDrive.h"
 #include "app/headset/handPlaces.h"
 #include "app/headset/runtime.h"
@@ -27,7 +28,7 @@ public:
 	// While the headset is `focused`; else nothing is held.
 	ControllersNow Read(bool focused, XrSpace seat, XrSpace head, XrTime time);
 	void           ProfileChanged() { m_ask = true; }
-	// Lines for the report since the last call: what the runtime refused.
+	// Lines for the report since the last call: what the runtime refused, and what the grips tell.
 	std::vector<std::string> TakeNews() { return std::exchange(m_news, {}); }
 	// The strongest that was wanted since the last call, each about once a picture.
 	void Shake(const std::array<float, 2>& strengths, uint64_t now_us);
@@ -41,6 +42,7 @@ private:
 	// None: it has no such thing.
 	[[nodiscard]] std::optional<float> ReadNumber(HandAct act, size_t hand) const;
 	void                               ReadParts(size_t hand, ControllersNow& now) const;
+	void                               NoteGrip(size_t hand, const ControllersNow::Hand& now);
 	void                               AskProfile();
 
 	const Runtime*                      m_runtime = nullptr;
@@ -54,6 +56,8 @@ private:
 	std::string                         m_profile;
 	bool                                m_ask     = true;
 	uint32_t                            m_seen    = 0; // which hands were there
+	std::array<GripNotes, 2>            m_notes;
+	std::vector<std::string>            m_noted; // kinds whose grips were told
 	std::vector<std::string>            m_news;
 	std::array<HandDrive, 2>            m_drives;
 	std::array<float, 2>                m_driven    = {}; // how strong each motor runs, as last sent,

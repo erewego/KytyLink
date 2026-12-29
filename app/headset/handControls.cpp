@@ -220,6 +220,19 @@ void HandControls::ReadParts(size_t i, ControllersNow& now) const {
 	}
 }
 
+// Once for each kind: what its grip tells.
+void HandControls::NoteGrip(size_t hand, const ControllersNow::Hand& now) {
+	if (now.grip_is == GripKind::Unknown || m_profile.empty() || std::ranges::find(m_noted, m_profile) != m_noted.end()) {
+		return;
+	}
+	auto& notes = m_notes[hand];
+	if (notes.See({.feels = (now.feels & PART_GRIP) != 0, .touched = (now.felt & PART_GRIP) != 0, .value = now.squeeze, .stages = now.grip_is == GripKind::TwoStages, .second = now.second >= 0.5f})) {
+		m_news.push_back(m_profile + (hand == LEFT ? ", the left grip: " : ", the right grip: ") + notes.Line());
+		m_noted.push_back(m_profile);
+		m_notes = {};
+	}
+}
+
 ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTime time) {
 	const auto&    xr = m_runtime->Calls();
 	ControllersNow now;
@@ -262,6 +275,9 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 		AskProfile();
 		now.profile = m_profile;
 	}
+	for (size_t i = 0; i < 2; i++) {
+		NoteGrip(i, now.hands[i]);
+	}
 	if (const auto eyes = Locate(xr, m_gaze, head, time, TURNED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT)) {
 		now.gaze = Turned(eyes->orientation, {0, 0, -1});
 	}
@@ -277,7 +293,10 @@ void HandControls::AskProfile() {
 		uint32_t                              size = 0;
 		if (XR_SUCCEEDED(xr.GetCurrentInteractionProfile(m_session, m_hands[hand], &state)) && state.interactionProfile != XR_NULL_PATH &&
 		    XR_SUCCEEDED(xr.PathToString(m_runtime->Instance(), state.interactionProfile, static_cast<uint32_t>(name.size()), &size, name.data()))) {
-			m_profile = name.data();
+			if (m_profile != name.data()) {
+				m_profile = name.data();
+				m_notes   = {};
+			}
 			return;
 		}
 	}

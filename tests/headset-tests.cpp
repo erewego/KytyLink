@@ -5,6 +5,7 @@
 // program (made_up_host) and writes that. "headset_tests sharp FOLDER" writes small letters as each of the filters shows them, at the sizes of a real headset. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
 #include "app/headset/controllerPad.h"
 #include "app/headset/eyeSize.h"
+#include "app/headset/gripNotes.h"
 #include "app/headset/handDrive.h"
 #include "app/headset/headsetScreen.h"
 #include "app/headset/mayBeThere.h"
@@ -222,6 +223,55 @@ void Sizes() {
 		others += size.Took(3000, size.Eighths() > 8 ? 12000 : 2000, AT_72, now += 16667) ? 1 : 0;
 	}
 	CHECK(others >= 4 && others <= 20);
+}
+
+// What the grips tell, for the report.
+void Grips() {
+	const auto rest = [](GripNotes& notes, GripNotes::Grip now, int count) {
+		bool enough = false;
+		for (int i = 0; i < count; i++) {
+			enough = notes.See(now);
+		}
+		return enough;
+	};
+	const auto says = [](const GripNotes& notes, const char* what) {
+		const bool is = notes.Line().find(what) != std::string::npos;
+		is ? void() : static_cast<void>(std::printf("%s\n", notes.Line().c_str()));
+		return is;
+	};
+	{ // One with two stages, on which a hand rests all the time.
+		GripNotes       notes;
+		GripNotes::Grip grip {.feels = true, .stages = true};
+		CHECK(!rest(notes, grip, 1000)); // nobody holds it
+		grip.touched = true;
+		grip.value   = 0.03f;
+		CHECK(!rest(notes, grip, 1));
+		grip.value = 0.25f;
+		CHECK(!rest(notes, grip, 299));
+		grip.value = 0.7f;
+		CHECK(!rest(notes, grip, 100));
+		grip.value  = 0.8f;
+		grip.second = true;
+		CHECK(!rest(notes, grip, 1));
+		grip.value = 1;
+		CHECK(!rest(notes, grip, 500)); // pressed on it does not count as held
+		grip.value  = 0.75f;
+		grip.second = false;
+		CHECK(rest(notes, grip, 1));
+		CHECK(says(notes, "felt from 0.03 on;") && says(notes, " 0.2: 75 %,") && says(notes, "the most was 1.00;") && says(notes, "pressed at 0.80 and let go at 0.75"));
+	}
+	{ // The second stage never comes. And one that has none, and feels nothing.
+		GripNotes notes;
+		bool      enough = false;
+		int       pulls  = 0;
+		for (; pulls < 20 && !enough; pulls++) {
+			rest(notes, {.feels = true, .touched = true, .value = 0.9f, .stages = true}, 100);
+			enough = rest(notes, {.feels = true, .touched = true, .value = 0.1f, .stages = true}, 1);
+		}
+		CHECK(pulls == 10 && says(notes, "10 pulls did not press the second stage"));
+		GripNotes plain;
+		CHECK(!rest(plain, {.value = 1}, 400) && rest(plain, {}, 1) && says(plain, "it feels no finger;") && says(plain, "it has no second stage"));
+	}
 }
 
 // The controllers as a pad and as a pointer.
@@ -1320,6 +1370,22 @@ void Refusals(MadeUpCoder& coder) {
 	// One that has never heard of the Steam Frame's is not asked for them.
 	said = run({.knows_frame = false, .controllers = "/interaction_profiles/oculus/touch_controller"}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && hand.aim); });
 	CHECK(said.empty());
+	// What the grip tells, once for a kind.
+	said = run({}, [&](Stage& s, const auto&) {
+		for (int again = 0; again < 2; again++) {
+			s.headset.Set("right/input/squeeze/touch", 1);
+			s.headset.Set("right/input/squeeze/value", 0.25f);
+			s.Steps(310, false);
+			s.headset.Set("right/input/squeeze/value", 0.75f);
+			s.headset.Set("right/input/squeeze/click", 1);
+			s.Steps(2, false);
+			s.headset.Set("right/input/squeeze/value", 0.5f);
+			s.headset.Set("right/input/squeeze/click", 0);
+			s.Steps(2, false);
+		}
+	});
+	std::printf("%s", said.c_str());
+	CHECK(count(said, "\n") == 1 && count(said, "frame_controller_valve, the right grip: a finger was felt from 0.25 on;") == 1 && count(said, "pressed at 0.75 and let go at 0.50\n") == 1);
 }
 
 // ---- The whole app in it
@@ -2107,6 +2173,7 @@ int main(int argc, char** argv) {
 	Rates();
 	Sizes();
 	Software();
+	Grips();
 	Buttons();
 	MadeUpCoder coder;
 	{
