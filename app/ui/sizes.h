@@ -23,7 +23,7 @@ inline constexpr int SETTING_FRAME_RATE  = 8; // not in a headset
 inline constexpr int SETTING_FULL_COLOUR = 9; // the same
 
 // In Mbit/s; the first is automatic.
-inline constexpr std::array<uint32_t, 5> BITRATES         = {0, 50, 100, 200, 400};
+inline constexpr std::array<uint32_t, 7> BITRATES         = {0, 50, 100, 200, 400, 600, 800};
 inline constexpr int                     BRIGHTNESS_STEPS = 5; // each way
 
 // Frames a second; the first is automatic. Those that the screen cannot show are left out.

@@ -116,7 +116,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
-| Bitrate * | the most that pictures may take: Automatic, 50, 100, 200 or 400 Mbit/s |
+| Bitrate * | the most that pictures may take: Automatic, 50, 100, 200, 400, 600 or 800 Mbit/s |
 | HDR * | Automatic or Off. Grey when the screen has no HDR |
 | Full colour * | On or Off: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0" beside it: [it does not run now](#full-colour). Not in a headset |
 | Brightness *, Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
