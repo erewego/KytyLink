@@ -31,8 +31,7 @@ public:
 		int         asked       = 0;     // width of the background
 		bool        has_none    = false; // the layer is there, but no logo that could be read
 		float       seen        = 0;     // the background
-		float       logo_seen   = 0;     // instead of the name
-		float       words       = 0;     // logo or name
+		float       logo_seen   = 0;
 	};
 
 	static PictureSize SizeFor(int width, int height); // of the page, in pixels

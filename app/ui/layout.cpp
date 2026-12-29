@@ -29,6 +29,7 @@ constexpr float BUTTON      = 56;
 constexpr float BUTTON_PAD  = 28;
 constexpr float BUTTON_LEAST = 132;
 constexpr float BAND_GAP    = 16;
+constexpr float LINE_HEIGHT = 32; // of one alone above the titles
 
 constexpr uint64_t MINUTE_US = 60000000;
 
@@ -202,6 +203,11 @@ std::string Pages::BoxName(const std::string& id) const {
 	return box != nullptr ? NameOf(box->name, id) : std::string();
 }
 
+std::string Pages::ConnectedName() const {
+	const std::string name = BoxName(State().system);
+	return name.empty() ? NameOf({}, State().system) : name;
+}
+
 // A new one that went is nothing any more.
 bool Pages::IsListed(const SystemInfo& box) const {
 	return box.paired || box.here || (State().link == LinkStep::Connected && State().system == box.id);
@@ -306,19 +312,20 @@ void Pages::BuildTabs() {
 	for (const auto [page, text]: {std::pair {Page::Systems, Text::Systems}, {Page::Library, Text::Library}, {Page::Settings, Text::Settings}}) {
 		const float w = m_painter.Width(Say(text), Style::TEXT) + 2 * TAB_PAD;
 		auto&       e = AddAct(Look::Tab, {x, TAB_Y, w, TAB_HEIGHT}, text, Act::GoTo, static_cast<int>(page));
+		e.header      = true;
 		e.marked      = page == m_page;
 		e.start       = e.marked ? 1 : 0;
 		e.enabled     = TabOpen(page);
 		x += w + 8;
 	}
-	constexpr float NEXT = 110; // the other button beside the tabs, and the dot
+	constexpr float NEXT = 90; // the other button beside the tabs
 	const float     room = m_width - Style::MARGIN - x - NEXT;
-	if (State().link == LinkStep::Connected && FindBox(State().system) != nullptr && room > 0) {
-		const std::string name  = BoxName(State().system);
-		const float       w     = std::min(m_painter.Width(name, Style::TEXT_SMALL) + 1, room);
-		const float       right = m_width - Style::MARGIN;
-		Add(Look::Dot, {right - w - 24, TAB_Y, 12, TAB_HEIGHT});
-		Add(Look::Note, {right - w, TAB_Y, w, TAB_HEIGHT}, name);
+	if (State().link == LinkStep::Connected && room > 0) {
+		const std::string name = ConnectedName();
+		const float       w    = std::min(Style::SYSTEM_NAME + m_painter.Width(name, Style::TEXT_SMALL) + 1 + Style::SYSTEM_DOT - 2, room);
+		auto&             e    = AddAct(Look::System, {m_width - Style::MARGIN - w, TAB_Y, w, TAB_HEIGHT}, name, Act::AskDisconnect);
+		e.header               = true;
+		e.verb                 = Text::Disconnect;
 	}
 }
 
@@ -343,7 +350,8 @@ void Pages::BuildBoxes() {
 			const bool busy  = !connected && box.here && !box.used_by.empty();
 			const bool ended = !connected && box.unpaired_there; // from the other end
 			const bool off   = paired && !s.searching;           // may be why it is not found
-			const Rect r     = {column.x, y, column.w, CARD_HEIGHT};
+			const float leave = connected ? std::max(m_painter.Width(Say(Text::Disconnect), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST) : 0; // the button beside it
+			const Rect  r     = {column.x, y, column.w - (connected ? leave + GAP : 0), CARD_HEIGHT};
 			auto&      e     = AddAct(Look::Card, r, NameOf(box.name, box.id), Act::PickBox, 0, box.id);
 			e.scrolls        = true;
 			e.marked         = connected;
@@ -362,6 +370,12 @@ void Pages::BuildBoxes() {
 				cross.scrolls    = true;
 				cross.by_pointer = true;
 				cross.key        = key;
+			}
+			if (connected) {
+				auto& button   = AddAct(Look::Button, {r.Right() + GAP, y, leave, CARD_HEIGHT}, Text::Disconnect, Act::AskDisconnect, 1);
+				button.scrolls = true;
+				button.start   = 2;
+				button.verb    = Text::Disconnect;
 			}
 			y += CARD_HEIGHT + GAP;
 		}
@@ -534,16 +548,23 @@ Pages::Tiles Pages::PlaceTiles(const Rect& column, float first, int count) {
 	return t;
 }
 
-// Where the page rests so that the row is seen whole: at its beginning, or with a whole row at the top. The nearest one to where it is.
+// Where the page rests so that the row is seen whole: at its beginning, at its end, or with a whole row at the top. The nearest one to where it is.
 float Pages::RestFor(int row, float now) const {
 	const auto  top    = [this](int i) { return m_row_first + static_cast<float>(i) * m_row_step - VIEW_TOP - m_view.y; };
+	const float end    = std::max(m_content - m_view.h, 0.0f);
 	const float needed = top(row) + VIEW_TOP + m_row_height + Style::FOCUS_LINE - m_view.h;
-	if (needed <= 0 && (row == 0 || now < top(0) / 2)) {
+	if (needed <= 0 && row == 0) {
+		return 0;
+	}
+	if (row == m_rows - 1 || (now >= end && top(row) + VIEW_TOP - Style::FOCUS_LINE >= end)) { // it is there, and the row is seen
+		return end;
+	}
+	if (needed <= 0 && now < top(0) / 2) {
 		return 0;
 	}
 	const int least = std::clamp(static_cast<int>(std::ceil((needed - top(0)) / m_row_step)), 0, row);
 	const int near  = static_cast<int>(std::lround((now - top(0)) / m_row_step));
-	return std::max(top(std::clamp(near, least, row)), 0.0f);
+	return std::clamp(top(std::clamp(near, least, row)), 0.0f, end);
 }
 
 void Pages::BuildLibrary() {
@@ -568,18 +589,11 @@ void Pages::BuildLibrary() {
 	});
 	if (Runs()) {
 		BuildRunning(y);
-	} else {
-		if (!m_order.empty()) { // as high as the card of one that runs: nothing moves when it starts
-			auto& band   = Add(Look::Band, {column.x, y, column.w, Style::BAND}, TitleName(!m_backdrop.Title().empty() ? m_backdrop.Title() : FirstTitle()));
-			band.scrolls = true;
-		}
-		const bool only_watches = !s.may_start && s.has_service;
-		if (only_watches) {
-			auto& only   = Add(Look::Label, {column.x + Style::TILE_PAD, y + (m_order.empty() ? 0 : Style::BAND - 32), column.w - Style::TILE_PAD, 32}, Text::WatchOnly);
-			only.scrolls = true;
-			only.warns   = true;
-		}
-		y += m_order.empty() ? (only_watches ? 40.0f : 0.0f) : Style::BAND + BAND_GAP;
+	} else if (!s.may_start && s.has_service) {
+		auto& only   = Add(Look::Label, {column.x + Style::TILE_PAD, y, column.w - Style::TILE_PAD, LINE_HEIGHT}, Text::WatchOnly);
+		only.scrolls = true;
+		only.warns   = true;
+		y += LINE_HEIGHT + VIEW_TOP;
 	}
 	if (m_order.empty()) {
 		const Rect all = {column.x, y, column.w, 3 * CARD_HEIGHT};
@@ -605,8 +619,7 @@ void Pages::BuildLibrary() {
 		e.verb             = Text::Start;
 		count++;
 	}
-	const float end = y + static_cast<float>(m_rows - 1) * m_row_step + m_row_height + Style::FOCUS_LINE - Style::TOP;
-	m_content       = std::max(end, RestFor(m_rows - 1, 0) + m_view.h);
+	m_content = y + static_cast<float>(m_rows - 1) * m_row_step + m_row_height + VIEW_TOP - Style::TOP;
 }
 
 Element& Pages::AddSetting(float& y, const Rect& column, int which, Text name, std::string_view value, std::string_view note, bool warns, bool enabled) {
@@ -710,7 +723,7 @@ void Pages::BuildPanel() {
 	const auto& f     = s.figures;
 	const bool  other = f.shown != f.asked && f.asked.width != 0;
 	const float lines = 5 + (other ? 1.0f : 0.0f);
-	const Rect  r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 72 + lines * LINE + 16 + BUTTON + GAP + BUTTON + PAD + 40};
+	const Rect  r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 72 + lines * LINE + 16 + 3 * BUTTON + 2 * GAP + PAD + 40};
 	const float x     = r.x + PAD;
 	const float w     = WIDTH - 2 * PAD;
 	m_view            = r;
@@ -747,6 +760,8 @@ void Pages::BuildPanel() {
 	AddAct(Look::Button, {x + half + GAP, y, half, BUTTON}, Text::Library, Act::ToPages).verb = Text::Library;
 	y += BUTTON + GAP;
 	AddAct(Look::Button, {x, y, w, BUTTON}, Text::Picture, Act::GoTo, static_cast<int>(Page::PicturePanel)).verb = Text::Picture;
+	y += BUTTON + GAP;
+	AddAct(Look::Button, {x, y, w, BUTTON}, Text::Disconnect, Act::AskDisconnect, 1).verb = Text::Disconnect;
 }
 
 void Pages::BuildPicturePanel() {
@@ -764,7 +779,7 @@ void Pages::BuildPicturePanel() {
 	}
 }
 
-void Pages::Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone, Text advice, std::string_view more) {
+void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice> choices, Tone tone, Text advice, std::string_view more) {
 	constexpr float PAD   = 36;
 	constexpr float LEAST = 600;
 	constexpr float LINE  = 38;
@@ -887,6 +902,7 @@ void Pages::BuildQuestion() {
 			break;
 		}
 		case Question::SystemGone: Ask(Text::NotFound, m_picked_name, {{Text::Back}}, Tone::Fault); break;
+		case Question::Disconnect: Ask(ConnectedName(), "", {{Text::Disconnect}, {Text::Cancel}}); break;
 		case Question::Quit: Ask(Text::QuitThis, "", {{Text::Cancel}, {Text::Quit}}, Tone::Asks); break;
 		case Question::Unpair: {
 			const auto*       picked  = FindBox(m_picked_box);

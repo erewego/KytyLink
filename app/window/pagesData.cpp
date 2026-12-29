@@ -591,6 +591,10 @@ void PagesData::Disconnect() {
 	Leave();
 	m_session.Disconnect();
 	m_library.Disconnect();
+	m_state.link = LinkStep::None; // (the pages may look before the next Follow)
+	m_state.step = TitleStep::None;
+	m_state.show = Show::Pages;
+	m_state.title.clear();
 }
 
 void PagesData::Rest() {

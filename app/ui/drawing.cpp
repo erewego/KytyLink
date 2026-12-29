@@ -84,7 +84,6 @@ void Pages::Draw(const Element& e, bool focused) {
 			p.Fill(r, GROUND);
 			p.Line(r.x, r.y, r.Right(), r.y, LINE, 1);
 			break;
-		case Look::Band: DrawBand(e); break;
 		case Look::Mark: p.Mark(r); break;
 		case Look::Dot: p.Disc(r.x + r.w / 2, r.CentreY(), r.w / 2, e.warns ? AMBER : ACCENT); break;
 		case Look::Picture: DrawPicture(e.id, e.text, r, true); break;
@@ -121,6 +120,17 @@ void Pages::Draw(const Element& e, bool focused) {
 				inside.w -= 16;
 			}
 			p.Write(inside, e.text, TEXT, !e.enabled ? DIM : e.marked || focused || e.act == Act::Leave ? WHITE : GREY, Align::Middle);
+			break;
+		}
+		case Look::System: {
+			const float round = r.h / 2;
+			p.Fill(r, RAISED, round);
+			if (focused) {
+				p.Fill(r, FOCUS, round);
+				p.Outline(r, ACCENT, FOCUS_LINE, round);
+			}
+			p.Disc(r.x + SYSTEM_DOT, r.CentreY(), 6, ACCENT);
+			p.Write({r.x + SYSTEM_NAME, r.y, r.w - SYSTEM_NAME - SYSTEM_DOT + 2, r.h}, e.text, TEXT_SMALL, WHITE);
 			break;
 		}
 		case Look::Card: {
@@ -303,32 +313,6 @@ void Pages::DrawDark(float dark) {
 	strip(m_height - BOTTOM, m_height, EDGES_SHARE, EDGES_SHARE);
 }
 
-// The logo of the title that the library is about, or its name.
-void Pages::DrawBand(const Element& e) {
-	const Rect  band  = Shown(e);
-	const float below = State().may_start || !State().has_service ? 0.0f : 32.0f; // "Watch only"
-	const Rect  r     = {band.x + TILE_PAD, band.y, band.w - 2 * TILE_PAD, band.h - below};
-	const auto  clear = [](ImU32 colour, float seen) { return (colour & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround(seen * 255)) << IM_COL32_A_SHIFT; };
-	for (const auto* side: {&m_backdrop.Before(), &m_backdrop.Here()}) {
-		if (side->title.empty() || side->words <= 0) {
-			continue;
-		}
-		if (side->logo != nullptr) {
-			const auto  w   = static_cast<float>(side->logo->Width);
-			const auto  h   = static_cast<float>(side->logo->Height);
-			const float fit = std::min({LOGO_WIDTH / w, (r.h - 12) / h, 1.5f / m_scale});
-			m_painter.Picture({r.x, r.CentreY() - h * fit / 2, w * fit, h * fit}, side->logo->GetTexRef(), clear(WHOLE, side->words * side->logo_seen));
-		}
-		if (side->logo_seen < 1) {
-			const std::string name  = TitleName(side->title);
-			const float       wide  = std::min(r.w, LOGO_WIDTH * 1.35f);
-			const float       lines = m_painter.Width(name, TEXT_HEAD) > wide ? 2.0f : 1.0f;
-			const float       high  = lines * 1.2f * TEXT_HEAD;
-			m_painter.Write({r.x, r.CentreY() - high / 2, wide, high}, name, TEXT_HEAD, clear(WHITE, side->words * (1 - side->logo_seen)), Align::Left, static_cast<int>(lines));
-		}
-	}
-}
-
 void Pages::DrawPicture(const std::string& title, std::string_view name, const Rect& r, bool enabled) {
 	auto* texture = m_pictures.Get(m_data, title, static_cast<int>(std::ceil(r.w * m_scale)), static_cast<int>(std::ceil(r.h * m_scale)));
 	if (texture == nullptr || texture->Width != texture->Height) {
@@ -435,9 +419,7 @@ void Pages::DrawHelp() {
 			x += w + 30;
 		}
 	}
-	const auto* band = !asked && m_page == Page::Library && m_scroll < 1 && !Runs() ? &m_backdrop.Here() : nullptr;
-	const bool  said = band != nullptr && band->logo == nullptr && e != nullptr && band->title == e->id; // above the titles, and larger
-	if (m_tile_cut && e != nullptr && !said) {
+	if (m_tile_cut && e != nullptr) {
 		m_painter.Write({x, y - 14, m_width - MARGIN - x, 28}, e->text, TEXT_SMALL, WHITE, Align::Right);
 	}
 }

@@ -95,6 +95,7 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
    A Close to an Enter does not mean "no service" any more once there was one: a title may have the door until it is back.
 9. **Close**: CloseTitle with the run from Now. After NoAnswer the player is asked: wait (CloseTitle once more) or end it (`outside`). NoAnswer without a CloseTitle, after Starting: the same question, and to wait is to send nothing.
    An app that has seen neither (it came later) sends nothing either.
+10. **Disconnect**: the player leaves the system, from the pages or from the panel (`AppData::Disconnect`). Both connections end, a title that runs goes on, and the app connects to nothing until he picks a system.
 
 | `AppState` | From |
 |---|---|

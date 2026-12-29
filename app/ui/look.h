@@ -33,6 +33,8 @@ inline constexpr float MARGIN      = 48;
 inline constexpr float TOP         = 88; // the tabs
 inline constexpr float BOTTOM      = 56; // the line of help
 inline constexpr float COLUMN      = 860; // lists: longer lines are hard to follow
+inline constexpr float SYSTEM_DOT  = 20; // the middle of its dot, in the button of the system that is connected,
+inline constexpr float SYSTEM_NAME = 36; // and where its name begins
 inline constexpr float CROSS       = 68; // the end of a card, where a pointer unpairs
 inline constexpr float ROUND       = 12;
 inline constexpr float FOCUS_LINE  = 3;
@@ -45,15 +47,14 @@ inline constexpr float TILE_NAME   = 2 * 1.2f * TEXT_SMALL;
 inline constexpr float TILE_BELOW  = TILE_GAP + TILE_NAME + 4;
 inline constexpr float SCROLL_BAR  = 8;
 
-// Above the titles: the one that runs, or the name of the one that has the focus.
+// Above the others: the title that runs.
 inline constexpr float BAND        = 120;
-inline constexpr float LOGO_WIDTH  = 460;
 
 inline constexpr float START_BAR   = 88; // over the help while a title starts; its picture is above
 
 // How much of the picture behind the library is seen; the rest is GROUND. So much that every text has 4.5 to 1 against it where the picture is white:
-// the tabs and the help are grey, the names white, also under FOCUS. A logo has 3 to 1 at least.
-inline constexpr float EDGES_SHARE = 0.15f; // from the tabs to the logo, and the help
+// the tabs and the help are grey, the names white, also under FOCUS. While a title starts its logo has 3 to 1 at least.
+inline constexpr float EDGES_SHARE = 0.15f; // the tabs and the help
 inline constexpr float NAMES_SHARE = 0.27f;
 
 } // namespace KytyLink::Style

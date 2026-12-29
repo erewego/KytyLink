@@ -568,7 +568,7 @@ void EverythingWithEachAlone() {
 	}
 	g_where = "all of it was seen";
 	CHECK(pages.size() == static_cast<size_t>(Page::Count));
-	CHECK(questions.size() == static_cast<size_t>(Question::Unpair) - 1); // all but SystemGone, which takes one that goes, and Quit, which "Back" brings
+	CHECK(questions.size() == static_cast<size_t>(Question::Disconnect) - 1); // all but SystemGone, which takes one that goes, and Quit, which "Back" brings
 	CHECK(acts.size() == static_cast<size_t>(Act::Answer) - 1); // all but None and ChangeBack, which is the arrow's
 	std::printf("  %zu actions in all states, the same with each way of input\n", results);
 }
@@ -816,7 +816,7 @@ void ManyTitles() {
 		g_where = std::string("300 titles, ") + NameOf(way);
 		Player p(way, [](MadeUpData& d) { d.Connected(300); d.Run(TitleStep::Running); });
 		CHECK(p.Focused()->act == Act::PickRunning);
-		CHECK(p.Focusable().size() == 3 + 1 + 299);
+		CHECK(p.Focusable().size() == 4 + 1 + 299);
 		CHECK(p.Reachable() == p.Focusable());
 		CHECK(p.pages->TitlePictures().Count() <= Pictures::MOST);
 		CHECK(p.raster->Bytes() < 40u << 20);
@@ -1538,7 +1538,7 @@ void FewTitlesWhileOneRuns() {
 						},
 						width, height);
 					const auto all = p.Focusable();
-					CHECK(all.size() == 3 + 1 + titles - 1);
+					CHECK(all.size() == 4 + 1 + titles - 1);
 					const uint64_t card = p.Find(Act::PickRunning)->key;
 					for (const uint64_t key: all) {
 						CHECK(p.Reach(key));
@@ -2285,7 +2285,7 @@ void QuestionsAreInFront() {
 void TheSameTwice() {
 	g_where = "two titles with one id";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(9); d.state.titles[3].id = d.state.titles[2].id; });
-	CHECK(p.Focusable().size() == 3 + 8);
+	CHECK(p.Focusable().size() == 4 + 8);
 	std::set<uint64_t> row;
 	for (int i = 0; i < 12; i++) {
 		row.insert(p.FocusKey());
@@ -2348,7 +2348,7 @@ void NamesThatSayNothing() {
 		float dot  = 0;
 		for (const auto& e: q.pages->Elements()) {
 			tabs = e.act == Act::GoTo ? std::max(tabs, e.rect.Right()) : tabs;
-			dot  = e.look == Look::Dot ? e.rect.x : dot;
+			dot  = e.act == Act::AskDisconnect && e.header ? e.rect.x : dot;
 		}
 		CHECK(dot > tabs + 10 + 40 + 8); // the pad's button lies between them
 	}
@@ -2659,6 +2659,204 @@ void PicturesGrow() {
 }
 
 // Wherever the page comes to rest, it ends between two rows or in a picture, and what has the focus is whole; while it moves, no name is cut either.
+// Nothing more comes below: the last tiles stand at the lower edge.
+bool AtTheEnd(const Player& p) {
+	float last = 0;
+	for (const auto& e: p.pages->Elements()) {
+		last = e.look == Look::Tile ? std::max(last, p.pages->Shown(e).Bottom()) : last;
+	}
+	return Near(last, p.pages->View().Bottom() - 8);
+}
+
+// The titles begin right under the tabs, and the end of the list is the end, however the player gets there.
+void WhereTheListEnds() {
+	for (const auto [width, height]: {std::pair {1280, 720}, {1280, 800}, {1920, 1080}, {2560, 1440}, {3840, 2160}}) {
+		for (const size_t titles: {1, 7, 8, 16, 200}) {
+			for (const int kind: {0, 1, 2}) { // nothing runs; one does; watch only
+				for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+					g_where = std::to_string(titles) + " titles at " + std::to_string(width) + "x" + std::to_string(height) + ", kind " + std::to_string(kind) + ", " + NameOf(way);
+					Player p(way, [&](MadeUpData& d) {
+						d.Connected(titles);
+						d.icon = 8;
+						kind == 1 ? d.Run(TitleStep::Running) : void();
+						d.state.may_start = kind != 2;
+					}, width, height);
+					const auto tiles = [&](bool last) {
+						const Element* found = nullptr;
+						for (const auto& e: p.pages->Elements()) {
+							found = e.look == Look::Tile && (found == nullptr || (last && e.rect.y > found->rect.y)) ? &e : found;
+						}
+						return found != nullptr ? p.pages->Shown(*found) : Rect {};
+					};
+					const auto wheel = [&](float y) {
+						PageEvent e;
+						e.kind = Kind::Scroll;
+						e.y    = y;
+						p.Send(e);
+					};
+					const Rect  view  = p.pages->View();
+					const float above = kind == 1 ? Style::BAND + 16 : kind == 2 ? 40.0f : 0.0f;
+					if (titles == 1 && kind == 1) { // it is the card
+						CHECK(tiles(false).w == 0);
+						continue;
+					}
+					const Rect first = tiles(false);
+					CHECK(Near(first.y, view.y + 8 + above));
+					const bool fits = tiles(true).Bottom() + 8 <= view.Bottom() + 0.5f;
+					CHECK(fits || titles > 8);
+					CHECK(!fits || titles <= 16);
+					const auto ends = [&]() {
+						const Rect last = tiles(true);
+						CHECK(fits ? tiles(false).y == first.y : AtTheEnd(p) && last.y >= view.y);
+						for (const auto& e: p.pages->Elements()) { // as many as there is room for
+							CHECK(fits || e.look != Look::Tile || p.pages->Shown(e).y <= view.Bottom());
+						}
+					};
+					if (way == By::Pointer) {
+						for (int i = 0; i < 12; i++) {
+							wheel(1);
+						}
+						ends();
+						wheel(1);
+						ends();
+						wheel(-0.05f);
+						CHECK(fits ? tiles(false).y == first.y : tiles(true).Bottom() > view.Bottom() - 8);
+						for (int i = 0; i < 14; i++) {
+							wheel(-1);
+						}
+						CHECK(tiles(false).y == first.y);
+						continue;
+					}
+					const auto whole = [&]() {
+						const auto* e = p.Focused();
+						const Rect  r = p.pages->Shown(*e);
+						CHECK(!e->scrolls || (r.y >= view.y && r.Bottom() <= view.Bottom()));
+					};
+					for (int i = 0; i < 32; i++) {
+						p.Move(Direction::Down);
+						whole();
+					}
+					ends();
+					if (!fits) { // the row above is there too, and nothing moves for it
+						const float at = tiles(true).y;
+						p.Move(Direction::Up);
+						whole();
+						CHECK(tiles(true).y == at || at - view.y < tiles(true).h);
+					}
+					wheel(1); // a stick
+					ends();
+					for (int i = 0; i < 32 && !p.Focused()->header; i++) {
+						p.Move(Direction::Up);
+						whole();
+					}
+					CHECK(tiles(false).y == first.y && p.Focused()->marked);
+				}
+			}
+		}
+	}
+	for (const int page: {0, 1}) { // the others end as they began
+		g_where = page == 0 ? "many systems" : "settings";
+		Player p(By::Pointer, [&](MadeUpData& d) {
+			d.Connected(1);
+			for (int i = 0; i < 12; i++) {
+				d.state.systems.push_back({"more" + std::to_string(i), "Another " + std::to_string(i), true, true, ""});
+			}
+		});
+		p.Press(p.Find(Act::GoTo, static_cast<int>(page == 0 ? Page::Systems : Page::Settings)));
+		for (int i = 0; i < 6; i++) {
+			PageEvent e;
+			e.kind = Kind::Scroll;
+			e.y    = 1;
+			p.Send(e);
+		}
+		float last = 0;
+		for (const auto& e: p.pages->Elements()) {
+			last = e.scrolls ? std::max(last, p.pages->Shown(e).Bottom()) : last;
+		}
+		CHECK(Near(last, p.pages->View().Bottom() - 8));
+	}
+}
+
+void Disconnecting() {
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		for (const bool headset: {false, true}) {
+			for (const bool runs: {false, true}) {
+				for (const int from: {0, 1, 2, 3, 4}) { // the name above the library, the settings, the systems; the button beside the system; the panel
+					if (from == 4 && !runs) {
+						continue;
+					}
+					g_where = "disconnect from " + std::to_string(from) + (runs ? ", while a title runs, " : ", ") + NameOf(way) + (headset ? ", in a headset" : "");
+					Player p(way, [&](MadeUpData& d) {
+						d.Connected(9);
+						d.state.headset = headset;
+						runs ? d.Run(TitleStep::Running) : void();
+						d.state.show = from == 4 ? Show::Panel : Show::Pages;
+					});
+					if (from >= 1 && from <= 3) {
+						p.Press(p.Find(Act::GoTo, static_cast<int>(from == 1 ? Page::Settings : Page::Systems)));
+					}
+					const auto* button = p.Find(Act::AskDisconnect, from < 3 ? 0 : 1);
+					CHECK(button != nullptr && button->enabled && button->header == (from < 3) && button->text == (from < 3 ? "Living room" : "Disconnect") && button->verb == Text::Disconnect);
+					const uint64_t key  = button->key;
+					const Page     page = p.pages->Where();
+					p.Press(key);
+					CHECK(p.pages->Asked() == Question::Disconnect && p.Says("Living room", true) && p.data.wishes.empty());
+					CHECK(p.Find(Act::Answer, 0)->text == "Disconnect" && p.Find(Act::Answer, 1)->text == "Cancel" && p.Find(Act::Answer, 2) == nullptr);
+					p.Press(p.Choice("Cancel"));
+					CHECK(p.pages->Asked() == Question::None && p.pages->Where() == page && p.data.wishes.empty() && (way == By::Pointer || p.FocusKey() == key));
+					if (way != By::Pointer) {
+						p.Send(Kind::Press);
+						p.Send(Kind::Back);
+						CHECK(p.pages->Asked() == Question::None && p.data.wishes.empty() && p.FocusKey() == key);
+					}
+					p.Press(key);
+					p.Press(p.Choice("Disconnect"));
+					CHECK(p.data.wishes.size() == 1 && p.data.wishes[0] == "disconnect" && p.pages->Where() == Page::Systems && p.pages->Asked() == Question::None);
+					CHECK(p.Find(Act::AskDisconnect) == nullptr && p.FindId("living")->value == "Ready" && !p.Find(Act::GoTo, static_cast<int>(Page::Library))->enabled);
+					CHECK(way == By::Pointer || p.Focused()->id == "living");
+					if (from % 2 == 0) {
+						p.Frame(60'000'000);
+						CHECK(p.data.wishes.size() == 1);
+					}
+					p.Press(p.FindId("living")); // the next press counts, as nothing has ended
+					CHECK(p.data.wishes.size() == 2 && p.data.wishes[1] == "connect living");
+				}
+			}
+		}
+	}
+	g_where = "the connection goes while it is asked";
+	Player p(By::Pad, [](MadeUpData& d) { d.Connected(9); });
+	p.Press(p.Find(Act::AskDisconnect));
+	p.data.state.link = LinkStep::Connecting;
+	p.Settle();
+	CHECK(p.pages->Asked() == Question::Connecting);
+	p.data.state.link = LinkStep::Connected;
+	p.Settle();
+	CHECK(p.pages->Asked() == Question::None && p.pages->Where() == Page::Library && p.data.wishes.empty());
+	g_where = "from a title the way up leads to the tabs, and not to the system";
+	Player u(By::Pad, [](MadeUpData& d) { d.Connected(9); });
+	for (int i = 0; i < 6; i++) {
+		u.Move(Direction::Right);
+	}
+	u.Move(Direction::Up);
+	CHECK(u.Focused()->act == Act::GoTo && u.Focused()->marked);
+	u.Move(Direction::Right);
+	u.Move(Direction::Right);
+	CHECK(u.Focused()->act == Act::AskDisconnect);
+	u.Move(Direction::Down);
+	CHECK(u.Focused()->id == "MADE10006");
+	g_where = "a title that was starting is not watched after it";
+	Player s(By::Pad, [](MadeUpData& d) { d.Connected(1); });
+	s.Send(Kind::Press);
+	s.Send(Kind::Back);
+	s.Press(s.Find(Act::AskDisconnect));
+	s.Send(Kind::Press);
+	s.data.Connected(1);
+	s.data.Run(TitleStep::Loading);
+	s.Settle();
+	CHECK(s.pages->Where() == Page::Library && s.pages->Asked() == Question::None);
+}
+
 void WholeRows() {
 	for (const auto [width, height]: SIZES) {
 		for (const int kind: {0, 1, 2, 3}) {
@@ -2684,7 +2882,7 @@ void WholeRows() {
 						}
 						const Rect  r    = p.pages->Shown(e);
 						const float end  = r.y + r.w - Style::TILE_PAD + Style::TILE_GAP + Style::TILE_NAME;
-						CHECK(r.y >= view.y || end <= view.y);
+						CHECK(r.y >= view.y || end <= view.y || AtTheEnd(p));
 						CHECK(end <= view.Bottom() || r.y + 0.95f * r.w >= view.Bottom());
 						if (r.y >= view.y && r.Bottom() <= view.Bottom()) {
 							rows.insert(r.y);
@@ -3507,7 +3705,7 @@ void LatePicturesMoveNothing() {
 	v.Frames(120);
 	CHECK(v.pages.Behind().Title() == "MADE10003" && v.pages.Behind().Count() == 0 && v.At(v.Drawn(), 1240, 160) == Style::GROUND);
 	CHECK(places(v.pages) == before);
-	g_where = "a title starts: the others stay in their rows";
+	g_where = "a title starts: its card comes above the others";
 	const auto row = [&]() {
 		for (const auto& e: v.pages.Elements()) {
 			if (e.look == Look::Tile) {
@@ -3519,7 +3717,7 @@ void LatePicturesMoveNothing() {
 	const float y = row();
 	data.Run(TitleStep::Running);
 	v.Frames(30);
-	CHECK(row() == y);
+	CHECK(y == v.pages.View().y + 8 && row() == y + Style::BAND + 16);
 }
 
 // The brightest that can be behind a text is a white picture: 4.5 to 1 against it everywhere (WCAG 2, small text).
@@ -3606,8 +3804,7 @@ void EveryTextCanBeRead() {
 				switch (e.look) {
 					case Look::Tab: look("tab", {r.x + 14, r.y + 8, r.w - 28, r.h - 16}, e.marked || e.key == v.pages.Elements()[static_cast<size_t>(v.pages.Focus())].key ? Style::WHITE : Style::GREY); break;
 					case Look::Tile: look("name of a title", {r.x + 8, r.y + r.w - Style::TILE_PAD + Style::TILE_GAP, r.w - 16, Style::TILE_NAME}, Style::WHITE); break;
-					case Look::Band: look("name above", {r.x + Style::TILE_PAD, r.y + 4, Style::LOGO_WIDTH * 1.35f, (data.state.may_start ? 112.0f : 80.0f)}, Style::WHITE); break;
-					case Look::Note: look("box", r, Style::GREY); break;
+					case Look::System: look("system", {r.x + Style::SYSTEM_NAME, r.y + 10, r.w - Style::SYSTEM_NAME - Style::SYSTEM_DOT, r.h - 20}, Style::WHITE); break;
 					case Look::Label: look("label", {r.x, r.y + 6, e.centred ? r.w : 100, r.h - 12}, e.warns ? Style::AMBER : Style::ACCENT); break;
 					case Look::Name: look("name", {r.x, r.y + 4, 200, r.h - 8}, Style::WHITE); break;
 					case Look::Button:
@@ -3624,7 +3821,7 @@ void EveryTextCanBeRead() {
 	for (const auto& [what, c]: of) {
 		std::printf("  %-16s %.2f to 1\n", what.c_str(), c);
 	}
-	CHECK(of.size() == 8);
+	CHECK(of.size() == 7);
 }
 
 void AStartShowsThePictureWhole() {
@@ -3767,38 +3964,20 @@ void LogosInsteadOfNames() {
 			v.Frames(60);
 			const auto& here = v.pages.Behind().Here();
 			CHECK((here.logo != nullptr) == c.shown);
-			const auto  drawn = v.Drawn();
-			const Rect  view  = v.pages.View();
-			int         gold  = 0;
-			int         white = 0;
-			Rect        seen  = {1e9f, 1e9f, 0, 0}; // (its right and its bottom, here)
-			for (float y = view.y; y < view.y + 8 + Style::BAND; y += 1) {
-				for (float x = 0; x < 700; x += 1) {
-					const uint32_t at = v.At(drawn, x, y);
-					white += at == Style::WHITE ? 1 : 0;
-					if (Light(at) > 200 && at != Style::WHITE && here.logo != nullptr) {
-						gold++;
-						seen = {std::min(seen.x, x), std::min(seen.y, y), std::max(seen.w, x), std::max(seen.h, y)};
-					}
-				}
-			}
-			CHECK(c.shown ? gold > 1000 && white == 0 : white > 100);
 			if (c.shown) {
-				const float shape = static_cast<float>(here.logo->Width) / static_cast<float>(here.logo->Height);
-				CHECK(seen.w - seen.x <= Style::LOGO_WIDTH + 1 && seen.h - seen.y <= Style::BAND && (c.shadow || std::abs((seen.w - seen.x + 1) / (seen.h - seen.y + 1) / shape - 1) < 0.05f));
-				CHECK(here.logo->Width < 1920); // only the piece that something is on
+				CHECK(here.logo->Width < 1920 && here.logo_seen >= 1); // only the piece that something is on
 			}
 			CHECK(data.Asked(" logo ") == (c.logo ? 1 : data.asked_for.size() - data.Asked(" background ") - data.Asked(" icon ")));
 		}
 	}
-	g_where = "one that comes late takes the name's place";
+	g_where = "one that comes late";
 	OwnArt data;
 	bool   there = false;
 	data.logo    = [&](TitlePicture& p) { return there && box(0.1f, 0.6f, 0.3f, 0.2f, GOLD)(p); };
 	data.Connected(9);
 	Viewer v(data, 1280, 800);
 	v.Frames(30);
-	CHECK(v.pages.Behind().Here().words >= 1 && v.pages.Behind().Here().logo == nullptr);
+	CHECK(v.pages.Behind().Here().seen >= 1 && v.pages.Behind().Here().logo == nullptr);
 	there = true;
 	v.Frames(2);
 	CHECK(v.pages.Behind().Here().logo_seen < 0.5f);
@@ -3848,7 +4027,7 @@ void NothingSmears() {
 			const int light = Light(v.At(drawn, left, y));
 			CHECK(light >= last - 1 && light <= last + 6 + (last == 0 ? 999 : 0));
 			last = light;
-			if (y < view.y + 8 + Style::BAND && y > view.y) { // where only the title's name stands
+			if (y < view.y + 4 && y > view.y) { // where nothing stands
 				for (float x = 700; x < view.Right() - Style::MARGIN; x += 4) {
 					CHECK(std::abs(Light(v.At(drawn, x, y)) - light) <= 3);
 				}
@@ -4107,6 +4286,8 @@ int main(int argc, char** argv) {
 		{"square pictures", SquarePictures},
 		{"pictures grow", PicturesGrow},
 		{"whole rows", WholeRows},
+		{"where the list ends", WhereTheListEnds},
+		{"disconnecting", Disconnecting},
 		{"arrows under a pointer", ArrowsUnderAPointer},
 		{"still playing", StillPlaying},
 		{"taps while the list moves", TapsWhileTheListMoves},

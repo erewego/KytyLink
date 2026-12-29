@@ -23,7 +23,7 @@ struct Rect {
 	[[nodiscard]] Rect  Inside(float by) const { return {x + by, y + by, w - 2 * by, h - 2 * by}; }
 };
 
-enum class Look : uint8_t { Label, Note, Name, Head, Tab, Card, Tile, Row, Arrow, Button, Key, Cell, Panel, Shade, Spinner, Picture, Dot, Figure, Band, Bar, Mark, Cross };
+enum class Look : uint8_t { Label, Note, Name, Head, Tab, Card, Tile, Row, Arrow, Button, Key, Cell, Panel, Shade, Spinner, Picture, Dot, Figure, Bar, Mark, Cross, System };
 
 // What pressing it does.
 enum class Act : uint8_t {
@@ -40,6 +40,7 @@ enum class Act : uint8_t {
 	Change,      // `which`: the setting; to its next value
 	ChangeBack,
 	AskUnpair,   // `id`
+	AskDisconnect,
 	MakeReport,
 	AddToSteam,
 	Quit,
@@ -64,6 +65,7 @@ struct Element {
 	bool        centred = false;
 	bool        scrolls = false;
 	bool        top     = false;  // of the layer in front: a question, when there is one
+	bool        header  = false;  // above the pages and the same on each of them: the tabs, and the system that is connected
 	bool        unpairs = false;  // the button that erases elsewhere, and the key "Delete", ask whether to unpair it
 	bool        by_pointer = false; // only a pointer needs it; `key` is that of the element it belongs to
 	int8_t      steps   = 0;      // not 0: it is a slider with so many to each side,
