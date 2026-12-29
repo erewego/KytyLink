@@ -6,14 +6,14 @@ Each part sees of the others only the headers named here.
 |---|---|---|---|
 | SystemList: finding hosts, pairing, the list of those that are known | `session/systemList.h` | `SystemList`, for `AppData` of any app; the host's side of it: `HostPairing`, `Announcer` | - |
 | Session: connection, datagrams, greeting | `session/` | `Session`, `PlayerFeed`, `PadsLink`: all are `AppSession` (`session/appSession.h`, target `kytylink_app_session`) | - |
-| Library: the titles of a system, their pictures, starting and closing. **Not built yet**, [SERVICE.md](../docs/SERVICE.md) | `session/` | `TitleLibrary` (`app/library.h`) | - |
+| Library: the titles of a system, their pictures, starting and closing ([SERVICE.md](../docs/SERVICE.md)) | `session/appLibrary.h`, `session/keptArt.h` | `TitleLibrary` (`app/library.h`): `AppLibrary`, target `kytylink_app_library`, which has SDL for PNG | - |
 | Player: decoder, picture, menu over it, sound | `app/player/` | `Screen`, `SoundOut` (`parts.h`) | `PlayerFeed` |
 | Pads | `app/pads/` | `Pads` (`parts.h`) | `PadsLink` |
 | Pages | `app/ui/`, `app/icon/` | `Pages`, `SdlEvents` | `AppData` |
 | System: what each operating system does in its own way. One file for each | `app/system/` | `ThisSystem::` | - |
 | Report: `report.txt`, crashes, hangs | `app/report/` | `ReportFile` | what the window and the screens write |
 | Headset: OpenXR, what hangs in the room, its controllers. In place of the player's `Screen` | `app/headset/` | `HeadsetScreen` (a `PlayerScreen`), `ControllerPad` | `PlayerFeed`, `PadsLink` |
-| Window: the loop (`AppWindow`) for both faces, joins all of them; `PagesData` is the pages' `AppData` until there is a service; `WindowFeed` between session and screen | `app/window/`, `app/main.cpp` | the program | `Session`, `Screen` or `HeadsetScreen`, `SoundOut`, `Pads`, `Pages` |
+| Window: the loop (`AppWindow`) for both faces, joins all of them; `PagesData` is the pages' `AppData`, and joins library and session; `WindowFeed` between session and screen | `app/window/`, `app/main.cpp` | the program | `Session`, `TitleLibrary`, `Screen` or `HeadsetScreen`, `SoundOut`, `Pads`, `Pages` |
 
 | Thread | Whose | Calls |
 |---|---|---|
@@ -21,14 +21,15 @@ Each part sees of the others only the headers named here.
 | Sound | SDL's, for `SoundOut` | `PlayerFeed::TakeSound` only |
 | Pads, each 1 to 2 ms | `Pads` | all of `PadsLink`, nothing else |
 | Connection, datagrams | session | nobody outside |
+| Library's connection; its pictures: the disk, unpacking. Both only when there is something of it | `AppLibrary` | nobody outside |
 | Pairing, only meanwhile; finding, which sleeps between its questions | `SystemList` | nobody outside |
 
 No thread waits for another one but in `End`. The session locks for microseconds and copies nothing of a picture; the menu is unpacked by the connection's thread.
 One object in the session owns the `DatagramWay` and all that seals with its `End()` (`PadSoundSender`, `PadMicrophone`), made anew for each connection.
 
-**Order**: SDL, window, `Session`, `Screen`, `SoundOut`, `Pads`; the end the other way round. Feed and link stay as long as the session, with or without a connection.
+**Order**: SDL, window, `Session` and library, `Screen`, `SoundOut`, `Pads`; the end the other way round. Feed and link stay as long as the session, with or without a connection.
 
-**Alone in a test**: `tests/made-up-parts.h` has a session without a network, its feed and its link. The other way round a test calls the feed and link of an
+**Alone in a test**: `tests/made-up-parts.h` has a session without a network, its feed and its link, and a library (`MadeUpLibrary`). The other way round a test calls the feed and link of an
 `AppSession`, with a `HostSession` on the loopback and the made-up title of `tests/made-up-title.h`; the program `made_up_host` is that for trying the whole app by hand, on
 this machine or another. A headset: `tests/made-up-headset.h` answers OpenXR's calls within the program and shows what each eye sees; no test may ask the real loader, which would start
 SteamVR. Pads: SDL's virtual ones, never a real one. Sound: SDL's dummy driver. Picture: `Screen::Begin` without a window.
@@ -49,6 +50,13 @@ those of `transport/` and `session/`; window, sound, pads and what keeps the scr
 goes on between two refreshes while the pages are seen, is kept in `decoder.txt` beside the report, and a way that ended the program is not tried again until the player asks for a report.
 Full colour (4:4:4) is on by default, and the host decides when it runs (`session/fullColour.h`). A second known picture then says whether the chosen way is right in full colour too. If not, or when there is no room for the planes of such a picture, `Screen::Can` says so, the host is
 told, and pictures come in 4:2:0. A headset does not ask for full colour yet.
+
+**Two connections** (`PagesData`): picking a system asks for its library first. Nobody there has one: the session is opened as if there were no such thing, and all that follows is about the one title. Else the library's
+connection stays, and the session's comes and goes with the title. What the pages say of a title is the library's word (`SystemNow`), but whether it is *seen* is the session's: `TitleStep::Running` needs a picture here
+while the session is open. The run (`SystemNow::run`) says which title is meant; it changes under a title that is seen when the service was started anew. No list and no picture is asked for while the title has the screen.
+
+**The titles' pictures** are asked for by the pages in each frame until they are there, so what nobody asks for any more is forgotten after a second. They are kept as they came, in `art/<mark of the system's key>/`
+beside the settings, 256 MB at most over all systems; the number in the file's name is the host's (`TitleFacts::art`), and another number is another picture.
 
 **To be known**
 - All times are `NowUs()`. `PadSoundReceiver::BestTrip` wants `Heartbeat::BestTrip` after each ping; `Heartbeat::Heard` wants each batch of opened datagrams.
@@ -71,5 +79,5 @@ told, and pictures come in 4:2:0. A headset does not ask for full colour yet.
   host kept back (`NetworkFigures`), which the app cannot see: a slow network loses little, because the pictures become smaller and fewer. `NetworkSign` makes of these seconds, and of those that
   `Evenness` finds uneven on the way, the sign over the title. It is drawn by the pages, which then have triangles though `Pages::Alone()` is true. In a headset there is none yet.
 - The settings are kept in the file `settings` beside the device's key (`SettingsFile`): without a folder, as with `--secret`, they are not.
-- Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect), service, titles.
+- Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect).
 - Hidden (`--hidden`) the app calls into no network, but for `--asks-at ADDRESS`, the only one then that is asked which hosts there are. `--keys FOLDER` keeps a test off the user's own key and systems.
