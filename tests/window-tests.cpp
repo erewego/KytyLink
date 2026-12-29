@@ -85,14 +85,20 @@ void TheOptions() {
 // What the pages are told, without a window.
 void TheData() {
 	MadeUpSession   session;
+	MadeUpLibrary   library; // there is no service
 	SessionSecret   secret;
-	PagesData       data(session, secret);
+	PagesData       data(session, library, secret);
 	const PlayerCan can {.width = 2560, .height = 1440};
 	uint64_t        now    = 10 * SECOND_US;
 	const auto      follow = [&](uint64_t later = 0) -> const AppState& {
 		now += later;
 		data.Follow(session.status, can, now);
 		return data.State();
+	};
+	const auto connect = [&](const std::string& system, const PlayerCan& with) { // whether there is a service is known in the next frame
+		data.Connect(system);
+		CHECK(session.status.link == LinkStep::None);
+		data.Follow(session.status, with, now);
 	};
 	CHECK(follow().link == LinkStep::None && data.State().step == TitleStep::None && !data.ShowsTitle() && data.State().systems.empty());
 	CHECK(!data.State().may_start && !data.State().has_service && !data.State().sound_moves && !data.State().may_pair); // so the pages offer nothing that does nothing
@@ -106,8 +112,8 @@ void TheData() {
 	const std::string system = data.State().systems[0].id;
 	CHECK(data.State().systems[0].address == "192.0.2.7" && data.State().systems[0].name == "192.0.2.7");
 
-	data.Connect(system);
-	CHECK(data.State().link == LinkStep::Connecting && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == system);
+	connect(system, can);
+	CHECK(data.State().link == LinkStep::Connecting && library.to == session.to && library.kept.empty() && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == system);
 	session.status = {.connection = 1, .link = LinkStep::Connected, .figures = {.asked = {2560, 1440}, .shown = {1920, 1080}}};
 	CHECK(follow().step == TitleStep::Loading && data.State().show == Show::Pages && !data.ShowsTitle()); // the window is not black meanwhile
 	CHECK(data.State().figures.asked == PictureSize {} && data.State().figures.shown.width == 1920);
@@ -142,33 +148,35 @@ void TheData() {
 	CHECK(follow().problem == Problem::None && data.State().system == system);
 
 	// Put away and taken up again: the system is looked for as after a loss, and otherwise not. One that nobody was connected to is left alone.
-	data.Connect(system);
-	CHECK(!session.again);
+	connect(system, can);
+	CHECK(!session.again && !library.again);
 	session.status = {.connection = 4, .link = LinkStep::Connected, .picture = true};
 	follow();
 	data.Rest();
 	CHECK(session.status.link == LinkStep::None && follow().link == LinkStep::None);
 	data.WakeUp();
-	CHECK(session.status.link == LinkStep::Connecting && session.again && data.State().system == system);
+	follow();
+	CHECK(session.status.link == LinkStep::Connecting && session.again && library.again && data.State().system == system);
 	data.Disconnect();
 	follow();
 	data.Rest();
 	data.WakeUp();
+	follow();
 	CHECK(session.status.link == LinkStep::None);
 
 	// Unpaired while it is connected; and no more systems than there is room for.
-	data.Connect(system);
+	connect(system, can);
 	data.Unpair(system);
 	CHECK(session.status.link == LinkStep::None && follow().systems.empty() && data.State().system.empty());
 	data.Connect(system);
 	CHECK(session.status.link == LinkStep::None);
 	const std::string first = data.AddSystem("192.0.2.1");
-	data.Connect(first);
+	connect(first, can);
 	for (int i = 2; i < 40; i++) {
 		data.AddSystem("192.0.2." + std::to_string(i));
 	}
 	CHECK(data.State().systems.size() == 16 && data.State().systems[0].id == first); // the one that is used stays
-	data.Connect(data.State().systems[15].id);
+	connect(std::string(data.State().systems[15].id), can);
 	CHECK(session.to.bytes[3] == 39);
 	// HDR: what the screen has and the player wants, said at each connection and when it changes in one.
 	PlayerCan bright = can;
@@ -184,11 +192,11 @@ void TheData() {
 	settings.hdr = false;
 	data.Set(settings);
 	CHECK(look(bright).screen_hdr && !session.can.hdr && session.status.connection == 5);
-	data.Connect(first);
+	connect(first, bright);
 	CHECK(!session.can.hdr);
 	settings.hdr = true;
 	data.Set(settings);
-	data.Connect(first);
+	connect(first, bright);
 	CHECK(session.can.hdr && !look(can).screen_hdr && !session.can.hdr);
 
 	// Full colour: what the graphics card can and the player wants. What runs is what was agreed on, and nothing else.
@@ -207,10 +215,10 @@ void TheData() {
 	CHECK(look(full).figures.full_colour && session.wishes == asked + 1);
 	look(can); // there was no room for it on the card
 	CHECK(!session.can.full_colour && session.wishes == asked + 2 && data.State().settings.full_colour);
-	data.Connect(first);
+	connect(first, can);
 	CHECK(!session.can.full_colour);
 	look(full);
-	data.Connect(first);
+	connect(first, full);
 	CHECK(session.can.full_colour);
 	settings.full_colour = false;
 	data.Set(settings);
@@ -246,7 +254,7 @@ void TheData() {
 	look(can);
 	look(can);
 	CHECK(session.wishes == before + 1 && session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
-	data.Connect(first);
+	connect(first, can);
 	CHECK(session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
 	// The frame rate: the lower of the screen's and the player's, at once, once each time.
 	session.status = {.connection = 6, .link = LinkStep::Connected, .picture = true};
@@ -265,7 +273,7 @@ void TheData() {
 	CHECK(session.wishes == said && wants(144000, 30) == 30000 && session.wishes == said && wants(144000, 0) == 144000 && session.wishes == said + 1 && session.status.connection == 6);
 	settings.frame_rate = 90;
 	data.Set(settings);
-	data.Connect(first);
+	connect(first, quick);
 	CHECK(session.can.rate == 90000);
 	wants(can.rate, 0);
 	// What its screen can goes with HDR, and with nothing else.
@@ -301,7 +309,7 @@ void TheData() {
 	data.Set(settings);
 	quick.rate = 90000;
 	look(quick);
-	data.Connect(first);
+	connect(first, quick);
 	const int in_headset = session.wishes;
 	CHECK(session.can.rate == 90000);
 	quick.rate = 90100;
@@ -309,7 +317,7 @@ void TheData() {
 	CHECK(session.can.rate == 90000 && session.wishes == in_headset);
 	// The sign for a weak network: as the player wants it, and not in a headset.
 	{
-		PagesData  flat(session, secret);
+		PagesData  flat(session, library, secret);
 		const auto signs = [&](PagesData& d, bool weak) {
 			d.HasWeakNetwork(weak);
 			return d.State().weak_network;
@@ -321,6 +329,319 @@ void TheData() {
 	CHECK(!data.IsOver());
 	data.Quit();
 	CHECK(data.IsOver());
+}
+
+// A system with a service, as the pages are told of it.
+class Served {
+public:
+	MadeUpSession session;
+	MadeUpLibrary library;
+	SessionSecret secret;
+	PagesData     data {session, library, secret};
+	std::string   system;
+
+	// What goes on there when the player picks it.
+	explicit Served(const SystemNow& first = {.may_start = true}) {
+		library.missing = false;
+		for (const char* id: {"MADE1", "MADE2", "MADE3"}) {
+			library.titles.push_back({.list = 1, .id = Id(id), .name = MadeUpLibrary::Words((std::string("Name ") + id).c_str()), .vr = std::string_view(id) == "MADE3"});
+		}
+		system = data.AddSystem("192.0.2.7");
+		data.Connect(system);
+		CHECK(Follow().link == LinkStep::Connecting && session.status.link == LinkStep::None);
+		library.status = {.service = ServiceIs::There, .link = LinkStep::Connected, .now = first, .titles = 1};
+		Follow();
+	}
+	const AppState& Follow(uint64_t later_us = 16000) {
+		m_now += later_us;
+		data.Follow(session.status, {.width = 1280, .height = 720}, m_now);
+		return data.State();
+	}
+	const AppState& Now(const SystemNow& now) {
+		library.status.now = now;
+		return Follow();
+	}
+	const AppState& Answer(RunAnswer what, const char* text = "") {
+		library.status.reply = RunReply {1, what, MadeUpLibrary::Words(text)};
+		return Follow();
+	}
+	const AppState& Picture() { // of the title is here
+		session.status = {.connection = ++m_connections, .link = LinkStep::Connected, .picture = true};
+		return Follow();
+	}
+	[[nodiscard]] bool Goes() const { return session.status.link == LinkStep::Connecting; }
+	[[nodiscard]] bool Shows() { return data.ShowsTitle() && data.State().show == Show::Nothing && data.State().step == TitleStep::Running; }
+	[[nodiscard]] bool Says(Problem problem, const std::string& title = "", const std::string& note = "") {
+		const auto& s = data.State();
+		return s.problem == problem && (problem == Problem::None || (s.problem_title == title && s.problem_note == note));
+	}
+
+	static TitleId Id(const char* text) { return MadeUpLibrary::Id(text); }
+	static SystemNow Runs(RunStep step, uint32_t run, const char* title, bool takes = false) { return {.step = step, .run = run, .title = Id(title), .name = MadeUpLibrary::Words("There"), .takes_app = takes, .may_start = true}; }
+	static SystemNow Over(uint32_t run, RunEnd why, const char* title, const char* text = "") { return {.may_start = true, .last = SystemNow::Last {run, why, Id(title), MadeUpLibrary::Words(text)}}; }
+
+private:
+	uint64_t m_now         = 10 * SECOND_US;
+	uint32_t m_connections = 0;
+};
+
+void TheLibrary() {
+	using Runs       = RunStep;
+	const auto runs  = [](RunStep step, uint32_t run, const char* title, bool takes = false) { return Served::Runs(step, run, title, takes); };
+	const auto over  = [](uint32_t run, RunEnd why, const char* title, const char* text = "") { return Served::Over(run, why, title, text); };
+	const auto id    = Served::Id;
+	{ // nothing runs, and the titles are shown
+		Served      s;
+		const auto& state = s.data.State();
+		CHECK(state.link == LinkStep::Connected && state.has_service && state.may_start && !state.service_away && state.titles_known && state.titles.size() == 3 && state.step == TitleStep::None && state.show == Show::Pages);
+		CHECK(state.titles[2].vr && state.titles[0].name == "Name MADE1" && s.session.status.link == LinkStep::None);
+		// Started by somebody else: it is shown, also one that is not on the list, and not gone to.
+		CHECK(s.Now(runs(Runs::Running, 5, "OTHER", true)).step == TitleStep::Running && !s.Goes() && !s.data.ShowsTitle() && state.show == Show::Pages && state.title == "OTHER" && state.titles.size() == 4 && state.titles[3].name == "There");
+		s.data.Continue(); // but by the player's wish
+		CHECK(s.Goes() && s.Follow().step == TitleStep::Loading && state.link == LinkStep::Connected);
+		s.Picture();
+		CHECK(s.Shows() && s.library.stays);
+		s.data.ShowPages();
+		CHECK(s.Follow().show == Show::Pages && s.session.status.link == LinkStep::Connected);
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.Shows() && !s.Goes()); // the same connection
+		CHECK(s.Now({.may_start = true}).titles.size() == 3);
+	}
+	{ // a title runs when the system is picked
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		CHECK(s.Goes() && s.data.State().step == TitleStep::Loading);
+		s.Picture();
+		CHECK(s.Shows());
+		SystemNow taken = runs(Runs::Running, 5, "MADE1", true);
+		taken.other_app = true;
+		CHECK(!Served(taken).Goes() && !Served(runs(Runs::Loading, 5, "MADE1")).Goes());
+	}
+	{ // a start, from the first press to the picture
+		Served s;
+		s.data.Start("MADE2", false, "");
+		CHECK(s.library.asks.size() == 1 && s.library.asks[0] == (MadeUpLibrary::Ask {.start = true, .title = id("MADE2")}));
+		CHECK(s.Follow().step == TitleStep::Starting && s.data.State().title == "MADE2");
+		s.data.Start("MADE1", false, "");
+		s.data.Start("MADE1", false, "MADE2");
+		CHECK(s.library.asks.size() == 1);
+		s.Now(runs(Runs::Starting, 6, "MADE2")); // before the answer
+		CHECK(s.Answer(RunAnswer::Accepted).step == TitleStep::Starting && !s.Goes());
+		CHECK(s.Now(runs(Runs::Loading, 6, "MADE2")).step == TitleStep::Loading && !s.Goes());
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes() && !s.session.again);
+		s.Picture();
+		CHECK(s.Shows());
+		// It starts itself again. What Now says in that moment may be old, and nobody is sent to a title that is ending.
+		s.session.status = {.problem = Problem::Ended, .note = {}};
+		CHECK(s.Follow().problem == Problem::None && !s.Goes() && !s.data.ShowsTitle());
+		CHECK(s.Now(runs(Runs::Starting, 6, "MADE2")).step == TitleStep::Starting && !s.Goes());
+		s.Follow(10 * SECOND_US);
+		CHECK(s.Says(Problem::None));
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes() && s.session.again);
+		s.Picture();
+		CHECK(s.Shows());
+		// The same while the player looks at the pages: he stays there.
+		s.data.ShowPages();
+		s.session.status = {.problem = Problem::Ended};
+		s.Follow();
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		s.Now(runs(Runs::Running, 6, "MADE2", true));
+		CHECK(s.Goes() && s.Picture().show == Show::Pages);
+	}
+	for (const bool in_vr: {false, true}) {
+		Served s;
+		s.data.Start("MADE3", in_vr, "");
+		CHECK(s.library.asks[0].on == (in_vr ? PlayOn::InHeadset : PlayOn::OnScreen));
+	}
+	for (const auto& [what, text, note]: {std::tuple {RunAnswer::NotAllowed, "", "Not allowed"}, {RunAnswer::NotListed, "", "Not listed"}, {RunAnswer::OtherRun, "", "Another game runs"}, {RunAnswer::NotYet, "", "Not yet"},
+	                                      {RunAnswer::NoFiles, "", "Files missing"}, {RunAnswer::NoScreen, "", "Nobody signed in"}, {RunAnswer::Failed, "", ""}, {RunAnswer::Failed, "Disk full", "Disk full"}}) {
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Answer(what, text);
+		CHECK(s.Says(Problem::NotStarted, "Name MADE2", note) && s.data.State().step == TitleStep::None && s.data.State().link == LinkStep::Connected);
+		s.data.DismissProblem();
+		CHECK(s.Follow().problem == Problem::None && s.data.State().link == LinkStep::Connected);
+		s.data.Start("MADE1", false, "");
+		CHECK(s.library.asks.size() == 2);
+	}
+	{ // somebody at the system was quicker, with another title
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		SystemNow other = runs(Runs::Running, 7, "MADE1", true);
+		other.last      = {6, RunEnd::NotStarted, id("MADE2"), MadeUpLibrary::Words("Another game")};
+		s.Now(other);
+		CHECK(s.Says(Problem::NotStarted, "Name MADE2", "Another game") && !s.Goes() && s.data.State().title == "MADE1" && s.data.State().step == TitleStep::Running);
+		// The same, and it was all over before this app has heard anything.
+		Served t;
+		t.data.Start("MADE2", false, "");
+		t.library.status.now = other;
+		t.Answer(RunAnswer::Accepted);
+		CHECK(t.Says(Problem::NotStarted, "Name MADE2", "Another game") && !t.Goes());
+	}
+	{ // nobody answers; and the connection goes with the question
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Follow();
+		CHECK(s.Follow(9 * SECOND_US).problem == Problem::None);
+		s.Follow(2 * SECOND_US);
+		CHECK(s.Says(Problem::NotStarted, "Name MADE2", "No answer"));
+		for (const bool arrived: {false, true}) {
+			Served t;
+			t.data.Start("MADE2", false, "");
+			t.library.status.link = LinkStep::Connecting;
+			t.Follow();
+			CHECK(t.data.State().problem == Problem::None && t.data.State().service_away);
+			t.library.status.link = LinkStep::Connected;
+			t.Now(arrived ? runs(Runs::Loading, 6, "MADE2", true) : SystemNow {.may_start = true});
+			CHECK(arrived ? t.Goes() && t.Says(Problem::None) : t.Says(Problem::NotStarted, "Name MADE2", "Connection lost"));
+		}
+	}
+	// How a title ends that was seen, and what is said. When this player has closed it he knows.
+	for (const auto& [why, problem, note]: {std::tuple {RunEnd::Unknown, Problem::Ended, ""}, {RunEnd::Quit, Problem::Ended, ""}, {RunEnd::Asked, Problem::TitleClosed, ""}, {RunEnd::Crashed, Problem::TitleCrashed, ""},
+	                                        {RunEnd::OutOfMemory, Problem::Ended, "Out of memory"}, {RunEnd::NotStarted, Problem::NotStarted, ""}, {RunEnd::Stopped, Problem::TitleStopped, ""}}) {
+		for (const bool session_first: {false, true}) {
+			Served s(runs(Runs::Running, 5, "OTHER", true));
+			s.Picture();
+			if (session_first) {
+				s.session.status = {.problem = Problem::Ended};
+				CHECK(s.Follow().problem == Problem::None);
+			}
+			s.Now(over(5, why, "OTHER"));
+			CHECK(s.Says(problem, "There", note) && s.session.status.link == LinkStep::None && s.data.State().link == LinkStep::Connected && s.data.State().step == TitleStep::None);
+			s.data.DismissProblem();
+			CHECK(s.Follow(5 * SECOND_US).problem == Problem::None && s.data.State().link == LinkStep::Connected);
+			CHECK(s.Now(over(5, why, "OTHER", "x")).problem == Problem::None); // once
+		}
+		Served closed(runs(Runs::Running, 5, "MADE1", true));
+		closed.Picture();
+		closed.data.CloseTitle("MADE2"); // not the one that runs
+		CHECK(closed.library.asks.empty());
+		closed.data.CloseTitle("MADE1");
+		CHECK(closed.library.asks.size() == 1 && closed.library.asks[0] == (MadeUpLibrary::Ask {.run = 5}));
+		closed.Answer(RunAnswer::Accepted);
+		CHECK(closed.Now(runs(Runs::Closing, 5, "MADE1")).step == TitleStep::Closing);
+		closed.Now(over(5, why, "MADE1"));
+		CHECK(why == RunEnd::Asked || why == RunEnd::Stopped ? closed.Says(Problem::None) : closed.data.State().problem == problem);
+		Served stranger; // one that was neither started nor seen here
+		stranger.Now(runs(Runs::Running, 5, "MADE1", true));
+		CHECK(stranger.Now(over(5, why, "MADE1")).problem == Problem::None);
+	}
+	{ // this app was sent away, and the title goes on
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.session.status = {.problem = Problem::Ended, .note = {'N', 'o'}};
+		s.Follow();
+		CHECK(s.Follow(2 * SECOND_US).problem == Problem::None && !s.Goes() && s.data.State().step == TitleStep::Running && s.data.State().show == Show::Pages);
+		s.Follow(2 * SECOND_US);
+		CHECK(s.data.State().problem == Problem::Lost && s.data.State().problem_note == "No" && !s.Goes());
+		s.data.DismissProblem();
+		s.data.Continue();
+		CHECK(s.Goes());
+	}
+	{ // the service goes and comes back while a title is seen: it counts anew, and the title is the same
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.library.status.link = LinkStep::Connecting;
+		CHECK(s.Follow(5 * SECOND_US).service_away && s.data.State().link == LinkStep::Connected && s.Says(Problem::None));
+		s.Picture();
+		CHECK(s.Shows() && s.library.stays);
+		s.data.CloseTitle("MADE1");
+		CHECK(s.library.asks.empty() && s.Follow().problem == Problem::NotClosed && s.data.State().problem_note == "Connection lost");
+		s.data.DismissProblem();
+		const uint32_t connection = s.session.status.connection;
+		s.library.status.link     = LinkStep::Connected;
+		s.Now(runs(Runs::Running, 900, "MADE1", true));
+		CHECK(s.Shows() && !s.data.State().service_away && s.session.status.connection == connection);
+		s.Now(over(900, RunEnd::Crashed, "MADE1"));
+		CHECK(s.Says(Problem::TitleCrashed, "Name MADE1"));
+	}
+	{ // both are lost: that is said after a while, and only once the library gives up it is over
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.library.status.link = LinkStep::Connecting;
+		s.session.status      = {.link = LinkStep::Connecting, .picture = true};
+		CHECK(s.Follow(SECOND_US).link == LinkStep::Connected && s.Shows());
+		CHECK(s.Follow(2 * SECOND_US).link == LinkStep::Connecting && !s.data.ShowsTitle());
+		s.session.status        = {.problem = Problem::Lost};
+		s.library.status        = {.service = ServiceIs::There, .problem = Problem::Lost};
+		CHECK(s.Follow().link == LinkStep::None && s.data.State().problem == Problem::Lost);
+		s.data.DismissProblem();
+		CHECK(s.Follow().problem == Problem::None && s.data.State().link == LinkStep::None && s.data.State().titles.empty());
+	}
+	{ // another title in place of the one that runs
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.data.Start("MADE2", false, "MADE3"); // that one is gone by now
+		CHECK(s.library.asks.empty());
+		s.data.Start("MADE2", false, "MADE1");
+		CHECK(s.library.asks.size() == 1 && s.library.asks[0].run == 5);
+		s.Answer(RunAnswer::Accepted);
+		CHECK(s.Now(runs(Runs::Closing, 5, "MADE1")).step == TitleStep::Closing);
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		CHECK(s.session.status.link == LinkStep::None && s.Says(Problem::None) && s.data.State().title == "MADE2");
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes());
+		s.Picture();
+		CHECK(s.Shows() && s.Follow(5 * SECOND_US).problem == Problem::None);
+		// The one before does not answer: the start is off, and that one is asked about.
+		s.data.Start("MADE1", false, "MADE2");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Closing, 6, "MADE2"));
+		CHECK(s.Now(runs(Runs::NoAnswer, 6, "MADE2")).step == TitleStep::NoAnswer && s.Says(Problem::None));
+		const size_t asks = s.library.asks.size();
+		s.data.WaitLonger();
+		CHECK(s.library.asks.size() == asks + 1 && s.library.asks.back() == (MadeUpLibrary::Ask {.run = 6}) && s.Follow().step == TitleStep::Closing);
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Closing, 6, "MADE2"));
+		CHECK(s.Now(runs(Runs::NoAnswer, 6, "MADE2")).step == TitleStep::NoAnswer); // asked once more
+		s.data.EndTitle("MADE1");
+		CHECK(s.library.asks.size() == asks + 1);
+		s.data.EndTitle("MADE2");
+		CHECK(s.library.asks.back() == (MadeUpLibrary::Ask {.run = 6, .outside = true}) && s.Follow().step == TitleStep::Closing);
+		s.Answer(RunAnswer::Accepted);
+		CHECK(s.Now(over(6, RunEnd::Stopped, "MADE2")).problem == Problem::None);
+		// It cannot be closed.
+		s.Now(runs(Runs::Running, 8, "MADE2", true));
+		s.data.CloseTitle("MADE2");
+		s.Answer(RunAnswer::NotAllowed);
+		CHECK(s.Says(Problem::NotClosed, "Name MADE2", "Not allowed"));
+	}
+	{ // a start that takes more than two minutes: to wait is to say nothing
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		CHECK(s.Now(runs(Runs::NoAnswer, 6, "MADE2")).step == TitleStep::NoAnswer);
+		s.data.WaitLonger();
+		CHECK(s.library.asks.size() == 1 && s.Follow(60 * SECOND_US).step == TitleStep::Starting);
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes());
+	}
+	{ // switched off: both ends are told, and once is enough
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.library.status = {.service = ServiceIs::There, .problem = Problem::Lost, .note = {'O', 'f', 'f'}, .now = runs(Runs::Running, 5, "MADE1", true), .titles = 1};
+		CHECK(s.Follow().problem == Problem::None); // as long as the title is seen
+		s.session.status = {.problem = Problem::Ended};
+		CHECK(s.Follow().problem == Problem::Lost && s.data.State().problem_note == "Off" && s.Follow(5 * SECOND_US).link == LinkStep::None);
+		s.data.DismissProblem();
+		CHECK(s.Follow().problem == Problem::None);
+	}
+	for (const bool seen: {false, true}) { // put away and taken up again
+		Served s(seen ? runs(Runs::Running, 5, "MADE1", true) : SystemNow {.may_start = true});
+		seen ? s.Picture() : s.Now(runs(Runs::Running, 5, "MADE1", true));
+		s.data.Rest();
+		CHECK(s.session.status.link == LinkStep::None && s.library.status.link == LinkStep::None);
+		s.data.WakeUp();
+		CHECK(s.library.again);
+		s.library.status = {.service = ServiceIs::There, .link = LinkStep::Connected, .now = runs(Runs::Running, 5, "MADE1", true), .titles = 2};
+		s.Follow();
+		CHECK(s.Goes() == seen && (!seen || s.session.again) && s.data.State().link == LinkStep::Connected);
+	}
 }
 
 // What was set is there again at the next start.
@@ -1140,6 +1461,7 @@ int main(int argc, char** argv) {
 	}
 	TheOptions();
 	TheData();
+	TheLibrary();
 	TheSettings();
 	TheFeed();
 	SessionSecret secret;

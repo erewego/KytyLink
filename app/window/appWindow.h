@@ -12,6 +12,7 @@
 #include "app/window/pagesData.h"
 #include "app/window/settingsFile.h"
 #include "app/window/windowFeed.h"
+#include "session/appLibrary.h"
 #include "session/appSession.h"
 #include "session/networkSign.h"
 
@@ -51,6 +52,7 @@ public:
 
 	// For tests.
 	PagesData&                       Data() { return *m_data; }
+	AppLibrary&                      Library() { return *m_library; }
 	PlayerScreen&                    TheScreen() { return *m_screen; }
 	SessionStatus                    Status() { return m_session->Status(); }
 	[[nodiscard]] const Pages&       ThePages() const { return *m_pages; }
@@ -92,6 +94,7 @@ private:
 	void      TakeEvents();
 	void      ShareOut(uint64_t now_us);
 	void      Report(uint64_t now_us);
+	void      ReportLibrary();
 	void      Sum();
 	void      SayUneven(uint64_t now_us, bool over);
 	void      FollowNetwork(const SessionStatus& status, uint64_t now_us);
@@ -104,6 +107,7 @@ private:
 	SessionSecret                 m_secret;
 	SDL_Window*                   m_window = nullptr; // null: drawn into memory
 	std::unique_ptr<AppSession>   m_session;
+	std::unique_ptr<AppLibrary>   m_library;
 	std::unique_ptr<SystemList>   m_systems; // null: by a secret
 	std::unique_ptr<WindowFeed>   m_feed;
 	std::unique_ptr<PagesData>    m_data;
@@ -142,6 +146,10 @@ private:
 	LinkStep    m_link    = LinkStep::None;
 	Problem     m_problem = Problem::None;
 	PairingStep m_pairing = PairingStep::None;
+	ServiceIs   m_service = ServiceIs::NotKnown;
+	LinkStep    m_library_link = LinkStep::None;
+	RunStep     m_run     = RunStep::Nothing;
+	uint32_t    m_ended   = 0; // the last run that has
 	uint32_t    m_there   = 0; // systems that were found or are taken for that,
 	uint32_t    m_paired  = 0; // and that are paired
 	PadsNow     m_pads_now;

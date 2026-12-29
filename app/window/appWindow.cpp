@@ -37,6 +37,31 @@ const char* NameOf(PairingStep step) {
 	return "nothing to be said";
 }
 
+const char* NameOf(RunStep step) {
+	switch (step) {
+		case RunStep::Nothing: break;
+		case RunStep::Starting: return "starts";
+		case RunStep::Loading: return "loads";
+		case RunStep::Running: return "runs";
+		case RunStep::Closing: return "closes";
+		case RunStep::NoAnswer: return "does not answer";
+	}
+	return "does not run";
+}
+
+const char* NameOf(RunEnd why) {
+	switch (why) {
+		case RunEnd::Unknown: break;
+		case RunEnd::Quit: return "by its player there";
+		case RunEnd::Asked: return "asked by an app";
+		case RunEnd::Crashed: return "it crashed";
+		case RunEnd::OutOfMemory: return "no memory there";
+		case RunEnd::NotStarted: return "it did not start";
+		case RunEnd::Stopped: return "from outside";
+	}
+	return "not known how";
+}
+
 const char* NameOf(Problem problem) {
 	switch (problem) {
 		case Problem::None: break;
@@ -49,6 +74,10 @@ const char* NameOf(Problem problem) {
 		case Problem::Ended: return "the title has ended";
 		case Problem::Unpaired: return "the host has unpaired this device";
 		case Problem::Crashed: return "it crashed the last time";
+		case Problem::TitleCrashed: return "the title has crashed";
+		case Problem::TitleClosed: return "another device has closed the title";
+		case Problem::TitleStopped: return "the title was ended from outside";
+		case Problem::NotClosed: return "the title was not closed";
 	}
 	return "none";
 }
@@ -181,14 +210,14 @@ bool AppWindow::FindOwnFolder(Error& error) {
 
 bool AppWindow::MakeData(Error& error) {
 	if (!m_options.secret.empty()) {
-		m_data = std::make_unique<PagesData>(*m_session, m_secret);
+		m_data = std::make_unique<PagesData>(*m_session, *m_library, m_secret);
 		return ReadSecretFile(m_options.secret, m_secret, error);
 	}
 	FinderSettings finding;
 	const bool     finds = !m_options.hidden || !m_options.asks_at.empty(); // (a test does not call into the network)
 	ReadAddress(m_options.asks_at.c_str(), finding.only);
 	m_systems = std::make_unique<SystemList>(ThisSystem::DeviceName().c_str());
-	m_data    = std::make_unique<PagesData>(*m_session, *m_systems);
+	m_data    = std::make_unique<PagesData>(*m_session, *m_library, *m_systems, m_own / "art");
 	return m_systems->Begin(m_own, finds ? &finding : nullptr, error);
 }
 
@@ -275,6 +304,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		return false;
 	}
 	m_session = std::make_unique<AppSession>(ThisSystem::DeviceName().c_str());
+	m_library = std::make_unique<AppLibrary>();
 	m_feed    = std::make_unique<WindowFeed>(m_session->Player());
 	if (!options.trace.empty() && !m_feed->Trace(options.trace)) {
 		error.Set("Trace unwritable");
@@ -354,6 +384,10 @@ void AppWindow::End() {
 }
 
 void AppWindow::Leave() {
+	if (m_library != nullptr) { // both at once: either may have to wait for its end
+		m_library->Disconnect();
+		m_session->Disconnect();
+	}
 	if (m_pads != nullptr) {
 		m_pads->End();
 	}
@@ -376,6 +410,7 @@ void AppWindow::Leave() {
 	m_steam.reset();
 	m_data.reset();
 	m_systems.reset();
+	m_library.reset();
 	m_feed.reset();
 	m_session.reset(); // says goodbye to the host
 	if (m_window != nullptr) {
@@ -404,6 +439,10 @@ void AppWindow::Leave() {
 	m_link                                  = LinkStep::None;
 	m_problem                               = Problem::None;
 	m_pairing                               = PairingStep::None;
+	m_service                               = ServiceIs::NotKnown;
+	m_library_link                          = LinkStep::None;
+	m_run                                   = RunStep::Nothing;
+	m_ended                                 = 0;
 	m_there = m_paired                      = 0;
 	m_hdr_nits                              = 0;
 	m_hdr_runs                              = false;
@@ -751,6 +790,7 @@ void AppWindow::Report(uint64_t now_us) {
 			Say("%s%s%s%s%s", NameOf(status.link), why ? "; " : "", why ? NameOf(status.problem) : "", error.Any() ? ": " : "", error.Text());
 		}
 	}
+	ReportLibrary();
 	if (const auto& state = m_data->State(); state.may_pair) { // no names and no addresses: whether any was found is what has to be known
 		const auto there  = static_cast<uint32_t>(std::ranges::count_if(state.systems, &SystemInfo::here));
 		const auto paired = static_cast<uint32_t>(std::ranges::count_if(state.systems, &SystemInfo::paired));
@@ -824,6 +864,25 @@ void AppWindow::Report(uint64_t now_us) {
 		m_log.Line("%u pictures/s of %ux%u%s, %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %u us, drawn in %u; sound waits %.0f ms, %llu pieces missing",
 		           f.frames_per_second, f.shown.width, f.shown.height, IsFullColour(status.agreed.codec) ? " in 4:4:4" : "", f.delay_ms, f.mbit_per_second, f.lost_per_mille / 10, f.lost_per_mille % 10, screen.decode_us,
 		           screen.draw_us, static_cast<double>(sound.waiting_ms), static_cast<unsigned long long>(sound.missing));
+	}
+}
+
+// What goes on at the system. No titles: only how many there are, and that one starts or ends.
+void AppWindow::ReportLibrary() {
+	const auto& library = m_library->Status();
+	if (library.service != m_service || library.link != m_library_link) {
+		m_library_link = library.link;
+		if (std::exchange(m_service, library.service) != library.service || library.service == ServiceIs::There) {
+			const Error error = m_library->LastError();
+			Say("the library: %s%s%s", library.service == ServiceIs::Missing ? "there is no service" : NameOf(library.link), error.Any() ? ": " : "", error.Text());
+		}
+	}
+	if (library.now.step != m_run) {
+		m_run = library.now.step;
+		Say("the title %s", NameOf(m_run));
+	}
+	if (const uint32_t ended = library.now.last ? library.now.last->run : 0; ended != std::exchange(m_ended, ended) && ended != 0) {
+		Say("the last one has ended: %s", NameOf(library.now.last->why));
 	}
 }
 

@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_APP_WINDOW_PAGESDATA_H_
 #define KYTYLINK_APP_WINDOW_PAGESDATA_H_
 
+#include "app/library.h"
 #include "app/playerFeed.h"
 #include "app/session.h"
 #include "app/ui/data.h"
@@ -10,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -17,16 +19,20 @@
 
 namespace KytyLink {
 
-// What the pages show and do as long as there is no service: the hosts, and of each the title that it runs, whose name nobody tells. It is all in the
-// window's thread. The list of titles, starting and closing do nothing here, and the pages do not offer them: `may_start` and `has_service`
-// are false.
+// What the pages show and do: the hosts, and of the one that the player has picked its titles, or, when nobody there tells them (docs/SERVICE.md: no service), only the one that runs, whose name
+// nobody tells either; then `may_start` and `has_service` are false. It is all in the window's thread.
+//
+// Two connections: the library's stays from the player's picking the system to his leaving it, the session's is there while a title is seen. The app goes to a title by itself in three cases: it
+// runs when the player picks the system, he has started it here, or he saw it and it has started itself again. What came of a title is said when he has started or seen it here, and in the words
+// of the service; how the session ended is only the end of that connection.
 //
 // With SystemList the hosts are found and paired. For tests there is one secret for all of them instead: then they are those whose addresses were given, every
 // one counts as paired, and `may_pair` is false.
 class PagesData final: public AppData {
 public:
-	PagesData(Session& session, SystemList& systems);
-	PagesData(Session& session, const SessionSecret& secret);
+	// `art`: the folder for the titles' pictures; empty: they are not kept.
+	PagesData(Session& session, TitleLibrary& library, SystemList& systems, const std::filesystem::path& art);
+	PagesData(Session& session, TitleLibrary& library, const SessionSecret& secret);
 
 	// The system's id, or empty: not an address.
 	std::string AddSystem(const std::string& address);
@@ -42,7 +48,7 @@ public:
 	// Where the report is, and whether it is being made. `crashed`: the start before this one, and then `before` is what that has left.
 	void HasReport(const std::string& at) { m_state.report = at; }
 	void Reporting(bool now) { m_state.reporting = now; }
-	void HasCrashed(const std::string& before) { m_trouble = {Problem::Crashed, before}; }
+	void HasCrashed(const std::string& before) { m_trouble = {Problem::Crashed, before, {}}; }
 	void HasSteam(SteamEntry entry, SteamStep step) {
 		m_state.steam      = entry;
 		m_state.steam_step = step;
@@ -56,13 +62,13 @@ public:
 	// What was said at the start: it goes before the setting until that is changed, and is not kept.
 	void FullColour(std::optional<bool> on) { m_full_colour = on; }
 	// Whether the title's picture is under the pages, or nothing.
-	[[nodiscard]] bool ShowsTitle() const { return m_state.step == TitleStep::Running && m_show != Show::Pages; }
+	[[nodiscard]] bool ShowsTitle() const { return m_here && m_state.show != Show::Pages; }
 	[[nodiscard]] bool IsOver() const { return m_over; }
 	// Settings::brightness as SdrLook::white_nits.
 	static uint32_t WhiteOf(int brightness);
 
 	const AppState& State() override { return m_state; }
-	bool            Picture(const std::string&, Art, int, int, TitlePicture&) override { return false; }
+	bool            Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) override;
 
 	void FindAt(const std::string& address) override;
 	void AskForCode(const std::string& system) override;
@@ -72,12 +78,12 @@ public:
 	void Disconnect() override;
 	void Unpair(const std::string& system) override;
 	void DismissProblem() override;
-	void Start(const std::string&, bool, const std::string&) override {}
-	void CloseTitle(const std::string&) override {}
-	void EndTitle(const std::string&) override {}
+	void Start(const std::string& title, bool in_vr, const std::string& running) override;
+	void CloseTitle(const std::string& running) override;
+	void EndTitle(const std::string& running) override;
 	void Continue() override;
 	void ShowPages() override { m_show = Show::Pages; }
-	void WaitLonger() override {}
+	void WaitLonger() override;
 	void Set(const Settings& settings) override {
 		m_full_colour    = settings.full_colour != m_state.settings.full_colour ? std::nullopt : m_full_colour;
 		m_state.settings = settings;
@@ -89,27 +95,88 @@ public:
 private:
 	static constexpr size_t   MOST_SYSTEMS = 16;      // the oldest one goes
 	static constexpr uint64_t PATIENCE_US  = 2000000; // a connection that comes back sooner is not spoken of: the last picture stays meanwhile
+	static constexpr uint64_t SAYS_US      = 3000000; // after the end of the session the library has said by then what became of the title
+	static constexpr uint64_t ANSWERS_US   = 10000000; // and what becomes of a start. A host answers at once
 
-	explicit PagesData(Session& session);
+	// How the system that was picked is seen.
+	enum class Way : uint8_t {
+		None,
+		Asks,  // whether there is a service
+		Alone, // there is none: by the session alone
+		Served
+	};
+	struct Trouble {
+		Problem     problem = Problem::None;
+		std::string note;
+		std::string title; // its name
+	};
+	// A start that was asked for here and whose run is not known yet.
+	struct Starting {
+		TitleId     title    = {};
+		uint32_t    before   = 0; // the newest run that was known then
+		uint64_t    until_us = 0; // for the answer; 0: Follow sets it
+		bool        accepted = false;
+		bool        cut      = false; // the library's connection was lost before the answer came: Now has to say it
+		bool        closes   = false; // the one before is being closed for it
+	};
+
+	PagesData(Session& session, TitleLibrary& library);
 	[[nodiscard]] PlayerCan Wish() const;
 	void Connect(const std::string& system, bool again);
 	void Connect(const std::string& system, const Address& at, const Introduction& by, bool again);
+	void Leave();
+	void Close(uint32_t run, bool outside);
+	void See(SessionStatus& status, bool again = false); // the title: opens the session
+	void SendOff(SessionStatus& status);                 // ends it
+	void FollowLibrary(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
+	void FollowStart(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
+	void FollowEnd(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
+	void FollowAnswer(const LibraryStatus& library);
+	void FollowTitles(const LibraryStatus& library);
+	void ShowStep(const LibraryStatus& library, const SessionStatus& status);
+	void NotStarted(std::string why);
+	[[nodiscard]] std::string NameOf(const TitleId& title) const;
+	[[nodiscard]] uint32_t    RunOf(const std::string& running); // Now's, if it is that title's; else 0
 
 	Session&             m_session;
+	TitleLibrary&        m_library;
 	SystemList*          m_systems = nullptr; // or
 	const SessionSecret* m_secret  = nullptr;
 	Address              m_at;        // of the last Connect
 	std::vector<Address> m_addresses; // of m_state.systems, in the same order
 	AppState             m_state;
 	PlayerCan            m_can;
-	PictureSize          m_asked;                // with the last Connect
+	PictureSize          m_asked;                // with the last See
 	PlayerCan            m_said;                 // so the session knows it
 	Show                 m_show = Show::Nothing; // what the player wants; the pages come by themselves when something must be said
-	SystemList::Trouble  m_trouble;              // with an address that was typed, or with pairing: the session knows nothing of it
+	Trouble              m_trouble;              // with an address that was typed, with pairing, or with a title: the session knows nothing of it
 	bool                 m_kept      = false;    // this connection's address is
 	Problem              m_refused   = Problem::None; // this connection was, and SystemList has been told
-	uint64_t             m_worked_at = 0;        // when it was last connected; 0: not since the last Connect
+	uint64_t             m_worked_at = 0;        // when either was last connected; 0: not since the last Connect
 	std::string          m_rested;               // the system that was connected before Rest; empty: none
+	std::filesystem::path m_art;
+	Introduction         m_by;                   // of the last Connect
+	Way                  m_way       = Way::None;
+	bool                 m_here      = false;    // the title's picture is
+	uint64_t             m_seen_at   = 0;        // when the session was last connected; 0: not since See
+	bool                 m_again     = false;    // Connect's
+	bool                 m_picked    = false;    // the player has just picked the system: a title that runs is gone to
+	bool                 m_goes      = true;     // after WakeUp only if one was seen before
+	uint32_t             m_run       = 0;        // that was started or seen here, last; 0: none
+	uint32_t             m_seen_run  = 0;        // the last one that the session was opened for
+	bool                 m_may_go    = false;    // to m_run by itself, as soon as it takes apps
+	std::string          m_run_name;
+	TitleId              m_run_title = {};
+	std::optional<Starting> m_starts;
+	uint32_t             m_closed    = 0;        // the run that the player has closed here
+	uint32_t             m_ask_run   = 0;        // of the last CloseTitle, until its answer is here
+	TitleStep            m_before    = TitleStep::None; // the last step but NoAnswer: whether it was to start or to close. None: not known
+	uint32_t             m_waits     = 0;        // the run that the player waits longer for,
+	TitleStep            m_waits_as  = TitleStep::None; // and what it is shown as until its step is another
+	uint64_t             m_ended_at  = 0;        // the session has, and the library has not said yet what became of the title; 0: that is not so
+	std::string          m_ended_note;
+	uint32_t             m_titles_of = 0;        // LibraryStatus::titles that is in m_state
+	TitleId              m_running   = {};       // that is in m_state too, also when it is not on the list
 	std::optional<bool>  m_full_colour;          // FullColour
 	bool                 m_wants_report = false;
 	bool                 m_wants_steam  = false;
