@@ -452,6 +452,8 @@ HeadsetState Headset::Read(ControllersNow& controllers) {
 	controllers    = m_controllers.Read(m_focused, Seat(), m_head, m_time);
 	state.hands[0] = controllers.hands[0].grip;
 	state.hands[1] = controllers.hands[1].grip;
+	state.aims[0]  = controllers.hands[0].aim;
+	state.aims[1]  = controllers.hands[1].aim;
 	state.gaze     = controllers.gaze;
 	return state;
 }

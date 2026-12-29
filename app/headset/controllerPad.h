@@ -39,6 +39,13 @@ public:
 	[[nodiscard]] const std::optional<Ray>& Pointing() const { return m_ray; }
 
 private:
+	// Of one hand, as it was seen last.
+	struct Parts {
+		uint32_t buttons = 0;
+		uint32_t feels   = 0;
+		GripKind grip    = GripKind::Unknown;
+	};
+
 	static constexpr uint64_t GONE_US = 1000000; // both are off for so long: the pad is gone. While the headset's own menu is open it only rests
 
 	void     Point(const ControllersNow& now, const Plane& pages, std::vector<PageEvent>& events);
@@ -53,7 +60,10 @@ private:
 	uint32_t                      m_held     = 0; // on the controllers
 	uint32_t                      m_menu_is  = 0; // what the menu button was when it was pressed; 0: it is up
 	bool                          m_to_title = false;
+	std::array<Parts, 2>          m_parts       = {};
+	std::array<uint32_t, 2>       m_felt        = {};
 	std::array<uint16_t, 2>       m_grips       = {};
+	std::array<uint16_t, 2>       m_seconds     = {}; // their second stages
 	std::array<bool, 2>           m_grip_waits  = {}; // until it is let go
 	bool                          m_there = false;
 	uint64_t                      m_seen_at    = 0;

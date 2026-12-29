@@ -26,7 +26,8 @@ public:
 		bool        knows_worn   = true;
 		bool        knows_room   = true;
 		bool        finds_room   = true;  // false: it has one, and does not know where that is
-		bool        has_aim      = true;
+		bool        knows_frame  = true;  // the Steam Frame's own controllers
+		std::vector<std::string> knows_not = {}; // places of its controllers that it refuses, by their ends: "/touch"
 		uint32_t    eye_width    = 1024;
 		uint32_t    eye_height   = 1024;
 		uint32_t    rate         = 0; // pictures a second; 0: as fast as it goes

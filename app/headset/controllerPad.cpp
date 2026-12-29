@@ -36,7 +36,7 @@ uint32_t ControllerPad::MenuButton(const ControllersNow& now) {
 	if (m_menu_is == 0) {
 		const auto held = [&](PadButton a, PadButton b) { return (now.held & (Bit(a) | Bit(b))) == (Bit(a) | Bit(b)); };
 		m_menu_is       = Bit(PadButton::Start);
-		if ((now.has & Bit(PadButton::Back)) == 0) {
+		if (!now.Has(PadButton::Back)) {
 			if (held(PadButton::LeftShoulder, PadButton::RightShoulder) || held(PadButton::RightStick, PadButton::RightStick)) {
 				m_menu_is = Bit(PadButton::Back); // (with the shoulders it is the chord for the panel)
 			} else if (held(PadButton::LeftStick, PadButton::LeftStick)) {
@@ -51,7 +51,10 @@ void ControllerPad::Take(const ControllersNow& now, bool focused, const Plane& p
 	const bool there = now.hands[LEFT].there || now.hands[RIGHT].there;
 	m_seen_at        = there || (!focused && m_there) ? now_us : m_seen_at;
 	m_there          = there || (m_there && now_us - m_seen_at < GONE_US);
-	m_profile        = !now.profile.empty() ? now.profile : m_profile;
+	if (!now.profile.empty() && now.profile != m_profile) {
+		m_profile = now.profile;
+		m_parts   = {};
+	}
 
 	const uint32_t held = (now.held & ~Bit(PadButton::Start)) | MenuButton(now);
 	Press(held, now, events);
@@ -66,8 +69,14 @@ void ControllerPad::Take(const ControllersNow& now, bool focused, const Plane& p
 	m_title.Sticks({Stick(left.stick_x), Stick(-left.stick_y), Stick(right.stick_x), Stick(-right.stick_y)});
 	m_title.Triggers({Trigger(left.trigger), Trigger(right.trigger)});
 	for (size_t i = 0; i < m_grips.size(); i++) {
-		m_grips[i]      = Trigger(now.hands[i].squeeze);
-		m_grip_waits[i] = m_grip_waits[i] && m_grips[i] >= GRIP_FREE;
+		const auto& hand = now.hands[i];
+		m_grips[i]       = Trigger(hand.squeeze);
+		m_seconds[i]     = Trigger(hand.second);
+		m_grip_waits[i]  = m_grip_waits[i] && (m_grips[i] >= GRIP_FREE || m_seconds[i] >= GRIP_FREE);
+		m_felt[i]        = hand.felt;
+		if (hand.there) {
+			m_parts[i] = {hand.has, hand.feels, hand.grip_is};
+		}
 	}
 	Point(now, pages, events);
 }
@@ -78,10 +87,11 @@ void ControllerPad::Point(const ControllersNow& now, const Plane& pages, std::ve
 	for (size_t i = 0; i < hands.size(); i++) {
 		const auto& hand = now.hands[i];
 		m_pulled[i]      = hand.trigger > (m_pulled[i] ? LET_GO : PULLED);
-		hands[i]         = {.there = hand.there && hand.aim.has_value(), .aim = hand.aim.value_or(Pose {}), .trigger = m_pulled[i], .stick = hand.stick_y};
+		const auto& aim  = hand.aim ? hand.aim : hand.grip; // (a runtime that does not tell where it points)
+		hands[i]         = {.there = hand.there && aim.has_value(), .aim = aim.value_or(Pose {}), .trigger = m_pulled[i], .stick = hand.stick_y};
 	}
 	hands[RIGHT].back = (now.held & Bit(PadButton::East)) != 0;
-	hands[LEFT].back  = (now.held & Bit(PadButton::North)) != 0 && (now.has & Bit(PadButton::Up)) == 0; // (with a cross on the left Y is on the right)
+	hands[LEFT].back  = (now.held & Bit(PadButton::North)) != 0 && !now.Has(PadButton::Up); // (with a cross on the left Y is on the right)
 	m_pointer.Take(hands, pages, events);
 	m_ray.reset();
 	const Hand& hand = hands[m_pointer.Pointing()];
@@ -105,7 +115,7 @@ void ControllerPad::Press(uint32_t held, const ControllersNow& now, std::vector<
 		auto& e = events.emplace_back();
 		e.kind  = kind;
 		e.by    = By::Pad;
-		e.pad   = (now.has & Bit(PadButton::Up)) != 0 ? PadLook::Steam : PadLook::Xbox;
+		e.pad   = now.Has(PadButton::Up) ? PadLook::Steam : PadLook::Xbox;
 		e.down  = (held & Bit(b)) != 0;
 		return e;
 	};
@@ -116,7 +126,7 @@ void ControllerPad::Press(uint32_t held, const ControllersNow& now, std::vector<
 		}
 	}
 	for (const PadButton button: {PadButton::South, PadButton::West}) { // the lower one of either hand
-		if ((changed & held & Bit(button)) != 0 && (button == PadButton::South || (now.has & Bit(PadButton::Up)) == 0)) {
+		if ((changed & held & Bit(button)) != 0 && (button == PadButton::South || !now.Has(PadButton::Up))) {
 			event(PageEvent::Kind::Press, button);
 		}
 	}
@@ -157,13 +167,21 @@ void ControllerPad::Serve(PadsLink& link) {
 	PadDescription is {.pad = m_number, .can = PAD_HAPTICS | PAD_MOTORS, .way = PadWay::Direct};
 	std::snprintf(is.name.data(), is.name.size(), "Headset controllers");
 	std::snprintf(is.profile.data(), is.profile.size(), "%s", m_profile.c_str());
+	for (size_t i = 0; i < m_parts.size(); i++) {
+		is.hand_buttons[i] = m_parts[i].buttons;
+		is.hand_feels[i]   = m_parts[i].feels;
+		is.hand_grips[i]   = m_parts[i].grip;
+	}
 	if (m_told != is) {
 		link.Describe(is);
 		m_told = is;
 	}
 	PadState state = m_title.State();
 	for (size_t i = 0; i < m_grips.size(); i++) {
-		state.grips[i] = m_to_title && !m_grip_waits[i] ? m_grips[i] : uint16_t {0};
+		const bool given       = m_to_title && !m_grip_waits[i];
+		state.grips[i]         = given ? m_grips[i] : uint16_t {0};
+		state.second_stages[i] = given ? m_seconds[i] : uint16_t {0};
+		state.felt[i]          = m_to_title ? m_felt[i] : 0; // a finger that rests there is there: it does not have to be put down anew
 	}
 	if (m_sent != state) {
 		link.State(m_number, state);

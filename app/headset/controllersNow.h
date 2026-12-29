@@ -20,18 +20,24 @@ struct ControllersNow {
 	struct Hand {
 		bool                there   = false; // it is switched on, and its buttons are for us
 		std::optional<Pose> grip    = {};    // where it is, from the seat; none: not seen
-		std::optional<Pose> aim     = {};    // where it points, along -z
+		std::optional<Pose> aim     = {};    // where it points, along -z; none also: the runtime does not tell
 		float               trigger = 0;     // 0 to 1
 		float               squeeze = 0;
+		float               second  = 0; // the grip's second stage, 0 to 1
 		float               stick_x = 0; // -1 to 1, right is positive
 		float               stick_y = 0; // up is positive
+		uint32_t            has     = 0; // its buttons, a bit for each PadButton. A grip that is held as a shoulder is not one
+		uint32_t            feels   = 0; // its parts that tell when a finger rests on them, HandPart
+		uint32_t            felt    = 0; // and those that do
+		GripKind            grip_is = GripKind::Unknown;
 	};
 
 	std::array<Hand, 2>                 hands   = {}; // left, right
 	uint32_t                            held    = 0;  // a bit for each PadButton
-	uint32_t                            has     = 0;  // which there are
 	std::optional<std::array<float, 3>> gaze    = {}; // of the eyes, as the head sees it
 	std::string                         profile = {}; // of the controllers, OpenXR's name; empty: none was there yet
+
+	[[nodiscard]] bool Has(PadButton b) const { return ((hands[LEFT].has | hands[RIGHT].has) >> static_cast<uint32_t>(b) & 1u) != 0; }
 };
 
 } // namespace KytyLink
