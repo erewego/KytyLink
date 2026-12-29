@@ -83,6 +83,8 @@ public:
 	[[nodiscard]] uint64_t NextDue(uint64_t now_us);
 	// What is due now, into the media's batch. True: it is full, and there may be more.
 	bool Fill(uint64_t now_us, MediaEnd& media);
+	// That was sent only now, much later than Fill was told.
+	void Left(uint64_t now_us);
 	// There has been no memory for even the smallest picture for a while.
 	[[nodiscard]] bool Hopeless(uint64_t now_us);
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace KytyLink {
 
@@ -364,6 +365,13 @@ size_t PictureSender::Next(uint64_t now_us, DatagramEnd& end, std::span<uint8_t>
 		if (now_us - due > MAX_CATCH_UP_US) {
 			m_shift_us += now_us - due - MAX_CATCH_UP_US;
 		}
+		auto& took = m_took[going.number % m_took.size()];
+		if (m_first_next == 0) {
+			took = {.number = going.number, .from_us = now_us};
+		}
+		took.to_us = now_us;
+		took.all   = m_first_next + 1 == pieces;
+		m_leaves   = true;
 		return Send(m_first_next++, PictureKind::First, now_us, end, datagram);
 	}
 	while ((!m_waiting || m_patience > 1) && m_second_next < going.second_end && now_us >= SecondDue()) {
@@ -373,6 +381,14 @@ size_t PictureSender::Next(uint64_t now_us, DatagramEnd& end, std::span<uint8_t>
 		}
 	}
 	return 0;
+}
+
+void PictureSender::Left(uint64_t now_us) {
+	now_us = m_time.Note(now_us);
+	if (std::exchange(m_leaves, false)) { // (one that was reported in the meantime is not going any more, and its number is not needed either)
+		auto& took = m_took[Going().number % m_took.size()];
+		took.to_us = std::max(took.to_us, now_us);
+	}
 }
 
 size_t PictureSender::Send(uint32_t piece, PictureKind kind, uint64_t now_us, DatagramEnd& end, std::span<uint8_t> datagram) {
@@ -447,6 +463,10 @@ void PictureSender::Receive(uint64_t now_us, const Opened& message) {
 			m_reported   = one.picture;
 			one.trip_us  = trip;
 			one.queue_us = trip != 0 ? trip - m_least_trip_us : 0;
+			if (const auto& took = m_took[one.picture % m_took.size()]; took.number == one.picture) {
+				one.took_us = static_cast<uint32_t>(std::min<uint64_t>(took.to_us - took.from_us, UINT32_MAX));
+				one.cut     = !took.all;
+			}
 			if (one.picture == Going().number && m_first_next == Going().pieces) {
 				m_pictures[m_going].pieces = 0; // whole, or shown as it was: nothing of it is needed any more
 				m_first_next               = 0;

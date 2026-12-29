@@ -852,6 +852,23 @@ void Rates() {
 		two.Change(more, true);
 		CHECK(two.Bytes() == more.most_bytes && two.Why() == RateControl::Reason::AsAsked);
 	}
+	{ // The same report, once from a host that took 30 ms to send it, once from one that kept to its time; and pictures with holes that it did not get to, or was late with.
+		for (const bool late: {true, false}) {
+			RateControl   own(s);
+			PictureReport slow {.whole = true, .pieces = 900, .here = 900, .waited_us = 15000, .arrived_us = 30000, .arrived_bytes = 1220000, .queue_us = 15000, .took_us = late ? 30000u : 10800u};
+			PictureReport holed {.whole = false, .pieces = 900, .here = 500, .arrived_us = late ? 25000u : 10800u, .arrived_bytes = 600000, .took_us = late ? 25000u : 10800u, .cut = late};
+			for (uint32_t i = 1; i <= 300; i++) {
+				auto& report   = i <= 2 || i > 290 ? slow : holed;
+				report.picture = i;
+				if (i == 3 || i == 291) {
+					CHECK((own.Bytes() == s.most_bytes) == late);
+				}
+				own.Sent(i * s.period_us, i, own.Bytes(), 0);
+				own.Reported(i * s.period_us + 15000, report);
+			}
+			CHECK((own.Bytes() == s.most_bytes) == late);
+		}
+	}
 	one(true, 0, 15000, 30000, 1220000); // the network gives 325 Mbit/s
 	CHECK(rate.Bytes() < 440000 && rate.Why() == RateControl::Reason::Queue && rate.GetsThroughKbit() / 1000 == 325);
 	rate.Describe(text);
@@ -2028,6 +2045,44 @@ void NoRoom() {
 	CHECK(sender.Begin(Pictures().Make(9, bytes, facts), 2240003, {}) == Begun::Yes && sender.Number() == number);
 }
 
+// How long the host took to send a picture once is known from when its caller came, and from when he says that it had left.
+void HowLongItTook() {
+	const uint32_t planned = 16667 * 65 / 100;
+	const auto     took    = [&](uint64_t pause_at, uint64_t pause_us, uint64_t left_at, uint64_t next_at) {
+		Joined     j;
+		Buffer     buffer;
+		const auto one = Pictures().Make(1, 691200, 100), two = Pictures().Make(2, 691200, 100);
+		CHECK(j.sender.Begin(one, 0, {}) == Begun::Yes);
+		for (uint64_t t = 0; t < 40000; t += t == pause_at ? pause_us : 100) {
+			if (next_at != 0 && t >= next_at) {
+				CHECK(j.sender.Begin(two, t, {}) == Begun::Yes);
+				break;
+			}
+			(void)j.FromHost(t);
+			if (left_at != 0 && t == planned / 100 * 100 + 100) {
+				j.sender.Left(left_at);
+			}
+		}
+		Reports reports {.room = 2000, .count = 1};
+		reports.list[0] = {.picture = 1, .whole = next_at == 0, .usable = true, .pieces = 600, .here = 600};
+		const size_t size = j.app_end.Seal(Channel::Picture, static_cast<uint8_t>(PictureKind::Report), buffer, WriteReports(reports, DatagramEnd::BodyOf(buffer)));
+		Opened        opened;
+		PictureReport report;
+		CHECK(j.host_end.Open(std::span<uint8_t>(buffer).first(size), opened));
+		j.sender.Receive(41000, opened);
+		CHECK(j.sender.TakeReport(report) && report.picture == 1);
+		return report;
+	};
+	auto r = took(0, 100, 0, 0);
+	CHECK(!r.cut && r.took_us > planned - 400 && r.took_us < planned + 400);
+	r = took(5000, 9000, 0, 0); // he came 9 ms late, and made up for 2 of them at most
+	CHECK(!r.cut && r.took_us > planned + 6000 && r.took_us < planned + 9500);
+	r = took(0, 100, 19000, 0); // or came in time, and could not send for 8 ms
+	CHECK(!r.cut && r.took_us == 19000);
+	r = took(5000, 25000, 0, 30000); // so late that the next one took its place
+	CHECK(r.cut && r.took_us < planned);
+}
+
 // However often a piece is asked for, it goes out 18 times. And what goes out at once is little enough for a small queue on the way.
 void Groups() {
 	Joined              j;
@@ -2075,6 +2130,8 @@ struct RunSettings {
 	uint32_t        shaky_us      = 0;     // each call's time is up to so much earlier than it is
 	uint32_t        sleep_us      = 0;     // the sending thread wakes no more often than this; 0: whenever something is due
 	uint32_t        late_us       = 0;     // and up to so much too late
+	uint32_t        stalls        = 0;     // one time in so many that it was to wake, something else has its processor for up to stall_us; 0: never
+	uint32_t        stall_us      = 0;
 	uint32_t        refresh_us    = 0;     // the app asks for a picture this often only, from refresh_at on; 0: when one is whole, and at its deadline
 	uint32_t        refresh_at    = 3137;
 	double          app_ppm       = 0;     // so much faster is the app's clock
@@ -2230,6 +2287,7 @@ Outcome Run(const RunSettings& s) {
 	uint64_t       awake    = 0; // the sending thread sleeps until then at least
 	uint64_t       planned  = 1; // when it was to wake
 	Dice           lateness(s.seed);
+	uint64_t       stall_from = BEGIN; // the next time that something else has the processor
 	uint64_t       refresh  = s.refresh_us != 0 ? BEGIN + s.refresh_at : NEVER;
 	const uint64_t end_at   = BEGIN + (s.pictures + 6ull) * s.period_us;
 	for (uint64_t now = BEGIN; now < end_at;) {
@@ -2281,6 +2339,10 @@ Outcome Run(const RunSettings& s) {
 			planned = sender.NextDue();
 			awake   = planned != NEVER ? std::max(now, planned > host_clock ? planned - host_clock : 0) + lateness.Below(s.late_us + 1) : awake;
 		}
+		if (s.stalls != 0 && now >= stall_from) {
+			awake      = std::max(awake, now + lateness.Below(s.stall_us + 1));
+			stall_from = awake + lateness.Below(s.stalls * 500);
+		}
 		if (now >= awake && sender.NextDue() <= now + host_clock) {
 			size_t bytes = 0;
 			while (const size_t size = sender.Next(host_time(now), host, buffer)) {
@@ -2327,6 +2389,9 @@ Outcome Run(const RunSettings& s) {
 		}
 		if (begun < s.pictures) {
 			next = std::min(next, begins(begun + 1));
+		}
+		if (s.stalls != 0) {
+			next = std::min(next, std::max(stall_from, now + 1));
 		}
 		if (s.refresh_us != 0) {
 			next = std::min(next, refresh);
@@ -2710,6 +2775,35 @@ void LateCallers() {
 	}
 }
 
+// A title that takes all of the host's processors: the thread that sends often comes some ms late, and pictures come in clumps besides. What waited for this machine did not wait for the network,
+// which has room for all of it here. A network that has none is still found out.
+void BusyHost() {
+	const auto clumps = [](uint32_t picture) { return picture % 2 == 0 ? 0u : 15600u; }; // two within 1 ms, and then none for 32
+	for (const bool even: {true, false}) {
+		for (const uint32_t stall_us: {4000u, 8000u, 14000u}) {
+			for (const double mbit: {1000.0, 400.0}) {
+				RunSettings s;
+				s.control     = true;
+				s.pictures    = 1800;
+				s.coded_bytes = 691200;
+				s.facts_bytes = 100;
+				s.stalls      = 40;
+				s.stall_us    = stall_us;
+				s.down.mbit   = mbit;
+				s.late        = even ? std::function<uint32_t(uint32_t)>() : clumps;
+				const auto o  = Run(s);
+				std::printf("  %s, late by up to %2u ms, %4.0f Mbit/s: %5.1f %% of the size, at the end %5.1f, %u left out; %s\n", even ? "even  " : "clumps", stall_us / 1000, mbit, o.Megabytes(1, 1800) / 0.6912 * 100,
+				            o.Megabytes(1500, 1800) / 0.6912 * 100, o.left_out, o.status.c_str());
+				if (mbit > 900) {
+					CHECK(o.Megabytes(1, 1800) > 0.6912 * 0.99 && o.left_out == 0);
+				} else {
+					CHECK(o.Megabytes(1500, 1800) < 0.6912 * 0.85);
+				}
+			}
+		}
+	}
+}
+
 // Beside a title there may be little memory, and an app's device may have little. Pictures become so small that they fit, at once, and big again
 // when there is more. Nothing freezes.
 void SmallRooms() {
@@ -3026,6 +3120,8 @@ int main(int argc, char** argv) {
 		{"small rooms", SmallRooms},
 		{"at once", AtOnce},
 		{"late callers", LateCallers},
+		{"busy host", BusyHost},
+		{"how long it took", HowLongItTook},
 		{"starving", Starving},
 		{"shaky clock", ShakyClock},
 		{"shares", Shares},

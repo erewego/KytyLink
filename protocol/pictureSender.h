@@ -90,6 +90,8 @@ public:
 	// when the caller comes when NextDue said, whatever the datagrams are. What one that came late has missed goes out little by little; one that
 	// always does gets as much more each time as it takes.
 	size_t Next(uint64_t now_us, DatagramEnd& end, std::span<uint8_t> datagram);
+	// What Next has given is out of the caller's hands only now, much later than it was told then: he came late himself, and what waited for him did not wait in the network.
+	void Left(uint64_t now_us);
 	// When to call Next again. Datagrams are due in groups, so that a thread that sleeps until then does not wake for each one. One that
 	// comes later sends later, and leaves less time to repair the picture.
 	[[nodiscard]] uint64_t NextDue() const;
@@ -112,6 +114,13 @@ private:
 		uint16_t size       = 0;
 		uint8_t  times      = 0;
 		bool     in_answers = false;
+	};
+
+	struct Took { // the first sending of a picture
+		uint32_t number  = 0;
+		uint64_t from_us = 0;
+		uint64_t to_us   = 0; // so far
+		bool     all     = false;
 	};
 
 	struct Repeat {
@@ -193,6 +202,9 @@ private:
 	uint32_t m_patience    = 1; // a picture gets the time of so many
 	uint32_t m_unusable    = 0; // so many in a row could not be shown since that was changed
 	uint32_t m_usable      = 0; // or could
+
+	std::array<Took, 16> m_took      = {}; // by number, the last ones
+	bool                 m_leaves    = false; // a piece of the first sending was given since the last call of Left
 
 	uint32_t m_app_stamp_us  = 0;
 	uint64_t m_app_stamp_at  = 0;

@@ -77,6 +77,9 @@ struct PictureReport {
 	// shortest one there was. Unlike waited_us, which forgets, that also shows a queue that has stood for long.
 	uint32_t trip_us  = 0;
 	uint32_t queue_us = 0;
+	// And how long the host itself took to send each piece once, which is longer than planned when its threads came late. 0: not known.
+	uint32_t took_us = 0;
+	bool     cut     = false; // it did not get to all of them, because it was late or the next picture came
 };
 
 struct Reports {
