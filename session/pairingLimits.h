@@ -23,7 +23,7 @@ namespace KytyLink {
 //   there was no wrong one for CALM_US. This locks nobody, and holds for one who has ever new addresses as well: MANY_WRONG and one a minute, 1,460 tries in a day, of
 //   a million. A right code changes nothing about it, for it may be another one's.
 // - After TOO_MANY_WRONG wrong codes of all together, however long that took and without a right one among them, there are no more codes at all until the player at the host allows
-//   them again (HostPairing::AllowAgain): one chance in 10,000 for whoever guesses, each time that he does.
+//   them again (HostPairing::AllowAgain): one chance in 10,000 for whoever guesses, each time that he does. The count goes on from one start of the program to the next (GoOnFrom).
 // - Whom the player at the host has turned away waits for SHUT_US, and whoever else for OTHERS_US from then on.
 //
 // A device is its address here, for a stranger has nothing else that he cannot change at will. He can have several: IPv4 and IPv6, and with IPv6 ever new ones.
@@ -58,8 +58,10 @@ public:
 	uint64_t Wrong(const Address& from, uint64_t now_us);
 	void     Right(const Address& from);
 
-	[[nodiscard]] bool AreTooMany() const { return m_in_a_row >= TOO_MANY_WRONG; }
-	void               Forgive() { m_in_a_row = 0; } // the player wants new devices again
+	[[nodiscard]] uint32_t InARow() const { return m_in_a_row; } // up to TOO_MANY_WRONG
+	[[nodiscard]] bool     AreTooMany() const { return m_in_a_row >= TOO_MANY_WRONG; }
+	void                   GoOnFrom(uint32_t in_a_row) { m_in_a_row = in_a_row < TOO_MANY_WRONG ? in_a_row : TOO_MANY_WRONG; }
+	void                   Forgive() { m_in_a_row = 0; } // the player wants new devices again
 
 	[[nodiscard]] bool IsSlow(uint64_t now_us) const { return m_wrong >= MANY_WRONG && now_us < m_wrong_at + CALM_US; }
 

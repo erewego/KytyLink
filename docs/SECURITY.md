@@ -100,15 +100,17 @@ keys are not in it either: they come afterwards, inside the encryption, so that 
 - **After twenty wrong codes of all together codes come slowly**: one a minute, whoever asks, until an hour has passed without a wrong one. It locks nobody. It is there because
   devices are told apart by their address: a stranger has nothing else that he cannot change at will, and he can have many, IPv4 and IPv6. A right code does not end it, for it may be
   another one's.
-- **After a hundred wrong codes without a right one among them there are no codes at all any more**, however long that took, until the player allows new devices again. So one who guesses has one chance in
-  10,000 each time that the player does so, however many addresses he has, and needs an hour and twenty minutes for it, in which a code comes on the TV each minute. Any right code, also another device's,
-  begins the count anew. (By the rules above alone he would have 1,460 tries a day, and in a year in which a title runs all the time a chance of 41 %.)
+- **After a hundred wrong codes without a right one among them there are no codes at all any more**, however long that took, until the player allows new devices again. So one who guesses has a hundred tries in
+  all, one chance in 10,000, each time that the player does so, however many addresses he has, how long he waits and how often the machine is switched off and on. He needs an hour and twenty minutes for it, in which a
+  code comes on the TV each minute. Any right code, also another device's, begins the count anew. (By the rules above alone he would have 1,460 tries a day, and in a year in which the machine is always on a chance of 41 %.)
 - One code at a time. Who asked and did not try his code gets the next one ten seconds after that one went, then after one, two, four, eight and ten minutes; anybody else after ten seconds. The
   player at the host can turn a code away: that device is not heard for ten minutes, and anybody else for ten seconds.
 - The host remembers 64 addresses. For a new one the one that goes has the least left to wait. A stranger cannot push out a lock of his before its time: each new
   address costs him a code, and there are not that many. He can have the host forget how often he was locked, with 64 other addresses; then the slow codes hold him.
-- All this is in memory only: a host that starts anew counts from the beginning. One that did so each minute, all day, would allow 28,800, one chance in 35. No way is known by which a
-  stranger could make it do so. The hundred are forgotten in the same way, but not that they were reached: the program is told so (`PairingScreen::Shut`) and has to keep it.
+- **The hundred outlive the program and the machine, when the program does its part**: it is told each new count before the device hears that its code was wrong (`PairingScreen::WrongCodes`), writes it down, and says it at its
+  next start (`HostPairing::GoOnFrom`). Kyty does, in the file that says whether new devices may ask; one that is there and of no use counts as Blocked. While that cannot be written, on a full disk, the count is in memory
+  alone; then no device can be paired either, with the right code or without. Everything else here, who is locked and that codes come slowly, is in memory only: a host that starts anew gives twenty quick ones again, and
+  they count among the hundred.
 - The app counts for itself: after five codes that were tried and wrong it is over, and the player has to pick the system again. Only once it goes on after them, when the host has locked it for a
   time. It is for somebody in between who shows the player the same code again and again.
 - The host says "wrong" only after the app has shown its proof, or when its share is none at all, which has nothing to do with the code. The answers do not depend on what is on the host's list.
@@ -157,7 +159,7 @@ With the service ([SERVICE.md](SERVICE.md)) a host is there all the time and not
 - **All that comes from an app has a bound**: 8 apps and 2 of one device, messages of 4,096 bytes, 16 questions for pictures that wait, pictures sent from the disk and not from memory, one start at a time and three seconds between two. An app cannot make the host keep more than that, nor have pictures made while a title needs the memory.
 - **The app believes a host as little**: 1,000 titles, 8 MiB for a picture and no more than the size that it asked for, looked at again after unpacking; names become plain text, and a file that it keeps is called by an id that has passed the same test.
 - **A new device needs a place where the code is seen**: the title's screen or the system's own. When there is none nobody can ask. With the service a host can be on day and night, so it is there that the hundred wrong codes count: then **New devices** is
-  Blocked by itself, and the system says so. Beside one who guesses 99 times and waits until the machine is switched on the next day it has one chance in 28 in a year. Those that are paired notice nothing. A stranger can bring that about on
+  Blocked by itself, the system says so once, and it stays so through every new start until the player allows them. Those that are paired notice nothing. A stranger can bring that about on
   purpose; he could keep new devices out before, too.
 - **A connection that is handed to the title** goes with its keys over a socket in a folder that only the user can open, once, and the service wipes its own. Until the title says that it has it, the service can end the connection, and nothing else. No key for datagrams ever goes that way.
 - **The log** has the name of a device that starts or closes something, the title's id, the answer and how a title ended; refused callers as before. It has no codes, keys, messages or pictures, and no list of titles.

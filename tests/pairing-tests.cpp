@@ -827,7 +827,12 @@ struct Seen final: public PairingScreen {
 	}
 	void Unpaired(const KnownDevice&) override {}
 	void Shut() override { shut++; }
-	uint32_t shut = 0;
+	void WrongCodes(uint32_t in_a_row) override {
+		wrong      = in_a_row;
+		wrong_told = wrong_told && (in_a_row == 0 || at_once == 1); // before the device hears it, whose code is still there
+	}
+	uint32_t shut = 0, wrong = 0;
+	bool     wrong_told = true;
 };
 
 std::string WrongOne(std::string code) {
@@ -1242,6 +1247,24 @@ void TooManyWrong() {
 	host.pairing.AllowAgain();
 	host.pairing.Step(host.now);
 	CHECK(!host.pairing.IsShut() && wrong(MOST - 1) && !host.pairing.IsShut() && wrong(1) && host.pairing.IsShut() && host.screen.shut == 2);
+
+	// It goes on from one start of the program to the next, by the number that this one was told.
+	const auto starts_anew = [&](uint32_t from) {
+		host.pairing.GoOnFrom(from);
+		host.pairing.Step(host.now);
+	};
+	CHECK(host.screen.wrong == MOST);
+	starts_anew(MOST);
+	CHECK(host.pairing.IsShut() && !asks() && host.screen.shut == 2);
+	starts_anew(4000000000u);
+	CHECK(host.pairing.IsShut());
+	starts_anew(MOST - 2);
+	CHECK(!host.pairing.IsShut() && wrong(1) && host.screen.wrong == MOST - 1 && !host.pairing.IsShut());
+	starts_anew(host.screen.wrong);
+	CHECK(wrong(1) && host.pairing.IsShut() && host.screen.shut == 3 && host.screen.wrong == MOST);
+	host.pairing.AllowAgain();
+	host.pairing.Step(host.now);
+	CHECK(wrong(2) && host.screen.wrong == 2 && tries(true) && Until(3 * SECOND, [&] { host.Turn(); return host.screen.wrong == 0; }) && host.screen.wrong_told);
 }
 
 // Whether a name or a device is known is nobody's business: the answers are the same, byte for byte but for the random ones, and the same for known and new.

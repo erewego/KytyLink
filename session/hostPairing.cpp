@@ -46,6 +46,12 @@ bool HostPairing::Begin(const PairingFiles& files, const char* name, PairingScre
 	return true;
 }
 
+void HostPairing::GoOnFrom(uint32_t wrong_codes) {
+	m_limits.GoOnFrom(wrong_codes);
+	m_forgive = false;
+	m_shut    = m_limits.AreTooMany();
+}
+
 // ---- Any thread
 
 std::vector<PairedDevice> HostPairing::Devices() const {
@@ -196,11 +202,16 @@ void HostPairing::Wrong(uint64_t now_us) {
 	if (m_forgive.exchange(false)) {
 		m_limits.Forgive();
 	}
-	Say(m_connection, {.kind = PairingKind::Wrong, .seconds = Seconds(m_limits.Wrong(m_from, now_us))});
-	End(CodeGone::Wrong);
-	if (m_limits.AreTooMany()) {
+	const uint64_t wait_us = m_limits.Wrong(m_from, now_us);
+	const bool     shut    = m_limits.AreTooMany();
+	if (shut) {
 		m_shut = true;
 		m_asks = false; // from this moment on
+	}
+	m_screen->WrongCodes(m_limits.InARow()); // (first, or a program that ends just now would have forgotten what the device knows)
+	Say(m_connection, {.kind = PairingKind::Wrong, .seconds = Seconds(wait_us)});
+	End(CodeGone::Wrong);
+	if (shut) {
 		m_screen->Shut();
 	}
 }
@@ -296,11 +307,15 @@ void HostPairing::Hear(const PairingMessage& message, uint64_t now_us) {
 		ok ? Say(m_connection, own) : Wrong(now_us);
 	} else if (m_at == At::Proof && message.kind == PairingKind::Proof && m_exchange.IsRight(message.proof)) {
 		KnownDevice device;
+		const bool  were_wrong = m_limits.InARow() != 0;
 		m_limits.Right(m_from);
 		Say(m_connection, {.kind = PairingKind::Proof, .proof = m_exchange.Proof()});
 		const CodeGone how = Swap(device);
 		Look(); // it may be at the door before the next Step
 		End(how);
+		if (were_wrong) {
+			m_screen->WrongCodes(0);
+		}
 		if (how == CodeGone::Paired) {
 			m_screen->Paired(device);
 		}

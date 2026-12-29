@@ -47,7 +47,10 @@ public:
 	virtual void Paired(const KnownDevice& device) = 0;
 	// The player has unpaired this host at the device, and it is off the list here as well.
 	virtual void Unpaired(const KnownDevice& device) = 0;
-	// So many wrong codes came, without a right one among them, that no new device may ask any more (PairingLimits::TOO_MANY_WRONG), until HostPairing::AllowAgain.
+	// So many wrong codes have come since the last right one: said when that is another number, and of a wrong one before the device hears that it was wrong. A program keeps it on the disk,
+	// for HostPairing::GoOnFrom: else whoever guesses begins anew when it does.
+	virtual void WrongCodes(uint32_t /*in_a_row*/) {}
+	// There were so many, without a right one among them, that no new device may ask any more (PairingLimits::TOO_MANY_WRONG), until HostPairing::AllowAgain.
 	virtual void Shut() {}
 };
 
@@ -74,13 +77,17 @@ public:
 	// Before anything else, and once. `name`: of this host, for the apps. False: one of the files is there and of no use, and nothing is changed about it.
 	bool Begin(const PairingFiles& files, const char* name, PairingScreen& screen, Error& error);
 
+	// After Begin, and before anybody has the door: the number of wrong codes in a row that PairingScreen::WrongCodes was told last, 0 when the player has allowed new devices since. From
+	// PairingLimits::TOO_MANY_WRONG on it is shut, and nobody is told so again.
+	void GoOnFrom(uint32_t wrong_codes);
+
 	// ---- Any thread
 
 	// Whether new devices may ask for a code, which they may if nothing is said. Those that are paired come in all the same. A code that is there goes; when that is
 	// said while PairingScreen::ShowCode is called, at once, and the device hears that it may not ask.
 	void Allow(bool new_devices) { m_allowed = new_devices; }
 	// After too many wrong codes nobody may ask, whatever Allow says: the player has to say himself that he wants new devices again, which is AllowAgain, and the count begins anew.
-	// Both are in memory only: a program that starts anew has to keep by itself that it was shut (PairingScreen::Shut).
+	// Both are in memory only: a program that starts anew says how far it was (GoOnFrom).
 	[[nodiscard]] bool IsShut() const { return m_shut; }
 	void               AllowAgain() {
 		m_forgive = true;

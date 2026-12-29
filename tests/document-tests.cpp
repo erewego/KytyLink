@@ -548,6 +548,7 @@ void Steps(const Text& text) {
 
 // What stands in the sentences about security.
 void Security(const Text& text) {
+	constexpr uint32_t CODES = 1000000; // of six digits
 	const auto bytes = [](size_t n) { return "**" + std::to_string(n) + " bytes**"; };
 	text.Says("**By lasting keys**: `" + std::string(Noise::IK.protocol_name) + "`");
 	text.Says("**By a secret**: `" + std::string(Noise::NN_PSK0.protocol_name) + "`");
@@ -561,7 +562,7 @@ void Security(const Text& text) {
 	      "ways and ciphers");
 	text.Says("the last " + Dotted(FirstMessages::REMEMBERED) + " that it has answered");
 	text.Says(std::to_string(Door::MAX_GUESTS) + " callers can be at the door at once, " + std::to_string(Door::MAX_OF_ONE_ADDRESS) + " from one address");
-	Check(PairingLimits::TOO_MANY_WRONG == 100 && PairingLimits::MANY_WRONG == 20 && PairingLimits::SLOW_US == 60000000, "the numbers of wrong codes that it says in words");
+	Check(CODES / PairingLimits::TOO_MANY_WRONG == 10000 && PairingLimits::TOO_MANY_WRONG == 100 && PairingLimits::MANY_WRONG == 20 && PairingLimits::SLOW_US == 60000000, "the numbers of wrong codes that it says in words");
 	text.Says("filled up to " + std::to_string(GREETING_BYTES) + " bytes");
 }
 
