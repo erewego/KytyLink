@@ -433,6 +433,7 @@ void AppWindow::Leave() {
 	m_secret     = {};
 	m_log        = {};
 	m_fullscreen = {};
+	m_clicks_through = false; // (SDL forgets it at its end)
 	m_settings   = {};
 	m_whole      = false;
 	m_pads_now   = {};
@@ -500,6 +501,9 @@ bool AppWindow::Step(Error& error) {
 	}
 	ImDrawData* pages = m_pages->Frame(width, height, now);
 	m_alone           = m_pages->Alone();
+	if (const char* pressed = m_pages->Pressed(); pressed != nullptr) {
+		m_log.Line("a press of the pointer: %s", pressed);
+	}
 	ShareOut(now);
 	Report(now);
 	if (!m_screen->Draw(m_data->ShowsTitle(), m_alone && pages->TotalVtxCount == 0 && !IsBusy(*pages) ? nullptr : pages, error)) {
@@ -762,6 +766,12 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		if (m_controllers != nullptr) {
 			m_controllers->ToTitle(to_title);
 		}
+	}
+
+	// The click that brings the window to the front is lost with SDL, though the pointer is seen on the button already. On the pages it counts; to a title it would be a shot.
+	if (m_headset == nullptr && m_clicks_through == m_alone) {
+		m_clicks_through = !m_alone;
+		SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, m_clicks_through ? "1" : "0");
 	}
 
 	const PadsNow pads  = m_pads->Now();

@@ -5,6 +5,7 @@
 #include "app/ui/data.h"
 #include "app/ui/element.h"
 #include "app/ui/events.h"
+#include "app/ui/look.h"
 #include "app/ui/painter.h"
 #include "app/ui/pictures.h"
 
@@ -52,6 +53,8 @@ public:
 	[[nodiscard]] bool Alone() const;
 	// Where the one thing is that may be over it then, the sign for a weak network. It takes no events. Empty: it is not there.
 	[[nodiscard]] Rect Sign() const { return m_sign; }
+	// What became of the last press of a pointer in this frame, for the log; null: there was none.
+	[[nodiscard]] const char* Pressed() const { return m_pressed; }
 
 	// What is there now, for tests.
 	[[nodiscard]] const std::vector<Element>& Elements() const { return m_elements; }
@@ -109,6 +112,7 @@ private:
 	Element& AddAct(Look look, const Rect& rect, std::string_view text, Act act, int which = 0, std::string_view id = {});
 	Element& AddAct(Look look, const Rect& rect, Text text, Act act, int which = 0) { return AddAct(look, rect, std::string_view(Say(text)), act, which); }
 	Element& AddSetting(float& y, const Rect& column, int which, Text name, std::string_view value, std::string_view note, bool warns, bool enabled = true);
+	[[nodiscard]] Rect        AboveHelp() const { return {0, Style::TOP, m_width, m_height - Style::TOP - Style::BOTTOM}; } // between the tabs and the line of help
 	[[nodiscard]] Rect        Column(float widest) const; // in the middle, under the tabs
 	[[nodiscard]] std::string SizeText(const PictureSize& size) const;
 	[[nodiscard]] std::string NameOf(std::string_view name, std::string_view id) const;
@@ -173,6 +177,7 @@ private:
 	void DrawBackdrop();
 	void DrawDark(float dark);
 	void Draw(const Element& e, bool focused);
+	[[nodiscard]] bool HasHelp() const { return m_by != By::Pointer; } // a pointer needs no buttons' names
 	void DrawHelp();
 	void DrawSign();
 	void DrawTile(const Element& e, const Rect& r);
@@ -228,6 +233,7 @@ private:
 	bool                                      m_left     = false;          // the title's picture was alone in the last frame, and is not any more
 	std::string                               m_seen_title;                // whose that was
 	Rect                                      m_sign;
+	const char*                               m_pressed  = nullptr;
 	std::string                               m_picked_box;
 	std::string                               m_picked_name;
 	bool                                      m_anew     = false; // the box whose code is asked for was seen without a pairing, or its code was right

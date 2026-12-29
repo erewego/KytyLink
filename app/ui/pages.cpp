@@ -124,6 +124,7 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 	const bool was_alone = m_alone;
 	m_alone              = Alone();
 	m_sign               = {};
+	m_pressed            = nullptr;
 	m_left               = was_alone && !m_alone;
 	if (m_alone) {
 		m_seen_title = State().title;
@@ -145,8 +146,9 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 		}
 		Build();
 		for (const auto& e: m_events) {
+			const bool helped = HasHelp();
 			Handle(e);
-			if (e.kind != PageEvent::Kind::Point) {
+			if (e.kind != PageEvent::Kind::Point || helped != HasHelp()) {
 				Build();
 			}
 		}
@@ -203,8 +205,12 @@ void Pages::Handle(const PageEvent& e) {
 		const int hit = Hit(m_px, m_py);
 		if (hit >= 0) {
 			SetFocus(hit);
-			if (e.kind == Kind::PointerPress && !IsTooSoon(e) && HasSettled(m_elements[static_cast<size_t>(hit)])) {
-				Do(Element(m_elements[static_cast<size_t>(hit)]));
+		}
+		if (e.kind == Kind::PointerPress) {
+			const auto* on = hit >= 0 ? &m_elements[static_cast<size_t>(hit)] : nullptr;
+			m_pressed      = on == nullptr ? "on nothing" : IsTooSoon(e) ? "too soon after something else came" : !HasSettled(*on) ? "on what has just come there" : !on->enabled ? "on what is grey" : "taken";
+			if (std::string_view(m_pressed) == "taken") {
+				Do(Element(*on));
 			}
 		}
 		return;

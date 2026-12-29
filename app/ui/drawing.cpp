@@ -309,8 +309,9 @@ void Pages::DrawDark(float dark) {
 		const float t1 = static_cast<float>(i + 1) / STEPS;
 		strip(FROM + (TO - FROM) * t0, FROM + (TO - FROM) * t1, share(t0), share(t1));
 	}
-	strip(TO, m_height - BOTTOM, NAMES_SHARE, NAMES_SHARE);
-	strip(m_height - BOTTOM, m_height, EDGES_SHARE, EDGES_SHARE);
+	const float end = m_height - (HasHelp() ? BOTTOM : 0);
+	strip(TO, end, NAMES_SHARE, NAMES_SHARE);
+	strip(end, m_height, EDGES_SHARE, EDGES_SHARE);
 }
 
 void Pages::DrawPicture(const std::string& title, std::string_view name, const Rect& r, bool enabled) {
@@ -385,7 +386,7 @@ void Pages::DrawHelp() {
 	const bool  asked = m_question != Question::None;
 	const float y     = panel && !asked ? m_view.Bottom() - 32 : m_height - BOTTOM / 2;
 	float       x     = panel && !asked ? m_view.x + 24 : MARGIN;
-	if (!panel) {
+	if (!panel && HasHelp()) {
 		m_painter.Line(0, m_height - BOTTOM, m_width, m_height - BOTTOM, LINE, 1);
 	}
 	if (m_by == By::Pad && tabs && !asked) { // beside what they turn
@@ -397,7 +398,7 @@ void Pages::DrawHelp() {
 		m_painter.Button(m_elements[0].rect.x - 10 - m_painter.ButtonWidth(Control::TabBefore, m_by, m_pad), middle, Control::TabBefore, m_by, m_pad);
 		m_painter.Button(right + 10, middle, Control::TabNext, m_by, m_pad);
 	}
-	if (m_by != By::Pointer) {
+	if (HasHelp()) {
 		std::vector<Hint> hints;
 		if (e != nullptr && e->enabled && e->act != Act::Leave) { // (which "Back" says already)
 			hints.push_back(e->act == Act::Change ? Hint {Control::Sideways, Text::Change} : Hint {Control::Press, e->verb});
@@ -419,7 +420,13 @@ void Pages::DrawHelp() {
 			x += w + 30;
 		}
 	}
-	if (m_tile_cut && e != nullptr) {
+	if (m_tile_cut && e != nullptr && !HasHelp()) { // over the page, and only as wide as it is
+		const float w     = std::min(m_painter.Width(e->text, TEXT_SMALL) + 1, m_width - 2 * MARGIN - 32);
+		const Rect  badge = {m_width - MARGIN - w - 32, m_height - 42, w + 32, 34};
+		m_painter.Fill(badge, PANEL, 17);
+		m_painter.Outline(badge, LINE, 1, 17);
+		m_painter.Write({badge.x + 16, badge.y, w, badge.h}, e->text, TEXT_SMALL, WHITE);
+	} else if (m_tile_cut && e != nullptr) {
 		m_painter.Write({x, y - 14, m_width - MARGIN - x, 28}, e->text, TEXT_SMALL, WHITE, Align::Right);
 	}
 }
