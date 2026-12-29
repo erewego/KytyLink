@@ -47,6 +47,8 @@ struct ScreenFigures {
 	uint64_t    refused   = 0; // could not be shown
 	uint32_t    lost      = 0; // how often the graphics card was
 	uint64_t    missed    = 0; // refreshes for which nothing was ready in time. Only a headset tells
+	uint32_t    rate      = 0; // that the headset really has, in 1000 s, and what its runtime says; 0: not known
+	uint32_t    said_rate = 0;
 	bool        hdr       = false; // the title's picture is, and the screen shows it so
 	const char* hdr_why   = "";    // what the screen can do about that, in a few words
 	bool        tells     = false; // the driver hands HDR metadata to the screen

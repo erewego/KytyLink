@@ -4,12 +4,14 @@
 #include "app/headset/handControls.h"
 #include "app/headset/poses.h"
 #include "app/headset/runtime.h"
+#include "app/headset/trueRate.h"
 #include "protocol/headsetState.h"
 
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -49,14 +51,17 @@ public:
 	// Of the picture that was waited for:
 	[[nodiscard]] bool     Shows() const { return m_shows; } // somebody will see it
 	[[nodiscard]] XrTime   Time() const { return m_time; }
-	[[nodiscard]] uint32_t Rate() const { return m_rate; }   // pictures in 1000 s; 0: not known yet
+	// Pictures in 1000 s, 0: not known yet. As the display runs, once that was measured, and what the runtime says about it.
+	[[nodiscard]] uint32_t Rate() const { return m_true.Rate() != 0 ? m_true.Rate() : m_said; }
+	[[nodiscard]] uint32_t SaidRate() const { return m_said; }
 	[[nodiscard]] uint64_t Missed() const { return m_missed; } // refreshes that were passed over since the program began
 
 	// So many pictures the title gives in 1000 s; 0: no title is shown. The headset is asked for a rate of which that is a whole part, so that each picture
 	// is seen equally long, and to spend no more than it takes. `works`: it has to be quick all the same. To be called with every picture: only a change is told.
 	void                                 Pace(uint32_t title, bool works);
-	[[nodiscard]] uint32_t               MostRate() const; // of those that can be asked for; 0: it is not to be chosen
+	[[nodiscard]] uint32_t               MostRate() const; // of those that can be asked for and are given; 0: it is not to be chosen
 	[[nodiscard]] std::span<const float> Rates() const { return m_rates; }
+	std::string                          TakeRateNews() { return std::exchange(m_rate_news, {}); } // for the report; empty: none
 
 	// Where the player is and looks, and what the controllers do. Also while it rests: then it is not worn.
 	HeadsetState Read(ControllersNow& controllers);
@@ -83,6 +88,9 @@ private:
 	void Changed(XrSessionState state);
 	void AskRates();
 	void AskRate(float rate);
+	void AskAgain();
+	void FollowRate();
+	void Tell(const std::string& news);
 	void MeasureLenses();
 
 	static constexpr uint64_t LINGERS_US   = 1000000; // a short moment without pictures is not taking it off
@@ -118,11 +126,17 @@ private:
 	uint64_t     m_number      = 0; // of the last state
 	XrTime       m_time        = 0;
 	bool         m_shows       = false;
-	uint32_t     m_rate        = 0;
+	uint32_t     m_said        = 0;
+	uint64_t     m_let_at      = 0; // when the last picture was let through; 0: there is none that counts
+	TrueRate     m_true;
+	uint32_t     m_told        = 0; // the rate that the news were about
+	std::string  m_rate_news;
 	uint64_t     m_missed      = 0;
 	std::vector<float>      m_rates;     // that can be asked for, from the lowest
 	float                   m_usual = 0; // what it had before anything was
 	bool                    m_asked = false; // it has another one now
+	float                   m_wanted = 0;    // what it was asked for last; 0: nothing yet
+	bool                    m_twice  = false; // and once more, because it did not give it
 	std::optional<std::pair<uint32_t, bool>> m_paced; // for what it was asked the last time
 	Lenses       m_lenses;
 };

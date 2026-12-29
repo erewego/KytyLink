@@ -611,7 +611,7 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	m_report.Line("in all %llu pictures shown, %llu with holes, %llu refused; %llu frames drawn in %.2f ms%s%s", n(screen.pictures), n(screen.holes), n(screen.refused), n(screen.frames),
 	              ms(screen.draw_us), heat.empty() ? "" : "; ", heat.c_str());
 	if (m_headset != nullptr) {
-		m_report.Line("%llu refreshes of the headset missed, at %.0f Hz", n(screen.missed), Can().rate / 1000.0);
+		m_report.Line("%llu refreshes of the headset missed, at %.1f Hz, said to be %.1f", n(screen.missed), screen.rate / 1000.0, screen.said_rate / 1000.0);
 	}
 	if (const auto more = m_uneven_lines.TakeLeftOut(); more.lines != 0) {
 		m_report.Line("%u more seconds were uneven, a picture stayed %.1f ms at most", more.lines, ms(more.gap_us));
@@ -893,7 +893,7 @@ void AppWindow::Report(uint64_t now_us) {
 		}
 	}
 	if (const uint64_t frames = screen.frames - std::exchange(m_frames, screen.frames); m_headset != nullptr && m_worn_now) {
-		m_log.Line("the headset got %llu pictures, at %.0f Hz", static_cast<unsigned long long>(frames), Can().rate / 1000.0);
+		m_log.Line("the headset got %llu pictures, at %.1f Hz, said to be %.1f", static_cast<unsigned long long>(frames), screen.rate / 1000.0, screen.said_rate / 1000.0);
 	}
 	if (status.link == LinkStep::Connected) {
 		const auto& f     = status.figures;

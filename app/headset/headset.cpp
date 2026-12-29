@@ -4,7 +4,9 @@
 #include "transport/sleeper.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <utility>
 
 namespace KytyLink {
@@ -41,6 +43,16 @@ float ToPages(const Pose& head, const Pose& seat) {
 // Whether a head looks ahead at all: the one of somebody who is just putting it on may look at the floor, and that is no direction.
 bool LooksAhead(const Pose& head) {
 	return std::abs(Turned(head.orientation, {0, 0, -1})[1]) < 0.9f;
+}
+
+std::string Hz(float rate) {
+	std::array<char, 24> text;
+	std::snprintf(text.data(), text.size(), "%.1f Hz", static_cast<double>(rate));
+	return text.data();
+}
+
+uint32_t InThousand(float rate) { // seconds
+	return static_cast<uint32_t>(std::lround(rate * 1000));
 }
 
 constexpr Lenses SOME_LENSES = {1, 1, 1, 1, 0.032f}; // when nobody knows any
@@ -94,12 +106,50 @@ void Headset::AskRates() {
 }
 
 void Headset::AskRate(float rate) {
-	m_runtime->Calls().RequestDisplayRefreshRateFB(m_session, rate);
-	m_asked = rate != m_usual;
+	const XrResult r = m_runtime->Calls().RequestDisplayRefreshRateFB(m_session, rate);
+	m_asked          = rate != m_usual;
+	m_wanted         = rate;
+	m_twice          = false;
+	m_true.Begin();
+	Tell("asked for " + Hz(rate) + (XR_FAILED(r) ? ": " + m_runtime->Calls().Name(m_runtime->Instance(), r) : ""));
+}
+
+// One that takes itself for that fast already may see nothing new in the same wish: so it is taken back first.
+void Headset::AskAgain() {
+	m_runtime->Calls().RequestDisplayRefreshRateFB(m_session, 0);
+	AskRate(m_wanted);
+	m_twice = true;
+}
+
+// What was asked for is asked for once more when the display turns out to be slower, and then no more: the runtime has its reasons. So that the host is not told
+// of a rate that is not to be had, that one counts as not there.
+void Headset::FollowRate() {
+	const uint32_t rate = m_true.Rate();
+	if (rate == 0) {
+		return;
+	}
+	if (!TrueRate::IsSame(rate, m_told)) {
+		m_told = rate;
+		Tell("the display runs at " + Hz(static_cast<float>(rate) / 1000) + (rate != m_said ? ", and " + Hz(static_cast<float>(m_said) / 1000) + " is what is said" : ""));
+	}
+	const auto wanted = std::ranges::find(m_rates, m_wanted);
+	if (wanted == m_rates.end() || rate >= InThousand(m_wanted) || TrueRate::IsSame(rate, InThousand(m_wanted))) {
+		return;
+	}
+	if (!m_twice) {
+		AskAgain();
+		return;
+	}
+	m_rates.erase(wanted);
+	Tell(Hz(m_wanted) + " is not given");
+}
+
+void Headset::Tell(const std::string& news) {
+	m_rate_news += (m_rate_news.empty() ? "" : "; ") + news;
 }
 
 uint32_t Headset::MostRate() const {
-	return m_rates.empty() ? 0 : static_cast<uint32_t>(std::lround(m_rates.back() * 1000));
+	return m_rates.empty() ? 0 : InThousand(m_rates.back());
 }
 
 void Headset::Pace(uint32_t title, bool works) {
@@ -114,7 +164,9 @@ void Headset::Pace(uint32_t title, bool works) {
 		const auto  even   = std::ranges::find_if(m_rates, whole);
 		const auto  enough = std::ranges::find_if(m_rates, [&](float rate) { return rate >= wanted * 0.99f; });
 		const float rate   = title == 0 ? m_usual : even != m_rates.end() ? *even : enough != m_rates.end() ? *enough : m_rates.back();
-		AskRate(rate);
+		if (rate != m_wanted) {
+			AskRate(rate);
+		}
 	}
 	if (m_runtime->Has(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME) && xr.PerfSettingsSetPerformanceLevelEXT != nullptr) {
 		const auto level = title != 0 || works ? XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT : XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT;
@@ -126,7 +178,7 @@ void Headset::Pace(uint32_t title, bool works) {
 void Headset::End() {
 	if (m_session != XR_NULL_HANDLE) { // and with it all its spaces
 		if (m_asked) { // what comes after us is to find it as we did
-			AskRate(m_usual);
+			m_runtime->Calls().RequestDisplayRefreshRateFB(m_session, m_usual);
 		}
 		m_runtime->Calls().DestroySession(m_session);
 	}
@@ -145,9 +197,14 @@ void Headset::End() {
 	m_sat_at                                             = 0;
 	m_worn_at                                            = 0;
 	m_time                                               = 0;
-	m_rate                                               = 0;
+	m_said                                               = 0;
+	m_let_at                                             = 0;
+	m_told                                               = 0;
+	m_wanted                                             = 0;
+	m_twice                                              = false;
 	m_refused_now                                        = 0;
 	m_lenses                                             = {};
+	m_true.Begin();
 	m_rates.clear();
 	m_paced.reset();
 	// (m_number counts on: the pictures that were drawn for the last session may still be on their way.)
@@ -160,6 +217,10 @@ void Headset::Changed(XrSessionState state) {
 		case XR_SESSION_STATE_READY: {
 			const XrSessionBeginInfo begin {XR_TYPE_SESSION_BEGIN_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
 			m_state = XR_SUCCEEDED(xr.BeginSession(m_session, &begin)) ? State::Runs : State::Lost;
+			// Some choose a rate of their own when an app comes, whatever they say.
+			if (m_state == State::Runs && !m_rates.empty()) {
+				AskRate(m_wanted != 0 ? m_wanted : m_usual);
+			}
 			break;
 		}
 		case XR_SESSION_STATE_STOPPING:
@@ -168,6 +229,7 @@ void Headset::Changed(XrSessionState state) {
 			m_worn_at = 0;
 			m_begun   = false;
 			m_time    = 0;
+			m_let_at  = 0;
 			m_paced.reset(); // the next one may begin with the usual again
 			break;
 		case XR_SESSION_STATE_EXITING: m_state = State::Over; break;
@@ -192,6 +254,12 @@ Headset::State Headset::Listen() {
 			case XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT:
 				m_present = reinterpret_cast<const XrEventDataUserPresenceChangedEXT&>(event).isUserPresent == XR_TRUE;
 				break;
+			case XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB: {
+				const auto& change = reinterpret_cast<const XrEventDataDisplayRefreshRateChangedFB&>(event);
+				Tell("it went from " + Hz(change.fromDisplayRefreshRate) + " to " + Hz(change.toDisplayRefreshRate));
+				m_true.Begin();
+				break;
+			}
 			case XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED: m_controllers.ProfileChanged(); break;
 			case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING: {
 				const auto& change = reinterpret_cast<const XrEventDataReferenceSpaceChangePending&>(event);
@@ -211,18 +279,26 @@ Headset::State Headset::Listen() {
 bool Headset::Wait() {
 	XrFrameState          next {XR_TYPE_FRAME_STATE};
 	const XrFrameWaitInfo info {XR_TYPE_FRAME_WAIT_INFO};
+	const uint64_t        done_at = NowUs();
 	if (XR_FAILED(m_runtime->Calls().WaitFrame(m_session, &info, &next))) {
 		m_state = State::Lost;
 		return false;
 	}
-	const XrDuration period = next.predictedDisplayPeriod;
+	const bool     seen = m_shows && next.shouldRender == XR_TRUE;
+	const uint64_t now  = NowUs();
+	m_said              = next.predictedDisplayPeriod > 0 ? static_cast<uint32_t>(1000000000000 / next.predictedDisplayPeriod) : m_said;
+	if (seen && m_let_at != 0) {
+		m_true.Let(now - m_let_at, done_at - m_let_at, m_said);
+		FollowRate();
+	}
+	m_let_at = now;
+	const XrDuration period = Rate() != 0 ? 1000000000000 / Rate() : 0;
 	const XrDuration since  = next.predictedDisplayTime - m_time;
-	if (m_shows && next.shouldRender == XR_TRUE && m_time != 0 && period > 0 && since > period * 3 / 2 && since < period * 100) {
+	if (seen && m_time != 0 && period > 0 && since > period * 3 / 2 && since < period * 100) {
 		m_missed += static_cast<uint64_t>((since + period / 2) / period - 1);
 	}
 	m_time  = next.predictedDisplayTime;
 	m_shows = next.shouldRender == XR_TRUE;
-	m_rate  = next.predictedDisplayPeriod > 0 ? static_cast<uint32_t>(1000000000000 / next.predictedDisplayPeriod) : m_rate;
 	return true;
 }
 

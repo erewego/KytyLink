@@ -318,6 +318,11 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 	if (state == Headset::State::Runs && !m_headset.Wait()) {
 		state = Headset::State::Lost;
 	}
+	m_figures.rate      = m_headset.Rate();
+	m_figures.said_rate = m_headset.SaidRate();
+	if (const auto news = m_headset.TakeRateNews(); m_report != nullptr && !news.empty()) {
+		m_report->Line("the headset's rate: %s", news.c_str());
+	}
 	look.over = state == Headset::State::Over;
 	m_due     = state == Headset::State::Runs;
 	if (state == Headset::State::Lost && !m_is_lost) {

@@ -69,6 +69,11 @@ public:
 		}
 		News();
 	}
+	// So long after a picture was asked for the last time it was going to be asked for again, by what the screen said.
+	[[nodiscard]] uint64_t Every() {
+		const std::lock_guard lock(m_mutex);
+		return m_every;
+	}
 	[[nodiscard]] std::vector<std::pair<uint32_t, uint64_t>> AllShown() {
 		const std::lock_guard lock(m_mutex);
 		return m_shown;
@@ -80,8 +85,9 @@ public:
 		m_wake.wait_for(lock, std::chrono::microseconds(until_us - std::min(now, until_us)), [&] { return m_news; });
 		return std::exchange(m_news, false);
 	}
-	const KytyLink::PictureToShow* TakePicture(uint64_t /*now_us*/, uint64_t /*next_us*/) override {
+	const KytyLink::PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) override {
 		const std::lock_guard lock(m_mutex);
+		m_every = next_us - now_us;
 		if (!m_next) {
 			return nullptr;
 		}
@@ -133,6 +139,7 @@ private:
 	MadeUpPicture                              m_last;
 	std::vector<std::span<const uint8_t>>      m_packets;
 	KytyLink::PictureToShow                    m_out;
+	uint64_t                         m_every  = 0;
 	uint32_t                                   m_number = 0;
 	std::vector<std::pair<uint32_t, uint64_t>> m_shown;
 	KytyLink::OverlaySender                    m_overlay_host;

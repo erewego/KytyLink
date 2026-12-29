@@ -16,6 +16,7 @@ add_library(kytylink_headset STATIC
 	app/headset/poses.cpp app/headset/poses.h
 	app/headset/roomPipes.cpp app/headset/roomPipes.h
 	app/headset/runtime.cpp app/headset/runtime.h
+	app/headset/trueRate.cpp app/headset/trueRate.h
 	app/headset/xrCalls.cpp app/headset/xrCalls.h app/headset/xrLoader.cpp
 	app/headset/xrStart.cpp app/headset/xrStart.h)
 target_link_libraries(kytylink_headset PUBLIC kytylink_player kytylink_ui kytylink_pad_for_title openxr_headers PRIVATE kytylink_report volk pyrowave_c openxr_loader SDL3::SDL3-static)

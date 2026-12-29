@@ -314,7 +314,7 @@ void TheData() {
 	CHECK(makes(true, Colour::Sdr709) && !makes(false, Colour::Sdr709) && !makes(true, Colour::Hdr10) && !makes({}, Colour::Sdr709) && makes(false, Colour::Sdr709, false));
 	session.status = {};
 	CHECK(look(can).makes_sdr);
-	// In a headset its own rate counts, as it was when the connection began.
+	// In a headset its own rate counts, but for a hair; that it is another one after all is told.
 	data.InHeadset(false);
 	settings.frame_rate = 30;
 	data.Set(settings);
@@ -326,6 +326,11 @@ void TheData() {
 	quick.rate = 90100;
 	look(quick);
 	CHECK(session.can.rate == 90000 && session.wishes == in_headset);
+	quick.rate = 72050;
+	look(quick);
+	quick.rate = 71950;
+	look(quick);
+	CHECK(session.can.rate == 72050 && session.wishes == in_headset + 1);
 	// The sign for a weak network: as the player wants it, and not in a headset.
 	{
 		PagesData  flat(session, library, secret);

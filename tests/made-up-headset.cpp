@@ -160,7 +160,9 @@ struct MadeUpHeadset::Parts {
 	uint32_t                         refuse   = 0;
 	uint32_t                         hold     = 0;
 	uint64_t                         next_us  = 0;
-	uint64_t                         period_us = 11111;
+	uint64_t                         period_us = 11111; // as it says
+	uint64_t                         shows_us  = 11111; // and as it is
+	std::vector<float>               asked;
 	uint32_t                         drawn     = 0;
 	uint32_t                         late      = 0;
 	float                            rate      = 0;
@@ -171,6 +173,11 @@ struct MadeUpHeadset::Parts {
 	uint32_t                         family = 0;
 	Sleeper                          sleeper;
 
+	void Runs(float hz) {
+		period_us      = static_cast<uint64_t>(1000000 / hz);
+		const auto all = static_cast<size_t>(std::ranges::count_if(asked, [](float r) { return r != 0; }));
+		shows_us       = wish.stuck_at != 0 && (wish.obeys_from == 0 || all < wish.obeys_from) ? static_cast<uint64_t>(1000000 / wish.stuck_at) : period_us;
+	}
 	void Rule(bool kept, const std::string& what) {
 		if (!kept) {
 			std::printf("against the rules: %s\n", what.c_str());
@@ -882,7 +889,7 @@ XRAPI_ATTR XrResult XRAPI_CALL WaitFrame(XrSession, const XrFrameWaitInfo*, XrFr
 	RULE(g->running && !g->waited && out->type == XR_TYPE_FRAME_STATE, "xrWaitFrame");
 	if (g->wish.rate != 0) {
 		const uint64_t now = NowUs();
-		g->next_us += g->period_us;
+		g->next_us += g->shows_us;
 		g->next_us = g->next_us < now ? now : g->next_us;
 		g->sleeper.Until(g->next_us);
 	}
@@ -975,8 +982,12 @@ XRAPI_ATTR XrResult XRAPI_CALL GetDisplayRefreshRateFB(XrSession, float* out) {
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL RequestDisplayRefreshRateFB(XrSession, float rate) {
-	RULE(g->session && Enabled(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME) && std::ranges::find(g->wish.rates, rate) != g->wish.rates.end(), "xrRequestDisplayRefreshRateFB");
-	g->rate = rate;
+	RULE(g->session && Enabled(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME) && (rate == 0 || std::ranges::find(g->wish.rates, rate) != g->wish.rates.end()), "xrRequestDisplayRefreshRateFB");
+	g->asked.push_back(rate);
+	if (rate != 0) {
+		g->rate = rate;
+		g->wish.rate != 0 ? g->Runs(rate) : void();
+	}
 	return XR_SUCCESS;
 }
 
@@ -1003,8 +1014,8 @@ XRAPI_ATTR XrResult XRAPI_CALL GetInstanceProcAddr(XrInstance, const char* name,
 
 MadeUpHeadset::MadeUpHeadset(const Wish& wish): m(std::make_unique<Parts>()) {
 	m->wish      = wish;
-	m->period_us = 1000000 / (wish.rate != 0 ? wish.rate : 90);
 	m->rate      = wish.rates.empty() ? 0 : wish.rates[0];
+	m->Runs(wish.rate == 0 ? static_cast<float>(wish.says) : wish.rates.empty() ? static_cast<float>(wish.rate) : m->rate);
 	g            = m.get();
 }
 
@@ -1202,6 +1213,10 @@ uint32_t MadeUpHeadset::Drawn() const {
 
 float MadeUpHeadset::Rate() const {
 	return m->rate;
+}
+
+const std::vector<float>& MadeUpHeadset::Asked() const {
+	return m->asked;
 }
 
 int MadeUpHeadset::Level() const {

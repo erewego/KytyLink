@@ -100,8 +100,9 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	m_can                        = can;
 	m_state.screen_hdr           = can.hdr;
 	m_state.screen_rate          = can.rate;
-	// (A headset may say another rate with each refresh, and has its own way to follow the title: there the rate counts as it was at Connect.)
-	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || (wish.rate != m_said.rate && !m_state.headset) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light)) {
+	// (A headset may say another rate with each refresh, by a hair. That its display is a slower one than it had said turns out later.)
+	const auto other_rate = [this](uint32_t rate) { return m_state.headset ? std::max(rate, m_said.rate) - std::min(rate, m_said.rate) > m_said.rate / 50 : rate != m_said.rate; };
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light)) {
 		m_said = wish; // another screen, or another wish of the player's
 		m_session.Wish(wish);
 	}

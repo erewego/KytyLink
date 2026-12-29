@@ -8,6 +8,7 @@
 #include "app/headset/headsetScreen.h"
 #include "app/headset/mayBeThere.h"
 #include "app/headset/roomPipes.h"
+#include "app/headset/trueRate.h"
 #include "app/ui/pages.h"
 #include "app/ui/sizes.h"
 #include "app/window/appWindow.h"
@@ -138,6 +139,47 @@ void Small() {
 	CHECK(RoomPipes::StepFor(1920, 0) == 1 && RoomPipes::StepFor(1920, 1000) == 1 && RoomPipes::StepFor(3840, 1500) == 2 && RoomPipes::StepFor(3840, 1) == 8);
 	CHECK(IsSteamVr("C:\\Program Files (x86)\\Steam\\steamapps\\common\\SteamVR\\steamxr_win64.json") && IsSteamVr("{\"runtime\": {\"name\": \"SteamVR\"}}"));
 	CHECK(!IsSteamVr("/usr/share/openxr/1/openxr_monado.json") && !IsSteamVr(""));
+}
+
+// What is measured of a runtime that says `said` while its display runs at `runs`, both in Hz. Each picture is let through up to a millisecond early or late,
+// each `misses`th one comes a refresh later, and for so many ms of each refresh we work.
+uint32_t Measured(uint32_t said, double runs, uint32_t misses = 0, double works_ms = 2, uint32_t seconds = 3) {
+	TrueRate         rate;
+	std::minstd_rand random(7);
+	double           at   = 0;
+	double           last = 0;
+	for (uint32_t i = 1; at < seconds * 1e6; i++) {
+		at += 1e6 / runs * (misses != 0 && i % misses == 0 ? 2 : 1);
+		const double let = at + static_cast<double>(random() % 2000) - 1000;
+		rate.Let(static_cast<uint64_t>(let - last), static_cast<uint64_t>(works_ms * 1000), said * 1000);
+		last = let;
+	}
+	return rate.Rate();
+}
+
+void Rates() {
+	const auto about = [](uint32_t rate, double hz) { return std::abs(rate / 1000.0 - hz) < hz * 0.01; };
+	CHECK(Measured(120, 120) == 120000 && Measured(120, 119.88) == 120000 && Measured(90, 90, 3) == 90000); // as it was said, to the last bit
+	CHECK(about(Measured(120, 72), 72) && about(Measured(120, 72, 5), 72) && about(Measured(120, 72, 2), 72) && about(Measured(90, 80), 80) && about(Measured(120, 72, 0, 7), 72));
+	CHECK(Measured(120, 60) == 120000 && Measured(120, 40) == 120000); // only each second or third one is ours
+	CHECK(Measured(120, 72, 0, 8) == 0 && Measured(120, 72, 0, 2, 0) == 0); // we were too slow ourselves; nothing came yet
+	TrueRate rate; // two rounds have to say the same, a pause does not count, and with another word all begins anew
+	const auto let = [&](uint32_t count, uint64_t apart_us, uint32_t said) {
+		for (uint32_t i = 0; i < count; i++) {
+			rate.Let(apart_us, 1000, said);
+		}
+	};
+	let(40, 13889, 120000);
+	CHECK(rate.Rate() == 0);
+	let(1, 5000000, 120000);
+	let(40, 13889, 120000);
+	CHECK(about(rate.Rate(), 72));
+	let(40, 8333, 120000);
+	CHECK(about(rate.Rate(), 72));
+	let(200, 8333, 120000);
+	CHECK(rate.Rate() == 120000);
+	let(1, 13889, 72000);
+	CHECK(rate.Rate() == 0);
 }
 
 // The controllers as a pad and as a pointer.
@@ -800,6 +842,48 @@ void Lacks(MadeUpCoder& coder) {
 	CHECK(!s.begun && s.error.Any());
 }
 
+// A runtime that says 120 Hz and has put its display at 72, as the first real one that was tried; and what the wish for 120 does there.
+void SlowDisplay(MadeUpCoder& coder) {
+	const auto about = [](uint32_t rate, uint32_t hz) { return rate > hz * 990 && rate < hz * 1010; };
+	const auto asked = [](const Stage& s) { return static_cast<size_t>(std::ranges::count_if(s.headset.Asked(), [](float r) { return r != 0; })); };
+	{ // It is asked once and once more, and then no more. What it really has counts for the pictures and for the host.
+		Stage s(coder, {.rate = 120, .rates = {120}, .stuck_at = 72});
+		CHECK(s.screen->Can().rate == 120000);
+		CHECK(s.Until([&] { return about(s.screen->Can().rate, 72); }));
+		s.screen->Pace(72000);
+		s.Until([] { return false; }, 3 * SECOND_US);
+		const auto figures = s.screen->Figures();
+		CHECK(asked(s) == 2 && about(s.screen->Can().rate, 72) && about(figures.rate, 72) && about(figures.said_rate, 120));
+		CHECK(about(static_cast<uint32_t>(1000000000 / std::max<uint64_t>(s.feed.Every(), 1)), 72));
+		const auto missed = figures.missed;
+		s.Until([] { return false; }, SECOND_US);
+		CHECK(s.screen->Figures().missed < missed + 10);
+		// The same after it was taken off and put on.
+		s.headset.TakeOff();
+		s.Steps(3);
+		s.headset.PutOn();
+		s.Until([] { return false; }, SECOND_US);
+		CHECK(about(s.screen->Can().rate, 72) && asked(s) == 2);
+	}
+	for (const uint32_t obeys_from: {1u, 2u}) { // It does as it is asked, or only when it is asked again.
+		Stage s(coder, {.rate = 120, .rates = {120}, .stuck_at = 72, .obeys_from = obeys_from});
+		s.Until([] { return false; }, 4 * SECOND_US);
+		CHECK(asked(s) == obeys_from && about(s.screen->Can().rate, 120) && about(s.screen->Figures().rate, 120));
+	}
+	{ // One that cannot be asked.
+		Stage s(coder, {.rate = 90, .stuck_at = 60.5f});
+		CHECK(s.screen->Can().rate > 89000 && s.Until([&] { return about(s.screen->Can().rate, 60) || about(s.screen->Can().rate, 61); }) && s.headset.Asked().empty());
+	}
+	{ // Of three rates it gives only the lowest: each is tried twice at most, whatever the title does.
+		Stage s(coder, {.rate = 72, .rates = {72, 90, 120}, .stuck_at = 72});
+		for (const uint64_t end = NowUs() + 9 * SECOND_US; NowUs() < end;) {
+			s.screen->Pace(s.screen->Can().rate); // as the host agrees to it
+			s.Step();
+		}
+		CHECK(about(s.screen->Can().rate, 72) && asked(s) <= 6);
+	}
+}
+
 void Hands(MadeUpCoder& coder) {
 	const auto bit = [](PadButton b) { return 1u << static_cast<uint32_t>(b); };
 	{
@@ -1283,7 +1367,7 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directory(folder);
 	std::ofstream(file, std::ios::binary) << "    0.000  step: the graphics card\ncrashed: signal 11\n"; // the last start
-	Whole w(coder, secret, {.stops = true, .follows_eyes = false, .rate = 90, .controllers = "/interaction_profiles/meta/touch_controller_plus", .rates = {72, 80, 90, 120, 144, 60}, .has_levels = true});
+	Whole w(coder, secret, {.stops = true, .follows_eyes = false, .rate = 72, .controllers = "/interaction_profiles/meta/touch_controller_plus", .rates = {72, 80, 90, 120, 144, 60}, .has_levels = true});
 	Options options = Hidden("", SECRET_FILE, Face::Headset);
 	options.report  = folder;
 	CHECK(w.app.Begin(options, w.error));
@@ -1619,6 +1703,7 @@ int main(int argc, char** argv) {
 	Places();
 	Drives();
 	Small();
+	Rates();
 	Software();
 	Buttons();
 	MadeUpCoder coder;
@@ -1650,6 +1735,7 @@ int main(int argc, char** argv) {
 		TurnedOut(coder);
 		Troubles(coder);
 		Lacks(coder);
+		SlowDisplay(coder);
 		Hands(coder);
 		Faces(secret);
 		Standalone(coder, secret);
