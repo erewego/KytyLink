@@ -30,10 +30,21 @@ set(GRANITE_PLATFORM "null" CACHE STRING "" FORCE)
 add_subdirectory("${granite_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/granite" EXCLUDE_FROM_ALL)
 add_subdirectory("${pyrowave_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/pyrowave" EXCLUDE_FROM_ALL)
 
-# On a card that has only some of three linear picture formats, as phones' chips do, the first picture is read through a view that was never made. Until its
-# author has a better way: the memory is then made anew, with its views.
-file(READ "${pyrowave_SOURCE_DIR}/pyrowave_decoder.cpp" pyrowave_was)
-string(REPLACE "		LOGI(\"Using linear textures instead of texel buffers.\\n\");
+# What is changed in it, until its author has a better way. The files here are the changed ones; each change has to find its place.
+function(pyrowave_change file was is)
+	file(READ "${pyrowave_SOURCE_DIR}/${file}" text)
+	string(REPLACE "${was}" "${is}" changed "${text}")
+	if (changed STREQUAL text)
+		message(FATAL_ERROR "${file} is another one: cmake/pyrowave.cmake changes it")
+	endif()
+	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/pyrowave-changed/${file}" CONTENT "${changed}" @ONLY)
+	get_target_property(sources pyrowave SOURCES)
+	string(REPLACE "." "\\." name "${file}")
+	list(TRANSFORM sources REPLACE "^(.*/)?${name}$" "${CMAKE_CURRENT_BINARY_DIR}/pyrowave-changed/${file}")
+	set_target_properties(pyrowave PROPERTIES SOURCES "${sources}")
+endfunction()
+# On a card that has only some of three linear picture formats, as phones' chips do, the first picture is read through a view that was never made: the memory is made anew, with its views.
+pyrowave_change(pyrowave_decoder.cpp "		LOGI(\"Using linear textures instead of texel buffers.\\n\");
 " "		LOGI(\"Using linear textures instead of texel buffers.\\n\");
 	else
 	{
@@ -42,14 +53,13 @@ string(REPLACE "		LOGI(\"Using linear textures instead of texel buffers.\\n\");
 		payload_r32_image.reset();
 		payload_data.reset();
 	}
-" pyrowave_is "${pyrowave_was}")
-if (pyrowave_is STREQUAL pyrowave_was)
-	message(FATAL_ERROR "pyrowave_decoder.cpp is another one: cmake/pyrowave.cmake changes it")
-endif()
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/pyrowave-changed/pyrowave_decoder.cpp" CONTENT "${pyrowave_is}" @ONLY)
-get_target_property(pyrowave_sources pyrowave SOURCES)
-list(TRANSFORM pyrowave_sources REPLACE "^(.*/)?pyrowave_decoder\\.cpp$" "${CMAKE_CURRENT_BINARY_DIR}/pyrowave-changed/pyrowave_decoder.cpp")
-set_target_properties(pyrowave PROPERTIES SOURCES "${pyrowave_sources}")
+")
+# The coder's shader writes each block's bits into one buffer and does not look where that ends. It had two bytes for each pixel, also in 4:4:4, which has twice the samples of 4:2:0: a picture full
+# of noise went beyond it, into whatever memory came next. A sample takes 1.46 bytes at most: one bit of sign and as many planes as its band's steps and the wavelets' gain can make, all bands
+# together. So it is one and a half for each.
+pyrowave_change(pyrowave_encoder.cpp "	info.size = aligned_width * aligned_height * 2;
+" "	info.size = VkDeviceSize(aligned_width) * aligned_height * (chroma == ChromaSubsampling::Chroma420 ? 9 : 18) / 4;
+")
 
 # Its own build makes this one only when it is built alone.
 add_library(pyrowave-shared SHARED EXCLUDE_FROM_ALL "${pyrowave_SOURCE_DIR}/pyrowave_c.cpp" "${granite_SOURCE_DIR}/video/scaler.cpp")
