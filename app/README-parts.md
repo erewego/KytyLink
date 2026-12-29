@@ -68,7 +68,8 @@ told, and pictures come in 4:2:0. A headset does not ask for full colour yet.
   `HostStatus::app.rate` for the title's own limit. In a headset the row is not there.
 - Whether the network is the trouble is said in two places and reckoned in one: `Figures::quality`, once a second, for the panel. In it are what was lost and had holes, as the app sees it, and what the
   host kept back (`NetworkFigures`), which the app cannot see: a slow network loses little, because the pictures become smaller and fewer. `NetworkSign` makes of these seconds, and of those that
-  `Evenness` finds uneven on the way, the sign over the title. It is drawn by the pages, which then have triangles though `Pages::Alone()` is true. In a headset there is none yet.
+  `Evenness` finds uneven on the way, the sign over the title, and says in the report why (`Figures::weakness`). Pictures that were not sent because the title handed over several at once
+  (`HostStatus::crowded`) are not in it: that is no fault of the network's. It is drawn by the pages, which then have triangles though `Pages::Alone()` is true. In a headset there is none yet.
 - The settings are kept in the file `settings` beside the device's key (`SettingsFile`): without a folder, as with `--secret`, they are not.
 - Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect), service, titles.
 - Hidden (`--hidden`) the app calls into no network, but for `--asks-at ADDRESS`, the only one then that is asked which hosts there are. `--keys FOLDER` keeps a test off the user's own key and systems.

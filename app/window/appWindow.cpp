@@ -418,6 +418,8 @@ void AppWindow::Leave() {
 	m_frames                                = 0;
 	m_uneven_lines                          = {};
 	m_network                               = {};
+	m_network_lines                         = {};
+	m_network_told                          = false;
 	m_network_of = m_network_second         = 0;
 }
 
@@ -574,17 +576,32 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 // Whether the network is so weak that the player is told.
 void AppWindow::FollowNetwork(const SessionStatus& status, uint64_t now_us) {
 	if (status.connection != m_network_of) {
+		SayNetwork(now_us, true);
 		m_network_of     = status.connection;
 		m_network_second = 0;
 		m_network.Begin();
 	}
 	if (status.link == LinkStep::Connected) {
 		if (status.figures.second != std::exchange(m_network_second, status.figures.second)) {
-			m_network.Second(now_us, status.figures.quality != Quality::Good);
+			m_network.Second(now_us, status.figures.weakness);
 		}
 		SayUneven(now_us, false);
+		SayNetwork(now_us, false);
 	}
 	m_data->HasWeakNetwork(m_network.Is());
+}
+
+// When the sign comes, and when it goes. The report gets both lines or none, and the log all.
+void AppWindow::SayNetwork(uint64_t now_us, bool over) {
+	std::array<char, 500> text;
+	if (m_network.Say(text, over)) {
+		m_log.Line(text.data());
+		const bool comes = m_network.Is() && !over;
+		m_network_told   = comes ? m_network_lines.May(now_us, 0) : m_network_told;
+		if (m_network_told) {
+			m_report.Line(text.data());
+		}
+	}
 }
 
 // The seconds in which something was uneven, and at the end of a connection the sum. The report gets only some of them, the log all.

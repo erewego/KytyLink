@@ -220,7 +220,8 @@ First: a game has to run in Kyty, KytyLink has to be on there, and Settings, Con
 | No memory | take the smaller picture that it offers, or close what uses the graphics card |
 
 When it stutters or the picture is coarse, look whether the app says "Weak network", and at **Limit** in Kyty's performance overlay. Network: a cable, a smaller picture, or a lower bitrate. Game: Kyty itself is slow. `report.txt` has a
-line for each second that was uneven, and says whether it came from the host, on the way or here: please send it with a report of stutter. When the colours are
+line for each second that was uneven, and says whether it came from the host, on the way or here, and one when "Weak network" comes and one when it goes, with the reason: please send it with a
+report of either. When the colours are
 wrong from the start, the graphics card unpacks wrongly: please send `report.txt`.
 
 ## If something is wrong

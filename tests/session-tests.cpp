@@ -12,6 +12,7 @@
 #include "session/hostSound.h"
 #include "session/line.h"
 #include "session/mediaEnd.h"
+#include "session/networkSign.h"
 #include "session/secretFile.h"
 #include "transport/door.h"
 #include "transport/sleeper.h"
@@ -896,11 +897,20 @@ void SlowNetwork() {
 	CHECK(quality() == Quality::Good);
 	rig.relay.mbit = 30;
 	Pause(3 * SECOND);
-	uint32_t weak = 0;
+	uint32_t              weak = 0, second = 0;
+	NetworkSign           sign;
+	std::array<char, 380> why = {};
 	for (int i = 0; i < 20; i++) {
 		Pause(SECOND / 5);
-		weak += quality() == Quality::Weak ? 1 : 0;
+		const auto now = rig.app.Status().figures;
+		weak += now.quality == Quality::Weak ? 1 : 0;
+		if (now.second != std::exchange(second, now.second)) {
+			sign.Second(NowUs(), now.weakness);
+			(void)sign.Say(why);
+		}
 	}
+	std::printf("%s\n", why.data());
+	CHECK(sign.Is() && std::strstr(why.data(), "coarse, with ") != nullptr);
 	const auto h = rig.host.Status();
 	const auto f = rig.app.Status().figures;
 	std::printf("30 Mbit/s for 1920x1080: %u sent, %u left out, %u %% of the bytes; at the app %u shown, %u of 1000 lost, weak %u times of 20\n", h.pictures, h.left_out, h.quality, f.frames_per_second,
@@ -1268,33 +1278,34 @@ void HandOver(HostSession& host, std::span<const HandedOver> all) {
 // Such a title on a network that has room for all of it and loses nothing: that is no weak network. Frame generation that doubles 28 frames a second did it, on a busy card.
 void UnevenTitle() {
 	constexpr uint32_t GAPS[] = {5, 3, 3, 4, 3};
-	HostOffer          offer  = Offer(2560, 1440);
-	offer.full_colour         = true;
-	offer.colour              = Colour::Hdr10;
-	Rig rig(offer);
+	Rig                rig; // (how large the pictures are plays no part in it, and large ones are too much for a machine that runs other tests as well)
 	rig.relay.mbit = 1000;
 	Watcher watcher(rig.app.Player(), 120);
-	rig.app.Connect(rig.relay.Door(), Secret(), {.hdr = true, .full_colour = true});
+	rig.Connect();
 	CHECK(Connected(rig.app));
 	std::atomic<bool> over {false};
 	std::thread       title([&] {
 		HandOver(rig.host, Uneven(14, 17850, 1900, 45500, GAPS));
 		over = true;
 	});
-	uint32_t   second = 0, weak = 0;
-	HostStatus h;
+	uint32_t    second = 0, weak = 0;
+	bool        shown = false;
+	NetworkSign sign;
+	HostStatus  h;
 	while (!over) {
 		Pause(5000);
 		if (const auto f = rig.app.Status().figures; f.second != second) {
 			second = f.second;
 			h      = rig.host.Status();
 			weak += f.quality != Quality::Good ? 1 : 0;
+			sign.Second(NowUs(), f.weakness);
+			shown = shown || sign.Is();
 		}
 	}
 	title.join();
 	std::printf("a title with gaps, 1 Gbit/s: %llu crowded, %llu left out, weak in %u of %u s, %s, the relay lost %llu\n", static_cast<unsigned long long>(h.in_all.crowded),
 	            static_cast<unsigned long long>(h.in_all.left_out), weak, second, h.rate.data(), static_cast<unsigned long long>(rig.relay.Lost()));
-	CHECK(second > 10 && weak <= 1 && h.in_all.crowded > 15 && h.in_all.left_out <= 2 && IsFullColour(rig.app.Status().agreed.codec)); // (a machine that is busy may bring a bad second)
+	CHECK(second > 10 && weak <= 1 && !shown && h.in_all.crowded > 15 && h.in_all.left_out <= 2); // (a machine that is busy may bring a bad second)
 }
 
 // Who is to blame for a picture that was not sent, by a clock that is made up.

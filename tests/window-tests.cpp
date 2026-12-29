@@ -489,6 +489,7 @@ public:
 	HostPad     pad; // the app's only one
 	Error       error;
 	bool        goes_on = true;
+	std::filesystem::path report; // the folder for it; empty: there is none
 
 	static constexpr uint32_t BYTES = 1920 * 1080 / 8; // of a picture
 
@@ -515,7 +516,9 @@ public:
 			CHECK(m_coder.Make({.width = 1920, .height = 1080}, i, BYTES, m_pictures.emplace_back()));
 			CHECK(std::ranges::any_of(m_pictures.back().packets, [](const auto& p) { return p.size() > PIECE_BYTES; })); // that is so with real ones too
 		}
-		if (!window.Begin(Hidden(AddressText(m_between != nullptr ? m_between->Door() : host.Door(0)).data(), SECRET_FILE), error)) {
+		auto options   = Hidden(AddressText(m_between != nullptr ? m_between->Door() : host.Door(0)).data(), SECRET_FILE);
+		options.report = report;
+		if (!window.Begin(options, error)) {
 			std::printf("the window: %s\n", error.Text());
 			return false;
 		}
@@ -829,8 +832,10 @@ bool Whole(const SessionSecret& secret) {
 
 // The sign for a weak network, from the network to the screen: it comes and goes with what is wrong there, the player can turn it off, and the title keeps its pads.
 void WeakNetwork(const SessionSecret& secret) {
-	Relay relay;
-	Stage s(secret, &relay);
+	const OwnFolder folder({});
+	Relay           relay;
+	Stage           s(secret, &relay);
+	s.report = folder.path;
 	if (!s.Begin()) {
 		return;
 	}
@@ -868,6 +873,12 @@ void WeakNetwork(const SessionSecret& secret) {
 	CHECK(until(false, 12 * SECOND_US));
 	std::printf("one datagram of ten is lost: the sign comes after %.1f s, and goes %.1f s after that is over\n", static_cast<double>(came - began) / 1e6, static_cast<double>(NowUs() - ends) / 1e6);
 	CHECK(came - began > 2 * SECOND_US && NowUs() - ends > 4 * SECOND_US);
+	std::ifstream     file(folder.path / "report.txt");
+	const std::string report {std::istreambuf_iterator<char>(file), {}};
+	const auto        begins = report.find("weak network: begins. "), over = report.find("weak network: over after ");
+	CHECK(begins != std::string::npos && over != std::string::npos && begins < over && report.find("% of the data lost)", begins) < over);
+	CHECK(report.find("weak network: ", over + 1) == std::string::npos);
+	std::printf("%s", begins < over && over != std::string::npos ? report.substr(begins, report.find('\n', over) + 1 - begins).c_str() : report.c_str());
 }
 
 // Where an emulator would show the code.

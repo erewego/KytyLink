@@ -113,7 +113,8 @@ private:
 	PictureSize                m_asked;
 	std::atomic<uint64_t>      m_heard_at {0}; // a datagram
 	// The datagrams' thread:
-	bool                       m_coarse      = false; // are the pictures, because the network does not carry more
+	bool                       m_coarse      = false; // are the pictures, because the network does not carry more,
+	uint32_t                   m_share       = 100;   // but so many per cent of their bytes
 	uint32_t                   m_untold      = 0;     // so many seconds the host has not said how it is
 	std::atomic<bool>          m_media_over {false};
 };

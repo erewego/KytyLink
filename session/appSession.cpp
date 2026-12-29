@@ -436,19 +436,38 @@ void AppSession::Look(uint64_t now_us) {
 		network = std::exchange(m_network, std::nullopt);
 	}
 	m_untold = network ? 0 : m_untold + 1; // (a word may come a little after its time; none comes while the title stands still)
+	m_share  = network ? network->share : m_share;
 	m_coarse = network ? network->share < (m_coarse ? FINE_SHARE : COARSE_SHARE) : m_coarse && m_untold < 2;
 	// (While a title stands still a few datagrams come in a second, and a single one of them that is lost says nothing.)
-	const bool holes  = (lost > 20 && t.lost > 2) || f.not_whole * 20 > f.says.shown;
-	const bool slowly = m_coarse || (network && network->left_out * 20 > network->pictures + network->left_out);
+	using Why = Weakness::Why;
+	const auto why = [&]() -> Weakness {
+		if (nothing) {
+			return {Why::Silent};
+		}
+		if (lost > 20 && t.lost > 2) {
+			return {Why::Lost, lost, 1000};
+		}
+		if (f.not_whole * 20 > f.says.shown) {
+			return {Why::Holes, f.not_whole, f.says.shown};
+		}
+		if (m_coarse) {
+			return {Why::Coarse, m_share, 100};
+		}
+		if (network && network->left_out * 20 > network->pictures + network->left_out) {
+			return {Why::LeftOut, network->left_out, network->pictures + network->left_out};
+		}
+		return {};
+	}();
 	Tell(m_now, [&](SessionStatus& s) {
-		s.figures = {.quality           = nothing ? Quality::Lost : holes || slowly ? Quality::Weak : Quality::Good,
+		s.figures = {.quality           = why.why == Why::None ? Quality::Good : why.why == Why::Silent ? Quality::Lost : Quality::Weak,
 		             .asked             = m_asked,
 		             .shown             = {f.width, f.height},
 		             .frames_per_second = f.says.shown,
 		             .delay_ms          = f.says.total ? (f.says.total->middle_us + 500) / 1000 : 0,
 		             .mbit_per_second   = static_cast<uint32_t>(t.came_bytes * 8 / SECOND_US),
 		             .lost_per_mille    = lost,
-		             .second            = s.figures.second + 1};
+		             .second            = s.figures.second + 1,
+		             .weakness          = why};
 	});
 }
 
