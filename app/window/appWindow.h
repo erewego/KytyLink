@@ -132,7 +132,8 @@ private:
 	uint64_t m_alone_at = 0;     // since when; 0: not
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
-	bool     m_whole    = false; // Settings::fullscreen, as the window has followed it
+	bool     m_whole    = false; // Settings::fullscreen, as the window has followed it,
+	uint32_t m_presses  = 0;     // and fullscreen_presses
 	uint32_t              m_connection = 0;     // SessionStatus's, and
 	bool                  m_wants_full = false; // Settings::full_colour, as they were when room for full colour was last looked for anew
 	SettingsFile          m_kept; // and as they are at the next start

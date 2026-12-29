@@ -270,6 +270,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	Settings settings;
 	m_kept.Open(m_own.empty() ? m_own : m_own / "settings", settings);
 	m_whole              = settings.fullscreen;
+	m_presses            = settings.fullscreen_presses;
 	m_options.fullscreen = m_options.fullscreen.value_or(settings.fullscreen); // (at once: a window that grows after it was seen flickers)
 	if (!MakeWindow(error)) {
 		return false;
@@ -523,13 +524,17 @@ void AppWindow::FollowSteam(uint64_t now_us) {
 
 // Only when the player changes it on the page. F11 and what was said at the start are for now, and stay until then.
 void AppWindow::FollowFullscreen() {
-	const bool wanted = m_data->State().settings.fullscreen;
-	if (wanted == std::exchange(m_whole, wanted) || m_window == nullptr || m_headset != nullptr) {
+	const auto& settings = m_data->State().settings;
+	const bool  wanted   = settings.fullscreen;
+	const bool  same     = wanted == std::exchange(m_whole, wanted) && settings.fullscreen_presses == std::exchange(m_presses, settings.fullscreen_presses);
+	if (m_window == nullptr || m_headset != nullptr) {
 		return;
 	}
-	if (((SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0) != wanted) {
+	const auto is = [this] { return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0; };
+	if (!same && is() != wanted) {
 		SDL_SetWindowFullscreen(m_window, wanted);
 	}
+	m_data->IsFullscreen(is());
 }
 
 // By the player's wish: how it stands, and the graphics card is looked at once more.

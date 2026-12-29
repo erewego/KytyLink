@@ -55,6 +55,7 @@ public:
 	void WakeUp();
 	// What was said at the start: it goes before the setting until that is changed, and is not kept.
 	void FullColour(std::optional<bool> on) { m_full_colour = on; }
+	void IsFullscreen(bool now) { m_state.fullscreen = now; }
 	// Whether the title's picture is under the pages, or nothing.
 	[[nodiscard]] bool ShowsTitle() const { return m_state.step == TitleStep::Running && m_show != Show::Pages; }
 	[[nodiscard]] bool IsOver() const { return m_over; }

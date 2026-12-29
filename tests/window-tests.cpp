@@ -628,6 +628,18 @@ void FullScreen() {
 			PushKey(SDL_SCANCODE_F11);
 			CHECK(steps() && full() != said.value_or(set) && window.Data().State().settings.fullscreen == set);
 			CHECK(steps() && full() != said.value_or(set));
+			// The row says how the window is, and each press makes it the other: also when that is what was set all along.
+			const auto press = [&] {
+				auto settings       = window.Data().State().settings;
+				settings.fullscreen = !*window.Data().State().fullscreen;
+				settings.fullscreen_presses++;
+				window.Data().Set(settings);
+				return steps();
+			};
+			for (int i = 0; i < 3; i++) {
+				const bool was = full();
+				CHECK(window.Data().State().fullscreen == was && press() && full() != was && window.Data().State().fullscreen == !was && window.Data().State().settings.fullscreen == !was);
+			}
 			for (const bool to: {!set, set, !set}) {
 				CHECK(change(to) && full() == to);
 			}

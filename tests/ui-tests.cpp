@@ -1420,6 +1420,15 @@ void SettingsValues() {
 		CHECK(!p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind && p.data.state.settings.warns);
 		p.Press(p.Find(Act::Change, SETTING_FULLSCREEN));
 		CHECK(p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind);
+		// The window is another way than was set, by F11 or a word at the start: the row says how it is, and one press makes it the other.
+		p.data.state.fullscreen = false;
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_FULLSCREEN)->value == "Off" && p.data.state.settings.fullscreen);
+		const uint32_t presses = p.data.state.settings.fullscreen_presses;
+		p.Press(p.Find(Act::Change, SETTING_FULLSCREEN));
+		CHECK(p.data.state.settings.fullscreen && p.data.state.settings.fullscreen_presses == presses + 1);
+		p.data.state.fullscreen.reset();
+		p.Settle();
 		p.Press(p.Find(Act::Change, SETTING_MUTE_BEHIND));
 		CHECK(p.data.state.settings.fullscreen && p.data.state.settings.mute_behind && p.data.state.settings.warns);
 		p.Press(p.Find(Act::Change, SETTING_WARNS));
