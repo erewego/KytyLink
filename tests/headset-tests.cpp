@@ -278,13 +278,16 @@ void Buttons() {
 	CHECK((state().felt == std::array<uint32_t, 2> {0, PART_THUMB_REST}) && state().presses == PadState {}.presses); // but a finger is where it is, and no press
 	now.held                 = 0;
 	now.hands[RIGHT].trigger = 0;
-	now.hands[LEFT].squeeze  = 0.05f;
+	now.hands[LEFT].squeeze  = 0.45f;
+	take();
+	CHECK(state().grips[0] == 0); // it is not let go yet
+	now.hands[LEFT].squeeze = 0.35f; // a hand goes on resting on it
 	now.hands[LEFT].second  = 1;
 	take();
 	CHECK(state().grips[0] == 0 && state().second_stages[0] == 0);
 	now.hands[LEFT].second = 0;
 	take();
-	CHECK(state().grips[0] == 1638 && state().second_stages[0] == 0);
+	CHECK(state().grips[0] == 11468 && state().second_stages[0] == 0);
 	now.hands[LEFT].second = 1;
 	take();
 	CHECK(state().second_stages[0] == 32767);

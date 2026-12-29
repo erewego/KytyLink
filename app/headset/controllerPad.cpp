@@ -11,7 +11,7 @@ namespace {
 
 constexpr float    PULLED     = 0.6f; // a trigger, as a press for the pages
 constexpr float    LET_GO     = 0.4f;
-constexpr uint16_t GRIP_FREE  = 3000; // under this it is let go
+constexpr uint16_t GRIP_FREE  = 13107; // under this it is let go: LET_GO. A hand that holds the controller rests on its grip, and never lets it go all the way
 constexpr float    PAST_M     = 1.0f; // a ray that hits nothing
 
 constexpr uint32_t Bit(PadButton b) {
