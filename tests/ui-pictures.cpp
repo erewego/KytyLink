@@ -195,6 +195,9 @@ const std::vector<Scene> SCENES = {
 	{"library-pictures-late", [](MadeUpData& d) { d.Connected(15); d.pictures = false; }, {}},
 	{"library-no-service", [](MadeUpData& d) { d.Connected(1); d.Run(TitleStep::Running); d.state.may_start = d.state.has_service = false; }, {}},
 	{"library-watch-only", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.may_start = false; }, {}},
+	{"library-missing", [](MadeUpData& d) { d.Connected(15); d.state.titles[1].away = d.state.titles[4].away = true; }, [](Player& p) { p.Move(Direction::Right); }},
+	{"library-service-lost", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.service_away = true; }, {}},
+	{"library-closing", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Closing); }, {}, By::Pad, PadLook::PlayStation},
 	{"library-pointer", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); }, [](Player& p) { p.Point(0.4f, 0.7f); }, By::Pointer},
 	{"start-how", [](MadeUpData& d) { d.Connected(15); d.state.headset = true; }, START_VR},
 	{"starting", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Press(); }},
@@ -224,7 +227,10 @@ const std::vector<Scene> SCENES = {
 	{"error-not-paired", [](MadeUpData& d) { d.Boxes(); d.state.systems[0].unpaired_there = true; d.state.system = "living"; d.state.problem = Problem::Unpaired; }, {}},
 	{"error-system-gone", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Lose(); }},
 	{"error-lost", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Lost; }, {}},
-	{"error-ended", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::Ended; d.state.problem_note = "Out of memory"; }, {}},
+	{"error-ended", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::Ended; d.state.problem_title = "Harbour Lights"; d.state.problem_note = "Out of memory"; }, {}},
+	{"error-game-crashed", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::TitleCrashed; d.state.problem_title = "Harbour Lights"; }, {}},
+	{"error-game-closed", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::TitleClosed; d.state.problem_title = "Harbour Lights"; }, {}, By::Keys},
+	{"error-not-started", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::NotStarted; d.state.problem_title = "Rook"; d.state.problem_note = "Another game runs"; }, {}},
 };
 } // namespace
 

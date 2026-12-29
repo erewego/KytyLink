@@ -1,7 +1,7 @@
 # The service
 
 With it the app shows the titles that a system has, starts one and closes it. For that something has to be there when no title runs: a small program of the emulator's, the **service**.
-Without it all is as before: a title that runs has its own door, is found and pairs, and the app shows that one title. The library's end of it is there; **the emulator's and the app's are not yet**, and this is what they have to do, for those who build them.
+Without it all is as before: a title that runs has its own door, is found and pairs, and the app shows that one title. The library's end of it is there, and the app's; **the emulator's is not yet**, and this is what it has to do, for those who build it.
 The messages are in [PROTOCOL.md](PROTOCOL.md) ("The library"), what others can do to it in [SECURITY.md](SECURITY.md) ("When the service runs").
 
 ## Who does what
@@ -86,17 +86,21 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 4. **Start**: the app says Start and shows Starting, Loading. As soon as `takes_app` is true for that run, `Session::Connect` with the address and key that it has. That may be before the title's first picture, and should be: many titles ask
    only once, at their start, how bright the screen is. The app goes to no other run by itself: when somebody at the system was quicker with another title, the player reads that his was not started, and sees the other one on the page.
 5. **To the pages and back**: the second connection stays, as today.
-6. **The title ends**: both connections say so. Session's Close is only the end of that connection; what the player reads comes from Now: `last`, when its run is one that this app has started or seen. The app is back on the page Library.
+6. **The title ends**: both connections say so. Session's Close is only the end of that connection; what the player reads comes from Now: `last`, when its run is one that this app has started or seen. The app is back on the page Library. Whoever has closed the title himself reads nothing. When Now still
+   says after three seconds that the title runs, it has only sent this app away: "Connection lost".
 7. **The title starts itself again** (`goes_on`): the run stays the same and the step is Starting. The app shows that, and goes back to it as in 4.
-8. **The library's connection is lost** while a title is seen: nothing is said over the title. The app looks for it again, and the buttons for closing are grey meanwhile.
+8. **The library's connection is lost** while a title is seen: nothing is said over the title. The app looks for it again, and the buttons for starting and closing are grey meanwhile. The service that is back may give the same title another run: the app takes it over when the title's id is the same.
+   A Close to an Enter does not mean "no service" any more once there was one: a title may have the door until it is back.
 9. **Close**: CloseTitle with the run from Now. After NoAnswer the player is asked: wait (CloseTitle once more) or end it (`outside`). NoAnswer without a CloseTitle, after Starting: the same question, and to wait is to send nothing.
+   An app that has seen neither (it came later) sends nothing either.
 
 | `AppState` | From |
 |---|---|
 | `titles`, `titles_known` | Title; `LibraryStatus::titles` not 0. A title that runs and is not on the list is added by its name in Now |
 | `has_service`, `may_start` | `LibraryStatus::service`, `SystemNow::may_start` |
 | `step`, `title` | `SystemNow`. Without a service from Session, as before |
-| `problem`, `problem_note` | `last` and `RunReply` (Ended, NotStarted), else as before |
+| `service_away` | the library is not connected, though there was a service |
+| `problem`, `problem_note`, `problem_title` | `last`: Quit, Unknown and OutOfMemory are Ended, Asked by another device TitleClosed, Stopped TitleStopped, Crashed TitleCrashed, NotStarted that; with `text`. `RunReply`: NotStarted or NotClosed, with `text` or a word or two for the number. Else as before |
 | `Start(title, in_vr, running)`, `CloseTitle(running)`, `EndTitle(running)` | `ends` and `run`: that of Now at the moment when the player was asked, if its title is `running`; else nothing is sent. `WaitLonger`: CloseTitle again |
 
 ## What goes on
@@ -287,13 +291,11 @@ It is there: `session/linkService.*`, `session/titleAtService.*`, `transport/han
 
 ### b. The app
 
-Files: `session/appLibrary.*`, `session/appLibrary.cmake`; `app/window/pagesData.*`, `app/window/appWindow.cpp`; `app/ui/` (`data.h`, `layout.cpp`, `pages.cpp`, `texts.*`) where a word or a state is missing: files that are away, buttons that are grey while the library is lost;
-`README.md` (what it does, and what was tried), `app/README-parts.md`; `tests/library-tests.cpp`, `tests/window-tests.cpp`, `tests/made-up-parts.h`, `tests/ui-tests.cpp`.
+It is there: `session/appLibrary.*` (the connection), `session/keptArt.*` (the pictures on the disk), and `app/window/pagesData.*`, which joins library and session. `tests/library-tests.cpp` has a host that says also what no right one would, `tests/window-tests.cpp` goes through the rules above with
+a made-up library, and `window_tests library MADE_UP_SERVICE` does it all with the whole app and a real service: with the keys, a pad and a pointer.
 
-Pictures: PNG by SDL, unpacked in a thread; kept as `art/<mark>/<title>-<kind>-<size>-<stamp>.png` beside the settings, never under a name that the host has made up but for the id, which `IsTitleId` has seen. The mark is that of the system's lasting key (`MarkOf`), 16 digits: `SystemInfo::id` can be an address, which is
+Pictures: kept as `art/<mark>/<title>-<kind>-<size>-<stamp>.png` beside the settings, never under a name that the host has made up but for the id, which `IsTitleId` has seen. The mark is that of the system's lasting key (`MarkOf`), 16 digits: `SystemInfo::id` can be an address, which is
 no name for a folder on Windows and another one tomorrow. Of a system that is seen by a secret nothing is kept. Unpairing deletes them.
-
-Done when, with `made_up_service` (before that with a made-up `TitleLibrary`): the page has 300 titles with pictures and none comes twice over the network after a new start of the app; start, see, leave, come back and close, with a pad alone, the keys alone and a pointer alone; each way a title can end has its words; against a title without a service the page shows that one alone, and Start and Close are not offered; a start with which somebody at the system was quicker; a system whose address was typed: its pictures are there again after a new start of the app and at another address.
 
 ### c. Kyty
 

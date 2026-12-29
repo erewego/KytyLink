@@ -320,6 +320,7 @@ void MadeUpData::DismissProblem() {
 	wishes.push_back("dismiss");
 	state.problem = Problem::None;
 	state.problem_note.clear();
+	state.problem_title.clear();
 }
 
 void MadeUpData::Start(const std::string& title, bool in_vr, const std::string& running) {

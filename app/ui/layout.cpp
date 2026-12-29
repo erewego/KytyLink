@@ -137,6 +137,10 @@ Text ProblemText(Problem problem) {
 		case Problem::Ended: return Text::GameEnded;
 		case Problem::Unpaired: return Text::NotPaired;
 		case Problem::Crashed: return Text::Crashed;
+		case Problem::TitleCrashed: return Text::GameCrashed;
+		case Problem::TitleClosed: return Text::GameClosed;
+		case Problem::TitleStopped: return Text::GameStopped;
+		case Problem::NotClosed: return Text::NotClosed;
 	}
 	return Text::None;
 }
@@ -486,7 +490,7 @@ void Pages::BuildRunning(float& y) {
 	if (s.may_start) {
 		auto& close   = AddAct(Look::Button, last, Text::Close, Act::AskClose);
 		close.scrolls = true;
-		close.enabled = s.step != TitleStep::Closing;
+		close.enabled = s.step != TitleStep::Closing && !s.service_away;
 		close.start   = 4; // while it loads
 		close.verb    = Text::Close;
 	} else if (s.has_service) {
@@ -606,7 +610,8 @@ void Pages::BuildLibrary() {
 		const auto  down   = static_cast<float>(count / tiles.columns);
 		auto&       e      = AddAct(Look::Tile, {column.x + across * tiles.across, y + down * m_row_step, tiles.width, m_row_height}, NameOf(title.name, title.id), Act::PickTitle, 0, title.id);
 		e.scrolls          = true;
-		e.enabled          = s.may_start && s.step != TitleStep::Closing;
+		e.enabled          = s.may_start && s.step != TitleStep::Closing && !s.service_away && !title.away;
+		e.note             = title.away ? Say(Text::FilesAway) : "";
 		e.marked           = title.vr;
 		e.start            = count == 0 ? 3 : 2;
 		e.verb             = Text::Start;
@@ -867,8 +872,12 @@ void Pages::BuildQuestion() {
 				choices            = {{Text::SmallerPicture, smaller}, {Text::Back}};
 			}
 			const bool paired   = s.problem != Problem::NotStarted || !IsPairing(); // else it is the pairing that has not started, and no title
-			const bool of_title = paired && (s.problem == Problem::NotStarted || s.problem == Problem::Ended);
-			Ask(paired ? ProblemText(s.problem) : Text::NotPaired, !s.problem_note.empty() ? s.problem_note : of_title ? title : BoxName(about), std::move(choices), Tone::Fault);
+			const bool of_title = paired && (s.problem == Problem::NotStarted || s.problem == Problem::Ended || s.problem == Problem::TitleCrashed || s.problem == Problem::TitleClosed ||
+			                                 s.problem == Problem::TitleStopped || s.problem == Problem::NotClosed);
+			const std::string which = !of_title ? std::string() : !s.problem_title.empty() ? NameOf(s.problem_title, s.problem_title) : title;
+			const bool        both  = !which.empty() && !s.problem_note.empty();
+			Ask(paired ? ProblemText(s.problem) : Text::NotPaired, both || (of_title && s.problem_note.empty()) ? which : !s.problem_note.empty() ? s.problem_note : BoxName(about), std::move(choices), Tone::Fault,
+			    Text::None, both ? std::string_view(s.problem_note) : std::string_view());
 			break;
 		}
 		case Question::NoAnswer: Ask(Text::NoAnswer, title, {{Text::Wait}, {Text::EndGame}}, Tone::Fault); break;
