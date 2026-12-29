@@ -212,7 +212,7 @@ smooth: Game, Network or Device.
 | 3840x2160 | 498 |
 
 The app asks for the size of its screen. Settings, Picture size takes a smaller one. Settings, Bitrate sets a ceiling. When that is too low for the size, there are fewer pictures instead
-of worse ones: 3840x2160 at 50 Mbit/s has 30 a second.
+of worse ones: 3840x2160 at 50 Mbit/s has 30 a second. A game that makes fewer than the screen shows has more for each.
 
 **Measured**, with a test program and made-up pictures of 4800x2040, 60 a second, the machine with Kyty on a cable:
 

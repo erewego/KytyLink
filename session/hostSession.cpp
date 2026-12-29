@@ -62,6 +62,7 @@ struct HostSession::Inside {
 	uint64_t   said_at   = 0; // and app_says
 	FullColour full_colour;           // whether the network carries it
 	bool       may_be_full = false;   // nothing else is against it
+	uint32_t   pace        = 0;       // of the title, for Settle
 	std::optional<NetworkFigures> tells; // for the app, from the datagrams' thread to the connection's
 
 	// One app's. The door's thread fills them in before the connection's thread begins, and looks at them again after it has ended.
@@ -286,9 +287,9 @@ bool HostSession::Inside::SettleNow(HostOffer now, uint32_t session, Agreement& 
 		if (!full_colour.May()) {
 			half            = full_colour.TooSlow() ? HalfColour::Network : HalfColour::Trying;
 			now.full_colour = false;
-			Settle(now, app, session, agreed);
 		}
 	}
+	Settle(now, app, session, agreed, nullptr, pace); // (the colour was chosen by the agreed rate alone)
 	status.half_colour = half;
 	return true;
 }
@@ -313,6 +314,7 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 		now       = offer;
 		offered   = false;
 		send_away = false;
+		pace      = 0;
 		full_colour.Begin();
 	}
 	SessionKeys keys = line->TakeKeys();
@@ -429,12 +431,15 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 		}
 		Agreement next;
 		if (SettleNow(another, agreed.session, next)) {
-			next.sound = agreed.sound;
-			if (next != agreed && line->Say(std::span<const uint8_t>(out).first(WriteAgreement(next, out)))) {
+			next.sound      = agreed.sound;
+			const bool says = next != agreed && line->Say(std::span<const uint8_t>(out).first(WriteAgreement(next, out)));
+			if (says) {
 				agreed = next;
-				pictures.Change(agreed);
 				const std::lock_guard lock(mutex);
 				status.agreed = agreed;
+			}
+			if (says || wants_other) { // (another ceiling may give the same agreement)
+				pictures.Change(agreed, CeilingBytes(app));
 			}
 			TryFullColour();
 		}
@@ -496,7 +501,7 @@ void HostSession::Inside::Connection() {
 		overlay.Begin();
 		pads.Begin(*media);
 		sound.Begin(*media, agreed.sound);
-		pictures.Begin(number, *media, agreed, app.look);
+		pictures.Begin(number, *media, agreed, CeilingBytes(app), app.look);
 		TryFullColour();
 		media_over = false;
 		last       = {}; // lost, unless it ends otherwise
@@ -589,6 +594,9 @@ void HostSession::Inside::Look() {
 	status.in_all.crowded += f.crowded;
 	if (f.begun + f.left_out != 0) {
 		tells = f.ForTheApp(status.agreed.codec);
+		const uint32_t next = NextPace(pace, (f.begun + f.left_out + f.crowded) * 1000);
+		offered             = offered || next != pace; // the connection's thread settles it anew
+		pace                = next;
 	}
 	if (input) {
 		status.input = input;

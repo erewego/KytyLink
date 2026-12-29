@@ -65,7 +65,7 @@ struct HostStatus {
 	uint32_t               trip_us    = 0; // there and back, the shortest lately
 	std::array<char, 128>  rate       = {}; // what is asked, what runs, why
 	RateControl::Reason    why        = RateControl::Reason::AsAsked; // the last of these
-	uint32_t               quality    = 0;  // so much of Agreement::picture_bytes, which is what the size asks for in this colour, was a picture allowed on average, in per cent; 0: there was none
+	uint32_t               quality    = 0;  // so much of Agreement::picture_bytes, which is what the size asks for in this colour, was a picture allowed on average, in per cent; 0: there was none. What the app's ceiling does not allow is not missing
 	std::optional<Times>   input      = {}; // from the app hearing of a press or a move to the title reading it (HostPads::WasRead). The last ones, for five seconds
 	std::optional<Times>   encode     = {}; // PictureFacts::code_us
 	std::optional<Times>   network    = {}; // PictureReport::on_way_us, of those that became whole
