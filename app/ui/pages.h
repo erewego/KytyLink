@@ -53,6 +53,8 @@ public:
 	[[nodiscard]] bool Alone() const;
 	// Where the one thing is that may be over it then, the sign for a weak network. It takes no events. Empty: it is not there.
 	[[nodiscard]] Rect Sign() const { return m_sign; }
+	// What became of the last press of a pointer in this frame, for the log; null: there was none.
+	[[nodiscard]] const char* Pressed() const { return m_pressed; }
 
 	// What is there now, for tests.
 	[[nodiscard]] const std::vector<Element>& Elements() const { return m_elements; }
@@ -231,6 +233,7 @@ private:
 	bool                                      m_left     = false;          // the title's picture was alone in the last frame, and is not any more
 	std::string                               m_seen_title;                // whose that was
 	Rect                                      m_sign;
+	const char*                               m_pressed  = nullptr;
 	std::string                               m_picked_box;
 	std::string                               m_picked_name;
 	bool                                      m_anew     = false; // the box whose code is asked for was seen without a pairing, or its code was right

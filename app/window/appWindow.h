@@ -121,6 +121,7 @@ private:
 	std::unique_ptr<PlayerSound>  m_sound;
 	std::unique_ptr<SdlPads>      m_pads;
 	FullscreenKeys                m_fullscreen;
+	bool                          m_clicks_through = false; // SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH
 	std::vector<PageEvent>        m_page_events;
 
 	bool     m_begun    = false; // SDL was

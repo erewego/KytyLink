@@ -2875,6 +2875,59 @@ void TheLineOfHelp() {
 	CHECK(lower() > 100);
 }
 
+// Whatever the name's length and the window's size, and however quick the hand: a press counts wherever a button has lain for long enough.
+void EveryPressCounts() {
+	std::mt19937 random(5);
+	PageEvent    e;
+	e.by = By::Pointer;
+	for (size_t n = 0; n < 160; n++) {
+		const auto [width, height] = SIZES[n % SIZES.size()];
+		std::string name;
+		while (name.size() < 1 + n % 23) {
+			name += "abcdefghijklmnopqrstuvwxyz0123456789-ABCW "[random() % 42];
+		}
+		for (const int how: {0, 1, 2, 3}) { // there and pressed in one frame; the pointer rests there first; only the press, as of a finger; it moves on in the frame of the press
+			for (const int which: {0, 1, 2, 3}) { // the system's name; a tab; the button beside the system; a title
+				g_where = "\"" + name + "\" at " + std::to_string(width) + "x" + std::to_string(height) + ", how " + std::to_string(how) + ", which " + std::to_string(which);
+				Player p(By::Pointer, [&](MadeUpData& d) { d.Connected(16); d.icon = 8; d.state.systems[0].name = name; }, width, height);
+				if (which == 2) {
+					p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Systems)));
+				}
+				p.Settle();
+				p.Frame();
+				const auto* to = which == 0 ? p.Find(Act::AskDisconnect, 0) : which == 1 ? p.Find(Act::GoTo, static_cast<int>(Page::Settings)) : which == 2 ? p.Find(Act::AskDisconnect, 1) : p.FindId("MADE10003");
+				CHECK(to != nullptr);
+				const Rect r    = p.pages->Shown(*to);
+				const auto send = [&](Kind kind) {
+					e.kind = kind;
+					p.pages->Take(e);
+				};
+				e.x = (r.x + r.w * static_cast<float>(random() % 80 + 10) / 100) * p.pages->Scale() / static_cast<float>(width);
+				e.y = (r.y + r.h * static_cast<float>(random() % 80 + 10) / 100) * p.pages->Scale() / static_cast<float>(height);
+				if (how != 2) {
+					send(Kind::Point);
+				}
+				for (int i = 0; i < (how == 1 ? 30 : 0); i++) {
+					p.Frame();
+				}
+				send(Kind::PointerPress);
+				if (how == 3) {
+					e.x += 1 / static_cast<float>(width);
+					send(Kind::Point);
+				}
+				p.Frame();
+				CHECK(p.pages->Pressed() != nullptr && std::string(p.pages->Pressed()) == "taken");
+				if (how == 2) {
+					send(Kind::PointerGone);
+				}
+				p.Frame();
+				CHECK(p.pages->Pressed() == nullptr);
+				CHECK(which == 1 ? p.pages->Where() == Page::Settings : which == 3 ? p.data.wishes.size() == 1 : p.pages->Asked() == Question::Disconnect);
+			}
+		}
+	}
+}
+
 void Disconnecting() {
 	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
 		for (const bool headset: {false, true}) {
@@ -4387,6 +4440,7 @@ int main(int argc, char** argv) {
 		{"where the list ends", WhereTheListEnds},
 		{"disconnecting", Disconnecting},
 		{"the line of help", TheLineOfHelp},
+		{"every press counts", EveryPressCounts},
 		{"arrows under a pointer", ArrowsUnderAPointer},
 		{"still playing", StillPlaying},
 		{"taps while the list moves", TapsWhileTheListMoves},

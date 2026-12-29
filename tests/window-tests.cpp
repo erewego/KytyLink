@@ -1173,9 +1173,11 @@ bool Whole(const SessionSecret& secret) {
 		CHECK(s.Until([&] { return s.window.Status().link == LinkStep::Connected; }));
 		s.For(300000);
 		CHECK(s.IsAt(Page::Library) && !s.window.TitleHasPads()); // it loads
+		const auto clicks_through = [] { return SDL_GetHintBoolean(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, false); };
+		CHECK(clicks_through()); // the pages take the click that brings the window to the front, and the title does not
 		s.sends = true;
 		CHECK(s.Until([&] { return s.window.TitleHasPads() && s.pad.plugged != 0; }));
-		CHECK(s.window.ThePages().Alone());
+		CHECK(s.window.ThePages().Alone() && !clicks_through());
 
 		// To the host and back.
 		CHECK(std::strcmp(s.pad.about.name.data(), "Made-up pad") == 0);
