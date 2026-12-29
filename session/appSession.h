@@ -38,6 +38,7 @@ public:
 	// For a headset, any thread: where it is, with each picture it shows, and that the player wants to look straight ahead from here on. That it
 	// has one and follows the eyes has to be said before Connect.
 	void HasHeadset(bool eyes);
+	void HasNoHeadset(); // any more. What a connection was told it was told: this is for the next one
 	void Headset(const HeadsetState& state);
 	void Recentre() { m_pads.Recentre(); }
 	// As PadsEnd::Strongest.

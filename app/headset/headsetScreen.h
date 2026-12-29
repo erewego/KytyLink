@@ -27,6 +27,7 @@ struct HeadsetLook {
 	bool           focused   = false; // they are for this app, and not for the headset's own menu
 	bool           recentred = false; // the player looks straight ahead from here on
 	bool           over      = false; // and wants to leave the app
+	bool           lost      = false; // the headset, its software or the graphics card is. The next calls look for it again, and Draw does nothing meanwhile
 };
 
 struct Ray {
@@ -45,8 +46,6 @@ public:
 	virtual Found Find(Error& error) = 0;
 	// Until a headset is there it is looked for again and again, and Begin does not fail for want of one.
 	virtual void WaitForOne() = 0;
-	// Asked before its software is started once more after it was lost: a player who has closed it does not want it to come up again. Null: always.
-	virtual void AskBefore(bool (*may_be_there)()) = 0;
 
 	// False: it is lost for good.
 	virtual bool Look(HeadsetLook& look, Error& error) = 0;

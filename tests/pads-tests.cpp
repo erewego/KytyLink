@@ -137,6 +137,13 @@ void Numbers() {
 	// Two of a kind that cannot be told apart have a number each.
 	PadNumbers twins;
 	CHECK(twins.Take(Who("t")) == 0 && twins.Take(Who("t")) == 1);
+	// One that is kept for somebody who may never come changes nobody else's.
+	PadNumbers kept;
+	CHECK(kept.TakeLast(Who("headset")) == MAX_PADS - 1);
+	for (uint8_t i = 0; i < MAX_PADS - 1; i++) {
+		CHECK(kept.Take(Who("x" + std::to_string(i))) == i);
+	}
+	CHECK(kept.Take(Who("y")) == MAX_PADS);
 }
 
 void Which() {

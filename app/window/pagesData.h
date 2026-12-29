@@ -45,6 +45,17 @@ public:
 		m_state.headset      = true;
 		m_state.follows_eyes = follows_eyes;
 	}
+	// For a window that goes into the headset for a title that is for one, and comes back (AppWindow). WantsHeadset asks, InHeadset or NoHeadset answers, and only then the session is opened: so the
+	// host hears at once of the two eyes and the head, or that there is none.
+	void               MayGoIntoHeadset() { m_may_headset = true; }
+	[[nodiscard]] bool WantsHeadset() const { return m_wants_headset; }
+	void               NoHeadset() { m_no_headset = true; } // the window shows the title, until the player goes to one from the pages
+	void               OutOfHeadset() { m_state.headset = false; } // (whether it follows the eyes stays known: that row of the settings is seen nowhere else)
+	// It is lost, or the player has left the app from within it: the pages come, and the title goes on without being seen.
+	void HeadsetGone() {
+		m_wants_headset = false;
+		m_show          = Show::Pages;
+	}
 	// Where the report is, and whether it is being made. `crashed`: the start before this one, and then `before` is what that has left.
 	void HasReport(const std::string& at) { m_state.report = at; }
 	void Reporting(bool now) { m_state.reporting = now; }
@@ -99,6 +110,7 @@ private:
 	static constexpr uint64_t PATIENCE_US  = 2000000; // a connection that comes back sooner is not spoken of: the last picture stays meanwhile
 	static constexpr uint64_t SAYS_US      = 3000000; // after the end of the session the library has said by then what became of the title
 	static constexpr uint64_t ANSWERS_US   = 10000000; // and what becomes of a start. A host answers at once
+	static constexpr uint32_t ANY_RUN      = UINT32_MAX;
 
 	// How the system that was picked is seen.
 	enum class Way : uint8_t {
@@ -140,6 +152,8 @@ private:
 	void See(SessionStatus& status, bool again = false); // the title: opens the session
 	void SendOff(SessionStatus& status);                 // ends it
 	void FollowLibrary(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
+	void FollowHeadset(const LibraryStatus& library, SessionStatus& status);
+	[[nodiscard]] bool HeadsetFirst(const SystemNow& now) const; // the title that runs is for one, and nobody has looked for it yet
 	void FollowStart(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
 	void FollowEnd(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
 	void FollowAnswer(const LibraryStatus& library);
@@ -190,6 +204,10 @@ private:
 	std::string          m_ended_note;
 	uint32_t             m_titles_of = 0;        // LibraryStatus::titles that is in m_state
 	TitleId              m_running   = {};       // that is in m_state too, also when it is not on the list
+	bool                 m_may_headset   = false; // MayGoIntoHeadset
+	bool                 m_wants_headset = false;
+	bool                 m_no_headset    = false;
+	uint32_t             m_headset_run   = 0;    // the last run that was for one; without a service ANY_RUN
 	std::optional<bool>  m_full_colour;          // FullColour
 	bool                 m_wants_report = false;
 	bool                 m_wants_steam  = false;

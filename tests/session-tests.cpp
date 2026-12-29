@@ -808,6 +808,19 @@ void News() {
 	const uint32_t inputs = emulator.inputs;
 	Pause(SECOND / 5);
 	CHECK(emulator.inputs == inputs && emulator.went == 1);
+	// The headset is gone. The next connection says so, and the one from before has said what it has.
+	CHECK(!app.Status().headset);
+	app.Connect(emulator.host.Door(0), Secret(), {});
+	CHECK(Connected(app) && app.Status().headset && Until(SECOND, [&] { return emulator.went == 1 && emulator.came == 2; }) && emulator.host.Status().app.head);
+	app.HasNoHeadset();
+	Pause(SECOND / 5);
+	CHECK(app.Status().headset && emulator.host.Status().app.head);
+	app.Disconnect();
+	CHECK(Until(SECOND, [&] { return emulator.went == 2; }));
+	app.Connect(emulator.host.Door(0), Secret(), {});
+	CHECK(Connected(app) && !app.Status().headset && Until(SECOND, [&] { return emulator.came == 3; }) && !emulator.host.Status().app.head);
+	app.Disconnect();
+	CHECK(Until(SECOND, [&] { return emulator.went == 3; }));
 }
 
 // ---- A bad network

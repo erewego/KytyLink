@@ -22,6 +22,7 @@ struct SessionStatus {
 	bool                  picture    = false;         // one has come: the title can be seen
 	bool                  wants_pads = false;         // the emulator's menu or a dialog of the title is open. The pads go to the host all the same
 	Agreement             agreed     = {};            // while connected
+	bool                  headset    = false;         // while connected: the host was told of one that says where the head is
 	Figures               figures    = {};            // of the last second
 };
 

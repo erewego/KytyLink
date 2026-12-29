@@ -32,8 +32,11 @@ class Pages;
 class SdlEvents;
 struct PageEvent;
 
-// The app with its face, a window or a headset: makes all its parts, and with each refresh of the screen brings them together. All of it in the program's
-// first thread. With a headset there is a small window as well, if the system has any: a keyboard needs one, and it can be closed.
+// The app with its face: makes all its parts, and with each refresh of the screen brings them together. All of it in the program's first thread.
+//
+// It is a window, and goes into the headset for as long as a title is played that is for one (Face::Automatic): the window's screen ends meanwhile, so that it costs nothing, and the session with the
+// headset ends when the title does. The connections, the sound and the pads go on. Or all of it is in the headset (Face::Headset): then there is a small window as well, if the system has any, because a
+// keyboard needs one, and it can be closed.
 class AppWindow {
 public:
 	// `way`: in place of the headsets of this machine, for a test.
@@ -60,7 +63,7 @@ public:
 	[[nodiscard]] SoundFigures       Sound() const { return m_sound->Figures(); }
 	[[nodiscard]] bool               TitleHasPads() const { return m_to_title; }
 	[[nodiscard]] bool               OnlyVirtualPads() const { return m_pads->IsOnlyVirtual(); }
-	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; }
+	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; } // now
 	[[nodiscard]] SDL_Window*        TheWindow() const { return m_window; } // null: drawn into memory
 	HeadsetScreen&                   TheHeadset() { return *m_headset; }
 	void                             PretendFront(bool is) { m_front = is; } // the hidden window
@@ -82,7 +85,14 @@ private:
 	template <typename... T>
 	void Say(const char* format, T... values); // into the log and the report
 	static bool Watch(void* self, SDL_Event* event);
+	[[nodiscard]] PFN_xrGetInstanceProcAddr Way() const; // to a headset's software; null: none may be asked
 	bool      FindHeadset(Error& error);
+	bool      FollowTitle(Error& error);
+	void      GoIntoHeadset(Error& error);
+	void      ComeOutOfHeadset(const char* why, Error& error);
+	void      ShowOn(PlayerScreen& screen);
+	void      TellNotWorn(const SessionStatus& status, uint64_t now_us);
+	[[nodiscard]] ScreenFigures AllFigures() const;
 	bool      BeginSdl(Error& error);
 	bool      FindOwnFolder(Error& error);
 	bool      MakeWindow(Error& error);
@@ -115,9 +125,15 @@ private:
 	std::unique_ptr<Pages>        m_pages;
 	std::unique_ptr<SdlEvents>    m_events;
 	std::unique_ptr<SteamLibrary> m_steam; // null: none on this system, or nothing real may be touched
-	std::unique_ptr<PlayerScreen> m_screen;
-	HeadsetScreen*                m_headset = nullptr; // the same, if it is one
+	std::unique_ptr<PlayerScreen>  m_window_screen;    // null: all is in the headset
+	std::unique_ptr<HeadsetScreen> m_headset_screen;   // null: none was looked for yet
+	PlayerScreen*                  m_screen  = nullptr; // the one of the two that shows; the other one has ended
+	HeadsetScreen*                 m_headset = nullptr; // the same, if it is that one
 	std::unique_ptr<ControllerPad> m_controllers;      // its
+	uint8_t                        m_controllers_number = 0;
+	bool                           m_goes_there         = false; // into the headset, for a title
+	uint64_t                       m_headset_state      = 0;     // HeadsetState::number, of the last one
+	uint64_t                       m_not_worn_at        = 0;     // when the host is to hear that once more
 	std::unique_ptr<PlayerSound>  m_sound;
 	std::unique_ptr<SdlPads>      m_pads;
 	FullscreenKeys                m_fullscreen;

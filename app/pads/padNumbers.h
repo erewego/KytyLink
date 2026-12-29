@@ -29,12 +29,10 @@ public:
 				best = i;
 			}
 		}
-		if (best != MAX_PADS) {
-			m_numbers[best].taken = true;
-			m_numbers[best].who   = who;
-		}
-		return best;
+		return Give(best, who);
 	}
+	// Before any other: the one that they would get last.
+	uint8_t TakeLast(const PadIdentity& who) { return Give(MAX_PADS - 1, who); }
 	void Free(uint8_t number) {
 		if (number < MAX_PADS && m_numbers[number].taken) {
 			m_numbers[number].taken = false;
@@ -48,6 +46,14 @@ private:
 		uint64_t    freed = 0; // the count of Free then; 0: never given
 		PadIdentity who   = {};
 	};
+
+	uint8_t Give(uint8_t number, const PadIdentity& who) {
+		if (number < MAX_PADS) {
+			m_numbers[number].taken = true;
+			m_numbers[number].who   = who;
+		}
+		return number;
+	}
 
 	std::array<Number, MAX_PADS> m_numbers;
 	uint64_t                     m_frees = 0;

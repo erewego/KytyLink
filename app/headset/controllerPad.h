@@ -30,6 +30,11 @@ public:
 	void ToTitle(bool to_title);
 	// To the host what it does not know yet.
 	void Serve(PadsLink& link);
+	// The headset is not looked at any more: the pad is gone for the host as well.
+	void Leave(PadsLink& link) {
+		m_there = false;
+		Serve(link);
+	}
 	bool TakeChord() { return m_title.TakeChord(); }
 
 	[[nodiscard]] uint8_t Number() const { return m_number; }

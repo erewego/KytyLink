@@ -124,6 +124,11 @@ void AppSession::HasHeadset(bool eyes) {
 	m_eyes = eyes;
 }
 
+void AppSession::HasNoHeadset() {
+	const std::lock_guard lock(m_mutex);
+	m_head = m_eyes = false;
+}
+
 void AppSession::Headset(const HeadsetState& state) {
 	m_feed.HeadsetAsked(state.number, state.worn, NowUs());
 	m_pads.Headset(state);
@@ -340,7 +345,7 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 		o       = {.final = true, .problem = Problem::NoMemory};
 	} else {
 		Tell(target.number, [&](SessionStatus& s) {
-			s = {.connection = m_connections, .link = LinkStep::Connected, .picture = s.picture, .agreed = agreed};
+			s = {.connection = m_connections, .link = LinkStep::Connected, .picture = s.picture, .agreed = agreed, .headset = m_said.head};
 			s.figures.asked = m_asked;
 		});
 	}

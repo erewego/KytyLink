@@ -30,9 +30,9 @@ bool ReadSize(const char* text, uint32_t& width, uint32_t& height) {
 const char USAGE[] = "kytylink [...]\n"
                      "\n"
                      "  --connect ADDRESS  of the host, ADDRESS:PORT or [ADDRESS]:PORT; the port is 47800 if not said\n"
-                     "  --window           in a window, also when there is a headset; if nothing is said, a headset that is there is taken\n"
-                     "  --fullscreen       the same, over the whole screen. Without either the window opens as the settings page says\n"
-                     "  --headset          in the headset, and waits for it when it is not there yet\n"
+                     "  --window           in a window, a VR game too. If nothing is said, such a game goes into the headset when there is one, and all else is in the window\n"
+                     "  --fullscreen       the window over the whole screen. Without this and --window it opens as the settings page says\n"
+                     "  --headset          all of it in the headset, and waits for it when it is not there yet\n"
                      "  --size WxH         of the window, 1280x720 if not said\n"
                      "  --picture WxH      of the title at most; if not said, what the screen has. Also on the settings page\n"
                      "  --full-colour W    on or off, whatever the settings page says, until it is changed there\n"
@@ -59,7 +59,6 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			continue;
 		}
 		if (word == "--fullscreen") {
-			options.face       = Face::Window;
 			options.fullscreen = true;
 			continue;
 		}

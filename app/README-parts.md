@@ -13,7 +13,7 @@ Each part sees of the others only the headers named here.
 | System: what each operating system does in its own way. One file for each | `app/system/` | `ThisSystem::` | - |
 | Report: `report.txt`, crashes, hangs | `app/report/` | `ReportFile` | what the window and the screens write |
 | Headset: OpenXR, what hangs in the room, its controllers. In place of the player's `Screen` | `app/headset/` | `HeadsetScreen` (a `PlayerScreen`), `ControllerPad` | `PlayerFeed`, `PadsLink` |
-| Window: the loop (`AppWindow`) for both faces, joins all of them; `PagesData` is the pages' `AppData`, and joins library and session; `WindowFeed` between session and screen | `app/window/`, `app/main.cpp` | the program | `Session`, `TitleLibrary`, `Screen` or `HeadsetScreen`, `SoundOut`, `Pads`, `Pages` |
+| Window: the loop (`AppWindow`) for window and headset, joins all of them; `PagesData` is the pages' `AppData`, and joins library and session; `WindowFeed` between session and screen | `app/window/`, `app/main.cpp` | the program | `Session`, `TitleLibrary`, `Screen` or `HeadsetScreen`, `SoundOut`, `Pads`, `Pages` |
 
 | Thread | Whose | Calls |
 |---|---|---|
@@ -41,6 +41,11 @@ SteamVR. Pads: SDL's virtual ones, never a real one. Sound: SDL's dummy driver. 
 **In a headset** a refresh is `HeadsetScreen::Look` (waits for its turn; where the player is, the controllers), the pages, `Draw`. The headset's state goes to `AppSession` with each `Look`,
 also while nobody wears it. Its controllers are one pad with a number that `SdlPads::Reserve` keeps free, and the only one that the window's thread serves. Everything is placed
 from the seat: the room's forward at the head's height, or where the player recentred. `app/headset/` knows no SDL, no window and no maker's extension that it could not do without.
+
+**A window that goes into the headset** (`Face::Automatic`): `PagesData::WantsHeadset` says when. With a service that is `SystemNow::headset` of the title that the player is on his way to, as soon as it takes apps and before
+the session is opened, so that there is one connection and the host hears of the headset at once; without one it is `Agreement::eyes`, and the session is opened anew, because what kind of app it is a host hears only
+in the greeting. `AppWindow::FollowTitle` then ends the window's screen, starts the headset's software and gives the feed to its screen, and the other way round. Of the two screens one is begun at a time. A headset
+that is lost is not waited for there: the library comes, and the session stays as it is, with a headset that nobody wears, until the player goes to the title again.
 
 **Another system** takes a file beside `app/system/thisSystem.h`: folders, names, how the network is kept awake, how a fault is shown. The clock (`NowUs`), the sockets and the threads are
 those of `transport/` and `session/`; window, sound, pads and what keeps the screen on are SDL's. On Android SDL's activity starts `main` (packages/quest), there is no window, and only

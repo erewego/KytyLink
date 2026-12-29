@@ -105,9 +105,8 @@ void Drives() {
 	CHECK(engine.Next(0, 3 * SECOND_US).strength == 0);
 }
 
-// Whether a headset's software may be started once more, and what this machine says it is.
+// What this machine says a headset's software is.
 void Software() {
-	static_assert(AsksAgain(false, false) && !AsksAgain(true, false) && !AsksAgain(false, true) && !AsksAgain(true, true));
 #ifdef __linux__
 	const char* const was    = std::getenv("XR_RUNTIME_JSON");
 	const std::string before = was != nullptr ? was : "";
@@ -971,15 +970,14 @@ void Troubles(MadeUpCoder& coder) {
 		CHECK(s.Until([&] { return s.screen->Figures().lost == 2 && s.headset.Layers().size() == 2; }));
 		CHECK(Alike(s.headset.See(0, 300, 300), before) > 45);
 	}
-	{ // The player has closed its software: it is not started again for that.
+	{ // Its software ends: that is said, and it is started again.
 		Stage s(coder);
-		s.screen->AskBefore([] { return false; });
 		s.Steps(3);
+		CHECK(!s.look.lost);
 		s.headset.Lose();
-		s.Until([] { return false; }, 2500000);
-		CHECK(s.headset.Sessions() == 1 && !s.headset.IsRunning());
-		s.screen->AskBefore([] { return true; });
-		CHECK(s.Until([&] { return s.headset.Sessions() == 2; }, 3 * SECOND_US));
+		s.Steps(1);
+		CHECK(s.look.lost && s.headset.Sessions() == 1 && !s.headset.IsRunning());
+		CHECK(s.Until([&] { return s.headset.Sessions() == 2; }, 3 * SECOND_US) && !s.look.lost);
 	}
 	{ // Pictures that are refused: some are nothing, many are a loss.
 		Stage s(coder);
@@ -1224,7 +1222,7 @@ public:
 		}
 		return offer;
 	}
-	bool Begin(Face face = Face::Automatic) {
+	bool Begin(Face face = Face::Headset) {
 		const bool begun = app.Begin(Hidden(AddressText(host.Door(0)).data(), SECRET_FILE, face), error);
 		CHECK(begun);
 		return begun;
@@ -1440,6 +1438,165 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(!w.Until([] { return false; }, SECOND_US) && !w.goes_on && !w.error.Any());
 }
 
+// A window that goes into the headset for a title that is for one, and comes back each time: at the title's end, by the player's wish, and because the headset is gone. The host is the same all the
+// time, and nobody is there to tell of its titles.
+void ForATitle(MadeUpCoder& coder, const SessionSecret& secret) {
+	Whole w(coder, secret, {.rate = 90});
+	w.flat  = true;
+	w.sends = true;
+	w.host.Offer(w.Gives());
+	if (!w.Begin(Face::Automatic)) {
+		return;
+	}
+	auto&             data      = w.app.Data();
+	const std::string system    = data.State().systems.at(0).id;
+	const auto        in_window = [&] { return !w.app.InHeadset() && w.app.ThePages().Alone() && w.app.TitleHasPads(); };
+	const auto        in_there  = [&] { return w.app.InHeadset() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around && w.told.state.worn; };
+	const auto        library   = [&] { return !w.app.InHeadset() && !w.headset.IsRunning() && !w.app.ThePages().Alone() && !w.app.Data().State().headset; };
+	const auto        becomes   = [&](bool flat) {
+		w.flat = flat;
+		w.host.Offer(w.Gives());
+	};
+	const auto draws = [&] { // the window's screen does
+		const uint64_t frames = w.app.TheScreen().Figures().frames;
+		return w.Until([&] { return w.app.TheScreen().Figures().frames > frames + 3; }, 2 * SECOND_US);
+	};
+	// A flat one stays in the window, and nobody asks the headset for anything.
+	CHECK(w.Until(in_window) && w.headset.Sessions() == 0 && !w.host.Status().app.head && w.app.Data().State().headset == false);
+	uint32_t sessions = 0;
+	for (int round = 0; round < 3; round++) {
+		becomes(false);
+		CHECK(w.Until(in_there) && w.headset.Sessions() == ++sessions && data.State().follows_eyes);
+		CHECK(w.host.Status().app.head && w.host.Status().app.eyes && w.host.Status().app.eyes_width == 3072 && w.host.Status().agreed.eyes);
+		CHECK(w.Until([&] { return w.pad.plugged != 0; }, SECOND_US) && w.pad.about.profile.data() == std::string("/interaction_profiles/valve/frame_controller_valve"));
+		const uint32_t connection = w.app.Status().connection;
+		const uint64_t pictures   = w.app.TheScreen().Figures().pictures;
+		CHECK(w.Until([&] { return w.app.TheScreen().Figures().pictures > pictures + 3; }, 5 * SECOND_US)); // (a processor in place of a graphics card)
+		// Flat for a while: it stays in there.
+		becomes(true);
+		CHECK(w.Until([&] { return w.headset.Layers().size() == 1 && !w.headset.Layers()[0].around; }) && w.app.InHeadset());
+		becomes(false);
+		CHECK(w.Until(in_there));
+		// To the library and back: the same connection, and the sound goes on.
+		data.ShowPages();
+		CHECK(w.Until(library, 2 * SECOND_US) && draws() && w.IsAt(Page::Library));
+		CHECK(w.Until([&] { return !w.told.state.worn && w.pad.plugged == 0; }, SECOND_US) && w.app.Status().connection == connection);
+		const auto sound = w.app.Sound();
+		w.For(300000);
+		CHECK(w.app.Sound().pieces > sound.pieces + 50);
+		w.sends = false; // the title stands still: its last picture is what is seen
+		w.For(100000);
+		data.Continue();
+		CHECK(w.Until(in_there) && w.app.Status().connection == connection && w.headset.Sessions() == ++sessions);
+		w.sends = true;
+		// The title ends.
+		w.host.SendAway({.reason = CloseReason::TitleEnded});
+		CHECK(w.Until(library, 3 * SECOND_US) && draws() && w.app.ThePages().Asked() == Question::Problem && data.State().problem == Problem::Ended);
+		becomes(true);
+		data.DismissProblem();
+		data.Connect(system);
+		CHECK(w.Until(in_window) && !w.host.Status().app.head && !w.app.Status().agreed.eyes);
+	}
+
+	// It is lost in the middle: the library, and the title goes on behind it. There is no other one, so the window shows it then.
+	becomes(false);
+	CHECK(w.Until(in_there));
+	const uint32_t connection = w.app.Status().connection;
+	sessions                  = w.headset.Sessions();
+	w.headset.Plug(false);
+	w.headset.Lose();
+	CHECK(w.Until(library, 2 * SECOND_US) && draws() && w.IsAt(Page::Library) && data.State().problem == Problem::None);
+	w.For(500000);
+	CHECK(w.app.Status().connection == connection && w.app.Status().link == LinkStep::Connected && !w.app.InHeadset() && w.headset.Sessions() == sessions);
+	data.Continue();
+	CHECK(w.Until([&] { return in_window() && w.app.Status().connection == connection + 1; }) && !w.host.Status().app.head && w.host.Status().agreed.eyes);
+	const uint64_t pictures = w.app.TheScreen().Figures().pictures;
+	CHECK(w.Until([&] { return w.app.TheScreen().Figures().pictures > pictures + 3; }, 2 * SECOND_US)); // the left eye
+	// It is there again.
+	w.headset.Plug(true);
+	w.For(300000);
+	CHECK(in_window());
+	data.ShowPages();
+	w.For(100000);
+	data.Continue();
+	CHECK(w.Until(in_there) && w.host.Status().app.head);
+	// The player ends the app from within the headset: that ends its part in there.
+	w.headset.Quit();
+	CHECK(w.Until(library, 2 * SECOND_US) && draws() && w.goes_on && w.IsAt(Page::Library));
+	// The graphics card is lost in there.
+	data.Continue();
+	CHECK(w.Until(in_there));
+	w.app.TheScreen().PretendLost();
+	CHECK(w.Until(library, 2 * SECOND_US) && draws() && w.goes_on);
+	data.Continue();
+	CHECK(w.Until(in_there));
+	w.app.End();
+	CHECK(!w.headset.IsRunning() && !w.error.Any());
+
+	// Nobody has one, and one that does not work: the window shows it.
+	for (const MadeUpHeadset::Wish& wish: {MadeUpHeadset::Wish {.runtime = false}, MadeUpHeadset::Wish {.plugged = false}, MadeUpHeadset::Wish {.format = VK_FORMAT_R5G6B5_UNORM_PACK16}}) {
+		Whole n(coder, secret, wish);
+		n.sends = true;
+		CHECK(n.Begin(Face::Automatic) && n.Until([&] { return n.app.ThePages().Alone() && n.app.TitleHasPads() && n.app.TheScreen().Figures().pictures > 3; }) && !n.app.InHeadset());
+		CHECK(!n.host.Status().app.head && n.app.Status().connection == 1);
+	}
+	Whole n(coder, secret); // the window alone
+	n.sends = true;
+	CHECK(n.Begin(Face::Window) && n.Until([&] { return n.app.TitleHasPads() && n.app.TheScreen().Figures().pictures > 3; }) && !n.app.InHeadset() && n.headset.Sessions() == 0);
+}
+
+// The same at any time.
+void ComingAndGoing(MadeUpCoder& coder, const SessionSecret& secret, uint64_t seconds) {
+	Whole            w(coder, secret);
+	std::minstd_rand random(static_cast<uint32_t>(seconds));
+	w.sends = true;
+	if (!w.Begin(Face::Automatic)) {
+		return;
+	}
+	auto&             data   = w.app.Data();
+	const std::string system = data.State().systems.at(0).id;
+	const auto        again  = [&] {
+		if (w.app.Status().link == LinkStep::None) {
+			data.DismissProblem();
+			data.Connect(system);
+		}
+	};
+	uint32_t entered = 0;
+	bool     was     = false;
+	for (const uint64_t end = NowUs() + seconds * SECOND_US; NowUs() < end && w.goes_on;) {
+		w.For(random() % 6 * 20000);
+		entered += w.app.InHeadset() && !was ? 1 : 0;
+		was = w.app.InHeadset();
+		switch (random() % 12) {
+			case 0:
+				w.flat = random() % 2 == 0;
+				w.host.Offer(w.Gives());
+				break;
+			case 1: data.ShowPages(); break;
+			case 2:
+			case 3:
+			case 4: data.Continue(); break;
+			case 5: w.headset.Plug(random() % 4 != 0); break;
+			case 6: random() % 3 == 0 ? w.headset.Lose() : void(); break;
+			case 7: random() % 3 == 0 && w.headset.IsRunning() ? w.headset.Quit() : void(); break;
+			case 8: random() % 3 == 0 ? w.host.SendAway({.reason = CloseReason::TitleEnded}) : void(); break;
+			case 9: data.OpenPanel(); break;
+			default: again(); break;
+		}
+	}
+	CHECK(w.goes_on && !w.error.Any());
+	w.headset.Plug(true);
+	w.flat = false;
+	w.host.Offer(w.Gives());
+	data.ShowPages();
+	w.For(200000);
+	again();
+	w.Until([&] { return w.app.Status().link == LinkStep::Connected; });
+	data.Continue();
+	CHECK(w.Until([&] { return w.app.InHeadset() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around && w.host.Status().app.head; }));
+	std::printf("%llu s of coming and going: %u times into the headset, %u sessions\n", static_cast<unsigned long long>(seconds), entered, w.headset.Sessions());
+}
+
 // All of it at any time. In the end everything is well again.
 void Storm(MadeUpCoder& coder, const SessionSecret& secret, uint64_t seconds, bool stops) {
 	Whole            w(coder, secret, {.stops = stops});
@@ -1542,7 +1699,9 @@ void Faces(const SessionSecret& secret) {
 		AppWindow     app(MadeUpHeadset::Way());
 		CHECK(app.Begin(Hidden("", SECRET_FILE, Face::Window), error) && !app.InHeadset());
 		app.End();
-		CHECK(app.Begin(Hidden("", SECRET_FILE, Face::Automatic), error) && app.InHeadset() && app.Step(error));
+		CHECK(app.Begin(Hidden("", SECRET_FILE, Face::Automatic), error) && !app.InHeadset() && app.Step(error) && headset.Sessions() == 0); // until there is a title for it
+		app.End();
+		CHECK(app.Begin(Hidden("", SECRET_FILE, Face::Headset), error) && app.InHeadset() && app.Step(error));
 		app.End();
 		CHECK(headset.Broken().empty());
 	}
@@ -1825,7 +1984,7 @@ void Photographs(MadeUpCoder& coder, const std::string& folder) {
 		AnnouncerSettings settings {.key = pairing.Shown(), .port = w.host.Door(0).port, .only = Address::Loopback(Family::V4, 0)};
 		std::snprintf(settings.name.data(), settings.name.size(), "Living room");
 		CHECK(announcer.Begin(settings, error));
-		Options options = Hidden("", "", Face::Automatic);
+		Options options = Hidden("", "", Face::Headset);
 		options.keys    = kept / "app";
 		options.asks_at = AddressText(announcer.Local()).data();
 		options.report  = kept;
@@ -1882,7 +2041,7 @@ int Against(const char* address, const char* secret, const std::string& folder) 
 	headset.Head(Upright(0, {0, 1.6f, 0}));
 	headset.Hold(0, Pose {{0, 0, 0, 1}, {-0.2f, 1.3f, -0.3f}});
 	headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}});
-	if (!app.Begin(Hidden(address, secret, Face::Automatic), error)) {
+	if (!app.Begin(Hidden(address, secret, Face::Headset), error)) {
 		std::printf("%s\n", error.Text());
 		return 1;
 	}
@@ -1973,9 +2132,11 @@ int main(int argc, char** argv) {
 		Standalone(coder, secret);
 		Pairs(coder);
 		InTheHeadset(coder, secret);
+		ForATitle(coder, secret);
 		const uint64_t seconds = argc == 3 && std::strcmp(argv[1], "storm") == 0 ? std::strtoull(argv[2], nullptr, 10) : 4;
 		Storm(coder, secret, seconds, false);
 		Storm(coder, secret, seconds, true);
+		ComingAndGoing(coder, secret, seconds * 2);
 	}
 	std::filesystem::remove(SECRET_FILE);
 	return Result();

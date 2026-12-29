@@ -50,10 +50,10 @@ public:
 	void               OnlyVirtual() { m_only_virtual = true; }
 	[[nodiscard]] bool IsOnlyVirtual() const { return m_only_virtual; }
 
-	// Before Begin: a number that none of these pads gets, for somebody else's.
-	uint8_t Reserve() {
+	// Before Begin: a number that none of these pads gets, for somebody else's. `perhaps`: who may never come, so the pads get the numbers that they would have without him.
+	uint8_t Reserve(bool perhaps = false) {
 		static constexpr PadIdentity WHO {"headset"};
-		return m_numbers.Take(WHO);
+		return perhaps ? m_numbers.TakeLast(WHO) : m_numbers.Take(WHO);
 	}
 
 	// True: the player wants the app's own panel. Share pressed while L1 and R1 are held, or Escape (PadForTitle says why). Each once, any thread.

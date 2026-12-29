@@ -81,7 +81,7 @@ public:
 
 	Found Find(Error& error) override { return m_runtime.Is() || m_runtime.Begin(error) ? Found::Yes : m_runtime.IsAway() ? Found::NotNow : Found::No; }
 	void WaitForOne() override { m_waits = true; }
-	void AskBefore(bool (*may_be_there)()) override { m_may_be_there = may_be_there; }
+
 
 	bool Begin(SDL_Window* window, PlayerFeed& feed, Error& error) override;
 	void End() override;
@@ -141,7 +141,7 @@ private:
 	PlayerFeed*   m_feed   = nullptr;
 	ReportFile*   m_report = nullptr;
 	Sleeper       m_sleeper;
-	bool (*m_may_be_there)() = nullptr;
+
 	bool          m_waits   = false;
 	bool          m_is_lost = false;
 	uint64_t      m_lost_at  = 0; // since then no picture was shown any more; 0: it was not lost
@@ -313,8 +313,7 @@ bool HeadsetVulkan::StartAgain(Error& error) {
 	}
 	Error why;
 	why.Set("Headset lost");
-	const bool may = m_runtime.IsAway() || m_may_be_there == nullptr || m_may_be_there();
-	if (may && Start(why)) {
+	if (Start(why)) {
 		m_is_lost = false;
 		m_figures.lost += m_waits && m_figures.frames == 0 ? 0 : 1;
 		m_feed->TakeOverlayAgain();
@@ -358,6 +357,7 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 	if (state == Headset::State::Lost && !m_is_lost) {
 		Lose();
 	}
+	look.lost  = m_is_lost;
 	look.state = m_headset.Read(look.controllers);
 	if (!m_due) {
 		m_sleeper.Until(NowUs() + REST_US);

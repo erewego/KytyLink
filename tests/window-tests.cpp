@@ -14,6 +14,7 @@
 #include "session/hostSession.h"
 #include "transport/sleeper.h"
 
+#include "made-up-headset.h"
 #include "made-up-parts.h"
 #include "made-up-title.h"
 #include "made-up-video.h"
@@ -76,7 +77,8 @@ void TheOptions() {
 	Options o;
 	CHECK(Reads({"--secret", "a b", "--connect", "192.0.2.7", "--fullscreen", "--log", "l", "--size", "1920x1080", "--picture", "2560x1440", "--hidden", "--seconds", "5"}, o));
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen == true && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
-	CHECK(o.face == Face::Window && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
+	CHECK(o.face == Face::Automatic && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
+	CHECK(Reads({"--window", "--fullscreen"}, o) && o.face == Face::Window && o.fullscreen == true && Reads({"--fullscreen", "--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
 	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
 	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
@@ -381,8 +383,8 @@ public:
 		library.status.reply = RunReply {1, what, MadeUpLibrary::Words(text)};
 		return Follow();
 	}
-	const AppState& Picture() { // of the title is here
-		session.status = {.connection = ++m_connections, .link = LinkStep::Connected, .picture = true};
+	const AppState& Picture(bool headset = false) { // of the title is here, by a connection that was told of a headset or not
+		session.status = {.connection = ++m_connections, .link = LinkStep::Connected, .picture = true, .headset = headset};
 		return Follow();
 	}
 	// The player goes to the title that runs.
@@ -416,6 +418,167 @@ private:
 	uint64_t m_now         = 10 * SECOND_US;
 	uint32_t m_connections = 0;
 };
+
+// A window that may go into a headset: which titles want it, and when the session is opened.
+void TheHeadset() {
+	using Runs    = RunStep;
+	const auto vr = [](RunStep step, bool takes) {
+		SystemNow now = Served::Runs(step, 6, "MADE3", takes);
+		now.headset   = true;
+		return now;
+	};
+	const auto start = [&](Served& s) { // up to where the headset is looked for
+		s.data.Start("MADE3", true, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(vr(Runs::Loading, false));
+		CHECK(!s.data.WantsHeadset() && !s.Goes()); // a start that fails puts nobody into it
+		s.Now(vr(Runs::Loading, true));
+	};
+	{ // from the start to the end of the title
+		Served s;
+		s.data.MayGoIntoHeadset();
+		start(s);
+		CHECK(s.data.WantsHeadset() && !s.Goes() && s.Follow(SECOND_US).problem == Problem::None && !s.Goes()); // the session waits for the answer
+		s.data.InHeadset(true);
+		s.Follow();
+		CHECK(s.Goes() && !s.session.again && s.data.WantsHeadset() && s.data.State().headset);
+		s.Picture(true);
+		CHECK(s.Shows() && s.data.WantsHeadset() && !s.Goes());
+		// It starts itself again, and is flat for a while.
+		s.session.status = {.problem = Problem::Ended};
+		s.Follow();
+		CHECK(s.data.WantsHeadset());
+		s.Now(vr(Runs::Starting, false));
+		s.Follow(5 * SECOND_US);
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.Now(vr(Runs::Loading, true));
+		CHECK(s.Goes() && s.session.again && s.data.WantsHeadset());
+		s.Picture(true);
+		CHECK(s.data.WantsHeadset());
+		// The player looks at the pages: out, and the host is told nothing new.
+		const int wishes = s.session.wishes;
+		s.data.ShowPages();
+		s.Follow();
+		CHECK(!s.data.WantsHeadset());
+		s.data.OutOfHeadset();
+		s.data.Follow(s.session.status, {.width = 1280, .height = 720, .rate = 30000}, 100 * SECOND_US);
+		CHECK(!s.data.State().headset && s.data.State().follows_eyes && s.session.wishes == wishes && s.session.status.link == LinkStep::Connected);
+		// And goes back: the same connection.
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.data.InHeadset(true);
+		s.Follow();
+		CHECK(s.Shows() && s.data.WantsHeadset() && !s.Goes());
+		// The panel over the title leaves it where it is.
+		s.data.OpenPanel();
+		s.Follow();
+		CHECK(s.data.WantsHeadset());
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.Now(Served::Over(6, RunEnd::Quit, "MADE3"));
+		CHECK(!s.data.WantsHeadset() && s.Says(Problem::Ended, "Name MADE3"));
+	}
+	{ // there is none: the window shows it, and it is looked for again when the player comes from the pages, not from the panel
+		Served s;
+		s.data.MayGoIntoHeadset();
+		start(s);
+		s.data.NoHeadset();
+		s.Follow();
+		CHECK(s.Goes() && !s.data.WantsHeadset());
+		s.Picture();
+		s.session.status.agreed.eyes = true;
+		s.Follow();
+		CHECK(s.Shows() && !s.data.WantsHeadset() && !s.Goes());
+		s.data.OpenPanel();
+		s.Follow();
+		s.data.Continue();
+		s.Follow();
+		CHECK(!s.data.WantsHeadset());
+		s.data.ShowPages();
+		s.Follow();
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.data.InHeadset(false); // there is one now, and the host has to hear of it
+		s.Follow();
+		CHECK(s.Goes() && s.session.again);
+		s.Picture(true);
+		CHECK(s.Shows() && !s.Goes());
+		// It is lost: the pages, and the title goes on. Then the window shows it, by a connection that says that there is none.
+		s.data.HeadsetGone();
+		s.data.OutOfHeadset();
+		CHECK(!s.data.WantsHeadset() && s.Follow().show == Show::Pages && !s.data.WantsHeadset() && s.session.status.link == LinkStep::Connected && s.Says(Problem::None));
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.data.NoHeadset();
+		s.Follow();
+		CHECK(s.Goes() && s.session.again && !s.data.WantsHeadset());
+		s.Picture();
+		CHECK(s.Shows() && !s.Goes());
+	}
+	{ // a title that runs already, by the player's wish; and one that another app has goes the usual way
+		Served s(vr(Runs::Running, true));
+		s.data.MayGoIntoHeadset();
+		s.Follow();
+		CHECK(!s.data.WantsHeadset() && !s.Goes());
+		s.data.Continue();
+		CHECK(!s.Goes() && s.Follow().problem == Problem::None && s.data.WantsHeadset() && !s.Goes());
+		s.data.InHeadset(false);
+		s.Follow();
+		CHECK(s.Goes());
+		SystemNow other = vr(Runs::Running, true);
+		other.other_app = true;
+		Served t(other);
+		t.data.MayGoIntoHeadset();
+		t.data.Continue();
+		CHECK(t.Goes()); // the host says that it is busy
+	}
+	{ // flat ones, and an app that is no such window
+		Served s;
+		s.data.MayGoIntoHeadset();
+		s.data.Start("MADE3", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(Served::Runs(Runs::Loading, 6, "MADE3", true));
+		CHECK(s.Goes() && !s.data.WantsHeadset());
+		s.Picture();
+		CHECK(s.Shows() && !s.data.WantsHeadset());
+		s.session.status.agreed.eyes = true; // the service did not know it
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		Served t;
+		start(t);
+		CHECK(t.Goes() && !t.data.WantsHeadset());
+	}
+	{ // without a service both eyes in the pictures say it
+		MadeUpSession session;
+		MadeUpLibrary library;
+		SessionSecret secret;
+		PagesData     data(session, library, secret);
+		uint64_t      now    = SECOND_US;
+		const auto    follow = [&] { data.Follow(session.status, {.width = 1280, .height = 720}, now += 16000); };
+		data.MayGoIntoHeadset();
+		data.Connect(data.AddSystem("192.0.2.7"));
+		follow();
+		session.status = {.connection = 1, .link = LinkStep::Connected, .picture = true};
+		follow();
+		CHECK(!data.WantsHeadset() && data.ShowsTitle());
+		session.status.agreed.eyes = true;
+		follow();
+		CHECK(data.WantsHeadset() && session.status.link == LinkStep::Connected);
+		data.InHeadset(true);
+		follow();
+		CHECK(session.status.link == LinkStep::Connecting && session.again && data.WantsHeadset());
+		session.status = {.connection = 2, .link = LinkStep::Connected, .picture = true, .headset = true};
+		follow();
+		CHECK(data.WantsHeadset() && session.status.link == LinkStep::Connected);
+		session.status = {.problem = Problem::Ended};
+		follow();
+		CHECK(!data.WantsHeadset() && data.State().problem == Problem::Ended);
+	}
+}
 
 void TheLibrary() {
 	using Runs       = RunStep;
@@ -1891,6 +2054,41 @@ void WhatCanHappen(AppWindow& window, std::unique_ptr<TheirService>& service, co
 	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None && state.link == LinkStep::Connected);
 }
 
+// A window goes into the headset for a title that is for one, as a service says it, and comes back. Its session with the host is opened once, and has the headset from the start.
+void IntoAHeadset(const Options& options) {
+	constexpr uint64_t PATIENT_US = 120 * SECOND_US; // the title makes its pictures at its start, and those for both eyes take a processor 15 s
+	std::printf("a title for a headset\n");
+	std::fflush(stdout);
+	MadeUpHeadset headset({.rate = 90});
+	AppWindow     window(MadeUpHeadset::Way());
+	Error         error;
+	CHECK(window.Begin(options, error));
+	Hand        hand(window, By::Keys);
+	auto&       data  = window.Data();
+	const auto& state = data.State();
+	CHECK(hand.Until([&] { return state.systems.size() == 1 && state.systems[0].here; }));
+	data.Connect(state.systems[0].id);
+	CHECK(hand.Until([&] { return state.link == LinkStep::Connected && state.titles.size() == 300; }));
+	hand.For(3200000); // (a title has just been closed)
+	const auto closes = [&](const char* title) {
+		data.CloseTitle(title);
+		CHECK(hand.Until([&] { return state.step == TitleStep::None && !window.InHeadset(); }) && state.problem == Problem::None && !headset.IsRunning());
+		hand.For(3200000);
+		CHECK(window.ThePages().Where() == Page::Library && window.Status().link == LinkStep::None);
+	};
+	for (uint32_t round = 1; round <= 2; round++) {
+		data.Start("MADE00010", true, "");
+		CHECK(hand.Until([&] { return window.TitleHasPads() && window.InHeadset() && headset.Layers().size() == 1 && headset.Layers()[0].around; }, PATIENT_US));
+		CHECK(state.problem == Problem::None && headset.Sessions() == round && window.Status().headset && window.Status().agreed.eyes && window.Status().connection == round * 2 - 1);
+		closes("MADE00010");
+		data.Start("MADE00011", false, ""); // a flat one
+		CHECK(hand.Until([&] { return window.TitleHasPads(); }, PATIENT_US) && !window.InHeadset() && !window.Status().headset && headset.Sessions() == round && window.Status().connection == round * 2);
+		closes("MADE00011");
+	}
+	window.End();
+	CHECK(headset.Broken().empty());
+}
+
 int WithTheirService(const std::string& program) {
 	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-window-" + std::to_string(NowUs()));
 	std::filesystem::create_directories(folder / "app");
@@ -1938,6 +2136,7 @@ int WithTheirService(const std::string& program) {
 		}
 		WhatCanHappen(window, service, start);
 		window.End();
+		IntoAHeadset(o);
 
 		// The next start, and the system is somewhere else: the pictures are here already.
 		service->End(SIGTERM);
@@ -2030,6 +2229,7 @@ int main(int argc, char** argv) {
 	TheOptions();
 	TheData();
 	TheLibrary();
+	TheHeadset();
 	TheSettings();
 	TheFeed();
 	SessionSecret secret;

@@ -10,7 +10,11 @@
 
 namespace KytyLink {
 
-enum class Face : uint8_t { Automatic, Window, Headset };
+enum class Face : uint8_t {
+	Automatic, // a window, and the headset for as long as a title is played that is for one
+	Window,
+	Headset
+};
 
 struct Options {
 	std::string           connect; // empty: the player types it on the page
@@ -22,7 +26,7 @@ struct Options {
 	std::filesystem::path fkat;
 	std::filesystem::path report; // the folder for it; empty: the app's own, or none if hidden
 	std::filesystem::path steam;  // a folder in place of the player's Steam; empty: that one, or none if hidden
-	Face                  face           = Face::Automatic; // a headset when one is there, else the window
+	Face                  face           = Face::Automatic;
 	std::optional<bool>   fullscreen; // none: as the player has set it
 	bool                  hidden         = false;
 	uint32_t              width          = 1280; // of the window
