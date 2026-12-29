@@ -53,7 +53,7 @@ std::vector<PairedDevice> HostPairing::Devices() const {
 	std::vector<PairedDevice> all;
 	all.reserve(m_devices.All().size());
 	for (const auto& device: m_devices.All()) {
-		all.push_back({device, m_connected == device.key});
+		all.push_back({device, std::find(m_connected.begin(), m_connected.end(), device.key) != m_connected.end()});
 	}
 	return all;
 }
@@ -105,7 +105,11 @@ void HostPairing::Left(const PublicKey& device) {
 
 void HostPairing::IsThere(const PublicKey& device, bool connected) {
 	const std::lock_guard lock(m_mutex);
-	m_connected = connected ? std::optional(device) : std::nullopt;
+	if (const auto one = std::find(m_connected.begin(), m_connected.end(), device); connected) {
+		m_connected.push_back(device);
+	} else if (one != m_connected.end()) {
+		m_connected.erase(one);
+	}
 	if (m_devices.Seen(device, WallSeconds())) { // else it was removed meanwhile
 		m_unsaved = true;
 	}

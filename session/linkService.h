@@ -65,10 +65,22 @@ public:
 	virtual void Log(const char* line) = 0;
 };
 
+// How long what may take (LinkService says it where it has the names). Others are for tests only.
+struct ServiceTimes {
+	uint64_t settles_us     = 3000000;
+	uint64_t takes_us       = 1000000;
+	uint64_t clears_us      = 90000000;
+	uint64_t starts_us      = 120000000;
+	uint64_t closes_us      = 10000000;
+	uint64_t ends_us        = 5000000;
+	uint64_t start_again_us = 3000000;
+};
+
 struct ServiceSettings {
 	SessionSecret         secret = {};      // for tests: who knows it comes in too. It may start and close
 	TitlesHere*           titles = nullptr; // stays longer
 	std::filesystem::path socket = {};      // where titles attach (session/titleAtService.h); in a folder that only this user can open
+	ServiceTimes          times  = {};
 };
 
 struct ServiceStatus {
@@ -82,19 +94,20 @@ struct ServiceStatus {
 // The service: has the door while no title and while any title runs, shows the library, has titles started and closed, and gives an app that wants to see the title to it. It sees no
 // picture and no sound of a title's.
 //
-// Threads: one at the door, one for each app (MOST_APPS), one for the titles that attach, one that calls TitlesHere. With nobody there the first and the third sleep, and the
-// others are not there.
+// Threads: one at the door, one for each app (MOST_APPS), one for the titles that attach, one that calls TitlesHere. With nobody there the last two sleep, the one at the door looks up
+// some times in a second, and the others are not there. Linux only: elsewhere Begin fails and says so.
 class LinkService {
 public:
 	static constexpr uint32_t MOST_APPS       = 8;  // one more: the one that has said nothing for longest goes, but none that sees the title
 	static constexpr uint32_t MOST_OF_ONE     = 2;  // device
 	static constexpr uint32_t MOST_ART_ASKS   = 16; // that wait, of one app; one more is answered with ArtLater
-	static constexpr uint64_t SETTLES_US      = 3000000;   // so long after Begin it says to nobody that nothing runs: a title that does looks for it every two seconds
-	static constexpr uint64_t TAKES_US        = 1000000;   // so long may a title take to say Taken
-	static constexpr uint64_t CLEARS_US       = 90000000;  // so long may TitlesHere::Start say NotYet, then it is NotStarted
-	static constexpr uint64_t STARTS_US       = 120000000; // and so long may a title take to attach: Steam may have to end first. Then it is NoAnswer
-	static constexpr uint64_t CLOSES_US       = 10000000;  // so long may it take to close, then it is NoAnswer
-	static constexpr uint64_t START_AGAIN_US  = 3000000;   // no sooner after a title has ended or a start has failed
+	static constexpr uint64_t SETTLES_US      = ServiceTimes {}.settles_us;   // so long after Begin it says to nobody that nothing runs: a title that does looks for it every two seconds
+	static constexpr uint64_t TAKES_US        = ServiceTimes {}.takes_us;   // so long may a title take to say Taken
+	static constexpr uint64_t CLEARS_US       = ServiceTimes {}.clears_us;  // so long may TitlesHere::Start say NotYet, then it is NotStarted
+	static constexpr uint64_t STARTS_US       = ServiceTimes {}.starts_us; // and so long may a title take to attach: Steam may have to end first. Then it is NoAnswer
+	static constexpr uint64_t CLOSES_US       = ServiceTimes {}.closes_us;  // so long may it take to close, then it is NoAnswer
+	static constexpr uint64_t ENDS_US         = ServiceTimes {}.ends_us; // so long is asked how a title has ended that did not say it; then it has crashed
+	static constexpr uint64_t START_AGAIN_US  = ServiceTimes {}.start_again_us; // no sooner after a title has ended or a start has failed
 
 	LinkService();
 	~LinkService(); // as End(false)

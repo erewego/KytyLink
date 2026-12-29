@@ -146,7 +146,7 @@ private:
 	std::mutex               m_file_mutex; // who changes the list has it until the file is written, so that the others need not wait for the disk
 	mutable std::mutex       m_mutex;      // for these
 	KnownDevices             m_devices;
-	std::optional<PublicKey> m_connected;
+	std::vector<PublicKey>   m_connected; // one for each connection: a device may have several to a service
 	std::vector<KnownDevice> m_left; // for m_screen
 	std::atomic<uint32_t>    m_changes {0};
 	std::atomic<bool>        m_unsaved {false};
