@@ -99,6 +99,19 @@ def main():
         check([p.tears for p in torn] == [[(.417, 'G 89..90 at 0.50', 'R 90')], [(.417, 'G 149..150 at 0.50', 'R 150'), (.75, 'R 150', 'R 149')]], 'the torn ones: %s' % [p.tears for p in torn])
         check(torn[0].torn() == 'TORN: G 89..90 at 0.50, from 42 % down R 90', torn[0].torn())
 
+        # The host's file ends before the app's, as when the title was ended hard, and the app came late, when the count was beyond what the strip has of it: the rest is known by its strips,
+        # and the order is as right as it was.
+        lines_app, lines_host = session()
+        write(lines_app[:2] + [line for line in lines_app[2:] if int(line.split()[1]) > 290], lines_host[:next(i for i, line in enumerate(lines_host) if line.startswith('N') and line.split()[2] == '1351')])
+        cut = fm.analyse(app, host)
+        beyond = [p for p in cut['pictures'] if p.beyond]
+        check(len(beyond) == 399 - 350 and beyond == cut['pictures'][-len(beyond):], 'beyond the end of the file: %d' % len(beyond))
+        check([p.picture.shown for p in beyond] == list(range(351, 400)) and beyond[-1].picture.name() == 'R 200', 'their counts: %s' % [p.picture.shown for p in beyond][:3])
+        check(not cut['app'].back and not cut['app'].same and cut['other'] == 0, 'the order goes on')
+        check(sum('after the end' in line for line in fm.listed(cut)) == len(beyond) and any('%d are from after the end' % len(beyond) in line for line in fm.verdict(cut)), 'and they are named')
+        check(any('are missing' in line and 'of 59 ' in line for line in fm.verdict(cut)), 'they are not counted as put up: %s' % fm.verdict(cut))
+        write(*session())
+
         # Without the host's file the strips alone say the same, but not where the missing ones went.
         alone = fm.analyse(app, None)
         check(alone['gaps_in_count'] == 5 and not alone['app'].back, 'missing in the count: %s' % alone['gaps_in_count'])

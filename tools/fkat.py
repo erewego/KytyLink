@@ -54,6 +54,7 @@ class Seen:
         self.picture = None
         self.bar = self.wide = self.worst = None
         self.phase_seen = self.blend = None
+        self.beyond = False  # of what the host's file ends before
         self.edge = 'nothing'  # what the bar at the left edge said: whole, torn, unread, none
         self.parts = []  # of a torn one, from the top: (from this part of the height on, generated, the low bits of its count)
         self.tears = []  # (height, what is above, what is below)
@@ -163,11 +164,23 @@ def clocks(pictures):
     return apart
 
 
-def unfold(pictures, host_time):
-    """The strip has only the low bits of the counts and of the time: the high ones by what came before."""
-    frame = shown = None
-    for p in pictures:
+def unfold(pictures, host_time, host):
+    """The strip has only the low bits of the counts and of the time. All of them are in the host's lines; where these have nothing about a picture, the high ones are those of what came before.
+    How many strips say something else than the host: a fault of this tool."""
+    other = 0
+    known = [host.put_up.get(host.number.get(p.host_number)) if host else None for p in pictures]
+    last = max(host.number, default=0) if host else 0
+    first = next((k[1] for k in known if k is not None), None)
+    frame, shown = (first.frame, first.shown) if first is not None else (None, None)
+    for p, is_known in zip(pictures, known):
         mark = p.picture
+        if is_known is not None:
+            by_host = is_known[1]
+            if mark is not None and (mark.made, mark.frame % (1 << 18), mark.shown % 256) != (by_host.made, by_host.frame % (1 << 18), by_host.shown % 256):
+                other += 1
+            p.picture, frame, shown = by_host, by_host.frame, by_host.shown
+            continue
+        p.beyond = host is not None and p.host_number > last
         if mark is None:
             continue
         if frame is not None:
@@ -179,19 +192,6 @@ def unfold(pictures, host_time):
             now = round((p.shown - host_time(p.shown)) * 1e6)
             low += round((now - low) / (1 << 32)) * (1 << 32)
         mark.at = low / 1e6
-
-
-def by_host(pictures, host):
-    """The same with the host's lines: all bits. How many strips say something else than the host: a fault of this tool."""
-    other = 0
-    for p in pictures:
-        known = host.put_up.get(host.number.get(p.host_number))
-        if known is None:
-            continue
-        mark = p.picture
-        if mark is not None and (mark.made, mark.frame % (1 << 18), mark.shown % 256) != (known[1].made, known[1].frame % (1 << 18), known[1].shown % 256):
-            other += 1
-        p.picture = known[1]
     return other
 
 
@@ -215,10 +215,10 @@ def find_tears(pictures, host):
 
 
 def frame_times(pictures, host):
-    times = {}
-    for mark in ([p for _, p in host.put_up.values()] if host else [p.picture for p in pictures if p.picture is not None]):
-        if not mark.made:
-            times[mark.frame] = mark.at
+    times = {p.frame: p.at for _, p in host.put_up.values() if not p.made} if host else {}
+    for p in pictures:
+        if p.picture is not None and not p.picture.made:
+            times.setdefault(p.picture.frame, p.picture.at)
     return times
 
 
@@ -312,9 +312,7 @@ def analyse(app_path, host_path):
     host = read_host(host_path) if host_path else None
     out = {'pictures': pictures, 'agreed': agreed, 'host': host, 'rows': [], 'lost': [], 'other': 0, 'gaps_in_count': None}
     apart = out['apart'] = clocks(pictures)
-    unfold(pictures, apart)
-    if host:
-        out['other'] = by_host(pictures, host)
+    out['other'] = unfold(pictures, apart, host)
     find_tears(pictures, host)
     if host:
         known = [(at, host.put_up[ident][1]) for at, ident in host.shown if ident in host.put_up]
@@ -386,7 +384,10 @@ def verdict(a):
                 say('    and %d more: --list' % (len(torn) - 10))
         if a['host']:
             say('  %d strips say something else than the host does%s' % (a['other'], '' if a['other'] == 0 else ': THIS TOOL IS WRONG'))
-            put_up = len(a['lost']) + len({p.host_number for p in pictures})
+            beyond = sum(p.beyond for p in pictures)
+            if beyond:
+                say("  %d are from after the end of the host's file: only their strips say which they are" % beyond)
+            put_up = len(a['lost']) + len({p.host_number for p in pictures if not p.beyond})
             say('  of %d that were put up meanwhile %d are missing (%.1f %%)' % (put_up, len(a['lost']), 100 * len(a['lost']) / max(put_up, 1)))
             for why in sorted({w for _, _, w in a['lost']}, key=lambda w: -sum(x[2] == w for x in a['lost'])):
                 these = [p for _, p, w in a['lost'] if w == why]
@@ -411,13 +412,16 @@ def verdict(a):
     return lines
 
 
+BEYOND = ", after the end of the host's file"
+
+
 def listed(a):
     row = a.get('app') or a.get('tv')
     begin = row.items[0][0]
     for i, (at, picture) in enumerate(row.items):
         stays = row.items[i + 1][0] - at if i + 1 < len(row.items) else 0
         app = a['app_items'][i][1] if 'app' in a else None
-        yield '%10.4f s  %6.2f ms  %s%s' % (at - begin, stays * 1e3, picture.name() if picture else '?', '  ' + app.torn() if app and app.tears else '')
+        yield '%10.4f s  %6.2f ms  %s%s%s' % (at - begin, stays * 1e3, picture.name() if picture else '?', BEYOND if app and app.beyond else '', '  ' + app.torn() if app and app.tears else '')
 
 
 def page_data(a):
@@ -430,7 +434,7 @@ def page_data(a):
     if a['host']:
         data['rows'].append({'name': "Host's display", 'items': [[r(at), kind(p), p.name(), p.shown] for at, p in a['tv'].items if at >= begin]})
     if 'app' in a:
-        data['rows'].append({'name': "App's screen", 'items': [[r(at), kind(p.picture), p.picture.name() if p.picture else p.said, p.picture.shown if p.picture else 0] + ([p.torn()] if p.tears else [])
+        data['rows'].append({'name': "App's screen", 'items': [[r(at), kind(p.picture), (p.picture.name() if p.picture else p.said) + (BEYOND if p.beyond else ''), p.picture.shown if p.picture else 0] + ([p.torn()] if p.tears else [])
                                                                   for at, p in a['app_items']]})
         data['phase'] = [[r(at), round(p.picture.phase, 3), round(p.phase_seen, 3), int(p.blend)] for at, p in a['app_items'] if p.phase_seen is not None]
         data['delay'] = [[r(at), round(d * 1e3, 2)] for at, d in a['steady']]
