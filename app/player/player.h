@@ -32,6 +32,7 @@ struct ScreenWish {
 	bool     memory_hdr    = false; // it is one that shows HDR, with this white for SDR in nits
 	float    memory_white  = 203;
 	bool     copies        = false; // PlayerScreen::Pixels, for tests
+	bool     marks         = false; // the strip of each picture is read, and goes to PlayerFeed::Marked
 	// What the title's HDR picture keeps to: for the screen, as HDR metadata. None: it is told nothing.
 	std::optional<ScreenLight> title_light = {};
 };

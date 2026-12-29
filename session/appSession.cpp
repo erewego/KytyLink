@@ -381,7 +381,7 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 			m_pads.BestTrip(*best);
 		}
 		if (const uint64_t theirs = m_line->TheirClock(now); theirs != 0) {
-			m_feed.ClocksAre(static_cast<int64_t>(now - theirs));
+			m_feed.ClocksAre(static_cast<int64_t>(now - theirs), m_line->TripUs());
 		}
 		m_pads.Send(*m_line);
 		std::optional<AppFigures> says;

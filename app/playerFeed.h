@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_PLAYERFEED_H_
 
 #include "protocol/agreement.h"
+#include "protocol/frameMark.h"
 #include "protocol/overlay.h"
 #include "protocol/pictureFacts.h"
 #include "protocol/screenLight.h"
@@ -32,6 +33,14 @@ struct PlayerCan {
 	std::optional<ScreenLight> light = {}; // of the screen, with `hdr`: titles keep to it. None: the system does not say it
 };
 
+// When a picture came, for whoever measures. 0: not known.
+struct PictureTimes {
+	uint64_t sent_us  = 0; // the host began to send it: its own clock
+	uint64_t whole_us = 0; // the last piece was here; also 0 when one is missing
+	int64_t  apart_us = 0; // our clock less the host's, right to within half of
+	uint32_t trip_us  = 0; // the shortest way there and back lately
+};
+
 // One coded picture. What it points to stays until TakePicture gives the next one.
 struct PictureToShow {
 	uint32_t                                  number = 0; // begins anew with each connection; what is left out was never shown
@@ -40,6 +49,7 @@ struct PictureToShow {
 	std::span<const std::span<const uint8_t>> packets; // for the decoder, in order and as the coder made them. An empty one is missing
 	uint32_t                                  coarse  = 0; // so many of the first are the coarse parts, and these are all here
 	uint32_t                                  missing = 0; // so many are not; 0: it is whole
+	PictureTimes                              times   = {};
 };
 
 struct SoundToPlay {
@@ -72,6 +82,8 @@ public:
 	virtual void Shown(uint32_t number, uint64_t at_us) = 0;
 	// And the screen began with it then, or never because a newer one took its place: where the graphics card's driver says that, some refreshes after Shown.
 	virtual void Seen(uint32_t /*number*/, uint64_t /*at_us*/, bool /*ever*/) {}
+	// What its strip says, some time after Shown. Only with ScreenWish::marks.
+	virtual void Marked(uint32_t /*number*/, const MarkSeen& /*seen*/) {}
 	// The emulator's own menu and messages, over the picture, as OverlayReceiver::Take: only the part that changed, copied into `room`, which may be memory
 	// of the graphics card. After the end of a connection and at the beginning of one it says once that there is nothing to show.
 	virtual bool TakeOverlay(std::span<uint8_t> room, OverlayChange& change) = 0;

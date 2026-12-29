@@ -180,6 +180,24 @@ bool Feed::Join(const ReceivedPicture& picture, std::span<const uint8_t> joined)
 	return true;
 }
 
+PictureTimes Feed::TimesOf(uint32_t number, uint64_t now_us) const {
+	const Mark&   mark  = m_marks[number % m_marks.size()];
+	const int64_t apart = m_apart_us;
+	PictureTimes  times;
+	if (mark.number == number) {
+		times.whole_us = mark.whole_at;
+	}
+	if (apart != NOT_KNOWN) {
+		times.apart_us = apart;
+		times.trip_us  = m_trip_us;
+		if (mark.number == number) { // (of the host's clock only the low half came)
+			const uint64_t theirs = now_us - static_cast<uint64_t>(apart);
+			times.sent_us         = theirs - static_cast<uint32_t>(static_cast<uint32_t>(theirs) - mark.started_us);
+		}
+	}
+	return times;
+}
+
 const PictureToShow* Feed::TakePicture(uint64_t now_us, uint64_t next_us) {
 	const std::lock_guard  lock(m_picture_mutex);
 	if (now_us > m_looked_at + AWAY_US) {
@@ -207,6 +225,7 @@ const PictureToShow* Feed::TakePicture(uint64_t now_us, uint64_t next_us) {
 		return nullptr;
 	}
 	m_out.number = picture->number;
+	m_out.times  = TimesOf(m_out.number, now_us);
 
 	m_evenness.Watched(!std::exchange(m_unwatched, false));
 	m_evenness.Taken(m_out.number, now_us);

@@ -292,6 +292,10 @@ What is where:
 - `transport/`: sockets, ciphers, and who may connect. `session/`: both ends of a connection; an emulator uses `HostSession`.
 - `app/`: the program ([app/README-parts.md](app/README-parts.md)). `packages/`: what is handed on. `tests/`: for all of them.
 
+**Measuring what becomes of each picture**: a host can draw a strip of blocks into its pictures that says which one each is (`protocol/frameMark.h`; Kyty does with `KYTY_FRAME_MARK=1`).
+`kytylink --marks FILE` reads it from each picture that it shows and writes down when that came and was shown; `tools/frame-marks.py FILE --page out.html` says which were missing, repeated or in the
+wrong order, how long each stayed, and how long it took from the host's clock to this screen. It needs Python 3 and nothing else.
+
 ## Licence and thanks
 
 MIT ([LICENSE](LICENSE)). It stands on the work of others:

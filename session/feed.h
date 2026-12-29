@@ -51,7 +51,10 @@ public:
 	OverlayReceiver::Got ReceiveOverlay(std::span<const uint8_t> message);
 	[[nodiscard]] bool   WantsPads() const { return m_wants_pads; }
 	// Our clock less the host's.
-	void ClocksAre(int64_t apart_us) { m_apart_us = apart_us; }
+	void ClocksAre(int64_t apart_us, uint32_t trip_us = 0) {
+		m_trip_us  = trip_us;
+		m_apart_us = apart_us;
+	}
 	// The host sent facts that cannot be, or a picture that was not agreed on.
 	[[nodiscard]] bool Broken() const { return m_broken; }
 	[[nodiscard]] bool HasPicture() const { return m_has_picture; }
@@ -91,6 +94,7 @@ private:
 
 	bool Join(const ReceivedPicture& picture, std::span<const uint8_t> joined);
 	void CountNotShown(uint32_t number, uint64_t at_us, bool whole);
+	[[nodiscard]] PictureTimes TimesOf(uint32_t number, uint64_t now_us) const; // with m_picture_mutex
 
 	Bell m_news;
 
@@ -119,6 +123,7 @@ private:
 	bool                             m_unwatched = false; // since the last picture that was taken. The window's thread
 	std::atomic<uint64_t>            m_refresh_us {0};
 	std::atomic<int64_t>             m_apart_us {NOT_KNOWN};
+	std::atomic<uint32_t>            m_trip_us {0};
 	std::atomic<bool>                m_broken {false};
 	std::atomic<bool>                m_has_picture {false};
 

@@ -19,6 +19,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace KytyLink {
@@ -31,6 +32,7 @@ constexpr size_t   MOST_LOST    = 3;      // times the graphics card is made ane
 constexpr uint64_t LOST_WITHIN  = 60 * SECOND_US;
 constexpr uint64_t SOONER_US    = 1000;   // before it was handed over the screen has never begun with a picture, but for what the clocks are apart
 constexpr uint64_t LATER_US     = 500000;
+constexpr VkDeviceSize MOST_MARK_BYTES = 2u << 20u; // the strip of 7680x4320 in 16 bits is 1.1 MB
 constexpr int      MOST_TRIES   = 3;      // to get an image of a window that is just being changed
 constexpr VkFormat MEMORY_IMAGE = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkFormat MEMORY_HDR   = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
@@ -104,6 +106,8 @@ private:
 	bool     FindImage(VkResult& result);
 	VkResult Record(bool title, ImDrawData* pages);
 	void     RecordCopy(VkImage image, VkFormat format);
+	void     RecordMark();
+	void     TellMark();
 
 	[[nodiscard]] bool     HasTitle() const { return m_holds && m_decoder.Filled(); }
 	[[nodiscard]] bool     ScreenCanHdr() const { return m_window != nullptr ? m_hdr_screen.Can() : m_wish.memory_hdr; }
@@ -135,6 +139,11 @@ private:
 	Layer::Target m_target;      // and its colour
 	bool       m_wants_hdr = false;
 	VkFormat   m_pages_as  = VK_FORMAT_B8G8R8A8_UNORM; // the last format for SDR: with another one ImGui's renderer would have to be made anew
+	// The strip of the picture that the frame that is out unpacks.
+	GpuBuffer  m_mark;
+	MarkPlace  m_mark_place;
+	bool       m_mark_wide   = false; // 16 bits
+	uint32_t   m_mark_number = 0;     // of that picture; 0: none is read
 	VkExtent2D m_copied    = {};
 	VkFormat   m_copied_as = VK_FORMAT_UNDEFINED;
 
@@ -200,6 +209,8 @@ void ScreenVulkan::Stop() {
 	}
 	m_pages.End();
 	m_copy.Release();
+	m_mark.Release();
+	m_mark_number = 0;
 	m_title_layer.End();
 	m_menu_layer.End();
 	m_pages_layer.End();
@@ -519,7 +530,7 @@ VkResult ScreenVulkan::Record(bool title, ImDrawData* pages) {
 	const bool copies = m_wish.copies && (m_window == nullptr || m_swapchain.CanCopy());
 	VkResult   r      = VK_SUCCESS;
 	if ((copies && (r = m_copy.AtLeast(m_gpu, VkDeviceSize {m_size.width} * m_size.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) != VK_SUCCESS) ||
-	    (r = m_gpu.BeginFrame()) != VK_SUCCESS) {
+	    (m_wish.marks && (r = m_mark.AtLeast(m_gpu, MOST_MARK_BYTES, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) != VK_SUCCESS) || (r = m_gpu.BeginFrame()) != VK_SUCCESS) {
 		return r;
 	}
 	VkCommandBuffer commands = m_gpu.Commands();
@@ -533,6 +544,7 @@ VkResult ScreenVulkan::Record(bool title, ImDrawData* pages) {
 			m_figures.pictures++;
 			m_figures.holes += m_picture->missing != 0 ? 1 : 0;
 			m_title_layer.Changed();
+			RecordMark();
 		} else {
 			m_figures.refused++;
 			m_unshown = false;
@@ -622,6 +634,41 @@ void ScreenVulkan::RecordCopy(VkImage image, VkFormat format) {
 	m_copied_as = format;
 }
 
+// The strip out of the brightness of the picture that was just unpacked: before anything is drawn from it, so that neither the window's size nor its colour is in it.
+void ScreenVulkan::RecordMark() {
+	const auto&     plane = m_decoder.Planes()[0];
+	const MarkPlace place {.width = m_held.flat_width, .height = m_held.flat_height};
+	const auto      area = place.Whole();
+	const uint32_t  one  = plane.Format() == VK_FORMAT_R16_UNORM ? 2 : 1;
+	if (!m_wish.marks || !place.Fits() || area.x + area.width > plane.Width() || area.y + area.height > plane.Height() || VkDeviceSize {area.width} * area.height * one > MOST_MARK_BYTES) {
+		return;
+	}
+	VkBufferImageCopy strip {};
+	strip.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	strip.imageOffset      = {static_cast<int32_t>(area.x), static_cast<int32_t>(area.y), 0};
+	strip.imageExtent      = {area.width, area.height, 1};
+	Barrier(m_gpu.Commands(), plane.Image(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+	vkCmdCopyImageToBuffer(m_gpu.Commands(), plane.Image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_mark.Buffer(), 1, &strip);
+	Barrier(m_gpu.Commands(), plane.Image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+	const VkMemoryBarrier2 seen {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT,
+	                             VK_ACCESS_2_HOST_READ_BIT};
+	VkDependencyInfo       info {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+	info.memoryBarrierCount = 1;
+	info.pMemoryBarriers    = &seen;
+	vkCmdPipelineBarrier2(m_gpu.Commands(), &info);
+	m_mark_place  = place;
+	m_mark_wide   = one == 2;
+	m_mark_number = m_picture->number;
+}
+
+// After Finish: the frame before this one is through.
+void ScreenVulkan::TellMark() {
+	if (const uint32_t number = std::exchange(m_mark_number, 0); number != 0) {
+		const size_t row = size_t {m_mark_place.Whole().width} * (m_mark_wide ? 2 : 1);
+		m_feed->Marked(number, ReadFrameMark(m_mark_place, {.bytes = m_mark.Bytes().data(), .stride = row, .wide = m_mark_wide}));
+	}
+}
+
 // While nothing else is wanted of it.
 VkResult ScreenVulkan::LookAtCard() {
 	const VkResult r = m_choice.Look();
@@ -638,6 +685,7 @@ VkResult ScreenVulkan::Once(bool title, ImDrawData* pages) {
 	if (r != VK_SUCCESS || (!title && m_choice.Looks() && (r = LookAtCard()) != VK_SUCCESS)) {
 		return r;
 	}
+	TellMark();
 	m_figures.looks = m_choice.Looks();
 	const PlayerCan can  = Can(); // the window may be on another screen now
 	const uint32_t  rate = m_window != nullptr ? can.rate : m_wish.memory_rate;
