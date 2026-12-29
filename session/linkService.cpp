@@ -39,7 +39,7 @@ constexpr size_t   MOST_COMERS = 4;      // the same of titles
 constexpr int      AT_ONCE     = 64;     // packets of a title, before something else has its turn
 constexpr size_t   TITLES_AT_ONCE = 16;  // and titles to an app
 constexpr uint32_t ON_WAY_BYTES   = 128 * 1024; // to one app: pictures may wait, and what goes on may not
-constexpr uint32_t MOST_LINES     = 5;   // in the log, in a second
+constexpr uint32_t MOST_LINES     = 8;   // in the log, in a second. No more than three of them are of apps that are refused, so that these do not push out what goes on
 
 enum class At : uint8_t {
 	Nothing,
@@ -230,6 +230,7 @@ struct LinkService::Inside {
 	std::mutex            log_mutex;
 	uint64_t              log_second = 0;
 	uint32_t              lines      = 0;
+	uint64_t              told_at    = 0; // with the mutex: the last question of an app that came to nothing
 
 	void Doors();
 	void Come(std::unique_ptr<Line> caller, const Address& from);
@@ -263,6 +264,7 @@ struct LinkService::Inside {
 	void                 Attached(const Attach& attach);
 	void                 TitleGone(const Ending* ending);
 	void                 CutOnWay();
+	bool                 IsToBeTold(RunAnswer what);
 
 	void Log(const char* format, ...)
 #ifdef __GNUC__
@@ -288,6 +290,16 @@ void LinkService::Inside::Log(const char* format, ...) {
 	std::vsnprintf(line.data(), line.size(), format, words);
 	va_end(words);
 	settings.titles->Log(line.data());
+}
+
+// Of those that come to nothing one in a second: an app may ask as often as it likes.
+bool LinkService::Inside::IsToBeTold(RunAnswer what) {
+	const uint64_t now = NowUs();
+	if (what != RunAnswer::Accepted && now < told_at + SECOND_US) {
+		return false;
+	}
+	told_at = what != RunAnswer::Accepted ? now : told_at;
+	return true;
 }
 
 // ---- What goes on. With the mutex
@@ -746,14 +758,18 @@ void LinkService::Inside::Slot::Hear(std::span<const uint8_t> message) {
 		const std::lock_guard guard(in->mutex);
 		said_at           = NowUs();
 		const auto answer = in->Start(*this, start, may);
-		in->Log("%s wants to start %s: %s", name[0] != '\0' ? name.data() : "an app", start.title.data(), answer ? Words(answer->what) : "on its way");
+		if (!answer || in->IsToBeTold(answer->what)) {
+			in->Log("%s wants to start %s: %s", name[0] != '\0' ? name.data() : "an app", start.title.data(), answer ? Words(answer->what) : "on its way");
+		}
 		reply = answer ? answer : reply;
 	} else if (ReadCloseAsk(message, close)) {
 		const bool            may = MayStart();
 		const std::lock_guard guard(in->mutex);
 		said_at = NowUs();
 		reply   = in->CloseTitle(*this, close, may);
-		in->Log("%s wants to %s the title: %s", name[0] != '\0' ? name.data() : "an app", close.outside ? "stop" : "close", Words(reply->what));
+		if (in->IsToBeTold(reply->what)) {
+			in->Log("%s wants to %s the title: %s", name[0] != '\0' ? name.data() : "an app", close.outside ? "stop" : "close", Words(reply->what));
+		}
 	} else if (ReadArtAsk(message, art)) {
 		bool now = false; // it is no answer to anything that waits
 		{

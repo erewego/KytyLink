@@ -99,9 +99,8 @@ public:
 	RunAnswer Start(const TitleId& title, PlayOn on, LibraryText& text) override {
 		const std::lock_guard lock(m_mutex);
 		const std::string     what = What(title);
-		if (m_process > 0 && !Look()) {
-			SetText(text, "Another game runs");
-			return RunAnswer::Failed;
+		if (m_process > 0 && !Look()) { // it has said that it ends, or never came
+			return RunAnswer::NotYet;
 		}
 		if (what == "not-yet" && NowUs() < (m_clear_at = m_clear_at == 0 ? NowUs() + 8000000 : m_clear_at)) {
 			return RunAnswer::NotYet;

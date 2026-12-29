@@ -14,5 +14,6 @@ if (PROJECT_IS_TOP_LEVEL AND KYTYLINK_APP AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
 	foreach (program made_up_service service_tests)
 		target_compile_options(${program} PRIVATE -Wall -Wextra)
 	endforeach()
+	add_dependencies(service_tests made_up_service made_up_host)
 	kytylink_test_in_parts(service_tests 4)
 endif()
