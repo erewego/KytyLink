@@ -47,6 +47,7 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 	m_figures      = {};
 	m_bytes_before = 0;
 	m_not_wanted   = nullptr;
+	m_given        = 0;
 	m_shares       = 0;
 	m_share_count  = 0;
 	(void)m_encode.Take();
@@ -119,10 +120,10 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	if (m_connection == 0) {
 		return {};
 	}
-	const auto not_wanted = [this](uint32_t& count) {
+	const auto not_wanted = [this](uint32_t& count, NotWanted why) {
 		count++;
 		m_not_wanted = &count;
-		return PictureWanted {};
+		return PictureWanted {.why = why};
 	};
 	if (uint32_t* const count = std::exchange(m_not_wanted, nullptr); again && count != nullptr && *count != 0) {
 		(*count)--;
@@ -130,14 +131,14 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	// Titles do not draw evenly, and an emulator draws a frame ahead when it can: one may come a whole picture early, or two at once, and is not one too many as long as
 	// there are not more than agreed over some of them.
 	if (now_us + period * 5 / 4 < m_next_at) {
-		return not_wanted(m_figures.spare);
+		return not_wanted(m_figures.spare, NotWanted::Spare);
 	}
 	const auto room = m_sender->RoomNow();
 	m_no_room_at    = room.bytes != 0 ? 0 : m_no_room_at != 0 ? m_no_room_at : now_us;
 	m_rate->RoomIs(room);
 	m_next_at = std::max(m_next_at + period, now_us - std::min(now_us, period / 4));
 	if (m_rate->LeaveOut(now_us)) {
-		return not_wanted(m_figures.left_out);
+		return not_wanted(m_figures.left_out, NotWanted::LeftOut);
 	}
 	const uint64_t fit   = uint64_t {m_most_packets} * m_packet_bytes; // PictureSender's room does not know of the most packets
 	const auto     bytes = static_cast<uint32_t>(std::min<uint64_t>(m_rate->Bytes(), fit - fit / 16));
@@ -151,7 +152,8 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	        .colour      = m_agreed.colour,
 	        .look        = m_look,
 	        .bytes       = bytes,
-	        .most_packet = MostPiece()};
+	        .most_packet = MostPiece(),
+	        .why         = NotWanted::No};
 }
 
 uint32_t HostPictures::MostPiece() const {
@@ -159,7 +161,7 @@ uint32_t HostPictures::MostPiece() const {
 }
 
 PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,
-                               const CoderOutput& output) {
+                               const CoderOutput& output, Replaced* replaced) {
 	const std::lock_guard lock(m_mutex);
 	if (m_connection == 0 || wanted.connection != m_connection) {
 		return PictureSent::Nobody;
@@ -172,6 +174,9 @@ PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, con
 		// It waited behind one that goes out in its usual time, whatever the network does: then the title was uneven. Only when that gets longer because nothing arrives is it the network.
 		m_figures.begun += more;
 		(starved ? m_figures.left_out : m_figures.crowded) += 1 - more;
+		if (const uint64_t given = std::exchange(m_given, facts.frame); more == 0 && replaced != nullptr) {
+			*replaced = {given, starved};
+		}
 		m_encode.Note(facts.code_us);
 	} else {
 		m_figures.left_out += 1 - more;

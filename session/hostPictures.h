@@ -20,6 +20,14 @@
 
 namespace KytyLink {
 
+// Why one is not wanted.
+enum class NotWanted : uint8_t {
+	No,     // it is
+	Nobody, // is there
+	Spare,  // the app shows fewer than the title makes
+	LeftOut // the network is still busy, or there was no memory
+};
+
 // How the next picture is to be coded.
 struct PictureWanted {
 	uint32_t connection  = 0; // 0: none is wanted, because nobody is there, the network is still busy, or the app shows fewer than the title makes
@@ -33,6 +41,7 @@ struct PictureWanted {
 	// Bytes of one packet of the coder's: what gets through as one datagram. At first and in a VPN it is less than PIECE_BYTES. PyroWave makes a few larger ones
 	// in nearly every picture: these are cut here and joined by the app.
 	uint32_t most_packet = 0;
+	NotWanted why        = NotWanted::Nobody;
 };
 
 // The coder's packets, each decodable alone.
@@ -49,6 +58,12 @@ enum class PictureSent : uint8_t {
 	Wrong   // the facts or the packets are not what they have to be
 };
 
+// A picture that was given before this one and waited for its turn: this one has taken its place, and it is not sent.
+struct Replaced {
+	uint64_t frame      = 0;     // PictureFacts::frame; 0: there was none
+	bool     by_network = false; // or because the title was uneven (HostStatus::crowded)
+};
+
 // The pictures of all connections, one after the other. NextPicture and Send are the emulator's, from any thread; the others are the session's.
 class HostPictures {
 public:
@@ -62,7 +77,7 @@ public:
 
 	// `again`: the last one, which was not wanted, once more: it counts only once.
 	PictureWanted Next(uint64_t now_us, bool again);
-	PictureSent   Send(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables, const CoderOutput& coded);
+	PictureSent   Send(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables, const CoderOutput& coded, Replaced* replaced = nullptr);
 
 	void                   Receive(uint64_t now_us, const Opened& message);
 	[[nodiscard]] uint64_t NextDue(uint64_t now_us);
@@ -125,6 +140,7 @@ private:
 	uint64_t                     m_no_room_at   = 0; // since when there is no memory at all; 0: there is
 	Figures                      m_figures;
 	uint64_t                     m_bytes_before = 0;
+	uint64_t                     m_given      = 0; // PictureFacts::frame of the last one that was begun
 	uint32_t*                    m_not_wanted   = nullptr; // where the last one was counted, unless it was wanted
 	uint64_t                     m_shares       = 0;       // of what was asked, that pictures were allowed: added up, in 1000ths
 	uint32_t                     m_share_count  = 0;

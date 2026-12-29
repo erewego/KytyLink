@@ -281,6 +281,10 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		error.Set("Trace unwritable");
 		return false;
 	}
+	if (!options.marks.empty() && !m_feed->Marks(options.marks)) {
+		error.Set("Marks unwritable");
+		return false;
+	}
 	if (!MakeData(error)) {
 		return false;
 	}
@@ -295,7 +299,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
 	}
 	if (m_headset == nullptr) {
-		m_screen_wish = {.memory_width = options.width, .memory_height = options.height};
+		m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .marks = !options.marks.empty()};
 		m_screen      = MakeScreen(m_screen_wish);
 	}
 	m_report.Step(m_headset != nullptr ? "the headset" : "the screen");
@@ -440,6 +444,7 @@ bool AppWindow::Step(Error& error) {
 	m_session->Watched(m_data->ShowsTitle() && !m_rests && (m_headset != nullptr ? m_worn_now : m_window == nullptr || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) == 0));
 	auto status        = m_session->Status();
 	status.figures.hdr = m_screen->Figures().hdr;
+	m_feed->Agreed(status.agreed, now);
 	if (m_headset == nullptr && status.agreed.title_light != m_screen_wish.title_light) {
 		m_screen_wish.title_light = status.agreed.title_light;
 		m_screen->Set(m_screen_wish);

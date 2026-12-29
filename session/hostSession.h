@@ -108,7 +108,7 @@ public:
 	PictureWanted NextPicture(uint64_t now_us, bool again = false);
 	// Copies it.
 	PictureSent SendPicture(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,
-	                        const CoderOutput& coded);
+	                        const CoderOutput& coded, Replaced* replaced = nullptr);
 
 	// The title's sound as it was offered, as much of it as there is.
 	void SendSound(std::span<const uint8_t> samples);

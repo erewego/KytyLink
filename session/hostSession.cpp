@@ -633,8 +633,8 @@ PictureWanted HostSession::NextPicture(uint64_t now_us, bool again) {
 }
 
 PictureSent HostSession::SendPicture(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,
-                                     const CoderOutput& coded) {
-	return m_inside->pictures.Send(now_us, wanted, facts, tables, coded);
+                                     const CoderOutput& coded, Replaced* replaced) {
+	return m_inside->pictures.Send(now_us, wanted, facts, tables, coded, replaced);
 }
 
 void HostSession::SendSound(std::span<const uint8_t> samples) {

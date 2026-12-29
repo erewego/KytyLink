@@ -19,6 +19,12 @@ bool WindowFeed::Trace(const std::filesystem::path& path) {
 	return m_trace != nullptr;
 }
 
+bool WindowFeed::Marks(const std::filesystem::path& path) {
+	m_marks_to = OpenToWrite(path);
+	m_marks    = MarksFile(m_marks_to.get());
+	return m_marks.Is();
+}
+
 bool WindowFeed::Wait(uint64_t until_us) {
 	while (m_looks) {
 		SDL_PumpEvents(); // the pads' part sees them as they come, and the window's loop takes them later
@@ -48,6 +54,7 @@ const PictureToShow* WindowFeed::TakePicture(uint64_t now_us, uint64_t next_us) 
 		m_counts.taken++;
 		m_counts.holes += picture->missing != 0 ? 1 : 0;
 		m_counts.passed += m_number != 0 && picture->number > m_number ? picture->number - m_number - 1 : 0;
+		m_picture = picture;
 		m_number  = picture->number;
 		m_frame   = picture->facts.frame;
 		m_taken   = now_us;
@@ -58,6 +65,9 @@ const PictureToShow* WindowFeed::TakePicture(uint64_t now_us, uint64_t next_us) 
 
 void WindowFeed::Shown(uint32_t number, uint64_t at_us) {
 	m_feed.Shown(number, at_us);
+	if (m_marks.Is() && m_picture != nullptr && number == m_number) {
+		m_marks.Picture(*m_picture, m_taken, at_us);
+	}
 	if (m_trace != nullptr && number == m_number) {
 		std::fprintf(m_trace.get(), "%" PRIu64 " %" PRIu64 " %" PRIu64 " %u %u\n", m_frame, m_taken, at_us, m_missing, number);
 	}
@@ -65,6 +75,7 @@ void WindowFeed::Shown(uint32_t number, uint64_t at_us) {
 
 void WindowFeed::Seen(uint32_t number, uint64_t at_us, bool ever) {
 	m_feed.Seen(number, at_us, ever);
+	m_marks.Seen(number, ever ? at_us : 0);
 	if (m_trace != nullptr) {
 		std::fprintf(m_trace.get(), "seen %u %" PRIu64 "\n", number, ever ? at_us : 0);
 	}
