@@ -35,8 +35,8 @@ enum class Act : uint8_t {
 	Enter,       // what was typed
 	Leave,       // as Back
 	PickTitle,   // `id`
-	Continue,
-	AskClose,
+	PickRunning, // the title that runs: to see it or to close it
+	Continue,    // to its picture
 	Change,      // `which`: the setting; to its next value
 	ChangeBack,
 	AskUnpair,   // `id`

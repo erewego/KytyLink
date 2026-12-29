@@ -203,6 +203,20 @@ public:
 		CHECK(e != nullptr);
 		Press(e->key);
 	}
+	const Element* Choice(const char* text) const { // of the question
+		for (const auto& e: pages->Elements()) {
+			if (e.act == Act::Answer && e.text == text) {
+				return &e;
+			}
+		}
+		return nullptr;
+	}
+	// Has the question asked whether to close the title that runs.
+	void AskClose() {
+		Press(Find(Act::PickRunning));
+		CHECK(pages->Asked() == Question::PlayOrClose);
+		Press(Choice("Close game"));
+	}
 	// Has the question asked whether to unpair it: with the cross, with the button that erases, or with "Delete".
 	void AskUnpair(uint64_t key) {
 		CHECK(Reach(key));
@@ -405,6 +419,7 @@ const std::vector<std::pair<const char*, Before>> STARTS = {
 	{"no systems", [](MadeUpData&) {}},
 	{"library", [](MadeUpData& d) { d.Connected(9); }},
 	{"headset", [](MadeUpData& d) { d.Connected(3); d.state.headset = true; }},
+	{"headset, running", [](MadeUpData& d) { d.Connected(3); d.Run(TitleStep::Running); d.state.headset = true; }},
 	{"nothing in it", [](MadeUpData& d) { d.Connected(0); }},
 	{"running", [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); }},
 	{"watch only", [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); d.state.may_start = false; }},
@@ -610,11 +625,11 @@ void TheButtonsOfPadAndKeys() {
 
 		// Every question: back is the answer that changes nothing.
 		Player q(way, [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); });
-		q.Press(q.Find(Act::AskClose));
+		q.AskClose();
 		CHECK(q.pages->Asked() == Question::CloseGame);
 		q.Send(Kind::Back);
 		CHECK(q.pages->Asked() == Question::None && q.data.wishes.empty());
-		CHECK(q.Focused()->act == Act::AskClose); // and the focus is where it was
+		CHECK(q.Focused()->act == Act::PickRunning); // and the focus is where it was
 		q.Press(q.Find(Act::PickTitle));
 		CHECK(q.pages->Asked() == Question::CloseFirst);
 		q.Send(Kind::Back);
@@ -800,8 +815,8 @@ void ManyTitles() {
 	for (const By way: {By::Pad, By::Pointer}) { // (to the focus a pad and the keys are the same)
 		g_where = std::string("300 titles, ") + NameOf(way);
 		Player p(way, [](MadeUpData& d) { d.Connected(300); d.Run(TitleStep::Running); });
-		CHECK(p.Focused()->act == Act::Continue);
-		CHECK(p.Focusable().size() == 3 + 2 + 299);
+		CHECK(p.Focused()->act == Act::PickRunning);
+		CHECK(p.Focusable().size() == 3 + 1 + 299);
 		CHECK(p.Reachable() == p.Focusable());
 		CHECK(p.pages->TitlePictures().Count() <= Pictures::MOST);
 		CHECK(p.raster->Bytes() < 40u << 20);
@@ -910,7 +925,7 @@ void WhatComesInBetween() {
 
 	g_where = "the question's reason goes";
 	Player q(By::Pad, [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); });
-	q.Press(q.Find(Act::AskClose));
+	q.AskClose();
 	q.data.state.step = TitleStep::None;
 	q.data.state.title.clear();
 	q.Settle();
@@ -929,7 +944,9 @@ void WhatComesInBetween() {
 	s.data.Go();
 	s.data.Go();
 	s.Settle();
-	CHECK(s.Focused()->act == Act::Continue);
+	CHECK(s.Focused()->act == Act::PickRunning);
+	s.Send(Kind::Press);
+	CHECK(s.pages->Asked() == Question::PlayOrClose && s.Focused()->text == "Play");
 	s.Send(Kind::Press);
 	CHECK(s.data.state.show == Show::Nothing);
 	CHECK(s.Frame()->TotalVtxCount == 0);
@@ -1505,7 +1522,7 @@ void SettingsValues() {
 
 const std::vector<std::pair<int, int>> SIZES = {{1280, 800}, {1920, 1080}, {3840, 2160}, {1920, 1200}, {1024, 768}, {800, 1280}, {3440, 1440}};
 
-// From every place each button of the running title can be got to again, and every place from there: with few titles, no tile lies under them.
+// From every place the running title can be got to again, and every place from there: with few titles, no tile lies under them.
 void FewTitlesWhileOneRuns() {
 	for (const By way: {By::Pad, By::Keys}) {
 		for (const auto [width, height]: SIZES) {
@@ -1521,12 +1538,11 @@ void FewTitlesWhileOneRuns() {
 						},
 						width, height);
 					const auto all = p.Focusable();
-					CHECK(all.size() == 3 + (kind == 2 ? 1 : 2) + titles - 1);
-					const uint64_t go = p.Find(Act::Continue)->key;
+					CHECK(all.size() == 3 + 1 + titles - 1);
+					const uint64_t card = p.Find(Act::PickRunning)->key;
 					for (const uint64_t key: all) {
 						CHECK(p.Reach(key));
-						CHECK(p.Reach(go));
-						CHECK(kind == 2 || (p.Reach(key) && p.Reach(p.Find(Act::AskClose)->key)));
+						CHECK(p.Reach(card));
 					}
 				}
 			}
@@ -1539,7 +1555,7 @@ void FewTitlesWhileOneRuns() {
 			if (e.act == Act::PickTitle && e.rect.y == first) {
 				CHECK(p.Reach(e.key));
 				p.Move(Direction::Up);
-				CHECK(p.Focused()->act == Act::Continue || p.Focused()->act == Act::AskClose);
+				CHECK(p.Focused()->act == Act::PickRunning);
 			}
 		}
 	}
@@ -1549,7 +1565,7 @@ void WatchOnlyEndsNothing() {
 	g_where = "watch only";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::NoAnswer); d.state.may_start = false; });
 	CHECK(p.pages->Asked() == Question::None);
-	CHECK(p.Find(Act::AskClose) == nullptr && p.Says("Watch only") && p.Says("No answer"));
+	CHECK(!p.Find(Act::PickRunning)->enabled && p.Says("Watch only") && p.Says("No answer"));
 	p.data.state.may_start = true;
 	p.Settle();
 	CHECK(p.pages->Asked() == Question::NoAnswer && p.Says("Harbour Lights"));
@@ -1562,9 +1578,12 @@ void WithoutAService() {
 		for (const bool runs: {false, true}) {
 			g_where = std::string("without a service, ") + NameOf(way) + (runs ? ", running" : "");
 			Player p(way, [&](MadeUpData& d) { d.Connected(1); runs ? d.Run(TitleStep::Running) : void(); without(d); });
-			CHECK(!p.Says("Watch only") && p.Find(Act::AskClose) == nullptr && (p.Find(Act::Continue) != nullptr) == runs);
-			for (const auto& e: p.pages->Elements()) {
-				CHECK(e.act != Act::Continue || e.rect.Right() < static_cast<float>(1280) - Style::MARGIN); // it lies where "Close" would
+			CHECK(!p.Says("Watch only") && (p.Find(Act::PickRunning) != nullptr) == runs);
+			if (runs) { // there is nothing to choose
+				p.Press(p.Find(Act::PickRunning));
+				CHECK(p.data.wishes.size() == 1 && p.data.wishes[0] == "continue" && p.pages->Alone());
+				p.data.state.show = Show::Pages;
+				p.Settle();
 			}
 			p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
 			const auto* sound = p.Find(Act::Change, SETTING_SOUND);
@@ -1593,10 +1612,10 @@ void ThePressThatComesLate() {
 	press.kind = Kind::Press;
 	for (const By way: {By::Pad, By::Keys}) {
 		press.by = way;
-		for (const bool on_close: {false, true}) {
-			g_where = std::string("the title ends, ") + NameOf(way);
+		for (const bool asked: {false, true}) {
+			g_where = std::string("the title ends, ") + NameOf(way) + (asked ? ", and is asked about" : "");
 			Player p(way, [](MadeUpData& d) { d.Connected(15); d.state.step = TitleStep::Running; d.state.title = "MADE10006"; });
-			CHECK(p.Reach(p.Find(on_close ? Act::AskClose : Act::Continue)->key));
+			asked ? p.Press(p.Find(Act::PickRunning)) : CHECK(p.Reach(p.Find(Act::PickRunning)->key));
 			end(p);
 			p.pages->Take(press);
 			p.Frame();
@@ -1626,7 +1645,7 @@ void ThePressThatComesLate() {
 
 	g_where = "a title that was closed";
 	Player c(By::Pad, [](MadeUpData& m) { m.Connected(15); m.state.step = TitleStep::Running; m.state.title = "MADE10006"; });
-	c.Press(c.Find(Act::AskClose));
+	c.AskClose();
 	c.Press(c.Find(Act::Answer, 1));
 	CHECK(c.data.wishes.back() == "close MADE10006");
 	c.data.Go();
@@ -1637,11 +1656,11 @@ void ThePressThatComesLate() {
 	c.data.Go();
 	c.data.Go();
 	c.Settle();
-	CHECK(c.data.state.step == TitleStep::Running && c.Focused()->act == Act::Continue);
+	CHECK(c.data.state.step == TitleStep::Running && c.Focused()->act == Act::PickRunning);
 
 	g_where = "under a pointer";
 	Player    m(By::Pointer, [](MadeUpData& x) { x.Connected(15); x.Run(TitleStep::Running); });
-	const Rect r = m.pages->Shown(*m.Find(Act::Continue));
+	const Rect r = m.pages->Shown(*m.Find(Act::PickRunning));
 	m.At(Kind::Point, r.CentreX() + 9, r.CentreY() + 60);
 	m.At(Kind::Point, r.CentreX(), r.CentreY() + 60 + 40); // on a tile, which moves up
 	CHECK(m.Focused()->act == Act::PickTitle);
@@ -1674,14 +1693,14 @@ void WhichGameIsClosed() {
 	const auto runs = [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); };
 	g_where         = "close";
 	Player p(By::Pad, runs);
-	p.Press(p.Find(Act::AskClose));
+	p.AskClose();
 	CHECK(p.pages->Asked() == Question::CloseGame && p.Says("Harbour Lights", true) && p.Says("Save first", true));
 	p.data.state.title = "MADE10004";
 	p.Settle();
 	CHECK(p.pages->Asked() == Question::None);
 
 	g_where = "the connection goes and comes back";
-	p.Press(p.Find(Act::AskClose));
+	p.AskClose();
 	p.data.state.link    = LinkStep::None;
 	p.data.state.problem = Problem::Lost;
 	p.Settle();
@@ -2220,10 +2239,14 @@ void TheFocusStartsWhereAPressCounts() {
 	CHECK(a.Focused()->enabled && a.Focused()->text == "Back");
 	g_where = "a title that loads";
 	Player b(By::Pad, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Loading); });
-	CHECK(b.Focused()->enabled && b.Focused()->act == Act::AskClose);
+	CHECK(b.Focused()->enabled && b.Focused()->act == Act::PickRunning);
+	b.Send(Kind::Press);
+	CHECK(b.pages->Asked() == Question::PlayOrClose && b.Says("Loading", true) && !b.Choice("Play")->enabled && b.Choice("Close game")->enabled && b.Focused()->text == "Cancel");
 	b.data.Go();
 	b.Settle();
-	CHECK(b.Focused()->act == Act::Continue);
+	CHECK(b.Focused()->text == "Play" && b.Focused()->enabled);
+	b.Send(Kind::Back);
+	CHECK(b.Focused()->act == Act::PickRunning && b.data.wishes.empty());
 	b.data.state.step = TitleStep::Loading;
 	b.Press(b.Find(Act::PickTitle));
 	CHECK(b.pages->Asked() == Question::CloseFirst && b.Focused()->text == "Cancel"); // not "Switch"
@@ -2238,7 +2261,7 @@ void TheFocusStartsWhereAPressCounts() {
 void QuestionsAreInFront() {
 	g_where = "a wheel over a question";
 	Player p(By::Pointer, [](MadeUpData& d) { d.Connected(300); d.Run(TitleStep::Running); });
-	p.Press(p.Find(Act::AskClose));
+	p.AskClose();
 	CHECK(p.pages->Asked() == Question::CloseGame);
 	const auto place = [&]() {
 		for (const auto& e: p.pages->Elements()) {
@@ -2299,7 +2322,7 @@ void NamesThatSayNothing() {
 	p.data.state.title = "MADE10001";
 	p.Settle();
 	CHECK(p.Says("MADE10001"));
-	p.Press(p.Find(Act::AskClose));
+	p.AskClose();
 	CHECK(p.Says("MADE10001", true));
 
 	Player s(By::Pad, [](MadeUpData& d) { d.Boxes(); });
@@ -2347,12 +2370,16 @@ void WhatCannotBeStartedNow() {
 
 		g_where = std::string("the service is away, ") + NameOf(way);
 		Player q(way, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Running); });
-		q.Press(q.Find(Act::AskClose));
+		q.AskClose();
 		CHECK(q.pages->Asked() == Question::CloseGame);
 		q.data.state.service_away = true;
 		q.Settle();
-		CHECK(q.pages->Asked() == Question::None && !q.Find(Act::AskClose)->enabled && !q.FindId("MADE10001")->enabled && q.Find(Act::Continue)->enabled);
-		q.Press(q.Find(Act::AskClose));
+		CHECK(q.pages->Asked() == Question::None && !q.FindId("MADE10001")->enabled && q.Find(Act::PickRunning)->enabled);
+		q.Press(q.Find(Act::PickRunning));
+		CHECK(q.pages->Asked() == Question::PlayOrClose && !q.Choice("Close game")->enabled && q.Choice("Play")->enabled);
+		q.Press(q.Choice("Close game"));
+		CHECK(q.pages->Asked() == Question::PlayOrClose);
+		q.Press(q.Choice("Cancel"));
 		q.Press(q.FindId("MADE10001")->key);
 		CHECK(q.data.wishes.empty() && q.pages->Asked() == Question::None);
 		q.data.state.step = TitleStep::NoAnswer;
@@ -2455,7 +2482,7 @@ void FaultsAreAmber() {
 	}
 	g_where = "a question";
 	Player q(By::Pad, [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); });
-	q.Press(q.Find(Act::AskClose));
+	q.AskClose();
 	CHECK(amber(q) == 0);
 }
 
@@ -2858,7 +2885,7 @@ void StillPlaying() {
 		for (const int ms: {20, 260, 600, 950, 1050}) {
 			g_where = std::string("one press, ") + NameOf(way) + ", " + std::to_string(ms) + " ms after the end";
 			Player p(way, runs);
-			CHECK(p.Reach(p.Find(Act::Continue)->key));
+			CHECK(p.Reach(p.Find(Act::PickRunning)->key));
 			const Rect tile = [&]() {
 				Player q(way, [](MadeUpData& d) { d.Connected(9); });
 				return q.pages->Shown(*q.FindId("MADE10000"));
@@ -2879,7 +2906,7 @@ void StillPlaying() {
 	}
 	g_where = "one that was closed here is started again at once";
 	Player c(By::Pad, runs);
-	c.Press(c.Find(Act::AskClose));
+	c.AskClose();
 	c.Press(c.Find(Act::Answer, 1));
 	c.data.Go();
 	c.Frame();
@@ -2999,7 +3026,7 @@ void WhichOneTheySawRunning() {
 	const auto runs = [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); };
 	g_where = "closed";
 	Player q(By::Pad, runs);
-	q.Press(q.Find(Act::AskClose));
+	q.AskClose();
 	q.Press(q.Find(Act::Answer, 1));
 	CHECK(q.data.wishes.back() == "close MADE10000");
 	for (const bool vr: {false, true}) {
@@ -3033,6 +3060,107 @@ void TheTitleEndsAndNobodySays() {
 	CHECK(!p.pages->Alone() && p.Frame()->TotalVtxCount > 0 && p.pages->Where() == Page::Library);
 }
 
+// Whoever picks a system sees its titles, the one that runs first, and says what is to become of it.
+void TheTitleThatRuns() {
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		for (const bool headset: {false, true}) {
+			const std::string who = std::string(", ") + NameOf(way) + (headset ? ", in a headset" : "");
+			g_where               = "a system is picked" + who;
+			Player p(way, [&](MadeUpData& d) { d.Boxes(); d.state.headset = headset; });
+			p.Press(p.FindId("living"));
+			p.data.Go();
+			p.data.state.step  = TitleStep::Running;
+			p.data.state.title = "MADE10006"; // not the last one that was played
+			p.Settle();
+			const auto* card = p.Find(Act::PickRunning);
+			CHECK(p.pages->Where() == Page::Library && p.pages->Asked() == Question::None && !p.pages->Alone() && card != nullptr && p.Says("Running"));
+			CHECK(way == By::Pointer || p.Focused() == card);
+			for (const auto& e: p.pages->Elements()) {
+				CHECK(e.act != Act::PickTitle || (e.id != "MADE10006" && e.rect.y >= card->rect.Bottom()));
+			}
+			p.Press(card);
+			CHECK(p.pages->Asked() == Question::PlayOrClose && p.Says("Running", true) && p.Says(p.data.state.titles[6].name, true));
+			CHECK(p.Find(Act::Answer, 0)->text == "Play" && p.Find(Act::Answer, 1)->text == "Close game" && p.Find(Act::Answer, 2)->text == "Cancel" && p.Find(Act::Answer, 3) == nullptr);
+			CHECK(p.Reachable() == p.Focusable() && p.data.wishes.size() == 1);
+			p.Press(p.Choice("Cancel"));
+			CHECK(p.pages->Asked() == Question::None && p.data.wishes.size() == 1 && (way == By::Pointer || p.Focused()->act == Act::PickRunning)); // (a pointer still points where the answer was)
+			p.Press(p.Find(Act::PickRunning));
+			p.Press(p.Choice("Play"));
+			CHECK(p.data.wishes.back() == "continue" && p.pages->Alone());
+
+			g_where = "back in the library" + who;
+			p.data.state.title_seen = true;
+			for (const bool settings: {false, true}) { // whichever page was open before
+				p.data.state.show = Show::Panel;
+				p.Settle();
+				p.Press(p.Find(Act::ToPages));
+				CHECK(p.pages->Where() == Page::Library && (way == By::Pointer || p.Focused()->act == Act::PickRunning));
+				p.Press(p.FindId("MADE10003"));
+				p.Send(Kind::Back);
+				if (settings) {
+					p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
+				}
+				p.data.state.show = Show::Nothing;
+				p.Settle();
+				CHECK(p.pages->Alone());
+			}
+			p.data.state.show = Show::Panel;
+			p.Settle();
+			p.Press(p.Find(Act::ToPages));
+			p.Press(p.Find(Act::PickRunning));
+			CHECK(p.Choice("Continue") != nullptr && p.Choice("Play") == nullptr);
+			p.Press(p.Choice("Close game"));
+			CHECK(p.pages->Asked() == Question::CloseGame && p.Says("Close?", true) && (way == By::Pointer || p.Focused()->text == "Cancel"));
+			p.Press(p.Choice("Close"));
+			CHECK(p.data.wishes.back() == "close MADE10006" && !p.Find(Act::PickRunning)->enabled);
+			p.data.Go();
+			p.Settle();
+			CHECK(p.pages->Where() == Page::Library && p.pages->Asked() == Question::None && (way == By::Pointer || p.Focused()->id == "MADE10006"));
+
+			g_where = "one that this device may not close" + who;
+			Player w(way, [&](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); d.state.may_start = false; d.state.headset = headset; });
+			CHECK(w.Says("Watch only") && w.Find(Act::PickRunning)->verb == Text::Play);
+			w.Press(w.Find(Act::PickRunning));
+			CHECK(w.pages->Asked() == Question::None && w.data.wishes.size() == 1 && w.data.wishes[0] == "continue");
+		}
+	}
+	for (const bool panel: {false, true}) {
+		g_where = panel ? "it ends under the panel" : "it ends while it is seen";
+		Player p(By::Pad, [](MadeUpData& d) { d.Connected(9); d.state.step = TitleStep::Running; d.state.title = "MADE10006"; });
+		p.Send(Kind::Tab);
+		CHECK(p.pages->Where() == Page::Settings);
+		p.data.state.show = Show::Nothing;
+		p.Settle();
+		if (panel) {
+			p.data.state.show = Show::Panel;
+			p.Settle();
+		}
+		p.data.state.show = Show::Pages;
+		p.data.state.step = TitleStep::None;
+		p.data.state.title.clear();
+		p.Settle();
+		CHECK(p.pages->Where() == Page::Library && p.Focused()->id == "MADE10006");
+	}
+	g_where = "the question about it, and then";
+	for (const int what: {0, 1, 2, 3}) {
+		Player p(By::Pad, [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); });
+		p.Send(Kind::Press);
+		CHECK(p.pages->Asked() == Question::PlayOrClose);
+		p.data.state.title     = what == 0 ? "MADE10004" : p.data.state.title;
+		p.data.state.step      = what == 1 ? TitleStep::Closing : TitleStep::Running;
+		p.data.state.may_start = what != 2;
+		p.data.state.link      = what == 3 ? LinkStep::None : LinkStep::Connected;
+		p.Settle();
+		CHECK(p.pages->Asked() == Question::None && p.data.wishes.empty());
+	}
+	g_where = "a system that is connected is picked once more";
+	Player c(By::Pad, [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); });
+	CHECK(c.Reach(c.FindId("MADE10003")->key));
+	c.Send(Kind::Back);
+	c.Press(c.FindId("living"));
+	CHECK(c.pages->Where() == Page::Library && c.Focused()->act == Act::PickRunning && c.data.wishes.empty());
+}
+
 void AnAddressWithoutABox() {
 	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
 		g_where = std::string("an address, ") + NameOf(way);
@@ -3051,7 +3179,7 @@ void AnAddressWithoutABox() {
 		p.Settle();
 		CHECK(p.pages->Asked() == Question::Problem && p.data.state.system == "cabin" && !p.Says("4", true));
 		p.Press(p.Find(Act::Answer, 0));
-		CHECK(p.data.wishes.back() == "connect cabin");
+		CHECK(p.data.wishes.back() == "try again cabin");
 
 		g_where = std::string("a box is at the address, but does not answer, ") + NameOf(way);
 		Player q(way, [](MadeUpData& d) { d.Boxes(); });
@@ -3266,7 +3394,7 @@ void BackgroundsFollowTheFocus() {
 	CHECK(v.pages.Behind().Count() == 0);
 	data.state.show = Show::Pages;
 	v.Frames(60);
-	CHECK(v.pages.Behind().Title() == title && v.pages.Behind().Here().seen >= 1);
+	CHECK(v.pages.Behind().Title() == data.state.title && v.pages.Behind().Here().seen >= 1); // it has the focus
 	g_where = "the graphics card was lost";
 	v.raster.reset();
 	v.raster = std::make_unique<Raster>();
@@ -3970,6 +4098,7 @@ int main(int argc, char** argv) {
 		{"a system that comes and goes", ASystemThatComesAndGoes},
 		{"which one they saw running", WhichOneTheySawRunning},
 		{"the title ends and nobody says", TheTitleEndsAndNobodySays},
+		{"the title that runs", TheTitleThatRuns},
 		{"an address without a box", AnAddressWithoutABox},
 		{"broken names", BrokenNames},
 		{"Steam Input says what it is", SteamInputSaysWhatItIs},

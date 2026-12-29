@@ -468,40 +468,27 @@ void Pages::BuildRunning(float& y) {
 	const Rect        r      = {column.x, y, column.w, HEIGHT};
 	const std::string name   = TitleName(s.title);
 	const bool        open   = s.step == TitleStep::Running;
-	Add(Look::Panel, r).scrolls = true;
+	auto&             card   = AddAct(Look::Panel, r, "", Act::PickRunning);
+	card.scrolls             = true;
+	card.enabled             = open || (s.may_start && !s.service_away && s.step != TitleStep::Closing);
+	card.start               = 255;
+	card.verb                = s.may_start ? Text::Select : SeeText();
 
 	auto& picture   = Add(Look::Picture, {r.x + PAD, r.y + PAD, PICTURE, PICTURE}, name);
 	picture.scrolls = true;
 	picture.id      = s.title;
 
-	const Text  beside   = s.may_start ? Text::Close : s.has_service ? Text::WatchOnly : Text::None;
-	const float close_w  = beside == Text::None ? 0 : std::max(m_painter.Width(Say(beside), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST);
-	const float go_w     = std::max(m_painter.Width(Say(Text::Continue), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST);
-	const float button_y = r.y + (HEIGHT - BUTTON) / 2;
-	const float close_x  = r.Right() - 24 - close_w;
-	const float go_x     = close_x - (close_w != 0 ? GAP : 0) - go_w;
-	auto&       go       = AddAct(Look::Button, {go_x, button_y, go_w, BUTTON}, Text::Continue, Act::Continue);
-	go.scrolls           = true;
-	go.enabled           = open;
-	go.marked            = open;
-	go.start             = 255;
-	go.verb              = Text::Continue;
-	const Rect last      = {close_x, button_y, close_w, BUTTON};
-	if (s.may_start) {
-		auto& close   = AddAct(Look::Button, last, Text::Close, Act::AskClose);
-		close.scrolls = true;
-		close.enabled = s.step != TitleStep::Closing && !s.service_away;
-		close.start   = 4; // while it loads
-		close.verb    = Text::Close;
-	} else if (s.has_service) {
-		auto& only   = Add(Look::Label, last, Text::WatchOnly);
-		only.scrolls = true;
-		only.centred = true;
-		only.warns   = true;
+	float right = r.Right() - 24;
+	if (!s.may_start && s.has_service) {
+		const float w = m_painter.Width(Say(Text::WatchOnly), Style::TEXT_SMALL) + 1;
+		auto&       e = Add(Look::Label, {right - w, r.y, w, HEIGHT}, Text::WatchOnly);
+		e.scrolls     = true;
+		e.warns       = true;
+		right -= w + 24;
 	}
 
 	const float text_x = r.x + PAD + PICTURE + 24;
-	const float text_w = go_x - 24 - text_x;
+	const float text_w = right - text_x;
 	const bool  two    = m_painter.Width(name, Style::TEXT_NAME) > text_w; // lines
 	Add(Look::Name, {text_x, r.y + (two ? 9.0f : 20.0f), text_w, two ? 64.0f : 40.0f}, name).scrolls = true;
 	auto& step   = Add(open ? Look::Label : Look::Spinner, {text_x, r.y + (two ? 77.0f : 64.0f), text_w, 32}, StepText(s.step));
@@ -883,6 +870,7 @@ void Pages::BuildQuestion() {
 		case Question::NoAnswer: Ask(Text::NoAnswer, title, {{Text::Wait}, {Text::EndGame}}, Tone::Fault); break;
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
+		case Question::PlayOrClose: Ask(StepText(s.step), title, {{SeeText(), s.step == TitleStep::Running}, {Text::CloseGame, !s.service_away}, {Text::Cancel}}); break;
 		case Question::CloseGame: Ask(Text::CloseThis, title, {{Text::Cancel}, {Text::Close}}, Tone::Asks, Text::SaveFirst); break;
 		case Question::CloseFirst: Ask(Text::SwitchThis, title, {{Text::Cancel}, {Text::Switch}}, Tone::Asks, Text::SaveFirst); break;
 		case Question::HowToPlay: {

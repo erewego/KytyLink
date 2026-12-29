@@ -111,7 +111,8 @@ F11 is full screen and back, until the app ends; how it opens is in the settings
 with the settings for it, and **Library**, which leads to the other pages. Escape again goes back to the game.
 
 **Library**: a game in the focus shows its own background. One that says "Missing" has its files on a drive that is not there. While a game starts, "Back" leads to the other pages, and the app still goes to
-the game when it is there. If somebody at the TV starts a game, the library shows it, and **Continue** goes to it. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
+the game when it is there. A game that runs already, whoever has started it, is the first in the library: press it, and **Play** shows it (**Continue** if you
+have seen it before), **Close game** ends it. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
 unpairing the machine deletes them.
 
 **To quit**: Settings, Quit, or Escape (Circle) under Systems. The game goes on in Kyty.

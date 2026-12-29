@@ -22,9 +22,9 @@ namespace KytyLink {
 // What the pages show and do: the hosts, and of the one that the player has picked its titles, or, when nobody there tells them (docs/SERVICE.md: no service), only the one that runs, whose name
 // nobody tells either; then `may_start` and `has_service` are false. It is all in the window's thread.
 //
-// Two connections: the library's stays from the player's picking the system to his leaving it, the session's is there while a title is seen. The app goes to a title by itself in three cases: it
-// runs when the player picks the system, he has started it here, or he saw it and it has started itself again. What came of a title is said when he has started or seen it here, and in the words
-// of the service; how the session ended is only the end of that connection.
+// Two connections: the library's stays from the player's picking the system to his leaving it, the session's is there while a title is seen. The app goes to a title by itself when he has started it
+// here, and to nobody else's: one that runs when he picks the system is only shown. It comes back to one that he sees, when that has started itself again, or the connection was lost or put away.
+// What came of a title is said when he has started or seen it here, and in the words of the service; how the session ended is only the end of that connection.
 //
 // With SystemList the hosts are found and paired. For tests there is one secret for all of them instead: then they are those whose addresses were given, every
 // one counts as paired, and `may_pair` is false.
@@ -76,6 +76,7 @@ public:
 	void SendCode(const std::string& code) override;
 	void StopPairing() override;
 	void Connect(const std::string& system) override;
+	void TryAgain(const std::string& system) override;
 	void Disconnect() override;
 	void Unpair(const std::string& system) override;
 	void DismissProblem() override;
@@ -121,6 +122,15 @@ private:
 		bool        closes   = false; // the one before is being closed for it
 	};
 
+	// The one whose picture was here last.
+	struct Shown {
+		std::string system;
+		uint32_t    run   = 0;
+		TitleId     title = {};
+
+		bool operator==(const Shown&) const = default;
+	};
+
 	PagesData(Session& session, TitleLibrary& library);
 	[[nodiscard]] PlayerCan Wish() const;
 	void Connect(const std::string& system, bool again);
@@ -134,6 +144,7 @@ private:
 	void FollowEnd(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
 	void FollowAnswer(const LibraryStatus& library);
 	void FollowTitles(const LibraryStatus& library);
+	void FollowWatched(const SessionStatus& status);
 	void ShowStep(const LibraryStatus& library, const SessionStatus& status);
 	void NotStarted(std::string why);
 	[[nodiscard]] std::string NameOf(const TitleId& title) const;
@@ -161,8 +172,9 @@ private:
 	bool                 m_here      = false;    // the title's picture is
 	uint64_t             m_seen_at   = 0;        // when the session was last connected; 0: not since See
 	bool                 m_again     = false;    // Connect's
-	bool                 m_picked    = false;    // the player has just picked the system: a title that runs is gone to
-	bool                 m_goes      = true;     // after WakeUp only if one was seen before
+	std::optional<TitleId> m_watched;            // the title that the player looks at or is on his way to; empty: without a service, so nobody has said which. It stays while a problem is said
+	std::optional<TitleId> m_goes_to;            // from Connect until the library is there: back to that one
+	Shown                m_shown;
 	uint32_t             m_run       = 0;        // that was started or seen here, last; 0: none
 	uint32_t             m_seen_run  = 0;        // the last one that the session was opened for
 	bool                 m_may_go    = false;    // to m_run by itself, as soon as it takes apps

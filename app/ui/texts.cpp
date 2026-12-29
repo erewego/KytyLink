@@ -83,6 +83,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::FullScreen, "Full screen"},
 	{Text::MuteBehind, "Mute in background"},
 	{Text::ConnectionWarning, "Connection warning"},
+	{Text::CloseGame, "Close game"},
 	{Text::CloseThis, "Close?"},
 	{Text::QuitThis, "Quit?"},
 	{Text::SwitchThis, "Switch game?"}, // another one starts, and the one that runs is closed

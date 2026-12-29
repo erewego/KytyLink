@@ -107,6 +107,7 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	}
 	if (m_way == Way::Asks && library.service == ServiceIs::Missing) {
 		m_way                = Way::Alone;
+		m_goes_to.reset(); // it does all the same
 		m_state.titles       = {{.id = TITLE, .name = TITLE}};
 		m_state.titles_known = true;
 		See(status, m_again);
@@ -132,8 +133,9 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	if (m_way == Way::Served) {
 		ShowStep(library, status);
 	} else {
-		m_state.step  = !link ? TitleStep::None : m_here ? TitleStep::Running : TitleStep::Loading;
-		m_state.title = link ? TITLE : "";
+		m_state.step       = !link ? TitleStep::None : m_here ? TitleStep::Running : TitleStep::Loading;
+		m_state.title      = link ? TITLE : "";
+		m_state.title_seen = true;
 	}
 	m_state.figures             = status.figures;
 	m_state.figures.full_colour = seen && IsFullColour(agreed.codec);
@@ -168,6 +170,19 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	m_state.problem_title = problem == Problem::None ? m_trouble.title : m_way == Way::Served ? m_run_name : std::string();
 	// Until there is a picture the pages say that it loads: else the window would only be black.
 	m_state.show = m_here ? m_show : Show::Pages;
+	FollowWatched(status);
+}
+
+void PagesData::FollowWatched(const SessionStatus& status) {
+	if (m_goes_to) {
+		m_watched = m_goes_to;
+	} else if (m_starts) {
+		m_watched = m_starts->title;
+	} else if (m_show != Show::Pages && (status.link != LinkStep::None || m_may_go || m_ended_at != 0)) {
+		m_watched = m_run_title;
+	} else if (m_state.problem == Problem::None && m_rested.empty()) {
+		m_watched.reset();
+	}
 }
 
 // ---- With a service
@@ -183,7 +198,7 @@ void PagesData::FollowLibrary(const LibraryStatus& library, SessionStatus& statu
 	FollowAnswer(library);
 	FollowEnd(library, status, now_us);
 	if (library.link == LinkStep::Connected && now.run != 0) {
-		if (m_picked && m_goes && now.takes_app && !now.other_app) {
+		if (m_goes_to && !now.other_app && (*m_goes_to == TitleId {} || *m_goes_to == now.title)) {
 			m_run    = now.run;
 			m_may_go = true;
 		} else if (now.run != m_run && status.link != LinkStep::None && now.title == m_run_title) { // it is seen all the time: the service was started anew, and counts anew
@@ -203,7 +218,9 @@ void PagesData::FollowLibrary(const LibraryStatus& library, SessionStatus& statu
 			SendOff(status);
 		}
 	}
-	m_picked = m_picked && library.link != LinkStep::Connected;
+	if (library.link == LinkStep::Connected) {
+		m_goes_to.reset();
+	}
 	m_library.Stay(status.link != LinkStep::None);
 	FollowTitles(library);
 }
@@ -299,13 +316,15 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 			m_trouble = {problem, std::move(note), m_run_name};
 		}
 		SendOff(status);
+		m_watched.reset();
 		m_run      = 0;
 		m_ended_at = 0;
 	} else if (m_ended_at != 0 && now_us >= m_ended_at + SAYS_US) {
 		m_ended_at = 0;
 		if (now.run != m_run) { // the next one runs already, and Now has no word of this one any more
 			m_trouble = here ? m_trouble : Trouble {Problem::Ended, m_ended_note, m_run_name};
-			m_run     = 0;
+			m_watched.reset();
+			m_run = 0;
 		} else if (now.step == RunStep::Loading || now.step == RunStep::Running) { // it goes on, and has only sent this app away
 			m_trouble = {Problem::Lost, m_ended_note, {}};
 		}
@@ -337,6 +356,9 @@ void PagesData::ShowStep(const LibraryStatus& library, const SessionStatus& stat
 	const SystemNow& now = library.now;
 	m_state.step         = StepOf(now.step);
 	m_state.title        = now.title.data();
+	const Shown shown    = {m_state.system, now.run, now.title};
+	m_shown              = ShowsTitle() && now.run == m_run ? shown : m_shown;
+	m_state.title_seen   = m_shown == shown;
 	if (now.step != RunStep::NoAnswer) {
 		m_before = m_state.step;
 		m_waits  = 0;
@@ -479,7 +501,14 @@ uint32_t PagesData::WhiteOf(int brightness) {
 }
 
 void PagesData::Connect(const std::string& system) {
-	m_goes = true;
+	m_watched.reset();
+	Connect(system, false);
+}
+
+void PagesData::TryAgain(const std::string& system) {
+	if (system != m_state.system) {
+		m_watched.reset();
+	}
 	Connect(system, false);
 }
 
@@ -514,7 +543,7 @@ void PagesData::Connect(const std::string& system, const Address& at, const Intr
 	m_kept          = false;
 	m_refused       = Problem::None;
 	m_way           = Way::Asks;
-	m_picked        = true;
+	m_goes_to       = m_watched;
 	m_library.Connect(at, by, m_art, again);
 }
 
@@ -523,7 +552,8 @@ void PagesData::Leave() {
 	m_way = Way::None;
 	m_run = m_seen_run = m_closed = m_ask_run = m_waits = m_titles_of = 0;
 	m_worked_at = m_seen_at = m_ended_at = 0;
-	m_here = m_picked = m_may_go = false;
+	m_here = m_may_go = false;
+	m_goes_to.reset();
 	m_before             = TitleStep::None;
 	m_running = m_run_title = {};
 	m_by                 = {};
@@ -569,7 +599,6 @@ void PagesData::Rest() {
 	}
 	if (m_state.link != LinkStep::None) {
 		m_rested = m_state.system;
-		m_goes   = m_way != Way::Served || m_session.Status().link != LinkStep::None || m_starts || (m_run != 0 && m_library.Status().now.run == m_run);
 		Disconnect();
 	}
 }
@@ -612,6 +641,7 @@ void PagesData::DismissProblem() {
 	m_refused       = Problem::None;
 	if (m_session.Status().link == LinkStep::None) {
 		m_session.Disconnect();
+		m_show = m_starts || m_may_go ? m_show : Show::Pages; // it has gone, and is not to come back over them by itself
 		if (m_library.Status().link == LinkStep::None) {
 			Disconnect();
 		}

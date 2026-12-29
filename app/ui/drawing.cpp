@@ -91,6 +91,10 @@ void Pages::Draw(const Element& e, bool focused) {
 		case Look::Panel:
 			p.Fill(r, e.marked ? PANEL_CLEAR : PANEL, ROUND);
 			p.Outline(r, LINE, 1, ROUND);
+			if (focused) {
+				p.Fill(r, FOCUS, ROUND);
+				p.Outline(r, ACCENT, FOCUS_LINE, ROUND);
+			}
 			break;
 		case Look::Spinner: {
 			constexpr float RADIUS = 11;
