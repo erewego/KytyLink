@@ -331,7 +331,7 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 	}
 	const auto say = [&](size_t size) { return line->Say(std::span<const uint8_t>(out).first(size)); };
 	last = Closing(CloseReason::Broken, "No UDP"); // unless it ends otherwise
-	if (!say(WriteHostGreeting(settings.name, out)) || !say(WriteAgreement(agreed, out)) || !say(WriteWay(local, media->Port(), agreed.session, out))) {
+	if (!say(WriteHostGreeting(settings.name, settings.players, out)) || !say(WriteAgreement(agreed, out)) || !say(WriteWay(local, media->Port(), agreed.session, out))) {
 		return false;
 	}
 	Address to = app_address;
@@ -365,7 +365,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 		return false;
 	}
 	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)
-	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light;
+	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player;
 	if (now.full_colour != app.full_colour || now.ceiling_kbit != app.ceiling_kbit) {
 		const std::lock_guard lock(mutex);
 		full_colour.Begin();
@@ -376,6 +376,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	app.ceiling_kbit = now.ceiling_kbit;
 	app.look         = now.look;
 	app.light        = now.light;
+	app.player       = now.player;
 	return other;
 }
 
@@ -423,6 +424,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			status.app.ceiling_kbit = app.ceiling_kbit;
 			status.app.look         = app.look;
 			status.app.light        = app.light;
+			status.app.player       = app.player;
 		}
 		if (wants_other) {
 			pictures.Change(app.look);

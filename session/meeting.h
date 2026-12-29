@@ -46,6 +46,7 @@ struct AppCan {
 	bool                 head          = false;
 	bool                 eyes          = false; // it follows them
 	uint8_t              pads          = 0;     // so many at once
+	uint8_t              player        = 1;     // that its player has chosen to be: 1 or 2
 	uint32_t             ceiling_kbit  = 0;     // for the pictures; 0: none
 	SdrLook              look          = {};
 	std::optional<ScreenLight> light   = {}; // of its screen, if that shows HDR and says it
@@ -54,7 +55,7 @@ struct AppCan {
 };
 size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out);
 bool   ReadAppGreeting(std::span<const uint8_t> message, AppCan& can);
-// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, full colour, rate, ceiling, look and light count.
+// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, full colour, rate, ceiling, look, light and player count.
 bool   IsGreeting(std::span<const uint8_t> message);
 
 // What the title gives. The host may change it at any time (HostSession::Offer), but for the sound.
@@ -109,7 +110,9 @@ inline constexpr uint64_t LEAST_MILLIBITS = 100;
 // carries it is not looked at (fullColour.h).
 bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement, HalfColour* half = nullptr);
 
-size_t WriteHostGreeting(std::span<const char> name, std::span<uint8_t> out);
+// `players`: the last one that an app can ask to be (HostSettings::players).
+size_t  WriteHostGreeting(std::span<const char> name, uint8_t players, std::span<uint8_t> out);
+uint8_t ReadHostPlayers(std::span<const uint8_t> greeting); // 1 also when it does not say it
 
 // `local`: this end of the connection. The other end needs only the port, since the address that the connection goes to is one that works.
 size_t WriteWay(const Address& local, uint16_t port, uint32_t session, std::span<uint8_t> out);

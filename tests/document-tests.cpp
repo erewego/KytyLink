@@ -253,7 +253,7 @@ void Messages(const Document& d) {
 	Message(d, "Enter", ControlKind::Enter, [](auto out) { return WriteEnter({.instance = {1}}, out); }, [](auto in) { Enter e; return ReadEnter(in, e); });
 	Message(d, "Library", ControlKind::Library, [](auto out) { return WriteLibraryHead({1, 2}, out); }, [](auto in) { LibraryHead h; return ReadLibraryHead(in, h); });
 	Message(d, "Title", ControlKind::Title, [&](auto out) { return WriteTitleFacts({.list = 1, .id = id}, out); }, [](auto in) { TitleFacts f; return ReadTitleFacts(in, f); });
-	const SystemNow now {.step = RunStep::Running, .run = 1, .title = id, .last = SystemNow::Last {.run = 1, .title = id}};
+	const SystemNow now {.step = RunStep::Running, .run = 1, .title = id, .second = PlaceTwo::Free, .last = SystemNow::Last {.run = 1, .title = id}};
 	Message(d, "Now", ControlKind::Now, [&](auto out) { return WriteSystemNow(now, out); }, [](auto in) { SystemNow n; return ReadSystemNow(in, n); });
 	Message(d, "Start", ControlKind::Start, [&](auto out) { return WriteStartAsk({.number = 1, .title = id}, out); }, [](auto in) { StartAsk a; return ReadStartAsk(in, a); });
 	Message(d, "CloseTitle", ControlKind::CloseTitle, [](auto out) { return WriteCloseAsk({1, 2, true}, out); }, [](auto in) { CloseAsk a; return ReadCloseAsk(in, a); });
@@ -272,7 +272,7 @@ void OnOneMachine(const Document& d) {
 	SetText(id, "MADE00001");
 	Message(d, "Attach", of(LocalKind::Attach), [&](auto out) { return WriteAttach({.handed = 1, .title = id}, out); }, [](auto in) { Attach a; return ReadAttach(in, a); });
 	Message(d, "Welcome", of(LocalKind::Welcome), [](auto out) { return WriteWelcome({1}, out); }, [](auto in) { Welcome w; return ReadWelcome(in, w); });
-	Message(d, "TitleNow", of(LocalKind::TitleNow), [](auto out) { return WriteTitleNow({.device = LocalKey {1}}, out); }, [](auto in) { TitleNow n; return ReadTitleNow(in, n); });
+	Message(d, "TitleNow", of(LocalKind::TitleNow), [](auto out) { return WriteTitleNow({.device = LocalKey {1}, .second = PlaceTwo::Free}, out); }, [](auto in) { TitleNow n; return ReadTitleNow(in, n); });
 	Message(d, "EndTitle", of(LocalKind::EndTitle), [](auto out) { return WriteEndTitle({}, out); }, [](auto in) { EndTitle e; return ReadEndTitle(in, e); });
 	for (const auto& [name, kind]: {std::pair {"Drop", LocalKind::Drop}, {"Left", LocalKind::Left}}) {
 		Message(d, name, of(kind), [&](auto out) { return WriteLocalDevice(kind, {.key = {1}}, out); }, [&](auto in) { LocalDevice l; return ReadLocalDevice(in, kind, l); });
@@ -429,7 +429,8 @@ void Numbers(const Document& d) {
 		same("greeting", greeting->second, 1, 0,
 		     {IS(Capability, Padding), IS(Capability, Name), IS(Capability, Codecs), IS(Capability, Colours), IS(Capability, PictureWidth), IS(Capability, PictureHeight),
 		      IS(Capability, PictureRate), IS(Capability, PicturePieces), IS(Capability, PictureBytes), IS(Capability, SoundFormats), IS(Capability, Pads), IS(Capability, Head),
-		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone), IS(Capability, Light)});
+		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone), IS(Capability, Light),
+		      IS(Capability, Player)});
 	}
 	same("numbers", d.numbers, 0, 1,
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
@@ -439,7 +440,7 @@ void Numbers(const Document& d) {
 	      IS(CloseReason, Broken), IS(CloseReason, Busy), IS(CloseReason, Unpaired),
 	      IS(RunStep, Nothing), IS(RunStep, Starting), IS(RunStep, Loading), IS(RunStep, Running), IS(RunStep, Closing), IS(RunStep, NoAnswer),
 	      IS(RunEnd, Unknown), IS(RunEnd, Quit), IS(RunEnd, Asked), IS(RunEnd, Crashed), IS(RunEnd, OutOfMemory), IS(RunEnd, NotStarted), IS(RunEnd, Stopped),
-	      IS(TitleFiles, Here), IS(TitleFiles, Away), IS(PlayOn, AsSet), IS(PlayOn, OnScreen), IS(PlayOn, InHeadset),
+	      IS(PlaceTwo, Free), IS(PlaceTwo, Taken), IS(PlaceTwo, InVr), IS(TitleFiles, Here), IS(TitleFiles, Away), IS(PlayOn, AsSet), IS(PlayOn, OnScreen), IS(PlayOn, InHeadset),
 	      IS(RunAnswer, Accepted), IS(RunAnswer, NotAllowed), IS(RunAnswer, NotListed), IS(RunAnswer, OtherRun), IS(RunAnswer, NotYet), IS(RunAnswer, NoFiles), IS(RunAnswer, NoScreen),
 	      IS(RunAnswer, Failed), IS(ArtKind, Icon), IS(ArtKind, Background), IS(ArtKind, Logo), IS(ArtSize, Small), IS(ArtSize, Large), IS(ArtLack, Comes), IS(ArtLack, NoArt),
 	      IS(ArtLack, ArtLater), IS(ArtCoding, Png), IS(ArtCoding, Jpeg)});
@@ -462,7 +463,7 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 // The app's greeting: without which entries there is no picture.
 void Greetings(const Document& d) {
 	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .head = true,
-	            .eyes = true, .pads = 16, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
+	            .eyes = true, .pads = 16, .player = 2, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
 	can.instance.fill(1);
 	SetText(can.name, "App");
 	Buffer       buffer = {};

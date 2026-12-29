@@ -93,6 +93,7 @@ void AppSession::TakeWish(AppCan& can) {
 	can.rate         = CheckedPictureRate(m_wish.rate);
 	can.ceiling_kbit = CheckedCeiling(m_wish.ceiling_kbit);
 	can.look         = Checked(m_wish.look);
+	can.player       = m_wish.player;
 	can.light        = m_wish.hdr && m_wish.light && IsRight(*m_wish.light) ? m_wish.light : std::nullopt;
 }
 
@@ -290,7 +291,12 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 		if (got != Line::Got::Message || !ReadControlHead(message, head)) {
 			continue;
 		}
-		if (head.kind == static_cast<uint16_t>(ControlKind::Agreement)) {
+		if (IsGreeting(message)) {
+			if (can.player > ReadHostPlayers(message)) { // (an older one would make this device player 1, or nobody)
+				m_line->Finish(Closing(CloseReason::NoneShared, "No player 2"));
+				return {.final = true, .problem = Problem::NotStarted, .note = "No player 2"};
+			}
+		} else if (head.kind == static_cast<uint16_t>(ControlKind::Agreement)) {
 			const bool right = ReadAgreement(message, agreed) && (agreed.codec == Codec::PyroWave1 || (can.full_colour && agreed.codec == Codec::PyroWave1Full)) &&
 			                   (agreed.colour == Colour::Sdr709 || (can.hdr && agreed.colour == Colour::Hdr10)) && (!agreed.eyes || can.two_eyes) &&
 			                   (!agreed.sound || (can.sound && agreed.sound->coding == SoundCoding::Pcm16));

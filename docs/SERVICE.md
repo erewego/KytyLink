@@ -180,6 +180,7 @@ because the two are often not of the same build: a title that was started before
 | 3 | 1 | 1: it is played in a headset |
 | 4 | 1 | 1: an app sees it |
 | 5 | 32 | the lasting key of that app's device |
+| 6 | 1 | as entry 11 of Now, which has it from here. While the title is not attached Now has none |
 
 ### EndTitle
 
