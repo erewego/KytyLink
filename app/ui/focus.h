@@ -12,8 +12,8 @@ namespace KytyLink {
 	return e.key != 0 && e.top && !e.by_pointer;
 }
 
-// The one that lies nearest in that direction, those that do `but` left out; -1: none.
-int NextInDirection(std::span<const Element> elements, int from, Direction direction, Act but = Act::None);
+// The one that lies nearest in that direction, with those of the header or without; -1: none.
+int NextInDirection(std::span<const Element> elements, int from, Direction direction, bool header);
 
 // The nearest to a place among those that lie in `within`, whole ones first; -1: none.
 int NearestTo(std::span<const Element> elements, const Rect& place, const Rect& within);

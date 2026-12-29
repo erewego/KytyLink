@@ -122,6 +122,17 @@ void Pages::Draw(const Element& e, bool focused) {
 			p.Write(inside, e.text, TEXT, !e.enabled ? DIM : e.marked || focused || e.act == Act::Leave ? WHITE : GREY, Align::Middle);
 			break;
 		}
+		case Look::System: {
+			const float round = r.h / 2;
+			p.Fill(r, RAISED, round);
+			if (focused) {
+				p.Fill(r, FOCUS, round);
+				p.Outline(r, ACCENT, FOCUS_LINE, round);
+			}
+			p.Disc(r.x + SYSTEM_DOT, r.CentreY(), 6, ACCENT);
+			p.Write({r.x + SYSTEM_NAME, r.y, r.w - SYSTEM_NAME - SYSTEM_DOT + 2, r.h}, e.text, TEXT_SMALL, WHITE);
+			break;
+		}
 		case Look::Card: {
 			p.Fill(r, PANEL, ROUND);
 			if (focused) {

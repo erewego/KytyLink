@@ -303,7 +303,12 @@ void MadeUpData::TryAgain(const std::string& box) {
 
 void MadeUpData::Disconnect() {
 	wishes.push_back("disconnect");
-	state.link = follows ? LinkStep::None : state.link;
+	if (follows) {
+		state.link = LinkStep::None;
+		state.step = TitleStep::None;
+		state.show = Show::Pages;
+		state.title.clear();
+	}
 }
 
 void MadeUpData::Unpair(const std::string& box) {

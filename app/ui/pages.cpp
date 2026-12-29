@@ -306,22 +306,22 @@ void Pages::Step(Direction direction, bool repeated) {
 		}
 		return;
 	}
-	const auto is_tab = [this](int i) { return m_elements[static_cast<size_t>(i)].act == Act::GoTo; };
-	// From the page itself its tabs come last: what lies askew above a title must not be passed by.
-	int next = is_tab(f) ? -1 : NextInDirection(m_elements, f, direction, Act::GoTo);
-	next     = next >= 0 ? next : NextInDirection(m_elements, f, direction);
+	const auto above = [this](int i) { return m_elements[static_cast<size_t>(i)].header; };
+	// From the page itself its header comes last: what lies askew above a title must not be passed by.
+	int next = above(f) ? -1 : NextInDirection(m_elements, f, direction, false);
+	next     = next >= 0 ? next : NextInDirection(m_elements, f, direction, true);
 	if (next < 0) {
 		return;
 	}
-	if (is_tab(next) && !is_tab(f)) {
+	if (above(next) && !above(f)) {
 		if (repeated) { // whoever holds "up" wants the first title, not the tabs
 			return;
 		}
 		m_kept[static_cast<size_t>(m_page)] = m_focus;
 		for (int i = 0; i < static_cast<int>(m_elements.size()); i++) {
-			next = is_tab(i) && m_elements[static_cast<size_t>(i)].marked ? i : next;
+			next = above(i) && m_elements[static_cast<size_t>(i)].marked ? i : next;
 		}
-	} else if (is_tab(f) && !is_tab(next)) {
+	} else if (above(f) && !above(next)) {
 		const int kept = Find(m_kept[static_cast<size_t>(m_page)]);
 		next           = kept >= 0 ? kept : next;
 	}
@@ -352,6 +352,11 @@ void Pages::Do(const Element& e) {
 		case Act::Change: Change(e.which, 1); break;
 		case Act::ChangeBack: Change(e.which, -1); break;
 		case Act::AskUnpair: AskUnpair(e.id); break;
+		case Act::AskDisconnect:
+			m_asked_at = e.header ? e.key : 0;
+			m_moved    = true;
+			m_ask      = Question::Disconnect;
+			break;
 		case Act::MakeReport: m_data.MakeReport(); break;
 		case Act::AddToSteam: m_data.AddToSteam(); break;
 		case Act::Quit: m_data.Quit(); break;
@@ -434,6 +439,11 @@ void Pages::Answer(Text answer) {
 		case Question::Unpair:
 			if (answer == Text::Unpair) {
 				m_data.Unpair(m_picked_box);
+			}
+			break;
+		case Question::Disconnect:
+			if (answer == Text::Disconnect) {
+				Disconnect();
 			}
 			break;
 		case Question::SystemGone: break;
@@ -602,6 +612,14 @@ void Pages::AskUnpair(const std::string& id) {
 	m_ask        = Question::Unpair;
 }
 
+void Pages::Disconnect() {
+	m_started = m_ran                          = false; // it goes on there, and is neither watched any more nor has it ended
+	m_asked_at                                 = 0;
+	m_kept[static_cast<size_t>(Page::Systems)] = 0;
+	m_data.Disconnect();
+	GoTo(Page::Systems);
+}
+
 void Pages::PickTitle(const std::string& id) {
 	m_picked_title = id;
 	m_asked_of     = Running();
@@ -707,6 +725,7 @@ Question Pages::QuestionNow() const {
 			const auto* box = FindBox(m_picked_box);
 			return box != nullptr && box->paired ? m_ask : Question::None;
 		}
+		case Question::Disconnect: return connected ? m_ask : Question::None;
 		case Question::SystemGone:
 		case Question::Quit: return m_ask;
 		default: break;
@@ -846,7 +865,7 @@ void Pages::Follow() {
 		GoTo(Page::Systems);
 	}
 	m_link = s.link;
-	if (s.link != LinkStep::Connected && (m_ask == Question::PlayOrClose || m_ask == Question::CloseGame || m_ask == Question::CloseFirst || m_ask == Question::HowToPlay)) {
+	if (s.link != LinkStep::Connected && (m_ask == Question::PlayOrClose || m_ask == Question::CloseGame || m_ask == Question::CloseFirst || m_ask == Question::HowToPlay || m_ask == Question::Disconnect)) {
 		m_ask = Question::None; // not to come back with the connection
 	}
 	FollowPairing();
@@ -861,7 +880,8 @@ void Pages::Follow() {
 			Keep();
 		}
 		m_question   = question;
-		m_focus      = question == Question::None ? m_kept[static_cast<size_t>(m_page)] : 0;
+		m_focus      = question != Question::None ? 0 : m_asked_at != 0 ? m_asked_at : m_kept[static_cast<size_t>(m_page)];
+		m_asked_at   = question != Question::None ? m_asked_at : 0;
 		m_focus_rect = m_kept_rect;
 		Opened();
 	}
@@ -949,7 +969,7 @@ void Pages::SetFocus(int element) {
 void Pages::Keep() {
 	const int f = Focus();
 	m_kept_rect = f >= 0 ? m_elements[static_cast<size_t>(f)].rect : Rect {};
-	if (f >= 0 && m_moved && m_elements[static_cast<size_t>(f)].act != Act::GoTo) {
+	if (f >= 0 && m_moved && m_elements[static_cast<size_t>(f)].act != Act::GoTo && !m_elements[static_cast<size_t>(f)].header) {
 		m_kept[static_cast<size_t>(m_page)] = m_focus;
 	}
 }

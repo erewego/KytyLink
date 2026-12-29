@@ -15,7 +15,7 @@ float Gap(float a, float a_end, float b, float b_end) {
 }
 } // namespace
 
-int NextInDirection(std::span<const Element> elements, int from, Direction direction, Act but) {
+int NextInDirection(std::span<const Element> elements, int from, Direction direction, bool header) {
 	if (from < 0 || from >= static_cast<int>(elements.size())) {
 		return -1;
 	}
@@ -25,7 +25,7 @@ int NextInDirection(std::span<const Element> elements, int from, Direction direc
 	int         best       = -1;
 	for (int i = 0; i < static_cast<int>(elements.size()); i++) {
 		const auto& e = elements[static_cast<size_t>(i)];
-		if (i == from || !TakesFocus(e) || (but != Act::None && e.act == but)) {
+		if (i == from || !TakesFocus(e) || (e.header && !header)) {
 			continue;
 		}
 		const Rect& c     = e.rect;

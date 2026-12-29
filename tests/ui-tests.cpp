@@ -568,7 +568,7 @@ void EverythingWithEachAlone() {
 	}
 	g_where = "all of it was seen";
 	CHECK(pages.size() == static_cast<size_t>(Page::Count));
-	CHECK(questions.size() == static_cast<size_t>(Question::Unpair) - 1); // all but SystemGone, which takes one that goes, and Quit, which "Back" brings
+	CHECK(questions.size() == static_cast<size_t>(Question::Disconnect) - 1); // all but SystemGone, which takes one that goes, and Quit, which "Back" brings
 	CHECK(acts.size() == static_cast<size_t>(Act::Answer) - 1); // all but None and ChangeBack, which is the arrow's
 	std::printf("  %zu actions in all states, the same with each way of input\n", results);
 }
@@ -816,7 +816,7 @@ void ManyTitles() {
 		g_where = std::string("300 titles, ") + NameOf(way);
 		Player p(way, [](MadeUpData& d) { d.Connected(300); d.Run(TitleStep::Running); });
 		CHECK(p.Focused()->act == Act::PickRunning);
-		CHECK(p.Focusable().size() == 3 + 1 + 299);
+		CHECK(p.Focusable().size() == 4 + 1 + 299);
 		CHECK(p.Reachable() == p.Focusable());
 		CHECK(p.pages->TitlePictures().Count() <= Pictures::MOST);
 		CHECK(p.raster->Bytes() < 40u << 20);
@@ -1538,7 +1538,7 @@ void FewTitlesWhileOneRuns() {
 						},
 						width, height);
 					const auto all = p.Focusable();
-					CHECK(all.size() == 3 + 1 + titles - 1);
+					CHECK(all.size() == 4 + 1 + titles - 1);
 					const uint64_t card = p.Find(Act::PickRunning)->key;
 					for (const uint64_t key: all) {
 						CHECK(p.Reach(key));
@@ -2285,7 +2285,7 @@ void QuestionsAreInFront() {
 void TheSameTwice() {
 	g_where = "two titles with one id";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(9); d.state.titles[3].id = d.state.titles[2].id; });
-	CHECK(p.Focusable().size() == 3 + 8);
+	CHECK(p.Focusable().size() == 4 + 8);
 	std::set<uint64_t> row;
 	for (int i = 0; i < 12; i++) {
 		row.insert(p.FocusKey());
@@ -2348,7 +2348,7 @@ void NamesThatSayNothing() {
 		float dot  = 0;
 		for (const auto& e: q.pages->Elements()) {
 			tabs = e.act == Act::GoTo ? std::max(tabs, e.rect.Right()) : tabs;
-			dot  = e.look == Look::Dot ? e.rect.x : dot;
+			dot  = e.act == Act::AskDisconnect && e.header ? e.rect.x : dot;
 		}
 		CHECK(dot > tabs + 10 + 40 + 8); // the pad's button lies between them
 	}
@@ -2745,7 +2745,7 @@ void WhereTheListEnds() {
 					}
 					wheel(1); // a stick
 					ends();
-					for (int i = 0; i < 32 && p.Focused()->act != Act::GoTo; i++) {
+					for (int i = 0; i < 32 && !p.Focused()->header; i++) {
 						p.Move(Direction::Up);
 						whole();
 					}
@@ -2775,6 +2775,86 @@ void WhereTheListEnds() {
 		}
 		CHECK(Near(last, p.pages->View().Bottom() - 8));
 	}
+}
+
+void Disconnecting() {
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		for (const bool headset: {false, true}) {
+			for (const bool runs: {false, true}) {
+				for (const int from: {0, 1, 2, 3, 4}) { // the name above the library, the settings, the systems; the button beside the system; the panel
+					if (from == 4 && !runs) {
+						continue;
+					}
+					g_where = "disconnect from " + std::to_string(from) + (runs ? ", while a title runs, " : ", ") + NameOf(way) + (headset ? ", in a headset" : "");
+					Player p(way, [&](MadeUpData& d) {
+						d.Connected(9);
+						d.state.headset = headset;
+						runs ? d.Run(TitleStep::Running) : void();
+						d.state.show = from == 4 ? Show::Panel : Show::Pages;
+					});
+					if (from >= 1 && from <= 3) {
+						p.Press(p.Find(Act::GoTo, static_cast<int>(from == 1 ? Page::Settings : Page::Systems)));
+					}
+					const auto* button = p.Find(Act::AskDisconnect, from < 3 ? 0 : 1);
+					CHECK(button != nullptr && button->enabled && button->header == (from < 3) && button->text == (from < 3 ? "Living room" : "Disconnect") && button->verb == Text::Disconnect);
+					const uint64_t key  = button->key;
+					const Page     page = p.pages->Where();
+					p.Press(key);
+					CHECK(p.pages->Asked() == Question::Disconnect && p.Says("Living room", true) && p.data.wishes.empty());
+					CHECK(p.Find(Act::Answer, 0)->text == "Disconnect" && p.Find(Act::Answer, 1)->text == "Cancel" && p.Find(Act::Answer, 2) == nullptr);
+					p.Press(p.Choice("Cancel"));
+					CHECK(p.pages->Asked() == Question::None && p.pages->Where() == page && p.data.wishes.empty() && (way == By::Pointer || p.FocusKey() == key));
+					if (way != By::Pointer) {
+						p.Send(Kind::Press);
+						p.Send(Kind::Back);
+						CHECK(p.pages->Asked() == Question::None && p.data.wishes.empty() && p.FocusKey() == key);
+					}
+					p.Press(key);
+					p.Press(p.Choice("Disconnect"));
+					CHECK(p.data.wishes.size() == 1 && p.data.wishes[0] == "disconnect" && p.pages->Where() == Page::Systems && p.pages->Asked() == Question::None);
+					CHECK(p.Find(Act::AskDisconnect) == nullptr && p.FindId("living")->value == "Ready" && !p.Find(Act::GoTo, static_cast<int>(Page::Library))->enabled);
+					CHECK(way == By::Pointer || p.Focused()->id == "living");
+					if (from % 2 == 0) {
+						p.Frame(60'000'000);
+						CHECK(p.data.wishes.size() == 1);
+					}
+					p.Press(p.FindId("living")); // the next press counts, as nothing has ended
+					CHECK(p.data.wishes.size() == 2 && p.data.wishes[1] == "connect living");
+				}
+			}
+		}
+	}
+	g_where = "the connection goes while it is asked";
+	Player p(By::Pad, [](MadeUpData& d) { d.Connected(9); });
+	p.Press(p.Find(Act::AskDisconnect));
+	p.data.state.link = LinkStep::Connecting;
+	p.Settle();
+	CHECK(p.pages->Asked() == Question::Connecting);
+	p.data.state.link = LinkStep::Connected;
+	p.Settle();
+	CHECK(p.pages->Asked() == Question::None && p.pages->Where() == Page::Library && p.data.wishes.empty());
+	g_where = "from a title the way up leads to the tabs, and not to the system";
+	Player u(By::Pad, [](MadeUpData& d) { d.Connected(9); });
+	for (int i = 0; i < 6; i++) {
+		u.Move(Direction::Right);
+	}
+	u.Move(Direction::Up);
+	CHECK(u.Focused()->act == Act::GoTo && u.Focused()->marked);
+	u.Move(Direction::Right);
+	u.Move(Direction::Right);
+	CHECK(u.Focused()->act == Act::AskDisconnect);
+	u.Move(Direction::Down);
+	CHECK(u.Focused()->id == "MADE10006");
+	g_where = "a title that was starting is not watched after it";
+	Player s(By::Pad, [](MadeUpData& d) { d.Connected(1); });
+	s.Send(Kind::Press);
+	s.Send(Kind::Back);
+	s.Press(s.Find(Act::AskDisconnect));
+	s.Send(Kind::Press);
+	s.data.Connected(1);
+	s.data.Run(TitleStep::Loading);
+	s.Settle();
+	CHECK(s.pages->Where() == Page::Library && s.pages->Asked() == Question::None);
 }
 
 void WholeRows() {
@@ -3724,7 +3804,7 @@ void EveryTextCanBeRead() {
 				switch (e.look) {
 					case Look::Tab: look("tab", {r.x + 14, r.y + 8, r.w - 28, r.h - 16}, e.marked || e.key == v.pages.Elements()[static_cast<size_t>(v.pages.Focus())].key ? Style::WHITE : Style::GREY); break;
 					case Look::Tile: look("name of a title", {r.x + 8, r.y + r.w - Style::TILE_PAD + Style::TILE_GAP, r.w - 16, Style::TILE_NAME}, Style::WHITE); break;
-					case Look::Note: look("box", r, Style::GREY); break;
+					case Look::System: look("system", {r.x + Style::SYSTEM_NAME, r.y + 10, r.w - Style::SYSTEM_NAME - Style::SYSTEM_DOT, r.h - 20}, Style::WHITE); break;
 					case Look::Label: look("label", {r.x, r.y + 6, e.centred ? r.w : 100, r.h - 12}, e.warns ? Style::AMBER : Style::ACCENT); break;
 					case Look::Name: look("name", {r.x, r.y + 4, 200, r.h - 8}, Style::WHITE); break;
 					case Look::Button:
@@ -4207,6 +4287,7 @@ int main(int argc, char** argv) {
 		{"pictures grow", PicturesGrow},
 		{"whole rows", WholeRows},
 		{"where the list ends", WhereTheListEnds},
+		{"disconnecting", Disconnecting},
 		{"arrows under a pointer", ArrowsUnderAPointer},
 		{"still playing", StillPlaying},
 		{"taps while the list moves", TapsWhileTheListMoves},

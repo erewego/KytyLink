@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace KytyLink {
@@ -23,7 +24,7 @@ namespace KytyLink {
 enum class Page : uint8_t { Systems, Library, Settings, Code, Address, Panel, PicturePanel, Count };
 
 // What is in front of the page.
-enum class Question : uint8_t { None, Problem, NoAnswer, Connecting, Starting, PlayOrClose, CloseGame, CloseFirst, HowToPlay, SystemGone, Quit, Unpair };
+enum class Question : uint8_t { None, Problem, NoAnswer, Connecting, Starting, PlayOrClose, CloseGame, CloseFirst, HowToPlay, SystemGone, Quit, Unpair, Disconnect };
 
 // All pages of the app. They know nothing of windows, headsets or graphics interfaces: events in, ImGui's triangles out.
 //
@@ -100,7 +101,8 @@ private:
 	void     AddPictureSettings(float& y, const Rect& column);
 	void     BuildQuestion();
 	void     BuildStarting();
-	void     Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, Text advice = Text::None, std::string_view more = {}); // the first choice has the focus
+	void     Ask(std::string_view head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, Text advice = Text::None, std::string_view more = {}); // the first choice has the focus
+	void     Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, Text advice = Text::None, std::string_view more = {}) { Ask(std::string_view(Say(head)), note, std::move(choices), tone, advice, more); }
 	Tiles    PlaceTiles(const Rect& column, float first, int count);
 	Element& Add(Look look, const Rect& rect, std::string_view text = {});
 	Element& Add(Look look, const Rect& rect, Text text) { return Add(look, rect, std::string_view(Say(text))); }
@@ -112,6 +114,7 @@ private:
 	[[nodiscard]] std::string NameOf(std::string_view name, std::string_view id) const;
 	[[nodiscard]] std::string TitleName(const std::string& id) const;
 	[[nodiscard]] std::string BoxName(const std::string& id) const;
+	[[nodiscard]] std::string ConnectedName() const;
 	[[nodiscard]] bool        IsListed(const SystemInfo& box) const;
 	[[nodiscard]] std::vector<std::string> TwinNames() const; // those that more than one on the list has, in order
 	[[nodiscard]] std::string AddressOf(const SystemInfo& box, const std::vector<std::string>& twins) const; // empty: its name is enough
@@ -138,6 +141,7 @@ private:
 	void PickBox(const std::string& id);
 	void PairWith(const std::string& id);
 	void AskUnpair(const std::string& id);
+	void Disconnect();
 	void PickTitle(const std::string& id);
 	void PickRunning();
 	void StartPicked();
@@ -241,6 +245,7 @@ private:
 	uint64_t                                  m_focus = 0; // an element's key
 	Rect                                      m_focus_rect;
 	Rect                                      m_kept_rect; // of what had it before the question
+	uint64_t                                  m_asked_at = 0; // the button of the header that has led to the question, and gets the focus back; 0: none
 	bool                                      m_moved = false; // the player chose the focus; before that it stays on the page's best element
 	std::array<uint64_t, static_cast<size_t>(Page::Count)> m_kept = {}; // where it was on each page, below the tabs
 	bool                                      m_tile_cut = false;       // the focused title's name does not fit its tile

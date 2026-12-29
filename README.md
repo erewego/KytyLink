@@ -115,6 +115,8 @@ the game when it is there. A game that runs already, whoever has started it, is 
 have seen it before), **Close game** ends it. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
 unpairing the machine deletes them.
 
+**To disconnect**: press the name of the machine at the top right, or **Disconnect** beside it under Systems or in the panel over a game. A game that runs goes on, and the app stays disconnected until you pick a machine.
+
 **To quit**: Settings, Quit, or Escape (Circle) under Systems. The game goes on in Kyty.
 
 **Controllers**: one at the device with the app is one of Kyty's, with its own kind, buttons, touchpad and gyro. Vibration, light and trigger effects come back to it, and on a DualSense

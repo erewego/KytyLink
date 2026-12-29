@@ -452,6 +452,23 @@ void TheLibrary() {
 		s.data.DismissProblem();
 		CHECK(!s.Now(runs(Runs::Running, 6, "MADE1", true)).title_seen && !s.Goes());
 	}
+	{ // disconnected: at once, and it stays so
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.See();
+		s.data.OpenPanel();
+		CHECK(s.Follow().show == Show::Panel);
+		s.data.Disconnect();
+		const auto& state = s.data.State();
+		CHECK(state.link == LinkStep::None && state.step == TitleStep::None && state.title.empty() && state.show == Show::Pages && !s.data.ShowsTitle());
+		s.Follow(60 * SECOND_US);
+		s.data.Rest();
+		s.Follow();
+		s.data.WakeUp();
+		CHECK(s.Follow(60 * SECOND_US).link == LinkStep::None && state.problem == Problem::None && s.library.asks.empty());
+		CHECK(s.session.status.link == LinkStep::None && s.library.status.link == LinkStep::None);
+		s.PickAnew(runs(Runs::Running, 5, "MADE1", true));
+		CHECK(!s.Goes() && state.link == LinkStep::Connected && state.show == Show::Pages);
+	}
 	{ // a system that is left and picked anew: what was seen there is known, and it is not gone to
 		Served s(runs(Runs::Running, 5, "MADE1", true));
 		s.See();
@@ -1788,7 +1805,14 @@ void PickedWhileItRuns(AppWindow& window, const Options& options, By way) {
 	hand.Until([&] { return seen = seen || window.ThePages().Alone() || window.Status().link != LinkStep::None; }, 2 * SECOND_US);
 	CHECK(!seen && window.ThePages().Where() == Page::Library && state.title == "MADE00011" && !state.title_seen);
 	CHECK(hand.Press(KeyOf(Act::PickRunning)) && hand.Press(answer(Text::Play)) && hand.Until([&] { return window.TitleHasPads(); }) && state.title_seen);
-	window.Data().ShowPages();
+	// To disconnect ends neither the title nor the app, and nobody connects again but the player.
+	hand.For(300000);
+	hand.OpenPanel();
+	CHECK(hand.Until([&] { return window.ThePages().Where() == Page::Panel; }) && hand.Press(KeyOf(Act::AskDisconnect, 1)) && hand.Press(answer(Text::Disconnect)));
+	const auto apart = [&] { return state.link == LinkStep::None && window.Status().link == LinkStep::None && window.Library().Status().link == LinkStep::None && window.ThePages().Where() == Page::Systems; };
+	CHECK(hand.Until(apart, SECOND_US) && !hand.Until([&] { return !apart(); }, 3 * SECOND_US) && state.problem == Problem::None);
+	CHECK(hand.Press(KeyOf(Act::PickBox, 0, state.systems[0].id)) && hand.Until([&] { return state.link == LinkStep::Connected && state.step == TitleStep::Running; }));
+	CHECK(state.title == "MADE00011" && state.title_seen && window.Status().link == LinkStep::None && window.ThePages().Where() == Page::Library);
 	CHECK(hand.Press(KeyOf(Act::PickRunning)) && hand.Press(answer(Text::CloseGame)) && hand.Press(answer(Text::Close)));
 	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None);
 	hand.For(3200000);
