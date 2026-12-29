@@ -1562,7 +1562,9 @@ void Programs() {
 	CHECK(app.Start("MADE00009", app.now->run) == RunAnswer::Accepted && app.Until(12 * SECOND, [&] { return app.now->step == RunStep::Running && app.now->title == IdOf("MADE00009"); }));
 	{
 		Viewer viewer(door, {device, host});
-		CHECK(viewer.Connected() && viewer.Moves() && !app.now->other_app);
+		CHECK(viewer.Connected());
+		CHECK(app.Until(20 * SECOND, [&] { return viewer.pictures >= 5; })); // (without a graphics card some seconds pass until the first is coded)
+		CHECK(!app.now->other_app);
 		CHECK(app.CloseTitle(app.now->run) == RunAnswer::Accepted && app.Ended(RunEnd::Asked, 6 * SECOND) && Until(SECOND, [&] { return viewer.session.Status().problem == Problem::Ended; }));
 	}
 	kill(process, SIGTERM);
