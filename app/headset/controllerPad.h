@@ -18,9 +18,10 @@ namespace KytyLink {
 
 // The headset's two controllers: for the title one pad of the protocol's, for the pages a pointer whose buttons do what a pad's do.
 //
-// Controllers with a single menu button have three more things on it, because titles and the emulator's menu need them: with the left stick pressed it is
-// the PS button, with the right stick pressed Share, and with both grips held the app's own panel. Where there is a View button that one is Share, and
-// Share with both shoulders held opens the panel, as on any pad.
+// Controllers with a single menu button have two more things on it, because titles need them: with the right stick pressed it is Share, and with both grips
+// held the app's own panel. With the left stick pressed it opens the emulator's menu. That is the emulator's own rule, for which it has to hear of both, in
+// either order: so the app makes nothing else of it. Where there is a View button that one is Share, and Share with both shoulders held opens the panel, as
+// on any pad.
 class ControllerPad {
 public:
 	explicit ControllerPad(uint8_t number): m_number(number) {}

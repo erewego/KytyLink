@@ -313,8 +313,19 @@ void Buttons() {
 		take();
 		return is;
 	};
-	CHECK(menu(0) == bit(PadButton::Start) && menu(bit(PadButton::LeftStick)) == bit(PadButton::Guide) && menu(bit(PadButton::RightStick)) == bit(PadButton::Back));
+	CHECK(menu(0) == bit(PadButton::Start) && menu(bit(PadButton::LeftStick)) == bit(PadButton::Start) && menu(bit(PadButton::RightStick)) == bit(PadButton::Back));
 	CHECK(!pad.TakeChord() && menu(bit(PadButton::LeftShoulder) | bit(PadButton::RightShoulder)) == 0 && pad.TakeChord() && !pad.TakeChord());
+	// With the left stick it opens the emulator's menu, which hears of both, whichever comes first.
+	for (const PadButton first: {PadButton::LeftStick, PadButton::Start}) {
+		now.held = bit(first);
+		take();
+		CHECK(state().held == now.held);
+		now.held = bit(PadButton::LeftStick) | bit(PadButton::Start);
+		take();
+		CHECK(state().held == now.held);
+		now.held = 0;
+		take();
+	}
 	// The Steam Frame's have both, and a cross.
 	now.hands[LEFT].has |= bit(PadButton::Back) | bit(PadButton::Up);
 	CHECK(menu(bit(PadButton::LeftStick)) == bit(PadButton::Start));

@@ -125,7 +125,7 @@ also its fine haptics and its speaker, where the system lets the app do that. "X
 **Keyboard and mouse** are a controller too: W A S D and the mouse are the sticks, the mouse's buttons R2 and L2, Space, C, R and F are Cross, Circle, Square and Triangle.
 
 **In a headset** the ray of either controller works the pages. While a game runs, both grips and Menu open the panel. On controllers with a single menu button, that button with the left stick
-pressed is the PS button, with the right stick pressed Share. A game that is not in VR hangs before you as a screen.
+pressed opens Kyty's menu, with the right stick pressed it is Share. A game that is not in VR hangs before you as a screen.
 
 ## Settings
 

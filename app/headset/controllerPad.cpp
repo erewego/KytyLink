@@ -36,12 +36,8 @@ uint32_t ControllerPad::MenuButton(const ControllersNow& now) {
 	if (m_menu_is == 0) {
 		const auto held = [&](PadButton a, PadButton b) { return (now.held & (Bit(a) | Bit(b))) == (Bit(a) | Bit(b)); };
 		m_menu_is       = Bit(PadButton::Start);
-		if (!now.Has(PadButton::Back)) {
-			if (held(PadButton::LeftShoulder, PadButton::RightShoulder) || held(PadButton::RightStick, PadButton::RightStick)) {
-				m_menu_is = Bit(PadButton::Back); // (with the shoulders it is the chord for the panel)
-			} else if (held(PadButton::LeftStick, PadButton::LeftStick)) {
-				m_menu_is = Bit(PadButton::Guide);
-			}
+		if (!now.Has(PadButton::Back) && (held(PadButton::LeftShoulder, PadButton::RightShoulder) || held(PadButton::RightStick, PadButton::RightStick))) {
+			m_menu_is = Bit(PadButton::Back); // (with the shoulders it is the chord for the panel)
 		}
 	}
 	return m_menu_is;
