@@ -245,6 +245,7 @@ class Row:
         self.name, self.items = name, items
         self.gaps = [(b[0] - a[0], a[1]) for a, b in zip(items, items[1:]) if b[0] - a[0] < STILL]
         self.back, self.same, self.anew = [], [], 0
+        self.crossed = 0  # in the right order, but numbered in another one: with frame generation the host can mark a picture before the one that goes ahead of it
         last = None
         for at, picture in items:
             if picture is None:
@@ -252,8 +253,10 @@ class Row:
             if last is not None:
                 if picture.shown == last.shown:
                     self.same.append((at, picture))
-                elif picture.shown < last.shown or picture.content() < last.content() - 0.02:
+                elif picture.content() < last.content() - 0.02:
                     self.back.append((at, picture, last))
+                elif picture.shown < last.shown:
+                    self.crossed += 1
             last = picture
 
     def seconds(self):
@@ -361,7 +364,8 @@ def verdict(a):
         say('On %s: %.1f pictures a second over %.0f s' % (row.name, row.rate(), row.seconds()))
         say("  a real one stays      %s" % in_ms(spread(real)))
         say("  a generated one stays %s" % in_ms(spread(made)))
-        say('  order: %s; drawn or shown twice: %d' % ('right' if not row.back else '%d WRONG, first %s after %s' % (len(row.back), row.back[0][1].name(), row.back[0][2].name()), len(row.same)))
+        say('  order: %s; drawn or shown twice: %d%s' % ('right' if not row.back else '%d WRONG, first %s after %s' % (len(row.back), row.back[0][1].name(), row.back[0][2].name()), len(row.same),
+                                                                  '' if not row.crossed else '; marked before one that goes ahead: %d' % row.crossed))
     if a['pictures']:
         pictures = a['pictures']
         read = sum(p.said == 'mark' for p in pictures)

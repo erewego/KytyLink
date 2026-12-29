@@ -133,6 +133,16 @@ def main():
         wrong = fm.analyse(None, host)
         check(len(wrong['tv'].back) == 1 and len(wrong['tv'].same) == 1 and 'app' not in wrong, 'the wrong order is seen: %d, %d' % (len(wrong['tv'].back), len(wrong['tv'].same)))
 
+        # One that was marked, and so numbered, before the one that goes ahead of it: what they show is in order.
+        lines_app, lines_host = session()
+        one, two = [i for i, line in enumerate(lines_host) if line.startswith('N ')][50:52]
+        a_line, b_line = lines_host[one].split(), lines_host[two].split()
+        a_line[7], b_line[7] = b_line[7], a_line[7]
+        lines_host[one], lines_host[two] = ' '.join(a_line), ' '.join(b_line)
+        write(lines_app, lines_host)
+        crossed = fm.analyse(None, host)['tv']
+        check(not crossed.back and not crossed.same and crossed.crossed == 1, 'crossed numbers are no wrong order: %d, %d' % (len(crossed.back), crossed.crossed))
+
         # A generated picture that the GPU has done 4 ms after it was handed over.
         lines_app, lines_host = session()
         later = []
