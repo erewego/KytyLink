@@ -16,6 +16,7 @@ constexpr uint32_t LEAST_SIZE = 16;
 // and 1.17 with small datagrams and many coarse parts. What was lost and is sent again comes on top.
 constexpr uint64_t OF_FIVE    = 6;
 constexpr uint32_t MOST_APART = 10; // so many of the title's pictures from one to the next
+constexpr uint64_t USUAL_PACKET = 1000; // bytes in one of the coder's
 constexpr uint32_t MOST_BYTES = MAX_PACKETS * static_cast<uint32_t>(PIECE_BYTES);
 
 uint32_t Number(const GreetingReader& r, Capability id, uint32_t otherwise) {
@@ -124,7 +125,7 @@ uint64_t UsualBytes(Colour colour, uint64_t width, uint64_t height) {
 	return colour == Colour::Hdr10 ? bytes + bytes / 4 : bytes;
 }
 
-bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement) {
+bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement, HalfColour* half) {
 	const bool     eyes = can.two_eyes && offer.eyes_width != 0;
 	const uint64_t full_width = eyes ? offer.eyes_width : offer.width, full_height = eyes ? offer.eyes_height : offer.height;
 	const bool     hdr = offer.colour == Colour::Hdr10 && can.hdr;
@@ -151,16 +152,34 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 	}
 	const uint64_t full_bytes = offer.picture_bytes != 0 ? offer.picture_bytes : UsualBytes(hdr ? Colour::Hdr10 : Colour::Sdr709, full_width, full_height);
 	uint64_t       bytes      = full_bytes * (width * height) / (full_width * full_height);
-	const bool     full       = offer.full_colour && can.full_colour && !eyes && width * height <= MOST_FULL_COLOUR_PIXELS;
-	bytes                     = full ? FullColourBytes(bytes) : bytes;
+	const uint32_t rate  = std::clamp(std::min(offer.rate, can.rate != 0 ? can.rate : USUAL_RATE), LEAST_PICTURE_RATE, MOST_PICTURE_RATE);
+	uint32_t       every = 1; // so many of the title's pictures from one to the next
+	const uint64_t each  = can.ceiling_kbit != 0 ? uint64_t {can.ceiling_kbit} * 125 * 1000 / rate * 5 / OF_FIVE : UINT64_MAX; // kbit/s are 125 bytes
+	const uint64_t enough = LeastFullColourBytes(bytes);
+	HalfColour     why    = HalfColour::No;
+	if (!can.full_colour) {
+		why = HalfColour::Wanted;
+	} else if (!offer.full_colour) {
+		why = HalfColour::Host;
+	} else if (eyes) {
+		why = HalfColour::Eyes;
+	} else if (width * height > MOST_FULL_COLOUR_PIXELS) {
+		why = HalfColour::Size;
+	} else if (std::min(can.pieces, MAX_PACKETS) * USUAL_PACKET < enough) {
+		why = HalfColour::Room;
+	} else if (each < enough || (can.picture_bytes != 0 && can.picture_bytes < enough)) {
+		why = HalfColour::Bitrate;
+	}
+	const bool full = why == HalfColour::No;
+	bytes           = full ? FullColourBytes(bytes) : bytes;
+	if (half != nullptr) {
+		*half = why;
+	}
 	if (can.picture_bytes != 0) {
 		bytes = std::min<uint64_t>(bytes, can.picture_bytes);
 	}
-	const uint32_t rate  = std::clamp(std::min(offer.rate, can.rate != 0 ? can.rate : USUAL_RATE), LEAST_PICTURE_RATE, MOST_PICTURE_RATE);
-	uint32_t       every = 1; // so many of the title's pictures from one to the next
 	if (can.ceiling_kbit != 0) {
 		const uint64_t least = std::min(width * height * LEAST_MILLIBITS / 8000, bytes);
-		const uint64_t each  = uint64_t {can.ceiling_kbit} * 125 * 1000 / rate * 5 / OF_FIVE; // kbit/s are 125 bytes
 		while (each * every < least && every < MOST_APART && rate / (every + 1) >= LEAST_PICTURE_RATE) {
 			every++;
 		}

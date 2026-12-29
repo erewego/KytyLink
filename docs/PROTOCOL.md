@@ -137,7 +137,7 @@ then are still as before, and the app takes them.
 |---|---|---|
 | 0 | Padding | zeros |
 | 1 | Name | text: of the device |
-| 2* | Codecs | list. PyroWave1 has to be in it. PyroWave1Full as well: the app can unpack that, and its player wants it. The host takes it for flat pictures when it can make them, and else PyroWave1: the Agreement and each picture's facts say which |
+| 2* | Codecs | list. PyroWave1 has to be in it. PyroWave1Full as well: the app can unpack that, and its player wants it. The host takes it for flat pictures when it can make them, the Ceiling leaves them a quarter more bytes than 4:2:0 takes, and the network carries them, and else PyroWave1. It may go from one to the other at any time: the Agreement and each picture's facts say which |
 | 3* | Colours | list |
 | 4 | PictureWidth | the most that the app can use; 0: whatever the title has |
 | 5 | PictureHeight | |
@@ -291,7 +291,7 @@ that draws little. It is only for the app's own display. A host may leave it out
 
 | Id | Size | What |
 |---|---|---|
-| 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100 |
+| 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100. With PyroWave1Full, of two thirds of those: of what the picture takes in 4:2:0 |
 | 2 | 8 | pictures sent, pictures not sent |
 
 ### Card

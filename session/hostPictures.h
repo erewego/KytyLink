@@ -2,6 +2,7 @@
 #define KYTYLINK_SESSION_HOSTPICTURES_H_
 
 #include "protocol/agreement.h"
+#include "protocol/figures.h"
 #include "protocol/pictureFacts.h"
 #include "protocol/pictureSender.h"
 #include "protocol/rate.h"
@@ -10,6 +11,7 @@
 #include "protocol/wishes.h"
 #include "session/mediaEnd.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <mutex>
@@ -54,6 +56,8 @@ public:
 	// Another size or speed for the same app.
 	void Change(const Agreement& agreed);
 	void Change(const SdrLook& look);
+	// Whether the network carries them in full colour, before it runs and while it has too few bytes (RateControl::Try).
+	void TryFullColour(bool on);
 	void End();
 
 	// `again`: the last one, which was not wanted, once more: it counts only once.
@@ -72,18 +76,27 @@ public:
 		uint32_t              left_out  = 0; // or given and not sent: the network or the memory did not allow it
 		uint32_t              spare     = 0; // more than were agreed on
 		uint32_t              quality   = 0; // HostStatus's
+		RateControl::Tried    tried;
 		std::optional<Times>  encode;
 		std::optional<Times>  network;
 		RateControl::Reason   why       = RateControl::Reason::AsAsked;
 		uint64_t              bytes     = 0;
 		uint32_t              not_whole = 0; // that the app got
 		std::array<char, 128> rate      = {}; // RateControl::Describe
+
+		// What is short here or in the app is no fault of the network's.
+		[[nodiscard]] bool IsTheNetworks() const { return why != RateControl::Reason::AppRoom && why != RateControl::Reason::HostRoom; }
+		// So many per cent of the bytes that were agreed on did the network leave a picture.
+		[[nodiscard]] uint32_t NetworksShare() const { return IsTheNetworks() && quality != 0 ? std::min(quality, 100u) : 100; }
+		// For the app, of a picture with this codec. The share is always of what 4:2:0 asks for: with the same bytes full colour is not coarser because it asks for more.
+		[[nodiscard]] NetworkFigures ForTheApp(Codec codec) const;
 	};
 	Figures TakeFigures();
 
 private:
 	static constexpr uint32_t MOST_PACKET = 65536; // no coder makes such a large one
 
+	void                              Try();
 	[[nodiscard]] static RateSettings Rate(const Agreement& agreed);
 	bool                              Cut(uint32_t most, size_t pieces, CoderOutput& coded);
 	[[nodiscard]] uint32_t            MostPiece() const; // bytes that get through in one datagram
@@ -94,6 +107,7 @@ private:
 	MediaEnd*                    m_media      = nullptr;
 	Agreement                    m_agreed;
 	SdrLook                      m_look;
+	bool                         m_tries = false; // TryFullColour
 	std::optional<PictureSender> m_sender;
 	std::optional<RateControl>   m_rate;
 	Room<uint8_t>                m_facts;

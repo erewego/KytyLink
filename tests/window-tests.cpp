@@ -67,8 +67,8 @@ void TheOptions() {
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen == true && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(o.face == Face::Window && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
-	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour);
-	CHECK(Reads({"--full-colour", "--secret", "s"}, o) && o.full_colour);
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
+	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
 	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
 	CHECK(!Reads({"--secret"}, o) && !Reads({"--secret", ""}, o) && !Reads({"--secret", "s", "--keys", "k"}, o));
@@ -195,6 +195,8 @@ void TheData() {
 	PlayerCan full   = can;
 	full.full_colour = true;
 	session.status   = {.connection = 5, .link = LinkStep::Connected, .picture = true};
+	settings.full_colour = false;
+	data.Set(settings);
 	look(full);
 	CHECK(!session.can.full_colour);
 	settings.full_colour = true;
@@ -214,6 +216,24 @@ void TheData() {
 	data.Set(settings);
 	session.status = {.connection = 6, .link = LinkStep::Connected, .picture = true};
 	CHECK(!look(can).figures.full_colour && !session.can.full_colour);
+
+	// What was said at the start goes before the setting until that is changed.
+	look(full);
+	data.FullColour(true);
+	look(full);
+	CHECK(session.can.full_colour && !data.State().settings.full_colour);
+	settings.most_mbit = 200; // another one
+	data.Set(settings);
+	look(full);
+	CHECK(session.can.full_colour);
+	settings.most_mbit   = 0;
+	settings.full_colour = true;
+	data.Set(settings);
+	settings.full_colour = false;
+	data.Set(settings);
+	look(full);
+	CHECK(!session.can.full_colour);
+	look(can);
 
 	// Bitrate, brightness and tone mapping go to the host at once, once each time.
 	session.status     = {.connection = 6, .link = LinkStep::Connected, .picture = true};
@@ -313,12 +333,12 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = true, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
+	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && again.full_colour);
+	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
 	again.brightness = 3;
 	CHECK(next.Keep(again, 5 * SECOND_US));
 	next.Close(); // before its time was up
@@ -561,6 +581,26 @@ private:
 	uint64_t                   m_sound_at = 0;
 };
 
+// What is said of full colour at the start counts for that start alone.
+void SaidOfFullColour() {
+	for (const bool set: {false, true}) {
+		const OwnFolder folder({.full_colour = set});
+		Error           error;
+		Options         o = Hidden("", "");
+		o.keys            = folder.path;
+		for (const auto said: {std::optional<bool>(!set), std::optional<bool>(set), std::optional<bool>()}) {
+			AppWindow window;
+			o.full_colour = said;
+			CHECK(window.Begin(o, error) && window.Data().State().settings.full_colour == set && window.Step(error));
+			window.End();
+			Settings     kept;
+			SettingsFile file;
+			file.Open(folder.path / "settings", kept);
+			CHECK(kept.full_colour == set);
+		}
+	}
+}
+
 // How the window opens, and what changes it then. A hidden one is not seen in either way, but SDL knows how it would be.
 void FullScreen() {
 	for (const bool set: {false, true}) {
@@ -588,6 +628,18 @@ void FullScreen() {
 			PushKey(SDL_SCANCODE_F11);
 			CHECK(steps() && full() != said.value_or(set) && window.Data().State().settings.fullscreen == set);
 			CHECK(steps() && full() != said.value_or(set));
+			// The row says how the window is, and each press makes it the other: also when that is what was set all along.
+			const auto press = [&] {
+				auto settings       = window.Data().State().settings;
+				settings.fullscreen = !*window.Data().State().fullscreen;
+				settings.fullscreen_presses++;
+				window.Data().Set(settings);
+				return steps();
+			};
+			for (int i = 0; i < 3; i++) {
+				const bool was = full();
+				CHECK(window.Data().State().fullscreen == was && press() && full() != was && window.Data().State().fullscreen == !was && window.Data().State().settings.fullscreen == !was);
+			}
 			for (const bool to: {!set, set, !set}) {
 				CHECK(change(to) && full() == to);
 			}
@@ -1116,6 +1168,7 @@ int main(int argc, char** argv) {
 	}
 	InSteam();
 	FullScreen();
+	SaidOfFullColour();
 	WeakNetwork(secret);
 	std::filesystem::remove(SECRET_FILE);
 	Paired();

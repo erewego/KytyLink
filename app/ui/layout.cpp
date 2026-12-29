@@ -671,7 +671,7 @@ void Pages::BuildSettings() {
 	const bool other = s.link == LinkStep::Connected && s.figures.shown.width != 0 && s.figures.shown != s.settings.picture;
 	AddSetting(y, column, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
 	if (!s.headset) {
-		AddSetting(y, column, SETTING_FULLSCREEN, Text::FullScreen, Say(s.settings.fullscreen ? Text::On : Text::Off), "", false);
+		AddSetting(y, column, SETTING_FULLSCREEN, Text::FullScreen, Say(s.fullscreen.value_or(s.settings.fullscreen) ? Text::On : Text::Off), "", false);
 	}
 	AddPictureSettings(y, column);
 	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
@@ -736,7 +736,8 @@ void Pages::BuildPanel() {
 	};
 	char lost[32];
 	std::snprintf(lost, sizeof(lost), "%u.%u %%", f.lost_per_mille / 10, f.lost_per_mille % 10);
-	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()) + (f.full_colour ? " 4:4:4" : ""), other);
+	const char* const colour = f.full_colour ? " 4:4:4" : s.settings.full_colour && !s.headset && f.shown.width != 0 ? " 4:2:0" : "";
+	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()) + colour, other);
 	if (other) {
 		figure(Text::Asked, SizeText(f.asked));
 	}

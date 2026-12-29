@@ -71,6 +71,8 @@ public:
 	virtual void PretendHdr(bool on) = 0;
 	virtual void PretendLost()                                                         = 0; // for a test: the graphics card, at the next frame
 	virtual void PretendNoRoom() {} // the same: for the planes of the next picture of another size or kind
+	// There was no room for a picture in full colour; there may be now: another connection, or the player wants it anew.
+	virtual void TryFullColourAgain() {}
 	// Before Begin: where it says what it does, and the folder in which it keeps how this graphics card unpacks best (decoderChoice.h). Without: neither.
 	virtual void Use(ReportFile* report, const std::filesystem::path& folder) = 0;
 	virtual void LookAgain()                                                  = 0; // that is found out anew, with the next frames

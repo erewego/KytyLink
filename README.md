@@ -114,11 +114,11 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 |---|---|
 | Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
-| Full screen | how the window opens: Off or On. A change counts at once, too. `--fullscreen` and `--window` go before it. Not in a headset |
+| Full screen | whether the window is now: Off or On. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
 | Bitrate * | the most that pictures may take: Automatic, 50, 100, 200 or 400 Mbit/s |
 | HDR * | Automatic or Off. Grey when the screen has no HDR |
-| Full colour * | Off or On: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0": the machine with Kyty or this one cannot, for want of memory for instance, or the game is in VR. Not in a headset |
+| Full colour * | On or Off: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0" beside it: [it does not run now](#full-colour). Not in a headset |
 | Brightness *, Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
 | Sound | always here in this version |
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
@@ -138,6 +138,17 @@ Everybody else gets SDR, which Kyty makes of it. The TV keeps its own picture ei
 While an HDR game is seen in HDR on a Windows PC, the game is told how bright that PC's screen goes, in place of what was adjusted for the TV. Many games ask only when they start: connect the app,
 then restart the game from Kyty's menu.
 
+### Full colour
+
+It comes about a second after the first picture, when the network has shown that it is fast enough. With too little of it 4:4:4 looks worse than 4:2:0, so Kyty then sends 4:2:0 by itself, and the row
+says "Now 4:2:0":
+
+- The network is too slow for it. Kyty tries it again after a minute, then ever more rarely, up to every ten minutes, and at once when you change Full colour or Bitrate. 3840x2160 with 60 a second needs
+  more than a cable of 1 Gbit/s.
+- Bitrate is set too low for the picture's size: 1920x1080 with 60 a second needs 200 Mbit/s.
+- The machine with Kyty or this one has no memory for it, this graphics card unpacks it wrongly, or the game is in VR. At the first start the app looks for some seconds whether it does, while no
+  game is shown.
+
 ### How well it runs
 
 The app's panel has these, for the last second:
@@ -145,7 +156,7 @@ The app's panel has these, for the last second:
 | | |
 |---|---|
 | Good, Weak, No connection | Weak: more than 2 % of the data was lost, more than one picture in 20 had holes or did not come, or the network carries less than half of what the size asks for |
-| Picture, Asked | its size, "HDR" and "4:4:4" (full colour) if it is that, and the size that was asked for if that is another one |
+| Picture, Asked | its size, "HDR" if it is that, "4:4:4" or, when full colour is on and does not run, "4:2:0", and the size that was asked for if that is another one |
 | Frames | pictures shown |
 | Delay | from the game's picture being ready in Kyty to the screen being given it. What the controller, the game and the screen take is not in it |
 | Network | what came |

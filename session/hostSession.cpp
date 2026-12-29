@@ -1,5 +1,6 @@
 #include "session/hostSession.h"
 
+#include "session/fullColour.h"
 #include "session/hostPairing.h"
 #include "session/hostSound.h"
 #include "session/line.h"
@@ -53,6 +54,8 @@ struct HostSession::Inside {
 	bool       send_away = false;
 	uint64_t   input_at  = 0; // HostStatus::input
 	uint64_t   said_at   = 0; // and app_says
+	FullColour full_colour;           // whether the network carries it
+	bool       may_be_full = false;   // nothing else is against it
 	std::optional<NetworkFigures> tells; // for the app, from the datagrams' thread to the connection's
 
 	// One app's. The door's thread fills them in before the connection's thread begins, and looks at them again after it has ended.
@@ -77,7 +80,10 @@ struct HostSession::Inside {
 	void Datagrams();
 	bool Agree(Agreement& agreed, Close& last);
 	bool Talk(Agreement& agreed, Close& last);
+	bool SettleNow(HostOffer now, uint32_t session, Agreement& agreed);
+	void TryFullColour();
 	void Look();
+	void LookAtColour(uint64_t now_us, const HostPictures::Figures& f);
 	void Said(const AppFigures& figures);
 	bool WantsOther(std::span<const uint8_t> message);
 	bool MayStay();
@@ -182,6 +188,35 @@ void HostSession::Inside::LetIn(std::unique_ptr<Line> caller, const Address& fro
 
 // ---- The connection's thread
 
+// As Settle, and in full colour only when the network is known to carry it.
+bool HostSession::Inside::SettleNow(HostOffer now, uint32_t session, Agreement& agreed) {
+	HalfColour half = HalfColour::No;
+	if (!Settle(now, app, session, agreed, &half)) {
+		return false;
+	}
+	const std::lock_guard lock(mutex);
+	may_be_full = IsFullColour(agreed.codec);
+	if (may_be_full) {
+		full_colour.Asks(uint64_t {agreed.picture_bytes} * agreed.rate / 125000);
+		if (!full_colour.May()) {
+			half            = full_colour.TooSlow() ? HalfColour::Network : HalfColour::Trying;
+			now.full_colour = false;
+			Settle(now, app, session, agreed);
+		}
+	}
+	status.half_colour = half;
+	return true;
+}
+
+void HostSession::Inside::TryFullColour() {
+	bool tries = false;
+	{
+		const std::lock_guard lock(mutex);
+		tries = may_be_full && !full_colour.Rests();
+	}
+	pictures.TryFullColour(tries);
+}
+
 // False: nothing comes of it, and `last` says why.
 bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 	std::array<uint8_t, MAX_CONTROL> out;
@@ -193,9 +228,10 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 		now       = offer;
 		offered   = false;
 		send_away = false;
+		full_colour.Begin();
 	}
 	SessionKeys keys = line->TakeKeys();
-	if (!Settle(now, app, keys.Session(), agreed)) {
+	if (!SettleNow(now, keys.Session(), agreed)) {
 		last = Closing(CloseReason::NoneShared, "No picture");
 		return false;
 	}
@@ -245,6 +281,10 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	}
 	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)
 	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light;
+	if (now.full_colour != app.full_colour || now.ceiling_kbit != app.ceiling_kbit) {
+		const std::lock_guard lock(mutex);
+		full_colour.Begin();
+	}
 	app.hdr          = now.hdr;
 	app.full_colour  = now.full_colour;
 	app.rate         = now.rate;
@@ -303,7 +343,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			pictures.Change(app.look);
 		}
 		Agreement next;
-		if (Settle(another, app, agreed.session, next)) {
+		if (SettleNow(another, agreed.session, next)) {
 			next.sound = agreed.sound;
 			if (next != agreed && line->Say(std::span<const uint8_t>(out).first(WriteAgreement(next, out)))) {
 				agreed = next;
@@ -311,6 +351,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 				const std::lock_guard lock(mutex);
 				status.agreed = agreed;
 			}
+			TryFullColour();
 		}
 		if (wants_other) { // (after all of it is in force)
 			Tell(HostNews::App);
@@ -367,6 +408,7 @@ void HostSession::Inside::Connection() {
 		pads.Begin(*media);
 		sound.Begin(*media, agreed.sound);
 		pictures.Begin(number, *media, agreed, app.look);
+		TryFullColour();
 		media_over = false;
 		last       = {}; // lost, unless it ends otherwise
 		if (media_thread.Start<&Inside::Datagrams>(*this, "link media")) {
@@ -419,10 +461,28 @@ void HostSession::Inside::Connection() {
 
 // ---- The datagrams' thread
 
+void HostSession::Inside::LookAtColour(uint64_t now_us, const HostPictures::Figures& f) {
+	{
+		const std::lock_guard lock(mutex);
+		if (!may_be_full) {
+			return;
+		}
+		const bool ran = full_colour.May(), slow = full_colour.TooSlow();
+		full_colour.Look(now_us, {.pictures = f.begun,
+		                          .left_out = f.IsTheNetworks() ? f.left_out : 0,
+		                          .share    = f.NetworksShare(),
+		                          .tried    = f.tried.pictures,
+		                          .waited   = f.tried.waited});
+		offered = offered || full_colour.May() != ran || full_colour.TooSlow() != slow; // the connection's thread settles it anew
+	}
+	TryFullColour();
+}
+
 void HostSession::Inside::Look() {
 	const auto            f     = pictures.TakeFigures();
 	const auto            input = pads.TakeInput();
 	const uint64_t        now   = NowUs();
+	LookAtColour(now, f);
 	const std::lock_guard lock(mutex);
 	if (status.connection == 0) { // it is going
 		return;
@@ -440,9 +500,8 @@ void HostSession::Inside::Look() {
 	status.network   = f.network;
 	status.in_all.left_out += f.left_out;
 	status.in_all.spare += f.spare;
-	if (f.begun + f.left_out != 0) { // (what is short here or in the app is no fault of the network's)
-		const bool network = f.why != RateControl::Reason::AppRoom && f.why != RateControl::Reason::HostRoom;
-		tells              = {.share = network && f.quality != 0 ? std::min(f.quality, 100u) : 100, .pictures = f.begun, .left_out = network ? f.left_out : 0};
+	if (f.begun + f.left_out != 0) {
+		tells = f.ForTheApp(status.agreed.codec);
 	}
 	if (input) {
 		status.input = input;

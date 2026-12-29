@@ -629,7 +629,10 @@ void Pages::Change(int setting, int by) {
 			settings.controllers = settings.controllers == Controllers::Direct ? Controllers::SteamInput : Controllers::Direct;
 			break;
 		case SETTING_PICTURE: settings.picture = NextSize(settings.picture, by); break;
-		case SETTING_FULLSCREEN: settings.fullscreen = !settings.fullscreen; break;
+		case SETTING_FULLSCREEN: // the other one of what is seen
+			settings.fullscreen = !State().fullscreen.value_or(settings.fullscreen);
+			settings.fullscreen_presses++;
+			break;
 		case SETTING_SOUND: settings.sound = static_cast<SoundAt>((static_cast<int>(settings.sound) + 3 + by) % 3); break;
 		case SETTING_MUTE_BEHIND: settings.mute_behind = !settings.mute_behind; break;
 		case SETTING_WARNS: settings.warns = !settings.warns; break;

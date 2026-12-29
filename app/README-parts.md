@@ -46,7 +46,7 @@ those of `transport/` and `session/`; window, sound, pads and what keeps the scr
 
 **How pictures are unpacked** is found out for each graphics card and driver at the first start (`DecoderChoice`): PyroWave has two ways, and a known picture says which is right and quicker. It
 goes on between two refreshes while the pages are seen, is kept in `decoder.txt` beside the report, and a way that ended the program is not tried again until the player asks for a report.
-A second known picture then says whether the chosen way is right in full colour (4:4:4) too. If not, or when there is no room for the planes of such a picture, `Screen::Can` says so, the host is
+Full colour (4:4:4) is on by default, and the host decides when it runs (`session/fullColour.h`). A second known picture then says whether the chosen way is right in full colour too. If not, or when there is no room for the planes of such a picture, `Screen::Can` says so, the host is
 told, and pictures come in 4:2:0. A headset does not ask for full colour yet.
 
 **To be known**

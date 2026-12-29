@@ -31,8 +31,9 @@ public:
 	Got Prepare(const PictureToShow& picture, VkResult& result);
 	// Whether this card has what the planes of an HDR picture need.
 	[[nodiscard]] static bool CanHdr(const Gpu& gpu, DecoderWay way);
-	// False from when there was no room for the planes of one in full colour until a smaller picture comes: the host is to be asked for 4:2:0.
+	// False from when there was no room for the planes of one in full colour until a smaller picture comes, or until TryFullColourAgain: the host is to be asked for 4:2:0.
 	[[nodiscard]] bool HasRoomForFullColour() const { return m_no_room_full == 0; }
+	void               TryFullColourAgain() { m_no_room_full = 0; }
 	void PretendNoRoom() { m_pretend_no_room = true; } // for a test: for the next new planes
 	// The one that was prepared, into the frame. After it the planes are for all shaders to read. Pieces that are missing make it soft in their places.
 	Got Record();

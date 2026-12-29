@@ -130,7 +130,7 @@ PlayerCan PagesData::Wish() const {
 	const auto& s       = m_state.settings;
 	PlayerCan   can     = m_can;
 	can.hdr             = m_can.hdr && s.hdr;
-	can.full_colour     = m_can.full_colour && s.full_colour && !m_state.headset;
+	can.full_colour     = m_can.full_colour && m_full_colour.value_or(s.full_colour) && !m_state.headset;
 	can.light           = can.hdr ? m_can.light : std::nullopt;
 	can.rate            = s.frame_rate != 0 && !m_state.headset ? std::min(m_can.rate, s.frame_rate * 1000) : m_can.rate;
 	can.ceiling_kbit    = s.most_mbit * 1000;

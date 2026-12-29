@@ -701,6 +701,30 @@ size_t DotAt(size_t x, size_t y) {
 	return (x + y * 2) % DOTS.size();
 }
 
+// Nobody has looked yet whether this card unpacks it right: then it is not asked for, whatever is shown meanwhile. After that it is.
+void NotBeforeItIsKnown(MadeUpCoder& coder) {
+	g_folder = FolderThatSays("screen-tests-new", "compute right 300\nfragment right 900\n");
+	{
+		Stage s(coder, 640, 360);
+		s.feed.Put(s.Coded({.width = 640, .height = 360}, 1));
+		s.Draw();
+		CHECK(!s.screen->Can().full_colour);
+		int draws = 0;
+		do {
+			s.Draw(nullptr, false);
+		} while (s.screen->Figures().looks && ++draws < 1000);
+		CHECK(s.screen->Can().full_colour && draws > 10);
+	}
+	{
+		Stage s(coder, 640, 360); // the next start
+		CHECK(s.screen->Can().full_colour);
+	}
+	std::filesystem::remove_all(g_folder);
+	g_folder.clear();
+	Stage s(coder, 640, 360); // it cannot be kept, and so it is not looked at
+	CHECK(!s.screen->Can().full_colour);
+}
+
 void FullColour(MadeUpCoder& coder) {
 	Stage s(coder, 640, 360);
 	CHECK(s.screen->Can().full_colour);
@@ -790,13 +814,23 @@ void FullColour(MadeUpCoder& coder) {
 	CHECK(s.screen->Figures().refused == 2 && !s.screen->Can().full_colour);
 	s.feed.Put(half);
 	CHECK(Near(s.Draw(), dots) == grey && !s.screen->Can().full_colour);
+	s.screen->TryFullColourAgain(); // another connection
+	CHECK(s.screen->Can().full_colour);
+	s.feed.Put(full);
+	CHECK(s.Draw().rgba == seen.rgba);
+	s.feed.Put(half);
+	s.Draw();
+	s.screen->PretendNoRoom();
+	s.feed.Put(full);
+	s.Draw();
+	CHECK(s.screen->Figures().refused == 3 && !s.screen->Can().full_colour);
 	s.feed.Put(s.Coded({.width = 320, .height = 180}, 7));
 	s.Draw();
 	CHECK(s.screen->Can().full_colour);
 	s.screen->PretendNoRoom(); // for one in 4:2:0 it says nothing about full colour
 	s.feed.Put(half);
 	s.Draw();
-	CHECK(s.screen->Figures().refused == 3 && s.screen->Can().full_colour);
+	CHECK(s.screen->Figures().refused == 4 && s.screen->Can().full_colour);
 	// Noise in all three planes takes more than PyroWave has room for at first: what comes is coarse, and the next one is right.
 	std::mt19937         random(8);
 	std::vector<uint8_t> noise(dots.size(), 255);
@@ -1118,7 +1152,11 @@ int main(int argc, char** argv) {
 	PagesOver(coder);
 	LostCard(coder);
 	Hdr(coder);
+	NotBeforeItIsKnown(coder);
+	g_folder = FolderThatSays("screen-tests-compute", "compute right 1\nfragment wrong 0\nfull-colour right 1\n");
 	FullColour(coder);
+	std::filesystem::remove_all(g_folder);
+	g_folder.clear();
 	HdrTurns(coder);
 	HdrPages(coder);
 	KeepsNoMore(coder);

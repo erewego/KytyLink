@@ -82,7 +82,7 @@ void Choice(Gpu& gpu, const std::filesystem::path& folder) {
 	DecoderChoice choice;
 	choice.Use(&report, folder);
 	choice.Begin(gpu);
-	CHECK(choice.Looks() && Through(choice));
+	CHECK(choice.Looks() && !choice.MayFullColour() && Through(choice));
 	const std::string found = Read(kept);
 	std::printf("%s%s", found.c_str(), Read(report.File()).c_str());
 	CHECK(Has(found, gpu.Name()) && Has(found, "\ncompute right ") && Has(found, "\nfragment right ") && Has(found, "\nfull-colour right ") && choice.MayFullColour());
@@ -126,8 +126,8 @@ void Choice(Gpu& gpu, const std::filesystem::path& folder) {
 	write((std::string("compute right 300\nfragment right 900\n") + right_full).c_str());
 	CHECK(choice.Way() == DecoderWay::Compute && choice.MayFullColour());
 	write("compute right 300\nfragment right 900\n"); // from before there was full colour: only that is still to be looked at
-	CHECK(choice.Looks() && choice.Way() == DecoderWay::Compute && choice.MayFullColour());
-	CHECK(Through(choice) && Has(Read(kept), "compute right 300 ") && Has(Read(kept), "\nfull-colour right "));
+	CHECK(choice.Looks() && choice.Way() == DecoderWay::Compute && !choice.MayFullColour());
+	CHECK(Through(choice) && Has(Read(kept), "compute right 300 ") && Has(Read(kept), "\nfull-colour right ") && choice.MayFullColour());
 	for (const char* const state: {"wrong", "cannot", "broke"}) { // then it is not asked for, and all else is as it was
 		write((std::string("compute right 300\nfragment right 900\nfull-colour ") + state + " 5\n").c_str());
 		CHECK(!choice.Looks() && choice.Way() == DecoderWay::Compute && !choice.MayFullColour());

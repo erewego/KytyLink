@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_UI_DATA_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -66,12 +67,13 @@ struct Settings {
 	Controllers controllers = Controllers::Direct;
 	PictureSize picture;
 	bool        fullscreen = false; // how the window opens. Not in a headset
+	uint32_t    fullscreen_presses = 0; // so often has the player set that. The window follows each time, also when it is what was set before. Not kept
 	SoundAt     sound = SoundAt::Here;
 	bool        mute_behind = false; // the title is silent here while the window is not in front. Not in a headset
 	bool        warns = true; // of a weak network, over the title's picture. Not in a headset
 	bool        eyes  = true; // the title may know where the player looks
 	bool        hdr   = true; // when the title and the screen have it. False: never
-	bool        full_colour = false; // 4:4:4 for a flat title. False: 4:2:0
+	bool        full_colour = true; // 4:4:4 for a flat title, when the host can and the network carries it. False: 4:2:0
 	uint32_t    frame_rate = 0; // of the title at most, frames a second; 0: as many as the screen shows. In a headset only the headset's own counts
 	uint32_t    most_mbit  = 0; // that the pictures may take of the network; 0: as much as they need
 	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
@@ -128,6 +130,7 @@ struct AppState {
 	std::string            title; // the one of `step`
 
 	Settings               settings;
+	std::optional<bool>    fullscreen    = {};    // the window is, whatever has made it so: that is what the row says. None: there is none, and it says what was set
 	bool                   screen_hdr    = false; // it can show HDR now; false: that setting is grey
 	uint32_t               screen_rate   = 60000; // refreshes in 1000 s
 	bool                   makes_sdr     = true;  // `brightness` and `tone` count for the title that runs, or none runs; false: it is SDR itself, or is seen in HDR

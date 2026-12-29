@@ -1,5 +1,7 @@
 #include "session/hostPictures.h"
 
+#include "session/meeting.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -37,6 +39,7 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 	m_packet_bytes = PACKET_BYTES;
 	m_agreed       = agreed;
 	m_look         = look;
+	m_tries        = false;
 	m_media        = &media;
 	m_next_at      = 0;
 	m_begun_at     = 0;
@@ -54,14 +57,28 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 void HostPictures::Change(const Agreement& agreed) {
 	const std::lock_guard lock(m_mutex);
 	if (m_rate) {
-		m_agreed = agreed;
-		m_rate->Change(Rate(agreed));
+		const bool carried = IsFullColour(agreed.codec) && !IsFullColour(m_agreed.codec); // (it comes only after a try)
+		m_agreed           = agreed;
+		m_rate->Change(Rate(agreed), carried);
+		Try();
 	}
 }
 
 void HostPictures::Change(const SdrLook& look) {
 	const std::lock_guard lock(m_mutex);
 	m_look = look;
+}
+
+void HostPictures::TryFullColour(bool on) {
+	const std::lock_guard lock(m_mutex);
+	m_tries = on;
+	Try();
+}
+
+void HostPictures::Try() {
+	if (m_rate) {
+		m_rate->Try(!m_tries ? 0 : IsFullColour(m_agreed.codec) ? m_agreed.picture_bytes : static_cast<uint32_t>(FullColourBytes(m_agreed.picture_bytes)));
+	}
 }
 
 void HostPictures::End() {
@@ -229,6 +246,11 @@ bool HostPictures::Hopeless(uint64_t now_us) {
 	return m_no_room_at != 0 && now_us > m_no_room_at + NO_ROOM_US;
 }
 
+NetworkFigures HostPictures::Figures::ForTheApp(Codec codec) const {
+	const uint32_t share = IsFullColour(codec) ? static_cast<uint32_t>(FullColourBytes(NetworksShare())) : NetworksShare();
+	return {.share = std::min(share, 100u), .pictures = begun, .left_out = IsTheNetworks() ? left_out : 0};
+}
+
 HostPictures::Figures HostPictures::TakeFigures() {
 	const std::lock_guard lock(m_mutex);
 	Figures               f = std::exchange(m_figures, {});
@@ -242,7 +264,8 @@ HostPictures::Figures HostPictures::TakeFigures() {
 		const uint64_t bytes = c.first_bytes + c.second_bytes + c.again_bytes;
 		f.bytes              = bytes - std::exchange(m_bytes_before, bytes);
 		m_rate->Describe(f.rate);
-		f.why = m_rate->Why();
+		f.why   = m_rate->Why();
+		f.tried = m_rate->TakeTried();
 	}
 	return f;
 }
