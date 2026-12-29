@@ -28,6 +28,7 @@ constexpr uint64_t LISTEN_US   = 10000;   // so late may go out what the pads, t
 constexpr uint64_t SECOND_US   = 1000000;
 constexpr uint64_t INPUT_US    = 5000000; // so long stays what presses took
 constexpr uint64_t SAID_US     = 3000000; // and what the app said of itself, which comes each second
+constexpr uint64_t HELD_US     = 200;     // so long between asking for datagrams and having sent them is usual
 
 constexpr bool IsSet(const Address& a) {
 	return a.family != Family::None;
@@ -625,6 +626,9 @@ void HostSession::Inside::Datagrams() {
 			media->Flush(now);
 		}
 		media->Flush(now);
+		if (const uint64_t sent = NowUs(); sent > now + HELD_US) { // the system took the processor away, or another thread had the pictures
+			pictures.Left(sent);
+		}
 		if (now >= look_at) {
 			look_at += SECOND_US;
 			Look();

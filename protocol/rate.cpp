@@ -133,6 +133,7 @@ void RateControl::Sent(uint64_t now_us, uint32_t picture, uint32_t coded_bytes, 
 		m_reported = picture - 1;
 		m_emptied  = 0;
 	}
+	const bool instead = picture == m_sent; // of one that waited, which never went out
 	if (m_sent == m_reported) {
 		m_heard_at = now_us; // the first one that a report is awaited for
 	}
@@ -143,7 +144,7 @@ void RateControl::Sent(uint64_t now_us, uint32_t picture, uint32_t coded_bytes, 
 	const auto     first = static_cast<uint32_t>(uint64_t {m_period_us} * NextPace().first_percent / 100);
 	m_pictures[picture % m_pictures.size()] = {picture, coded_bytes, static_cast<uint32_t>(std::min<uint64_t>(bytes, UINT32_MAX)), first, now_us, TriesNow()};
 	// The report about this one comes late when the network is slow, so what it adds is reckoned ahead.
-	if (m_reason == Reason::Queue) {
+	if (m_reason == Reason::Queue && !instead) {
 		m_busy_until = std::min(std::max(m_busy_until, now_us) + bytes * 8000 / m_through_kbit, now_us + MOST_QUEUE_US);
 	}
 
@@ -156,7 +157,9 @@ void RateControl::Sent(uint64_t now_us, uint32_t picture, uint32_t coded_bytes, 
 		m_heard_at = now_us; // half again when it stays quiet
 	}
 
-	m_interval.Note(now_us);
+	if (!instead) {
+		m_interval.Note(now_us);
+	}
 	m_period_us = std::max(m_interval.Shorter(m_asked.period_us), 1000u);
 	if (m_period_us > m_scaled_for_us / 16 * 17 || m_period_us < m_scaled_for_us / 16 * 15) { // more than unevenness does to the mean
 		Scale(m_period_us, m_scaled_for_us);
@@ -186,9 +189,9 @@ bool RateControl::Stands(uint64_t now_us, const PictureReport& report, uint32_t 
 	return m_standing >= m_patience;
 }
 
-void RateControl::ChooseShare(const PictureReport& report) {
-	m_to_mend = Follow(m_to_mend, report.lost != 0 || !report.whole ? ALL : 0, 64);
-	m_not_mended = Follow(m_not_mended, report.whole ? 0 : ALL, 64);
+void RateControl::ChooseShare(const PictureReport& report, bool holes) {
+	m_to_mend = Follow(m_to_mend, report.lost != 0 || holes ? ALL : 0, 64);
+	m_not_mended = Follow(m_not_mended, holes ? ALL : 0, 64);
 	if (report.trip_us != 0) {
 		m_trip_us = m_trip_us == 0 ? report.trip_us : Follow(m_trip_us, report.trip_us, 16);
 	}
@@ -222,6 +225,12 @@ void RateControl::Reported(uint64_t now_us, const PictureReport& report) {
 	const uint32_t skipped       = report.picture - m_reported - 1; // of these not one piece arrived, nor a report about them
 	m_reported                   = report.picture;
 	m_heard_at                   = now_us;
+	// What the host was late with itself is not in the network's time, and a picture that has holes for that alone says nothing of the network either.
+	const auto&    sent     = m_pictures[report.picture % m_pictures.size()];
+	const uint32_t first_us = sent.number == report.picture ? sent.first_us : FirstUs();
+	const uint32_t late_us  = report.took_us - std::min(report.took_us, first_us);
+	const uint32_t arrived  = report.arrived_us - std::min(report.arrived_us, late_us);
+	const bool     holes    = !report.whole && !report.cut && (report.lost != 0 || late_us <= m_asked.waiting_us);
 	if (after_silence) {
 		// It says nothing about the rate, so the way back up is short.
 		m_rise_from   = now_us;
@@ -230,41 +239,39 @@ void RateControl::Reported(uint64_t now_us, const PictureReport& report) {
 		m_waited      = 0;
 		m_reason      = Reason::Rising;
 	} else {
-		ChooseShare(report);
-		CountHoles(now_us, skipped + 1, skipped + (report.whole ? 0 : 1));
+		ChooseShare(report, holes);
+		CountHoles(now_us, skipped + 1, skipped + (holes ? 1 : 0));
 	}
 	m_lost_share = Follow(m_lost_share, report.lost * ALL / report.pieces, 16);
 
 	// A queue that this picture made, not one that was there: its end waited longer than its beginning, and it took longer to arrive
 	// than to send. Unrest in the network makes one of the two look long, seldom both.
 	const uint32_t longer   = report.waited_us - std::min(report.waited_us, report.behind_us);
-	const auto&    sent     = m_pictures[report.picture % m_pictures.size()];
-	const uint32_t first_us = sent.number == report.picture ? sent.first_us : FirstUs();
 	const uint32_t bytes    = sent.number == report.picture ? sent.coded_bytes : 0;
-	const uint32_t grew     = std::min(longer, report.arrived_us - std::min(report.arrived_us, first_us));
+	const uint32_t grew     = std::min(longer, arrived - std::min(arrived, first_us));
 	const bool     much     = m_lost_share > ALL / 10;
 	const bool     long_way = grew > m_period_us / 2;
 	const bool     stands   = Stands(now_us, report, grew);
 	m_waited                = grew > m_asked.waiting_us ? m_waited + 1 : 0;
 
-	const bool measured = report.arrived_us != 0 && report.arrived_bytes >= LEAST_MEASURED;
+	const bool measured = arrived != 0 && !report.cut && report.arrived_bytes >= LEAST_MEASURED;
 	if (measured && sent.number == report.picture && sent.tried) {
 		m_tried.pictures++;
-		m_tried.waited += !report.whole || grew > m_asked.waiting_us ? 1 : 0;
+		m_tried.waited += holes || grew > m_asked.waiting_us ? 1 : 0;
 	}
 	// One that went out faster than it had to, and would have come without waiting in its usual time, is no reason to go down.
-	const bool fast     = sent.number == report.picture && sent.tried && uint64_t {report.arrived_bytes} * FirstUs() >= uint64_t {sent.coded_bytes} * report.arrived_us;
+	const bool fast     = sent.number == report.picture && sent.tried && uint64_t {report.arrived_bytes} * FirstUs() >= uint64_t {sent.coded_bytes} * arrived;
 	const bool slowly   = !after_silence && measured && !fast && (much || long_way || m_waited >= 2);
 	const bool empties  = stands && measured && m_emptied == 0;
 	if (slowly || empties) {
-		m_through_kbit = static_cast<uint32_t>(std::clamp<uint64_t>(uint64_t {report.arrived_bytes} * 8000 / report.arrived_us, 1, UINT32_MAX));
+		m_through_kbit = static_cast<uint32_t>(std::clamp<uint64_t>(uint64_t {report.arrived_bytes} * 8000 / arrived, 1, UINT32_MAX));
 	}
 	if (m_reason == Reason::Queue && m_busy_until > now_us && m_emptied == 0) { // it knows better than the one before; later the rate is an old one
 		Reckon(now_us, report);
 	}
 	if (slowly) {
 		// Less 5 %, so that a queue also gets shorter.
-		const uint64_t fits  = static_cast<uint64_t>(report.arrived_bytes) * FirstUs() / report.arrived_us * 95 / 100;
+		const uint64_t fits  = static_cast<uint64_t>(report.arrived_bytes) * FirstUs() / arrived * 95 / 100;
 		const uint64_t coded = fits > m_facts_bytes ? fits - m_facts_bytes : 0;
 		if (Lower(now_us, coded, much && !long_way && m_waited == 0 ? Reason::Lost : Reason::Queue)) {
 			m_limit        = m_bytes;
@@ -288,7 +295,7 @@ void RateControl::Reported(uint64_t now_us, const PictureReport& report) {
 		m_reason = now_us < m_rise_from ? m_reason : Reason::Holding;
 		return;
 	}
-	if (m_reason == Reason::Queue && bytes > m_bytes && std::max(longer, report.arrived_us - std::min(report.arrived_us, first_us)) <= m_asked.waiting_us) {
+	if (m_reason == Reason::Queue && bytes > m_bytes && std::max(longer, arrived - std::min(arrived, first_us)) <= m_asked.waiting_us) {
 		// Sent before they were made smaller, and it came through all the same.
 		m_bytes      = std::min(bytes, m_asked.most_bytes);
 		m_busy_until = now_us;

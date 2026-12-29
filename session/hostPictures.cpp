@@ -252,6 +252,13 @@ bool HostPictures::Fill(uint64_t now_us, MediaEnd& media) {
 	return media.Full();
 }
 
+void HostPictures::Left(uint64_t now_us) {
+	const std::lock_guard lock(m_mutex);
+	if (m_sender) {
+		m_sender->Left(now_us);
+	}
+}
+
 bool HostPictures::Hopeless(uint64_t now_us) {
 	const std::lock_guard lock(m_mutex);
 	return m_no_room_at != 0 && now_us > m_no_room_at + NO_ROOM_US;

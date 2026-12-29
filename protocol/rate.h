@@ -29,6 +29,7 @@ struct RateSettings {
 // What was sent since is still in the network then: the next picture is smaller by it, or left out when even the least is too much or two
 // pictures' time would not do. If one that was sent before that and is bigger arrives without waiting, the network carries that much, and only
 // its way had become longer.
+// Not the time that the host itself took longer to send it, because its threads came late (PictureReport::took_us).
 // A few lost pieces alone are no reason: they are sent again. When nothing is heard at all, half, and half again.
 // Up slowly, a step with each picture that was whole and hardly waited: from nothing to all in 8 s, near the last limit found in
 // a quarter of that speed. Many pictures with holes: a little less, taken back when it does not help.
@@ -95,7 +96,7 @@ private:
 	[[nodiscard]] uint32_t FirstUs() const { return static_cast<uint32_t>(uint64_t {m_period_us} * m_first_percent / 100); }
 	[[nodiscard]] uint64_t NextAt() const { return m_pictures[m_sent % m_pictures.size()].at + m_period_us; }
 	void                   Scale(uint64_t to, uint64_t from);
-	void                   ChooseShare(const PictureReport& report);
+	void                   ChooseShare(const PictureReport& report, bool holes);
 	bool                   Lower(uint64_t now_us, uint64_t bytes, Reason reason);
 	bool                   Reckon(uint64_t now_us, const PictureReport& report);
 	bool                   Stands(uint64_t now_us, const PictureReport& report, uint32_t grew_us);

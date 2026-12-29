@@ -1652,9 +1652,9 @@ bool OnlyOn([[maybe_unused]] uint32_t first, [[maybe_unused]] uint32_t count) {
 #endif
 }
 
-// A host that has twice as much to do as it can, as with a title that takes all of the machine; the app is on another one, here on two processors of its own. Late threads are no slow network.
+// A host that has four times as much to do as it can, as with a title that takes all of the machine; the app is on another one, here on two processors of its own. Late threads are no slow network.
 void ColourOnABusyMachine() {
-	HostOffer offer   = Offer(1920, 1080);
+	HostOffer offer   = Offer(2560, 1440);
 	offer.full_colour = true;
 	const uint32_t all = std::thread::hardware_concurrency(), hosts = all - std::min(all, 2u);
 	if (all < 4 || !OnlyOn(0, hosts)) {
@@ -1663,7 +1663,7 @@ void ColourOnABusyMachine() {
 	}
 	std::atomic<bool>        over {false};
 	std::vector<std::thread> busy;
-	for (uint32_t i = 0; i < hosts * 2; i++) {
+	for (uint32_t i = 0; i < hosts * 4; i++) {
 		busy.emplace_back([&] {
 			while (!over) {
 			}
@@ -1691,7 +1691,14 @@ void ColourOnABusyMachine() {
 			stays        = stays && h.half_colour == HalfColour::No;
 		}
 		std::printf("%zu threads keep the host busy: full colour after %.1f s, %u %% of the bytes in the worst second\n", busy.size(), after, least);
-		CHECK(stays);
+		CHECK(stays && least >= 85);
+		// The player turns it off and on: each time it comes back at once, and is not kept from it by what was found before.
+		for (int i = 0; i < 3; i++) {
+			app.Wish({});
+			CHECK(Until(2 * SECOND, [&] { return host.Status().half_colour == HalfColour::Wanted; }));
+			app.Wish({.full_colour = true});
+			CHECK(Until(8 * SECOND, [&] { return host.Status().half_colour == HalfColour::No; }));
+		}
 	}
 	over = true;
 	for (auto& one: busy) {
