@@ -19,6 +19,7 @@
 #include "protocol/pictureMessages.h"
 #include "protocol/sound.h"
 #include "session/meeting.h"
+#include "session/pairingLimits.h"
 #include "transport/door.h"
 #include "transport/handshake.h"
 #include "transport/record.h"
@@ -560,6 +561,7 @@ void Security(const Text& text) {
 	      "ways and ciphers");
 	text.Says("the last " + Dotted(FirstMessages::REMEMBERED) + " that it has answered");
 	text.Says(std::to_string(Door::MAX_GUESTS) + " callers can be at the door at once, " + std::to_string(Door::MAX_OF_ONE_ADDRESS) + " from one address");
+	Check(PairingLimits::TOO_MANY_WRONG == 100 && PairingLimits::MANY_WRONG == 20 && PairingLimits::SLOW_US == 60000000, "the numbers of wrong codes that it says in words");
 	text.Says("filled up to " + std::to_string(GREETING_BYTES) + " bytes");
 }
 

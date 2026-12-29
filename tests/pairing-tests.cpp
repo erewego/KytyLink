@@ -826,6 +826,8 @@ struct Seen final: public PairingScreen {
 		CHECK(pairing == nullptr || pairing->IsKnown(d.key));
 	}
 	void Unpaired(const KnownDevice&) override {}
+	void Shut() override { shut++; }
+	uint32_t shut = 0;
 };
 
 std::string WrongOne(std::string code) {
@@ -1206,6 +1208,40 @@ void Cards() {
 		CHECK(host.pairing.Admitted().devices->All().size() == host.pairing.Devices().size()); // the door knows it at once
 		CHECK(!paired || (back.key == host.pairing.Shown().bytes && std::strcmp(back.name.data(), "System") == 0 && host.screen.paired == std::vector<std::string> {"Caller"}));
 	}
+}
+
+// A hundred wrong codes, whoever types them and however slowly: then nobody gets one any more, until the player allows it again. A right one in between, and it begins anew.
+void TooManyWrong() {
+	Host       host;
+	Caller     caller;
+	uint8_t    who = 0;
+	const auto tries = [&](bool right) {
+		const Address as = Device(++who);
+		host.now += 700 * SECOND; // nobody is locked any more, and it is not slow
+		return caller.AskAndSee(host, &as) && caller.Try(host, right ? host.screen.code : WrongOne(host.screen.code)) && caller.last.kind == (right ? PairingKind::Proof : PairingKind::Wrong);
+	};
+	const auto wrong = [&](uint32_t count) {
+		uint32_t were = 0;
+		for (uint32_t i = 0; i < count; i++) {
+			were += tries(false) ? 1 : 0;
+		}
+		return were == count;
+	};
+	const auto asks = [&] {
+		const Address as = Device(++who);
+		host.now += 700 * SECOND;
+		return caller.AskAndSee(host, &as);
+	};
+	constexpr uint32_t MOST = PairingLimits::TOO_MANY_WRONG;
+	CHECK(MOST == 100 && wrong(MOST - 1) && tries(true) && wrong(MOST - 1) && !host.pairing.IsShut() && host.screen.shut == 0);
+	CHECK(wrong(1) && host.pairing.IsShut() && host.screen.shut == 1 && host.screen.gone.back() == CodeGone::Wrong);
+	CHECK(!asks() && caller.closed);
+	host.pairing.Allow(true); // which is not the player's word
+	host.pairing.Step(host.now);
+	CHECK(!asks() && caller.closed);
+	host.pairing.AllowAgain();
+	host.pairing.Step(host.now);
+	CHECK(!host.pairing.IsShut() && wrong(MOST - 1) && !host.pairing.IsShut() && wrong(1) && host.pairing.IsShut() && host.screen.shut == 2);
 }
 
 // Whether a name or a device is known is nobody's business: the answers are the same, byte for byte but for the random ones, and the same for known and new.
@@ -2610,6 +2646,7 @@ int main(int argc, char** argv) {
 	run("wrong", WrongMessages);
 	run("rules", Rules);
 	run("cards", Cards);
+	run("too many wrong", TooManyWrong);
 	run("nothing said", NothingSaid);
 	run("flood", Flood);
 	run("whole", Whole);
