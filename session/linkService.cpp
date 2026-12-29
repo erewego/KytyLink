@@ -35,6 +35,7 @@ constexpr uint64_t COMING_US  = 500000;  // between two questions whether a titl
 constexpr uint64_t GONE_US    = 100000;  // and one whose connection has just ended
 constexpr uint64_t DEVICES_US = 250000;  // so late a title hears that its app's device is not paired any more
 constexpr size_t   MOST_GUESTS = 8;      // who have not said yet what they want, or are just being sent away. All of them know the secret or are paired
+constexpr size_t   MOST_GUESTS_OF_ONE = 4; // device: its two apps may each come to the library and to the title at once. All who come by the secret are one
 constexpr size_t   MOST_COMERS = 4;      // the same of titles
 constexpr int      AT_ONCE     = 64;     // packets of a title, before something else has its turn
 constexpr size_t   TITLES_AT_ONCE = 16;  // and titles to an app
@@ -548,8 +549,15 @@ void LinkService::Inside::Doors() {
 
 // Each has a thread of its own from the first moment on, so that one that says nothing keeps nobody waiting.
 void LinkService::Inside::Come(std::unique_ptr<Line> caller, const Address& from) {
-	const auto free = std::find_if(slots.begin(), slots.end(), [](const Slot& s) { return !s.there; });
-	if (free == slots.end()) { // its connection ends without a word, and it tries again
+	const PublicKey* const key    = caller->Way().Device();
+	const auto             device = key != nullptr ? std::optional(*key) : std::nullopt;
+	const auto             free   = std::find_if(slots.begin(), slots.end(), [](const Slot& s) { return !s.there; });
+	size_t                 own    = 0; // that have not said yet what they want
+	{
+		const std::lock_guard guard(mutex);
+		own = static_cast<size_t>(std::count_if(slots.begin(), slots.end(), [&](const Slot& s) { return s.connection != 0 && !s.library && s.device == device; }));
+	}
+	if (free == slots.end() || own >= MOST_GUESTS_OF_ONE) { // its connection ends without a word, and it tries again
 		return;
 	}
 	auto& slot = *free;
@@ -561,10 +569,7 @@ void LinkService::Inside::Come(std::unique_ptr<Line> caller, const Address& from
 		connections     = std::max(connections + 1, 1u);
 		slot.connection = connections;
 		slot.library    = false;
-		slot.device.reset();
-		if (const PublicKey* device = slot.line->Way().Device(); device != nullptr) {
-			slot.device = *device;
-		}
+		slot.device     = device;
 		slot.name    = {};
 		slot.said_at = NowUs();
 		slot.go.reset();

@@ -1277,6 +1277,35 @@ void Bounds() {
 	CHECK(Until(3 * SECOND, [&] { return system.service.Status().apps == 0 && Descriptors() == descriptors; }));
 }
 
+// A device that comes again and again and says nothing has some of the places for that, and another one still gets in.
+void Crowd() {
+	System system(2, 2);
+	system.Run();
+	App own;
+	CHECK(own.Enter(system.door, system.By(0)) && own.HasList());
+	for (const bool by_secret: {false, true}) {
+		const uint64_t                    began = NowUs();
+		std::vector<std::unique_ptr<App>> silent;
+		for (int i = 0; i < 24; i++) {
+			CHECK(silent.emplace_back(std::make_unique<App>())->Connect(system.door, by_secret ? Introduction(Secret()) : system.By(0)));
+		}
+		App other;
+		CHECK(other.Enter(system.door, system.By(1)) && other.HasList(SECOND) && NowUs() - began < 2 * SECOND); // (so long each may be silent)
+		size_t stay = 0;
+		for (auto& app: silent) {
+			app->Hear(20 * MS);
+			stay += app->lost ? 0 : 1;
+		}
+		CHECK(stay == 4);
+		other.Leave();
+	}
+	own.Hear(20 * MS);
+	CHECK(!own.closed && !own.lost && Until(3 * SECOND, [&] { return system.service.Status().apps == 1; }));
+	App again; // when they are gone it may come as before
+	Pause(2 * SECOND);
+	CHECK(again.Enter(system.door, system.By(0), 2) && again.HasList());
+}
+
 // ---- What the socket for titles has to stand
 
 void Rubbish() {
@@ -1702,6 +1731,7 @@ int main(int argc, char** argv) {
 	run("pictures", Pictures);
 	run("slow pictures", SlowPictures);
 	run("bounds", Bounds);
+	run("crowd", Crowd);
 	run("rubbish", Rubbish);
 	run("hanging", Hanging);
 	run("port", PortIsTaken);

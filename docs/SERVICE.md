@@ -264,7 +264,7 @@ Decky. A megabyte and 1,000 titles at most; a title with something wrong in it i
 
 ## Bounds
 
-8 apps in the library, 2 of one device; one title, and one connection on its way to it; 1,000 titles on the list; for each app 16 questions for pictures that wait and one picture on its way, 8 MiB at most.
+8 apps in the library, 2 of one device; 8 more connections that have not said yet what they want, 4 of one device; one title, and one connection on its way to it; 1,000 titles on the list; for each app 16 questions for pictures that wait and one picture on its way, 8 MiB at most.
 
 **Pictures on their way take no memory**: each is sent from the small copy on the disk, a piece at a time, and one that is open can be deleted meanwhile. The copies have 256 MiB, and those that were not asked for longest go first. When one cannot be written the answer is ArtLater. The app keeps
 256 MiB as well.
