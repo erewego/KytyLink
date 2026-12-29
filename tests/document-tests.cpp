@@ -226,7 +226,7 @@ void Messages(const Document& d) {
 	const Agreement agreement {.session = 1, .width = 1600, .height = 800, .eyes = true, .picture_bytes = 1000, .picture_pieces = 10, .sound = SoundFormat {.frames = 120}, .title_hdr = true, .title_light = LightOfNits(1000, 600, 0.01f)};
 	Message(d, "Agreement", ControlKind::Agreement, [&](auto out) { return WriteAgreement(agreement, out); }, [](auto in) { Agreement a; return ReadAgreement(in, a); });
 
-	PadDescription pad {.pad = 3, .maker = 1, .product = 2, .type = 3, .can = 4, .way = PadWay::Direct};
+	PadDescription pad {.pad = 3, .maker = 1, .product = 2, .type = 3, .can = 4, .way = PadWay::Direct, .hand_buttons = {1, 2}, .hand_feels = {PART_A, PART_X}, .hand_grips = {GripKind::Value, GripKind::TwoStages}};
 	SetText(pad.name, "Pad");
 	SetText(pad.profile, "/profile");
 	Message(d, "Pad", ControlKind::Pad, [&](auto out) { return WritePadDescription(pad, out); }, [](auto in) { PadDescription p; return ReadPadDescription(in, p); });
@@ -372,6 +372,9 @@ void Blocks(const Document& d) {
 	PadState state;
 	state.motion.emplace();
 	state.battery.emplace();
+	state.felt          = {PART_TRIGGER, PART_STICK};
+	state.nearness      = std::array<uint8_t, 4> {1, 2, 3, 4};
+	state.second_stages = {1, 2};
 	Block(d, "Pad's state", all(WritePadState(state, out, 1)), [](auto in) { PadState s; return ReadPadState(in, s); });
 
 	PadEffects effects;
@@ -381,7 +384,7 @@ void Blocks(const Document& d) {
 	effects.mute_light    = MuteLight::On;
 	Block(d, "Pad's effects", all(WritePadEffects(effects, out)), [](auto in) { PadEffects e; return ReadPadEffects(in, e); });
 
-	const HeadsetState headset {.number = 1, .worn = true, .head = POSE, .seat_in_room = POSE, .hands = {POSE, POSE}, .gaze = std::array<float, 3> {0, 0, -1}, .lenses = LENSES};
+	const HeadsetState headset {.number = 1, .worn = true, .head = POSE, .seat_in_room = POSE, .hands = {POSE, POSE}, .aims = {POSE, POSE}, .gaze = std::array<float, 3> {0, 0, -1}, .lenses = LENSES};
 	Block(d, "Headset's state", all(WriteHeadsetState(headset, out)), [](auto in) { HeadsetState s; return ReadHeadsetState(in, s); });
 
 	// The second piece, which has the first one with it.

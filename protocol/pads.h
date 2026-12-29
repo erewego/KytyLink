@@ -48,6 +48,34 @@ enum class PadWay : uint16_t {
 	SteamInput = 2 // the player's Steam layout is in it; what it cannot do that way is not in `can`
 };
 
+// The parts of a headset's controllers that can feel a finger which only rests on them, a bit each. A, B, X and Y are PadButton's South, East, West and North.
+enum HandPart : uint32_t {
+	PART_TRIGGER    = 1u << 0u,
+	PART_GRIP       = 1u << 1u,
+	PART_BUMPER     = 1u << 2u,
+	PART_STICK      = 1u << 3u,
+	PART_A          = 1u << 4u,
+	PART_B          = 1u << 5u,
+	PART_X          = 1u << 6u,
+	PART_Y          = 1u << 7u,
+	PART_UP         = 1u << 8u,
+	PART_DOWN       = 1u << 9u,
+	PART_LEFT       = 1u << 10u,
+	PART_RIGHT      = 1u << 11u,
+	PART_MENU       = 1u << 12u,
+	PART_VIEW       = 1u << 13u,
+	PART_THUMB_REST = 1u << 14u,
+	PART_TRACKPAD   = 1u << 15u
+};
+
+// What the grip of a headset's controller tells. One of a later build is handed on.
+enum class GripKind : uint8_t {
+	Unknown   = 0, // or there is none
+	Click     = 1, // pressed or not
+	Value     = 2, // how far it is pulled
+	TwoStages = 3  // that, and whether it is pressed on beyond it
+};
+
 // What a pad is: the emulator chooses button pictures, mapping and sound by it, so nothing is decided in the app. Sent when it is plugged
 // in, and again when something about it changes. `can` is what it really can do now, over this connection and with what the player allows.
 struct PadDescription {
@@ -59,6 +87,10 @@ struct PadDescription {
 	std::array<char, 64> name    = {}; // UTF-8 up to a zero
 	std::array<char, 96> profile = {}; // a headset's controller has no USB numbers: its OpenXR interaction profile
 	PadWay               way     = PadWay::Unknown;
+	// Of a headset's controllers, left and right. All 0: an app that does not say it.
+	std::array<uint32_t, 2> hand_buttons = {}; // that each has, a bit for each PadButton. A shoulder that is held and not among them is the grip, which stands in for it
+	std::array<uint32_t, 2> hand_feels   = {}; // HandPart
+	std::array<GripKind, 2> hand_grips   = {};
 
 	bool operator==(const PadDescription&) const = default;
 };
@@ -107,6 +139,10 @@ struct PadState {
 	std::array<Touch, 2>             touches  = {};
 	std::optional<Motion>            motion   = {};
 	std::optional<Battery>           battery  = {};
+	// Of a headset's controllers, left and right.
+	std::array<uint32_t, 2>               felt          = {}; // parts with a finger on them, HandPart. Nothing is pressed by that
+	std::optional<std::array<uint8_t, 4>> nearness      = {}; // how near a finger is: left and right trigger, left and right grip, 255: on it; none: they do not tell
+	std::array<uint16_t, 2>               second_stages = {}; // of the grips, as triggers
 
 	bool operator==(const PadState&) const = default;
 
@@ -181,7 +217,7 @@ struct PadEffects {
 // `heard_us`: the app's clock when it heard of the last press or move of a stick, trigger or finger that is in it; 0: not said.
 size_t WritePadState(const PadState& state, std::span<uint8_t> out, uint32_t heard_us = 0);
 bool   ReadPadState(std::span<const uint8_t> in, PadState& state, uint32_t* heard_us = nullptr);
-// Whether the player did something between the two. How the pad lies in the hand and its battery are not that.
+// Whether the player did something between the two. How the pad lies in the hand, where fingers rest on it and its battery are not that.
 bool   IsMoved(const PadState& before, const PadState& now);
 size_t WritePadEffects(const PadEffects& effects, std::span<uint8_t> out);
 bool   ReadPadEffects(std::span<const uint8_t> in, PadEffects& effects);
