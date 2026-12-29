@@ -139,9 +139,8 @@ void Backdrop::LetAllGo() {
 
 void Backdrop::Rest() {
 	LetGo(m_before);
-	m_turn       = 1;
-	m_here.seen  = m_here.picture != nullptr ? 1.0f : 0.0f;
-	m_here.words = 1;
+	m_turn      = 1;
+	m_here.seen = m_here.picture != nullptr ? 1.0f : 0.0f;
 }
 
 size_t Backdrop::Count() const {
@@ -166,8 +165,7 @@ void Backdrop::Ask(AppData& data, PictureSize size) {
 			Fit(p, size, true);
 			m_here.layer_shape = static_cast<float>(p.width) / static_cast<float>(p.height);
 			if (CutOut(p, m_here.logo_at)) {
-				m_here.logo      = NewTexture(p);
-				m_here.logo_seen = m_here.words > 0 ? 0.0f : 1.0f; // the name was not to be seen yet
+				m_here.logo = NewTexture(p);
 			} else {
 				m_here.has_none = true;
 			}
@@ -193,9 +191,6 @@ void Backdrop::Follow(AppData& data, const std::string& title, bool at_once, Pic
 	}
 	const float step = seconds / FADE;
 	m_turn           = std::min(m_turn + step, 1.0f);
-	// The words of the one go before those of the other come: two names over each other can be read by nobody.
-	m_before.words = std::min(m_before.words, std::max(1 - 2 * m_turn, 0.0f));
-	m_here.words   = std::max(m_here.words, std::max(2 * m_turn - 1, 0.0f));
 	if (m_here.picture != nullptr) {
 		m_here.seen = std::min(m_here.seen + step, 1.0f);
 	} else if (m_turn >= 1) { // it is late, or there is none: the plain ground

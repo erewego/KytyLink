@@ -168,7 +168,6 @@ private:
 	void Draw();
 	void DrawBackdrop();
 	void DrawDark(float dark);
-	void DrawBand(const Element& e);
 	void Draw(const Element& e, bool focused);
 	void DrawHelp();
 	void DrawSign();
