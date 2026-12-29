@@ -96,7 +96,7 @@ public:
 		});
 	}
 
-	RunAnswer Start(const TitleId& title, PlayOn on, LibraryText& text) override {
+	RunAnswer Start(const TitleId& title, PlayOn on, const TitleId& /*before*/, LibraryText& text) override {
 		const std::lock_guard lock(m_mutex);
 		const std::string     what = What(title);
 		if (m_process > 0 && !Look()) { // it has said that it ends, or never came
@@ -205,7 +205,7 @@ void Obey(LinkService& service, OwnFolder& own, Titles& titles) {
 			}
 		} else if (word == "start") {
 			LibraryText text = {};
-			titles.Start(IdOf(rest), PlayOn::AsSet, text);
+			titles.Start(IdOf(rest), PlayOn::AsSet, {}, text);
 		} else if (word == "now") {
 			std::printf("step %d, run %u, title %s, %u apps, door %s\n", static_cast<int>(now.now.step), now.now.run, now.now.title.data(), now.apps, now.listens ? "open" : "shut");
 		} else if (word == "add") {

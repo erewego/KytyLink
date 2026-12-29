@@ -189,6 +189,8 @@ struct LinkService::Inside {
 	uint32_t                       runs = 0; // counts them
 	std::optional<SystemNow::Last> last;
 	uint64_t                       start_at = 0; // no start before that
+	TitleId                        left     = {}; // the title that was attached last and has ended
+	uint64_t                       left_at  = 0;
 	struct Next {
 		TitleId     title;
 		LibraryText name;
@@ -423,6 +425,8 @@ void LinkService::Inside::Ended(RunEnd why, const LibraryText& text) {
 	why = !run.to_end ? why : run.outside ? RunEnd::Stopped : RunEnd::Asked;
 	Log("%s has ended: %s", run.title.data(), Words(why));
 	last        = {.run = run.number, .why = why, .title = run.title, .text = text};
+	left        = run.was_there ? run.title : left;
+	left_at     = run.was_there ? NowUs() : left_at;
 	run         = {};
 	end_outside = false;
 	start_at    = NowUs() + settings.times.start_again_us;
@@ -1080,6 +1084,7 @@ bool LinkService::Inside::EndOutside() {
 
 bool LinkService::Inside::StartOne(uint64_t& due) {
 	KytyLink::Run what;
+	TitleId       before;
 	{
 		const std::lock_guard guard(mutex);
 		if (run.at != At::Asked) {
@@ -1091,9 +1096,10 @@ bool LinkService::Inside::StartOne(uint64_t& due) {
 		}
 		run.calls = true;
 		what      = run;
+		before    = left_at != 0 && NowUs() < left_at + settings.times.clears_us ? left : TitleId {};
 	}
 	LibraryText           text   = {};
-	const RunAnswer       answer = settings.titles->Start(what.title, what.on, text);
+	const RunAnswer       answer = settings.titles->Start(what.title, what.on, before, text);
 	const std::lock_guard guard(mutex);
 	if (run.at != At::Asked || run.number != what.number) { // it is there already, or another one is
 		return true;
@@ -1295,6 +1301,7 @@ bool LinkService::Begin(const ServiceSettings& settings, Error& error) {
 		in.run        = {};
 		in.runs       = std::max(in.runs, static_cast<uint32_t>(WallSeconds())); // so that no run of a service before this one is taken for one of its own
 		in.start_at   = 0;
+		in.left_at    = 0;
 		in.hangs      = false;
 		in.last.reset();
 		in.next.reset();

@@ -125,6 +125,7 @@ public:
 	std::function<void(int)>                                        outside = [](int) {};
 	std::vector<PublicKey>                                          may_not;
 	std::vector<std::string>                                        log;
+	TitleId                                                         before = {}; // of the last start
 	std::atomic<uint32_t>                                           started {0}, asked {0}, ended_outside {0};
 	std::function<ArtLack(ArtCopy&)>                                art; // none: MadeUpTitles
 
@@ -134,9 +135,10 @@ public:
 		change();
 	}
 
-	RunAnswer Start(const TitleId& title, PlayOn on, LibraryText& text) override {
+	RunAnswer Start(const TitleId& title, PlayOn on, const TitleId& left, LibraryText& text) override {
 		started++;
 		const std::lock_guard lock(mutex);
+		before = left;
 		return starts(title, on, text);
 	}
 	std::optional<Ended> HasEnded(const TitleId&) override {
@@ -958,6 +960,7 @@ void StartAndClose() {
 	CHECK(app.Start("MADE00003", run + 1) == RunAnswer::Accepted && app.Sees(RunStep::Closing) && app.now->run == run + 1 && Until(SECOND, [&] { return title->asked == 1; }));
 	title->End(Ending {.why = RunEnd::Quit});
 	CHECK(app.Until(2 * SECOND, [&] { return app.now->step == RunStep::Starting && app.now->run == run + 2; }) && app.now->title == IdOf("MADE00003") && Until(SECOND, [&] { return system.titles.started == 3; }));
+	system.titles.With([&] { CHECK(system.titles.before == IdOf("MADE00002")); }); // whose program may still be there
 
 	// It starts itself again: the run stays.
 	title = std::make_unique<Title>(system.Socket(), "MADE00003");
@@ -1007,6 +1010,7 @@ void StartsThatFail() {
 	CHECK(Until(2 * SECOND, [&] { return system.titles.started == before + 4; }));
 	Title title(system.Socket());
 	CHECK(app.Sees(RunStep::Loading));
+	system.titles.With([&] { CHECK(system.titles.before == TitleId {}); }); // none was there
 	title.End(Ending {.why = RunEnd::Quit});
 	CHECK(app.Sees(RunStep::Nothing));
 	// Too long, and closed meanwhile.
