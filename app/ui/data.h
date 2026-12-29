@@ -77,7 +77,7 @@ struct Settings {
 	bool        hdr   = true; // when the title and the screen have it. False: never
 	bool        full_colour = true; // 4:4:4 for a flat title, when the host can and the network carries it. False: 4:2:0
 	uint32_t    frame_rate = 0; // of the title at most, frames a second; 0: as many as the screen shows. In a headset only the headset's own counts
-	uint32_t    most_mbit  = 0; // that the pictures may take of the network; 0: as much as they need
+	uint32_t    most_mbit  = KYTYLINK_USUAL_MBIT; // that the pictures may take of the network; 0: as much as they need. The package says what it is at first (CMakeLists.txt)
 	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
 	ToneStyle   tone       = ToneStyle::Natural;
 };

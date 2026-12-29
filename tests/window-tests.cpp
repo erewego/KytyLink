@@ -822,6 +822,8 @@ void TheSettings() {
 	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
+	// Automatic is kept like any other bitrate: who has chosen it has it also where the package begins with another.
+	CHECK(SettingsFile::Read(SettingsFile::Text({.most_mbit = 0})).most_mbit == 0 && SettingsFile::Read("hdr 1\n").most_mbit == KYTYLINK_USUAL_MBIT);
 	// What is not there in a headset: how the window opens, the sound behind others, and the sign.
 	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true, .mute_behind = true, .warns = false}));
 	const Settings wrong  = SettingsFile::Read("full-screen 2\nmute-in-background 2\nconnection-warning 2\n");

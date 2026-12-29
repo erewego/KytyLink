@@ -137,7 +137,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
-| Bitrate * | the most that pictures may take: Automatic, 50, 100, 200, 400, 600 or 800 Mbit/s |
+| Bitrate * | the most that pictures may take: Automatic, 50, 100, 200, 300, 400, 600 or 800 Mbit/s. At first 400 on a Steam Frame and a Quest, [for their Wi-Fi](#network), and Automatic on a PC |
 | HDR * | Automatic or Off. Grey when the screen has no HDR |
 | Full colour * | On or Off: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0" beside it: [it does not run now](#full-colour). Not in a headset |
 | Brightness *, Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
@@ -222,6 +222,21 @@ of worse ones: 3840x2160 at 50 Mbit/s has 30 a second.
 | a Steam Frame on Wi-Fi, 5 times 40 s | 99.4 % (worst 99.2) | 12.2 / 16.7 ms | 418: each picture had 60 % of the bytes that were asked for |
 
 About 10 ms of that are on purpose: a picture is not sent in one burst. No other Wi-Fi was measured.
+
+**What Bitrate does on a Steam Frame's Wi-Fi** (5 GHz, 80 MHz), with the same program. Here the sender was another PC, on a cable of 2.5 Gbit/s, and not the machine with Kyty. Each row is the mean of three
+times 18 s, and the Wi-Fi's own ups and downs are as large as most of the differences: a small series.
+
+| Pictures | Bitrate | Whole in time | Half within / 99 % within / the latest | Mbit/s |
+|---|---|---|---|---|
+| 1920x1080 in 4:4:4, 120 a second | 300 | 99.3 % | 7.8 / 10.6 / 17 ms | 300 |
+| | 400 | 98.9 % | 7.2 / 10.6 / 16 ms | 342 |
+| | Automatic | 99.0 % | 7.2 / 12.3 / 22 ms | 446 |
+| 4000x2040, both eyes, 80 a second | 400 | 99.3 % | 9.9 / 16.6 / 20 ms | 369 |
+| | 500 | 99.5 % | 9.8 / 18.0 / 24 ms | 376 |
+| | Automatic | 99.2 % | 8.8 / 16.7 / 104 ms | 375 |
+
+So in VR no limit brought no more data, and in each of the three times pictures that came 80 to 150 ms late. That is why Bitrate is 400 at first in a headset. It is also enough for full colour at 1920x1080 with
+120 a second, and 300 is not.
 
 ## If it does not connect
 

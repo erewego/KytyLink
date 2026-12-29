@@ -31,6 +31,8 @@ minutes. That is needed once. If yours is not in the list, choose "Address". If 
 
 Games in HDR are shown in SDR in the headset; Brightness and Tone mapping in the settings are for these.
 
+Bitrate is 400 Mbit/s at first: over the Frame's Wi-Fi more brought no more, and some pictures came late. If the picture stutters, try 300 or 200; with faster Wi-Fi, 600 or Automatic. What you choose stays.
+
 ## If something is wrong
 
 Send `~/.local/share/kytylink/report.txt`, and `report-before.txt` if it is there. The app writes the first at each start, and keeps the one before if that start was cut off; Settings > Report adds

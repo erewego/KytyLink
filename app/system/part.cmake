@@ -11,7 +11,7 @@ target_compile_options(kytylink_system PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4;
 
 # The player's Steam library, and this app in it. Its pictures go with the program: so they are there in every package.
 add_library(kytylink_steam STATIC app/system/steamLibrary.h)
-target_link_libraries(kytylink_steam PUBLIC kytylink_transport PRIVATE kytylink_system SDL3::SDL3-static)
+target_link_libraries(kytylink_steam PUBLIC kytylink_app_parts PRIVATE kytylink_system SDL3::SDL3-static)
 if (ANDROID)
 	target_sources(kytylink_steam PRIVATE app/system/steamNowhere.cpp)
 else()

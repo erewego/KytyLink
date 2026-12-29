@@ -15,7 +15,7 @@ VERSION=$(sed -n 's/^project(KytyLink VERSION \([0-9.]*\).*/\1/p' "$repo/CMakeLi
 flags="-ffile-prefix-map=$OUT=. -ffile-prefix-map=$repo=."
 for word in "$@"; do case $word in -DFETCHCONTENT_SOURCE_DIR_*=*) flags+=" -ffile-prefix-map=${word#*=}=." ;; esac; done
 [ -f "$OUT/cmake/CMakeCache.txt" ] || cmake -S "$repo" -B "$OUT/cmake" -DCMAKE_TOOLCHAIN_FILE="$here/aarch64-linux.cmake" -DKYTYLINK_SYSROOT="${SYSROOT:-}" -DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_INSTALL_LIBDIR=lib -DSDL_UNIX_CONSOLE_BUILD=ON "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" "$@"
+	-DCMAKE_INSTALL_LIBDIR=lib -DSDL_UNIX_CONSOLE_BUILD=ON -DKYTYLINK_USUAL_MBIT=400 "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" "$@"
 cmake --build "$OUT/cmake" --target kytylink -j "${JOBS:-$(nproc)}"
 grep -qE "SDL_AUDIO_DRIVER_(PULSEAUDIO|PIPEWIRE) 1" "$OUT"/cmake/_deps/sdl3-build/include-config-*/build_config/SDL_build_config.h || echo "WITHOUT SOUND: SYSROOT has neither PulseAudio nor PipeWire"
 name=kytylink-$VERSION-frame
