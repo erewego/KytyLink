@@ -2,8 +2,9 @@
 // things. Then the whole app in it, hidden, against a host in the same program.
 //
 // "headset_tests pictures FOLDER" writes what the left eye sees, to be looked at. "headset_tests against ADDRESS SECRETFILE FOLDER" plays with a host in another
-// program (made_up_host) and writes that. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
+// program (made_up_host) and writes that. "headset_tests sharp FOLDER" writes small letters as each of the filters shows them, at the sizes of a real headset. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
 #include "app/headset/controllerPad.h"
+#include "app/headset/eyeSize.h"
 #include "app/headset/handDrive.h"
 #include "app/headset/headsetScreen.h"
 #include "app/headset/mayBeThere.h"
@@ -180,6 +181,46 @@ void Rates() {
 	CHECK(rate.Rate() == 120000);
 	let(1, 13889, 72000);
 	CHECK(rate.Rate() == 0);
+}
+
+// The size of the eyes' images goes by the time that the card has for them.
+void Sizes() {
+	constexpr uint32_t AT_72 = 13889, AT_120 = 8333;
+	EyeSize            size;
+	uint64_t           now    = SECOND_US;
+	uint32_t           others = 0; // changes
+	const auto         play   = [&](uint32_t pictures, uint32_t unpack_us, double draw_us, uint32_t refresh_us) { // `draw_us`: at the headset's own size
+		others = 0;
+		for (uint32_t i = 0; i < pictures; i++) {
+			const double area = size.Eighths() * size.Eighths() / 64.0;
+			others += size.Took(unpack_us, static_cast<uint32_t>(draw_us * area), refresh_us, now += 16667) ? 1 : 0;
+		}
+		return size.Eighths();
+	};
+	size.Begin(12);
+	CHECK(size.Eighths() == 8 && play(31, 3200, 2000, AT_72) == 8 && play(1, 3200, 2000, AT_72) == 12); // one round, and there is time
+	CHECK(play(2000, 3200, 2000, AT_72) == 12 && others == 0);
+	CHECK(play(64, 3200, 2000, AT_120) == 8 && others == 1); // less time: back at once, and it stays there
+	CHECK(play(2000, 3200, 2000, AT_120) <= 9 && others <= 1);
+	size.Begin(12);
+	CHECK(play(64, 3200, 1500, AT_120) == 9 && play(64, 1000, 1500, AT_120) == 12); // in between
+	size.Begin(12);
+	CHECK(play(2000, 6000, 3000, AT_120) == 8 && others == 0); // too much even so: never less than the headset's own
+	size.Begin(EyeSize::OWN);
+	CHECK(play(100, 100, 100, AT_72) == 8);
+	size.Begin(12);
+	CHECK(play(100, 100, 0, AT_72) == 8); // a card that does not tell
+	for (int i = 0; i < 200; i++) { // one slow picture of ten is no reason
+		size.Took(1000, i % 10 == 0 ? 30000 : 1500, AT_72, now += 16667);
+	}
+	CHECK(size.Eighths() == 12);
+	// A card that is slower the more it has to do than it has seemed: it is tried again ever more rarely.
+	size.Begin(12);
+	others = 0;
+	for (uint32_t i = 0; i < 60 * 3600; i++) { // an hour
+		others += size.Took(3000, size.Eighths() > 8 ? 12000 : 2000, AT_72, now += 16667) ? 1 : 0;
+	}
+	CHECK(others >= 4 && others <= 20);
 }
 
 // The controllers as a pad and as a pointer.
@@ -615,6 +656,190 @@ void BothEyes(MadeUpCoder& coder) {
 	s.feed.Put(broken);
 	s.Step();
 	CHECK(s.screen->Figures().refused == 1 && s.headset.See(0, 200, 200).rgba == good.rgba);
+}
+
+// ---- How sharp it is
+
+// Small letters all over an eye, by the place in it from 0 to 1: light. `size`: the display's pixels across, and a letter is ten of them high.
+float Letters(float x, float y, float size) {
+	static constexpr std::array<std::array<uint8_t, 7>, 8> SHAPES = {{{17, 18, 20, 24, 20, 18, 17}, {17, 17, 10, 4, 4, 4, 4}, {31, 4, 4, 4, 4, 4, 4}, {16, 16, 16, 16, 16, 16, 31},
+	                                                                   {14, 4, 4, 4, 4, 4, 14}, {17, 25, 25, 21, 19, 19, 17}, {14, 17, 1, 6, 8, 16, 31}, {14, 17, 17, 14, 17, 17, 14}}};
+	const float unit   = 10.0f / 7 / size;
+	const auto  column = static_cast<uint32_t>(x / unit), row = static_cast<uint32_t>(y / unit);
+	const auto  letter = column / 6 * 31 + row / 10 * 17;
+	const auto  across = column % 6, down = row % 10;
+	const bool  ink    = across < 5 && down < 7 && letter % 7 != 0 && (SHAPES[letter % 8][down] >> (4 - across) & 1u) != 0;
+	return ink ? (row / 10 % 3 == 0 ? 0.35f : 0.8f) : 0.01f;
+}
+
+float ToNumber(float light) {
+	return light <= 0.0031308f ? light * 12.92f : 1.055f * std::pow(light, 1 / 2.4f) - 0.055f;
+}
+
+// The mean of the light in a pixel, as the screen's number.
+template <typename Place>
+float Pixel(uint32_t x, uint32_t y, uint32_t width, uint32_t height, float size, const Place& place) {
+	constexpr int TIMES = 6;
+	float         sum   = 0;
+	for (int i = 0; i < TIMES * TIMES; i++) {
+		sum += Letters(place((static_cast<float>(x) + (static_cast<float>(i % TIMES) + 0.5f) / TIMES) / static_cast<float>(width)),
+		               place((static_cast<float>(y) + (static_cast<float>(i / TIMES) + 0.5f) / TIMES) / static_cast<float>(height)), size);
+	}
+	return ToNumber(sum / (TIMES * TIMES));
+}
+
+// An eye that is squeezed like the one that was measured of a real title: 2.1 of its pixels for each even one in the middle and 0.4 at the edges.
+float TitleSqueezes(float at) {
+	constexpr float TURN = 6.2831853f;
+	return at - 0.845f * std::sin(TURN * at) / TURN + 0.255f * std::sin(2 * TURN * at) / (2 * TURN);
+}
+
+struct Sharpness {
+	double   middle = 0; // dB, of a third of the view each way
+	double   all    = 0;
+	uint32_t width  = 0; // of the eye's image
+	Seen     seen;
+};
+
+struct FinePicture {
+	uint32_t           eye, headset, display; // pixels across: of the title's eye, what the headset asks for, what it has
+	MadeUpPicture      coded;
+	std::vector<float> ideal; // of the display's pixels
+
+	FinePicture(MadeUpCoder& coder, uint32_t eye_pixels, uint32_t headset_pixels, uint32_t display_pixels): eye(eye_pixels), headset(headset_pixels), display(display_pixels) {
+		const auto         size = static_cast<float>(display);
+		std::vector<float> even(size_t {eye} * 16 + 1); // the other way round, of which there is no formula
+		size_t             low = 0;
+		for (size_t i = 0; i < even.size(); i++) {
+			constexpr size_t FINE = 200000;
+			const float      at   = static_cast<float>(i) / static_cast<float>(even.size() - 1);
+			while (low < FINE && TitleSqueezes(static_cast<float>(low) / FINE) < at) {
+				low++;
+			}
+			even[i] = static_cast<float>(low) / FINE;
+		}
+		const auto           title = [&](float at) { return even[static_cast<size_t>(at * static_cast<float>(even.size() - 1) + 0.5f)]; };
+		std::vector<uint8_t> rgba(size_t {eye} * 2 * eye * 4, 255);
+		for (uint32_t y = 0; y < eye; y++) {
+			for (uint32_t x = 0; x < eye; x++) {
+				const auto number = static_cast<uint8_t>(std::lround(255 * Pixel(x, y, eye, eye, size, title)));
+				for (const uint32_t at: {x, x + eye}) {
+					std::fill_n(&rgba[(size_t {y} * eye * 2 + at) * 4], 3, number);
+				}
+			}
+		}
+		std::vector<uint16_t> tables;
+		for (int i = 0; i < 4; i++) {
+			for (uint32_t k = 0; k < eye; k++) {
+				tables.push_back(static_cast<uint16_t>(std::lround(TitleSqueezes((static_cast<float>(k) + 0.5f) / static_cast<float>(eye)) * 65535)));
+			}
+		}
+		PictureFacts facts;
+		facts.eye_width = facts.eye_height = facts.coded_height = facts.columns = facts.rows = eye;
+		facts.coded_width                                                                      = eye * 2;
+		facts.lenses                                                                           = LENSES;
+		CHECK(coder.Code(rgba, facts, tables, MUCH, coded));
+		ideal.reserve(size_t {display} * display);
+		for (uint32_t y = 0; y < display; y++) {
+			for (uint32_t x = 0; x < display; x++) {
+				ideal.push_back(Pixel(x, y, display, display, size, [](float at) { return at; }));
+			}
+		}
+	}
+
+	// As the player sees it with this wish for the eyes, the headset having `says` Hz to draw it.
+	Sharpness See(MadeUpCoder& coder, const char* wish, uint32_t says, int pictures) const {
+		SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_EYES", wish, true);
+		Stage s(coder, {.eye_width = headset, .eye_height = headset, .says = says});
+		SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_EYES");
+		s.Steps(3);
+		for (int i = 0; i < pictures; i++) {
+			auto next       = coded;
+			next.facts.head = s.look.state.head;
+			next.facts.headset_state = s.look.state.number;
+			s.feed.Put(next);
+			s.Step();
+		}
+		Sharpness out;
+		const auto layers = s.headset.Layers();
+		CHECK(layers.size() == 1 && layers[0].around);
+		out.width = layers.empty() ? 0 : layers[0].width;
+		out.seen  = s.headset.See(0, display, display);
+		double sum = 0, sum_middle = 0, count_middle = 0;
+		for (uint32_t y = 0; y < display; y++) {
+			for (uint32_t x = 0; x < display; x++) {
+				const size_t at  = size_t {y} * display + x;
+				const double off = out.seen.rgba[at * 4 + 1] - 255.0 * static_cast<double>(ideal[at]);
+				sum += off * off;
+				if (x > display / 3 && x < display * 2 / 3 && y > display / 3 && y < display * 2 / 3) {
+					sum_middle += off * off;
+					count_middle++;
+				}
+			}
+		}
+		out.all    = Decibels(sum, static_cast<double>(ideal.size()));
+		out.middle = Decibels(sum_middle, count_middle);
+		std::printf("small letters, eyes \"%s\", drawn at %u: %.2f dB in the middle, %.2f all over; drawn in %u us\n", wish, out.width, out.middle, out.all, s.screen->Figures().draw_us);
+		return out;
+	}
+};
+
+// The way it was before, the better filter in the same size, and larger images where there is time. A headset of the size of a real one, made smaller by 2.5.
+void Sharp(MadeUpCoder& coder) {
+	const FinePicture letters(coder, 816, 688, 864);
+	const auto        plain = letters.See(coder, "plain", 2, 40);
+	const auto        same  = letters.See(coder, "100", 2, 40);
+	const auto        usual = letters.See(coder, "", 2, 40);
+	const auto        most  = letters.See(coder, "200", 2, 40);
+	CHECK(plain.width == 688 && same.width == 688 && usual.width == 1024 && most.width == 1376);
+	CHECK(same.middle > plain.middle && same.all > plain.all);
+	CHECK(usual.middle > plain.middle + 3 && usual.all > plain.all + 1);
+	CHECK(most.middle > usual.middle + 1);
+
+	// The time is up: back to the headset's own size, and the report says it.
+	const auto folder = std::filesystem::absolute("headset-tests-sharp");
+	std::filesystem::create_directories(folder);
+	{
+		ReportFile report;
+		CHECK(report.Open(folder));
+		Stage s(coder, {.eye_width = 688, .eye_height = 688, .says = 2});
+		s.screen->Use(&report, g_folder);
+		const auto play = [&] {
+			for (int i = 0; i < 40; i++) {
+				s.feed.Put(letters.coded);
+				s.Step();
+			}
+			return s.headset.Layers().empty() ? 0 : s.headset.Layers()[0].width;
+		};
+		CHECK(play() == 1024 && s.screen->Figures().eyes_width == 1024);
+		const uint32_t chains = s.headset.Chains();
+		s.headset.Says(20000);
+		CHECK(play() == 688 && s.screen->Figures().eyes_width == 688 && s.headset.Chains() == chains); // in the same images
+		report.Close();
+	}
+	std::ifstream     in(folder / "report.txt", std::ios::binary);
+	const std::string text {std::istreambuf_iterator<char>(in), {}};
+	CHECK(text.find("drawn at 150 % of the headset's size and not at 100") != std::string::npos && text.find("drawn at 100 % of the headset's size and not at 150") != std::string::npos);
+	in.close();
+	std::filesystem::remove_all(folder);
+	const MadeUpVideo even {.width = 800, .height = 600, .eyes = true, .marks = false};
+	const auto        shows = [&](Stage& of) {
+		const auto coded = of.Coded(even, 1);
+		for (int i = 0; i < 40; i++) {
+			of.feed.Put(coded);
+			of.Step();
+		}
+		const auto layers = of.headset.Layers();
+		return layers.size() == 1 ? std::pair(layers[0].width, layers[0].height) : std::pair(0u, 0u);
+	};
+	{ // A picture that is no finer anywhere than it is asked for: no larger images than it has pixels.
+		Stage s(coder, {.eye_width = 688, .eye_height = 688, .says = 2});
+		CHECK(shows(s) == std::pair(800u, 688u));
+	}
+	{ // No memory for the larger ones: then as large as the headset wants them, and next to no picture is lost by that.
+		Stage s(coder, {.eye_width = 688, .eye_height = 688, .says = 2, .most_room = 700});
+		CHECK(shows(s) == std::pair(688u, 688u) && s.feed.AllShown().size() >= 38);
+	}
 }
 
 std::vector<uint8_t> MenuPixels(uint32_t width, uint32_t height) { // clear, with a half dark box and a red one that is whole
@@ -1704,6 +1929,7 @@ int main(int argc, char** argv) {
 	Drives();
 	Small();
 	Rates();
+	Sizes();
 	Software();
 	Buttons();
 	MadeUpCoder coder;
@@ -1722,6 +1948,11 @@ int main(int argc, char** argv) {
 	MakeSecret(secret);
 	if (argc == 3 && std::strcmp(argv[1], "pictures") == 0) {
 		Photographs(coder, argv[2]);
+	} else if (argc == 3 && std::strcmp(argv[1], "sharp") == 0) {
+		const FinePicture letters(coder, 2000, 1728, 2160);
+		for (const char* const wish: {"plain", "100", "125", "150", "200"}) {
+			Save(letters.See(coder, wish, 1, 40).seen, std::string(argv[2]) + "/sharp-" + wish + ".png");
+		}
 	} else {
 		FlatPicture(coder);
 		BothEyes(coder);
@@ -1736,6 +1967,7 @@ int main(int argc, char** argv) {
 		Troubles(coder);
 		Lacks(coder);
 		SlowDisplay(coder);
+		Sharp(coder);
 		Hands(coder);
 		Faces(secret);
 		Standalone(coder, secret);

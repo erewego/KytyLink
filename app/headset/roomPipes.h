@@ -26,7 +26,12 @@ public:
 	void SetPicture(Hanging which, const GpuImage& picture);
 
 	// Into the frame: all of `to`, which was taken.
-	void DrawTitle(const HeadsetImage& to); // one layer: the flat picture; two: the eyes
+	void DrawTitle(const HeadsetImage& to); // one layer: the flat picture; two: the eyes. As much of it as is used
+	// With the filter of the window, or as it was before: four looks at each pixel, whatever falls on it. A picture of the very size is never changed.
+	void Sharp(bool is) { m_sharp = is; }
+	// Of the picture that was set: so many pixels an even one has that is as fine all over as this one is where it is finest.
+	[[nodiscard]] float FinestWidth() const { return m_finest[0]; }
+	[[nodiscard]] float FinestHeight() const { return m_finest[1]; }
 	// `step`: so many pixels each way of the picture for one there.
 	void DrawPicture(Hanging which, const GpuImage& picture, uint32_t step, const HeadsetImage& to);
 	void DrawRay(const HeadsetImage& to);
@@ -39,6 +44,8 @@ private:
 	enum Pipe : size_t { TITLE, PICTURE, RAY, PIPES };
 	enum Set : size_t { TITLE_SET, MENU_SET, PAGES_SET, SETS };
 
+	enum class Way : int32_t { PixelForPixel, Plain, Sharp };
+
 	struct TitlePush {
 		std::array<float, 4> colour  = {};
 		std::array<float, 2> coded   = {};
@@ -48,7 +55,7 @@ private:
 		int32_t              first   = 0;
 		int32_t              columns = 0;
 		int32_t              rows    = 0;
-		int32_t              looks   = 1;
+		Way                  way     = Way::PixelForPixel;
 	};
 
 	VkResult Make(VkPipeline& pipeline, std::span<const uint32_t> code, VkFormat format);
@@ -65,6 +72,8 @@ private:
 	std::array<VkDescriptorSet, SETS> m_sets    = {};
 	GpuBuffer                         m_tables;
 	TitlePush                         m_title;
+	std::array<float, 2>              m_finest = {};
+	bool                              m_sharp  = true;
 };
 
 } // namespace KytyLink

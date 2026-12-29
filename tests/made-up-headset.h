@@ -31,6 +31,7 @@ public:
 		uint32_t    eye_height   = 1024;
 		uint32_t    rate         = 0; // pictures a second; 0: as fast as it goes
 		uint32_t    says         = 90; // and then it says this
+		uint32_t    most_room    = 8192; // no image that is wider is made: there is no memory for it
 		VkFormat    format       = VK_FORMAT_R8G8B8A8_SRGB;
 		XrFovf      left         = {-0.94f, 0.70f, 0.78f, -0.78f}; // the right eye mirrors it
 		float       eyes_apart   = 0.064f;
@@ -82,7 +83,7 @@ public:
 
 	struct Layer {
 		bool                 around = false; // both eyes, and not a plane
-		uint32_t             width  = 0;     // of its image
+		uint32_t             width  = 0;     // of its image, or the part of it that is shown
 		uint32_t             height = 0;
 		KytyLink::Pose       pose; // of a plane, in the room
 		std::array<float, 2> size = {};
@@ -91,10 +92,12 @@ public:
 	[[nodiscard]] uint32_t           Pictures() const;
 	[[nodiscard]] uint32_t           Sessions() const; // that were begun so far
 	[[nodiscard]] bool               IsRunning() const;
+	[[nodiscard]] uint32_t           Chains() const; // of images that were made so far
 	[[nodiscard]] uint32_t           Drawn() const; // images that were given to it so far
 	[[nodiscard]] float              Rate() const;  // that was asked for last, or the first
 	[[nodiscard]] const std::vector<float>& Asked() const; // all wishes for a rate; 0: it is to have the one that it likes
 	[[nodiscard]] int                Level() const; // the last hint for the graphics card; -1: none came
+	void                             Says(uint32_t hz); // from now on its display is as fast as that
 	void                             PassOver(uint32_t refreshes); // the next picture comes so much later
 
 	struct Shake {

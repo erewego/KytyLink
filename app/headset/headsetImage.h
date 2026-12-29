@@ -24,6 +24,8 @@ public:
 	XrResult Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers = 1);
 	void     Release(); // before the session and the graphics card
 
+	// Only so much of the next image is drawn into, from its upper left corner, and shown. At most all of it, which it is without a word.
+	void Use(uint32_t width, uint32_t height);
 	// The next image to be drawn into. False: the runtime still needs it, or `result` says what is wrong.
 	bool     Take(XrResult& result);
 	XrResult Give(); // after the frame that draws into it went out
@@ -31,10 +33,12 @@ public:
 	[[nodiscard]] bool                  Shown() const { return m_given; } // there is something in it
 	[[nodiscard]] uint32_t              Width() const { return m_width; }
 	[[nodiscard]] uint32_t              Height() const { return m_height; }
+	[[nodiscard]] uint32_t              UsedWidth() const { return m_used.width; }
+	[[nodiscard]] uint32_t              UsedHeight() const { return m_used.height; }
 	[[nodiscard]] uint32_t              Layers() const { return m_layers; }
 	[[nodiscard]] VkImage               Image() const { return m_images[m_at].image; }
 	[[nodiscard]] VkImageView           View(uint32_t layer) const { return m_views[size_t {m_at} * m_layers + layer]; }
-	[[nodiscard]] XrSwapchainSubImage   Whole(uint32_t layer = 0) const;
+	[[nodiscard]] XrSwapchainSubImage   What(uint32_t layer = 0) const; // is shown
 
 private:
 	static constexpr XrDuration MOST_WAIT = 100000000; // ns
@@ -47,6 +51,8 @@ private:
 	uint32_t                               m_width  = 0;
 	uint32_t                               m_height = 0;
 	uint32_t                               m_layers = 0;
+	VkExtent2D                             m_used   = {}; // of the next one
+	VkExtent2D                             m_shown  = {}; // and of the one that is shown
 	uint32_t                               m_at     = 0;
 	bool                                   m_ours   = false; // that one is, but may still have to be waited for
 	bool                                   m_ready  = false;

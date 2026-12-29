@@ -1,5 +1,6 @@
 #include "app/headset/headsetScreen.h"
 
+#include "app/headset/eyeSize.h"
 #include "app/headset/handControls.h"
 #include "app/headset/headset.h"
 #include "app/headset/headsetImage.h"
@@ -14,10 +15,13 @@
 #include "app/ui/sizes.h"
 #include "transport/sleeper.h"
 
+#include <SDL3/SDL_stdinc.h>
 #include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <span>
 #include <vector>
 
@@ -46,10 +50,28 @@ constexpr uint32_t RAY_HEIGHT  = 256;
 
 constexpr uint32_t MOST_EYE     = 4096;
 constexpr uint32_t EVEN_EYE     = ~15u;
+constexpr uint32_t USUAL_EYES   = 12; // EyeSize
 constexpr VkFormat PAGES_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
 
 VkResult UnlessNoRoom(VkResult result) {
 	return result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY ? VK_SUCCESS : result;
+}
+
+// KYTYLINK_EYES: how large the images of the title's eyes may become, in percent of what the headset's software asks for, from 100 to 200; 150 by itself. "plain": as
+// it was before that: 100, and without the better filter.
+struct EyesWish {
+	uint32_t eighths = USUAL_EYES;
+	bool     sharp   = true;
+};
+EyesWish WishForEyes() {
+	const char* const v = SDL_getenv("KYTYLINK_EYES");
+	if (v == nullptr || *v == '\0') {
+		return {};
+	}
+	if (std::strcmp(v, "plain") == 0) {
+		return {EyeSize::OWN, false};
+	}
+	return {static_cast<uint32_t>(std::clamp(std::strtol(v, nullptr, 10), 100L, 200L)) * EyeSize::OWN / 100, true};
 }
 
 class HeadsetVulkan final: public HeadsetScreen {
@@ -98,6 +120,8 @@ private:
 	void Step(const char* what) { m_report != nullptr ? m_report->Step(what) : void(); }
 	void Describe();
 	void DescribeRates();
+	void FollowTime();
+	bool ReadyEyes();
 
 	VkResult LookAtCard();
 	VkResult Fill(bool title, ImDrawData* pages);
@@ -127,6 +151,8 @@ private:
 	Gpu            m_gpu; // before all that lives on it, so that it ends after them
 	Headset        m_headset;
 	RoomPipes      m_pipes;
+	EyeSize        m_eye_size;
+	uint32_t       m_most_eighths = EyeSize::OWN;
 	DecoderChoice  m_choice;
 	PictureDecoder m_decoder;
 	MenuPicture    m_menu;
@@ -217,6 +243,10 @@ bool HeadsetVulkan::Start(Error& error) {
 		SayResult(error, "No GPU memory", r);
 		return false;
 	}
+	const auto eyes = WishForEyes();
+	m_most_eighths  = eyes.eighths;
+	m_eye_size.Begin(m_most_eighths);
+	m_pipes.Sharp(eyes.sharp);
 	m_undecoded = m_picture != nullptr;
 	m_began_at  = NowUs();
 	return true;
@@ -393,6 +423,35 @@ bool HeadsetVulkan::Ready(HeadsetImage& image, uint32_t width, uint32_t height, 
 	return XR_SUCCEEDED(r) && image.Take(r);
 }
 
+// The images are made once, in the largest size that they may get, and as much of them is used as there is time for: another size then costs nothing.
+bool HeadsetVulkan::ReadyEyes() {
+	const auto width  = [this](uint32_t eighths) { return std::min({m_runtime.EyeWidth() * eighths / EyeSize::OWN, m_runtime.MostWidth(), MOST_EYE}) & EVEN_EYE; };
+	const auto height = [this](uint32_t eighths) { return std::min({m_runtime.EyeHeight() * eighths / EyeSize::OWN, m_runtime.MostHeight(), MOST_EYE}) & EVEN_EYE; };
+	const auto finest = [](float pixels) { return (static_cast<uint32_t>(pixels) + ~EVEN_EYE) & EVEN_EYE; };
+	if (!Ready(m_eyes, width(m_most_eighths), height(m_most_eighths), 2)) {
+		if (m_eyes.Width() == 0 && m_most_eighths > EyeSize::OWN) { // there are none: smaller ones may still have room
+			m_most_eighths = EyeSize::OWN;
+			m_eye_size.Begin(EyeSize::OWN);
+			m_report != nullptr ? m_report->Line("no room for larger images of the eyes") : void();
+		}
+		return false;
+	}
+	// More than the title's picture has where it is finest shows nothing more, and less than its runtime wants would be made larger there without our filter.
+	const uint32_t now = m_eye_size.Eighths();
+	m_eyes.Use(std::max(std::min(width(now), finest(m_pipes.FinestWidth())), width(EyeSize::OWN)), std::max(std::min(height(now), finest(m_pipes.FinestHeight())), height(EyeSize::OWN)));
+	return true;
+}
+
+void HeadsetVulkan::FollowTime() {
+	const uint32_t refresh = static_cast<uint32_t>(SECOND_US * 1000 / std::max(m_headset.Rate(), 1000u));
+	const uint32_t before  = m_eye_size.Eighths();
+	if (m_eye_size.Took(m_figures.decode_us, m_figures.draw_us, refresh, NowUs()) && m_report != nullptr) {
+		const auto ms = [](uint32_t us) { return static_cast<double>(us) / 1000; };
+		m_report->Line("the eyes are drawn at %u %% of the headset's size and not at %u: at that one it took %.2f ms to unpack and %.2f to draw, of %.2f", m_eye_size.Eighths() * 100 / EyeSize::OWN,
+		               before * 100 / EyeSize::OWN, ms(m_eye_size.UnpackUs()), ms(m_eye_size.DrawUs()), ms(refresh));
+	}
+}
+
 VkResult HeadsetVulkan::TakeTitle() {
 	const uint64_t now = NowUs();
 	if (const auto* next = m_feed->TakePicture(now, now + SECOND_US * 1000 / std::max(m_headset.Rate(), 1000u)); next != nullptr) {
@@ -421,7 +480,7 @@ VkResult HeadsetVulkan::TakeTitle() {
 		return r;
 	}
 	m_draws_title = f.flat_width != 0 ? Ready(m_flat, f.flat_width, f.flat_height)
-	                                  : Ready(m_eyes, std::min(m_runtime.EyeWidth(), MOST_EYE) & EVEN_EYE, std::min(m_runtime.EyeHeight(), MOST_EYE) & EVEN_EYE, 2);
+	                                  : ReadyEyes();
 	return VK_SUCCESS;
 }
 
@@ -504,6 +563,9 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	}
 	if (m_decoded) {
 		m_figures.decode_us = m_gpu.TookUs(Gpu::Moment::Begin, Gpu::Moment::Decoded);
+		if (AllAround()) {
+			FollowTime();
+		}
 	}
 	m_draws_title = m_takes_menu = m_decoded = false;
 	if (title && ((r = TakeTitle()) != VK_SUCCESS || (r = TakeMenu()) != VK_SUCCESS)) {
@@ -556,6 +618,10 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	// What was drawn into is given to the runtime. An image that was taken and could not be drawn into stays ours for the next picture.
 	if (shows && XR_SUCCEEDED(to.Give())) {
 		m_held  = m_picture->facts;
+		if (to.Layers() == 2) {
+			m_figures.eyes_width  = to.UsedWidth();
+			m_figures.eyes_height = to.UsedHeight();
+		}
 		m_holds = true;
 		m_figures.pictures++;
 		m_figures.holes += m_picture->missing != 0 ? 1 : 0;
@@ -580,7 +646,7 @@ XrCompositionLayerQuad HeadsetVulkan::Hang(const HeadsetImage& image, const Pose
 	quad.layerFlags    = clear ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0; // its colours are multiplied by it already
 	quad.space         = m_headset.Seat();
 	quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
-	quad.subImage      = image.Whole();
+	quad.subImage      = image.What();
 	quad.pose          = ToXr(where);
 	quad.size          = {width, height};
 	return quad;
@@ -605,7 +671,7 @@ void HeadsetVulkan::Compose(bool title, bool pages) {
 		m_around       = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
 		m_around.space = m_headset.PlaceEyes(m_held.headset_state, m_held.head, m_held.lenses.value_or(Lenses {}), poses, views);
 		for (uint32_t i = 0; i < 2; i++) {
-			m_views[i] = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW, nullptr, poses[i], views[i], m_eyes.Whole(i)};
+			m_views[i] = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW, nullptr, poses[i], views[i], m_eyes.What(i)};
 		}
 		m_around.viewCount = 2;
 		m_around.views     = m_views.data();

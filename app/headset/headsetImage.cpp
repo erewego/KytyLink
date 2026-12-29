@@ -70,7 +70,12 @@ XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& g
 	m_width  = width;
 	m_height = height;
 	m_layers = layers;
+	m_used   = {width, height};
 	return XR_SUCCESS;
+}
+
+void HeadsetImage::Use(uint32_t width, uint32_t height) {
+	m_used = {std::min(width, m_width), std::min(height, m_height)};
 }
 
 void HeadsetImage::Release() {
@@ -83,6 +88,7 @@ void HeadsetImage::Release() {
 		m_calls->DestroySwapchain(std::exchange(m_chain, XR_NULL_HANDLE));
 	}
 	m_width = m_height = m_layers = m_at = 0;
+	m_used = m_shown                      = {};
 	m_ours = m_ready = m_given = false;
 }
 
@@ -106,11 +112,12 @@ XrResult HeadsetImage::Give() {
 	m_ours = m_ready = false;
 	const XrResult r = m_calls->ReleaseSwapchainImage(m_chain, nullptr);
 	m_given          = m_given || XR_SUCCEEDED(r);
+	m_shown          = XR_SUCCEEDED(r) ? m_used : m_shown;
 	return r;
 }
 
-XrSwapchainSubImage HeadsetImage::Whole(uint32_t layer) const {
-	return {m_chain, {{0, 0}, {static_cast<int32_t>(m_width), static_cast<int32_t>(m_height)}}, layer};
+XrSwapchainSubImage HeadsetImage::What(uint32_t layer) const {
+	return {m_chain, {{0, 0}, {static_cast<int32_t>(m_shown.width), static_cast<int32_t>(m_shown.height)}}, layer};
 }
 
 } // namespace KytyLink

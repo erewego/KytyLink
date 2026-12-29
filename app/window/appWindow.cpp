@@ -612,6 +612,9 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	              ms(screen.draw_us), heat.empty() ? "" : "; ", heat.c_str());
 	if (m_headset != nullptr) {
 		m_report.Line("%llu refreshes of the headset missed, at %.1f Hz, said to be %.1f", n(screen.missed), screen.rate / 1000.0, screen.said_rate / 1000.0);
+		if (screen.eyes_width != 0) {
+			m_report.Line("each eye drawn at %ux%u", screen.eyes_width, screen.eyes_height);
+		}
 	}
 	if (const auto more = m_uneven_lines.TakeLeftOut(); more.lines != 0) {
 		m_report.Line("%u more seconds were uneven, a picture stayed %.1f ms at most", more.lines, ms(more.gap_us));

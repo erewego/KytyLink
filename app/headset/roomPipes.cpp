@@ -34,6 +34,18 @@ VkResult MakeShader(VkDevice device, std::span<const uint32_t> code, VkShaderMod
 	return vkCreateShaderModule(device, &info, nullptr, &shader);
 }
 
+// How many times as fine as an even picture one is at most by this table. Over some places each time: they are whole numbers, and two beside each other lie only
+// a few steps apart.
+float FinestOf(std::span<const uint8_t> table) {
+	const size_t count  = table.size() / 2;
+	const size_t step   = std::min<size_t>(16, count - 1);
+	int          finest = 0;
+	for (size_t i = step; i < count; i++) {
+		finest = std::max(finest, TablePlace(table, i) - TablePlace(table, i - step));
+	}
+	return step == 0 ? 1 : static_cast<float>(finest) / 65535.0f * static_cast<float>(count) / static_cast<float>(step);
+}
+
 } // namespace
 
 VkResult RoomPipes::Begin(Gpu& gpu, VkFormat format) {
@@ -146,7 +158,10 @@ VkResult RoomPipes::SetTitle(const PictureFacts& f, std::span<const uint8_t> tab
 	m_title.colour = MatrixOf(f.colour);
 	m_title.coded  = {static_cast<float>(f.coded_width), static_cast<float>(f.coded_height)};
 	m_title.part   = {static_cast<float>(flat ? f.flat_width : f.eye_width), static_cast<float>(flat ? f.flat_height : f.eye_height)};
+	m_finest       = m_title.part;
 	if (places != 0) {
+		m_finest[0] *= FinestOf(tables.first(size_t {f.columns} * 2)); // (of the left eye: both are drawn alike)
+		m_finest[1] *= FinestOf(tables.subspan(size_t {f.columns} * 2, size_t {f.rows} * 2));
 		m_title.columns = static_cast<int32_t>(f.columns);
 		m_title.rows    = static_cast<int32_t>(f.rows);
 	}
@@ -165,7 +180,8 @@ void RoomPipes::Draw(Pipe pipe, size_t set, const void* push, uint32_t bytes, co
 	onto.loadOp      = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 	onto.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
 	VkRenderingInfo info {VK_STRUCTURE_TYPE_RENDERING_INFO};
-	info.renderArea           = {{0, 0}, {to.Width(), to.Height()}};
+	// (A pixel beyond what is used: the runtime mixes neighbours, also at its edge.)
+	info.renderArea           = {{0, 0}, {std::min(to.UsedWidth() + 1, to.Width()), std::min(to.UsedHeight() + 1, to.Height())}};
 	info.layerCount           = 1;
 	info.colorAttachmentCount = 1;
 	info.pColorAttachments    = &onto;
@@ -184,10 +200,10 @@ void RoomPipes::DrawTitle(const HeadsetImage& to) {
 	Barrier(m_gpu->Commands(), to.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, to.Layers());
 	for (uint32_t eye = 0; eye < to.Layers(); eye++) {
 		TitlePush push = m_title;
-		push.made      = {static_cast<float>(to.Width()), static_cast<float>(to.Height())};
+		push.made      = {static_cast<float>(to.UsedWidth()), static_cast<float>(to.UsedHeight())};
 		push.left      = static_cast<float>(eye) * m_title.part[0];
 		push.first     = static_cast<int32_t>(eye) * (m_title.columns + m_title.rows);
-		push.looks     = push.made == push.part && push.columns == 0 ? 1 : 4;
+		push.way       = push.made == push.part && push.columns == 0 ? Way::PixelForPixel : m_sharp ? Way::Sharp : Way::Plain;
 		Draw(TITLE, TITLE_SET, &push, sizeof(push), to, eye);
 	}
 }

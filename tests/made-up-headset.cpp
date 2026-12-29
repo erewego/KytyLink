@@ -768,6 +768,9 @@ XRAPI_ATTR XrResult XRAPI_CALL CreateSwapchain(XrSession, const XrSwapchainCreat
 	RULE(info->format == g->wish.format && info->sampleCount == 1 && info->faceCount == 1 && info->mipCount == 1 && info->arraySize >= 1 && info->width >= 1 && info->height >= 1 &&
 	         info->width <= 8192 && info->height <= 8192,
 	     "a swapchain that cannot be");
+	if (info->width > g->wish.most_room) {
+		return XR_ERROR_OUT_OF_MEMORY;
+	}
 	auto& chain  = g->chains.emplace_back();
 	chain.width  = info->width;
 	chain.height = info->height;
@@ -1115,11 +1118,26 @@ const uint8_t* MadeUpHeadset::Seen::At(float across, float down) const {
 	return &rgba[(size_t {y} * width + x) * 4];
 }
 
+namespace {
+
+Pixels Part(const Pixels& all, const XrRect2Di& rect) {
+	const auto at_x = static_cast<uint32_t>(rect.offset.x), at_y = static_cast<uint32_t>(rect.offset.y);
+	Pixels     part {static_cast<uint32_t>(rect.extent.width), static_cast<uint32_t>(rect.extent.height), {}};
+	part.light.reserve(size_t {part.width} * part.height);
+	for (uint32_t y = 0; y < part.height; y++) {
+		const auto from = all.light.begin() + static_cast<std::ptrdiff_t>(size_t {at_y + y} * all.width + at_x);
+		part.light.insert(part.light.end(), from, from + part.width);
+	}
+	return part;
+}
+
+} // namespace
+
 MadeUpHeadset::Seen MadeUpHeadset::See(size_t eye, uint32_t width, uint32_t height) {
 	Seen seen {width, height, std::vector<uint8_t>(size_t {width} * height * 4)};
 	struct Ready {
 		const Shown* shown = nullptr;
-		Pixels       pixels;
+		Pixels       pixels; // the part of the image that the layer has
 		Pose         pose; // of the plane, or of the eye that the layer was drawn for: in the room
 	};
 	std::vector<Ready> layers;
@@ -1127,7 +1145,7 @@ MadeUpHeadset::Seen MadeUpHeadset::See(size_t eye, uint32_t width, uint32_t heig
 		const auto&  part  = one.is_quad ? one.quad.subImage : one.views[eye].subImage;
 		const auto&  chain = *reinterpret_cast<const Chain*>(part.swapchain);
 		const auto&  space = *reinterpret_cast<const Space*>(one.is_quad ? one.quad.space : one.around.space);
-		layers.push_back({&one, m->Read(chain, static_cast<uint32_t>(chain.given), part.imageArrayIndex),
+		layers.push_back({&one, Part(m->Read(chain, static_cast<uint32_t>(chain.given), part.imageArrayIndex), part.imageRect),
 		                  Joined(*m->InRoom(space), FromXr(one.is_quad ? one.quad.pose : one.views[eye].pose))});
 	}
 	const Pose   from = m->EyeInRoom(eye);
@@ -1189,8 +1207,8 @@ Vector3 MadeUpHeadset::InFront(float away) const {
 std::vector<MadeUpHeadset::Layer> MadeUpHeadset::Layers() const {
 	std::vector<Layer> all;
 	for (const auto& one: m->shown) {
-		const auto& chain = *reinterpret_cast<const Chain*>(one.is_quad ? one.quad.subImage.swapchain : one.views[0].subImage.swapchain);
-		auto&       layer = all.emplace_back(Layer {.around = !one.is_quad, .width = chain.width, .height = chain.height});
+		const auto& part  = (one.is_quad ? one.quad.subImage : one.views[0].subImage).imageRect.extent;
+		auto&       layer = all.emplace_back(Layer {.around = !one.is_quad, .width = static_cast<uint32_t>(part.width), .height = static_cast<uint32_t>(part.height)});
 		if (one.is_quad) {
 			layer.pose = Joined(*m->InRoom(*reinterpret_cast<const Space*>(one.quad.space)), FromXr(one.quad.pose));
 			layer.size = {one.quad.size.width, one.quad.size.height};
@@ -1207,6 +1225,10 @@ uint32_t MadeUpHeadset::Sessions() const {
 	return m->sessions;
 }
 
+uint32_t MadeUpHeadset::Chains() const {
+	return static_cast<uint32_t>(m->chains.size());
+}
+
 uint32_t MadeUpHeadset::Drawn() const {
 	return m->drawn;
 }
@@ -1221,6 +1243,10 @@ const std::vector<float>& MadeUpHeadset::Asked() const {
 
 int MadeUpHeadset::Level() const {
 	return m->level;
+}
+
+void MadeUpHeadset::Says(uint32_t hz) {
+	m->Runs(static_cast<float>(hz));
 }
 
 void MadeUpHeadset::PassOver(uint32_t refreshes) {

@@ -49,6 +49,8 @@ struct ScreenFigures {
 	uint64_t    missed    = 0; // refreshes for which nothing was ready in time. Only a headset tells
 	uint32_t    rate      = 0; // that the headset really has, in 1000 s, and what its runtime says; 0: not known
 	uint32_t    said_rate = 0;
+	uint32_t    eyes_width  = 0;   // of the image that each of the title's eyes was drawn into in the headset; 0: none was
+	uint32_t    eyes_height = 0;
 	bool        hdr       = false; // the title's picture is, and the screen shows it so
 	const char* hdr_why   = "";    // what the screen can do about that, in a few words
 	bool        tells     = false; // the driver hands HDR metadata to the screen
