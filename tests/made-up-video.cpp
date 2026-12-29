@@ -1,4 +1,5 @@
 #include "made-up-video.h"
+#include "processor-coder.h"
 
 #include <volk.h>
 
@@ -119,6 +120,8 @@ struct MadeUpCoder::Parts {
 	std::vector<uint8_t>  planes;
 	std::vector<uint16_t> wide; // the same of HDR
 	std::vector<uint8_t>  bits;
+	bool                  processor = false; // it codes, and not a graphics card
+	uint32_t              pictures  = 0;     // that it has coded
 
 	bool Fit(const KytyLink::PictureFacts& facts);
 	bool Encode(const pyrowave_cpu_buffer& from, const KytyLink::PictureFacts& facts, std::span<const uint16_t> tables, size_t bytes, MadeUpPicture& picture, size_t most_packet);
@@ -128,8 +131,13 @@ struct MadeUpCoder::Parts {
 bool MadeUpCoder::Parts::Fit(const KytyLink::PictureFacts& facts) {
 	const auto w = static_cast<int>(facts.coded_width);
 	const auto h = static_cast<int>(facts.coded_height);
-	if (device == nullptr || w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0) {
+	if ((device == nullptr && !processor) || w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0) {
 		return false;
+	}
+	if (processor) {
+		width  = w;
+		height = h;
+		return true;
 	}
 	if (coder != nullptr && width == w && height == h && colour == facts.colour && codec == facts.codec) {
 		return true;
@@ -168,6 +176,10 @@ bool MadeUpCoder::Begin() {
 	}
 	MadeUpPicture small; // a card that can show pictures may still not be able to make them
 	return Make({.width = 128, .height = 128}, 1, 100000, small);
+}
+
+void MadeUpCoder::BeginOnProcessor() {
+	m->processor = true;
 }
 
 bool MadeUpCoder::Make(const MadeUpVideo& video, uint32_t frame, size_t bytes, MadeUpPicture& picture, size_t most_packet) {
@@ -317,6 +329,13 @@ bool MadeUpCoder::CodeHdr(std::span<const uint16_t> rgb, const KytyLink::Picture
 }
 
 bool MadeUpCoder::Parts::Encode(const pyrowave_cpu_buffer& from, const KytyLink::PictureFacts& facts, std::span<const uint16_t> tables, size_t bytes, MadeUpPicture& picture, size_t most_packet) {
+	if (processor) {
+		picture         = {};
+		picture.facts   = facts;
+		picture.packets = CodeOnProcessor(from, pictures++, bytes, most_packet);
+		picture.coarse  = 1;
+		return tables.empty();
+	}
 	const pyrowave_rate_control rate {bytes};
 	size_t                      packets = 0;
 	size_t                      coarse  = 0;

@@ -47,7 +47,7 @@ const char USAGE[] = "kytylink [...]\n"
                      "  --hidden           nothing is to be seen or heard, and no real controller is touched\n"
                      "  --seconds N        ends after that\n"
                      "  --trace FILE       writes there when each picture was taken and shown, and when it was seen if the graphics card's driver says it\n"
-                     "  --marks FILE       the same, and what the strip of a host that marks its pictures says of each: for tools/frame-marks.py. Not in a headset\n";
+                     "  --fkat FILE        the same, and what the marks of a host that draws some into its pictures say of each: for tools/fkat.py. Not in a headset\n";
 
 bool ReadOptions(int count, const char* const* args, Options& options) {
 	options = {};
@@ -101,8 +101,8 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			}
 		} else if (word == "--trace") {
 			options.trace = PathOf(value);
-		} else if (word == "--marks") {
-			options.marks = PathOf(value);
+		} else if (word == "--fkat") {
+			options.fkat = PathOf(value);
 		} else if (word == "--size") {
 			if (!ReadSize(value, options.width, options.height)) {
 				return false;

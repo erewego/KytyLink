@@ -19,7 +19,7 @@ struct Options {
 	std::string           asks_at; // empty: hosts are looked for in the whole network, or not at all when it is hidden
 	std::filesystem::path log;
 	std::filesystem::path trace;
-	std::filesystem::path marks;
+	std::filesystem::path fkat;
 	std::filesystem::path report; // the folder for it; empty: the app's own, or none if hidden
 	std::filesystem::path steam;  // a folder in place of the player's Steam; empty: that one, or none if hidden
 	Face                  face           = Face::Automatic; // a headset when one is there, else the window

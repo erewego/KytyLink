@@ -32,7 +32,7 @@ constexpr size_t   MOST_LOST    = 3;      // times the graphics card is made ane
 constexpr uint64_t LOST_WITHIN  = 60 * SECOND_US;
 constexpr uint64_t SOONER_US    = 1000;   // before it was handed over the screen has never begun with a picture, but for what the clocks are apart
 constexpr uint64_t LATER_US     = 500000;
-constexpr VkDeviceSize MOST_MARK_BYTES = 2u << 20u; // the strip of 7680x4320 in 16 bits is 1.1 MB
+constexpr VkDeviceSize MOST_FKAT_BYTES = 2u << 20u; // the strip of 7680x4320 in 16 bits is 1.1 MB, the bar at its edge 0.9
 constexpr int      MOST_TRIES   = 3;      // to get an image of a window that is just being changed
 constexpr VkFormat MEMORY_IMAGE = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkFormat MEMORY_HDR   = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
@@ -106,8 +106,8 @@ private:
 	bool     FindImage(VkResult& result);
 	VkResult Record(bool title, ImDrawData* pages);
 	void     RecordCopy(VkImage image, VkFormat format);
-	void     RecordMark();
-	void     TellMark();
+	void     RecordFkat();
+	void     TellFkat();
 
 	[[nodiscard]] bool     HasTitle() const { return m_holds && m_decoder.Filled(); }
 	[[nodiscard]] bool     ScreenCanHdr() const { return m_window != nullptr ? m_hdr_screen.Can() : m_wish.memory_hdr; }
@@ -140,10 +140,11 @@ private:
 	bool       m_wants_hdr = false;
 	VkFormat   m_pages_as  = VK_FORMAT_B8G8R8A8_UNORM; // the last format for SDR: with another one ImGui's renderer would have to be made anew
 	// The strip of the picture that the frame that is out unpacks.
-	GpuBuffer  m_mark;
-	MarkPlace  m_mark_place;
-	bool       m_mark_wide   = false; // 16 bits
-	uint32_t   m_mark_number = 0;     // of that picture; 0: none is read
+	GpuBuffer  m_fkat;
+	FkatPlace  m_fkat_place;
+	size_t     m_fkat_edge   = 0;     // from here on the bar at the edge, behind the strip
+	bool       m_fkat_wide   = false; // 16 bits
+	uint32_t   m_fkat_number = 0;     // of that picture; 0: none is read
 	VkExtent2D m_copied    = {};
 	VkFormat   m_copied_as = VK_FORMAT_UNDEFINED;
 
@@ -209,8 +210,8 @@ void ScreenVulkan::Stop() {
 	}
 	m_pages.End();
 	m_copy.Release();
-	m_mark.Release();
-	m_mark_number = 0;
+	m_fkat.Release();
+	m_fkat_number = 0;
 	m_title_layer.End();
 	m_menu_layer.End();
 	m_pages_layer.End();
@@ -530,7 +531,7 @@ VkResult ScreenVulkan::Record(bool title, ImDrawData* pages) {
 	const bool copies = m_wish.copies && (m_window == nullptr || m_swapchain.CanCopy());
 	VkResult   r      = VK_SUCCESS;
 	if ((copies && (r = m_copy.AtLeast(m_gpu, VkDeviceSize {m_size.width} * m_size.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) != VK_SUCCESS) ||
-	    (m_wish.marks && (r = m_mark.AtLeast(m_gpu, MOST_MARK_BYTES, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) != VK_SUCCESS) || (r = m_gpu.BeginFrame()) != VK_SUCCESS) {
+	    (m_wish.fkat && (r = m_fkat.AtLeast(m_gpu, MOST_FKAT_BYTES, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) != VK_SUCCESS) || (r = m_gpu.BeginFrame()) != VK_SUCCESS) {
 		return r;
 	}
 	VkCommandBuffer commands = m_gpu.Commands();
@@ -544,7 +545,7 @@ VkResult ScreenVulkan::Record(bool title, ImDrawData* pages) {
 			m_figures.pictures++;
 			m_figures.holes += m_picture->missing != 0 ? 1 : 0;
 			m_title_layer.Changed();
-			RecordMark();
+			RecordFkat();
 		} else {
 			m_figures.refused++;
 			m_unshown = false;
@@ -634,21 +635,28 @@ void ScreenVulkan::RecordCopy(VkImage image, VkFormat format) {
 	m_copied_as = format;
 }
 
-// The strip out of the brightness of the picture that was just unpacked: before anything is drawn from it, so that neither the window's size nor its colour is in it.
-void ScreenVulkan::RecordMark() {
+// The strip and the bar at the edge out of the brightness of the picture that was just unpacked: before anything is drawn from it, so that neither the window's size nor its colour is in it.
+void ScreenVulkan::RecordFkat() {
 	const auto&     plane = m_decoder.Planes()[0];
-	const MarkPlace place {.width = m_held.flat_width, .height = m_held.flat_height};
-	const auto      area = place.Whole();
+	const FkatPlace place {.width = m_held.flat_width, .height = m_held.flat_height};
+	const auto      strip = place.Whole(), edge = place.Edge();
 	const uint32_t  one  = plane.Format() == VK_FORMAT_R16_UNORM ? 2 : 1;
-	if (!m_wish.marks || !place.Fits() || area.x + area.width > plane.Width() || area.y + area.height > plane.Height() || VkDeviceSize {area.width} * area.height * one > MOST_MARK_BYTES) {
+	const auto      bytes = [&](const FkatPlace::Area& a) { return VkDeviceSize {a.width} * a.height * one; };
+	const VkDeviceSize behind = (bytes(strip) + 3) / 4 * 4; // (where a copy may begin)
+	if (!m_wish.fkat || !place.Fits() || strip.x + strip.width > plane.Width() || edge.height > plane.Height() || behind + bytes(edge) > MOST_FKAT_BYTES) {
 		return;
 	}
-	VkBufferImageCopy strip {};
-	strip.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-	strip.imageOffset      = {static_cast<int32_t>(area.x), static_cast<int32_t>(area.y), 0};
-	strip.imageExtent      = {area.width, area.height, 1};
+	const auto from = [](const FkatPlace::Area& a, VkDeviceSize to) {
+		VkBufferImageCopy copy {};
+		copy.bufferOffset     = to;
+		copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+		copy.imageOffset      = {static_cast<int32_t>(a.x), static_cast<int32_t>(a.y), 0};
+		copy.imageExtent      = {a.width, a.height, 1};
+		return copy;
+	};
+	const VkBufferImageCopy copies[] = {from(strip, 0), from(edge, behind)};
 	Barrier(m_gpu.Commands(), plane.Image(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-	vkCmdCopyImageToBuffer(m_gpu.Commands(), plane.Image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_mark.Buffer(), 1, &strip);
+	vkCmdCopyImageToBuffer(m_gpu.Commands(), plane.Image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_fkat.Buffer(), 2, copies);
 	Barrier(m_gpu.Commands(), plane.Image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	const VkMemoryBarrier2 seen {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT,
 	                             VK_ACCESS_2_HOST_READ_BIT};
@@ -656,16 +664,18 @@ void ScreenVulkan::RecordMark() {
 	info.memoryBarrierCount = 1;
 	info.pMemoryBarriers    = &seen;
 	vkCmdPipelineBarrier2(m_gpu.Commands(), &info);
-	m_mark_place  = place;
-	m_mark_wide   = one == 2;
-	m_mark_number = m_picture->number;
+	m_fkat_place  = place;
+	m_fkat_edge   = behind;
+	m_fkat_wide   = one == 2;
+	m_fkat_number = m_picture->number;
 }
 
 // After Finish: the frame before this one is through.
-void ScreenVulkan::TellMark() {
-	if (const uint32_t number = std::exchange(m_mark_number, 0); number != 0) {
-		const size_t row = size_t {m_mark_place.Whole().width} * (m_mark_wide ? 2 : 1);
-		m_feed->Marked(number, ReadFrameMark(m_mark_place, {.bytes = m_mark.Bytes().data(), .stride = row, .wide = m_mark_wide}));
+void ScreenVulkan::TellFkat() {
+	if (const uint32_t number = std::exchange(m_fkat_number, 0); number != 0) {
+		const size_t one  = m_fkat_wide ? 2 : 1;
+		const auto   seen = ReadFkat(m_fkat_place, {.bytes = m_fkat.Bytes().data(), .stride = m_fkat_place.Whole().width * one, .wide = m_fkat_wide});
+		m_feed->SawFkat(number, seen, ReadFkatEdge(m_fkat_place, {.bytes = m_fkat.Bytes().data() + m_fkat_edge, .stride = m_fkat_place.Edge().width * one, .wide = m_fkat_wide}, seen));
 	}
 }
 
@@ -685,7 +695,7 @@ VkResult ScreenVulkan::Once(bool title, ImDrawData* pages) {
 	if (r != VK_SUCCESS || (!title && m_choice.Looks() && (r = LookAtCard()) != VK_SUCCESS)) {
 		return r;
 	}
-	TellMark();
+	TellFkat();
 	m_figures.looks = m_choice.Looks();
 	const PlayerCan can  = Can(); // the window may be on another screen now
 	const uint32_t  rate = m_window != nullptr ? can.rate : m_wish.memory_rate;
