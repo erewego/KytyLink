@@ -1,7 +1,7 @@
 # The service
 
 With it the app shows the titles that a system has, starts one and closes it. For that something has to be there when no title runs: a small program of the emulator's, the **service**.
-Without it all is as before: a title that runs has its own door, is found and pairs, and the app shows that one title. The library's end of it is there, and the app's; **the emulator's is not yet**, and this is what it has to do, for those who build it.
+Without it all is as before: a title that runs has its own door, is found and pairs, and the app shows that one title. This is what the three do and why, for those who change one of them or build it into another emulator.
 The messages are in [PROTOCOL.md](PROTOCOL.md) ("The library"), what others can do to it in [SECURITY.md](SECURITY.md) ("When the service runs").
 
 ## Who does what
@@ -219,11 +219,22 @@ because the two are often not of the same build: a title that was started before
 
 | Question | Answer |
 |---|---|
-| `list` and all others that there are | what they get now, and a line `watch-only <id>` for each device that may not start and close |
+| `list` and all others that there are | what they got before, and behind the `device` lines one `watch-only <id>` for each device that may not start and close. `new blocked` has a line `guessed` right behind it when nobody but the service has blocked new devices |
 | `starts <id> allowed`, `starts <id> blocked` | the same |
-| `watch` | the same at once and again at each change, for as long as the connection stays, and here alone a line `code <six digits>` behind `asks`. Whoever says it promises to show the code to the player; 4 at most |
+| `watch` | the same at once and again at each change, a packet each, for as long as the connection stays, and here alone a line `code <six digits>` right behind `asks`. Whoever says it promises to show the code to the player; 4 at most |
+| `told` | asked by whoever sees `guessed` and has a screen, before he tells the player: "New devices", "Blocked". One alone gets the same as with `list`, and tells him; for all others, and after every new start, it is an error. So the player reads it once for each time that it comes |
 
 The title that is attached is one of these: for the code on the TV and for its own page of linked devices. **When nobody watches there is no place for a code**, and the service lets nobody ask for one (`HostPairing::Allow`).
+
+**Two files more** are in the folder, each with mode 0600, written whole or not at all, and only by who has the lock:
+
+| File | What | Not there | Of no use |
+|---|---|---|---|
+| `new-devices` | whether new devices may ask, and the wrong codes. A word in each line: `allowed`; `allowed`, `wrong <1 to 99>`: so many since the last right code; `blocked`: by the player; `blocked`, `guessed`: there were a hundred ([SECURITY.md](SECURITY.md)); the same and `told`: he has read it | allowed, no wrong codes | blocked |
+| `watch-only` | the 64 digits of the key of each device that may not start and close, a line each. Unpairing leaves the line: paired again it has not got the right back | all may | nobody may |
+
+**The block and the count go on** from one title or service to the next, and when the machine is started anew: `HostPairing::GoOnFrom` has the number from the file, and `PairingScreen::WrongCodes` says each new one before the device hears that its code was
+wrong. Only the player's `new allowed` takes the block away; that or a right code sets the count to 0.
 
 **The list of titles** is a file, `titles.json` in the same folder, written whole by the Decky plugin (or the run script) and read by the service, which looks once a second while an app is there. The service keeps nothing else of it, and it is there without Steam and
 Decky. A megabyte and 1,000 titles at most; a title with something wrong in it is left out, a file that cannot be read changes nothing.
@@ -280,47 +291,30 @@ While it waits the service is to take less than 20 MB and nothing of the graphic
 | `transport/localSocket.h` | the sockets on the machine, and `OwnLock` for the folder of the pairing |
 | `app/library.h` | `TitleLibrary`, for whoever fills `AppState` |
 
-## What is to be built
+## The parts
 
-In parts that touch different files. They come together in this order: a, b, c, d. This chapter goes when they are there.
-
-### a. The service's end in the library
-
-It is there: `session/linkService.*`, `session/titleAtService.*`, `transport/handOver.*`, `transport/localSocket.*`; `tests/service-tests.cpp` does what is said above, and `made_up_service --keys FOLDER --titles N` is one to try an app with: a made-up list, pictures that it draws itself, and
+**The library's end**: `session/linkService.*`, `session/titleAtService.*`, `transport/handOver.*`, `transport/localSocket.*`. `tests/service-tests.cpp` does what is said above, and `made_up_service --keys FOLDER --titles N` is one to try an app with: a made-up list, pictures that it draws itself, and
 `made_up_host` in another process as the title. `--each` lets the first titles each do something that a title should not: slow, crash, want of memory, stop, not answer, never attach, another one attaches, its files are away, the one before is not put away yet.
 
-### b. The app
-
-It is there: `session/appLibrary.*` (the connection), `session/keptArt.*` (the pictures on the disk), and `app/window/pagesData.*`, which joins library and session. `tests/library-tests.cpp` has a host that says also what no right one would, `tests/window-tests.cpp` goes through the rules above with
+**The app's**: `session/appLibrary.*` (the connection), `session/keptArt.*` (the pictures on the disk), and `app/window/pagesData.*`, which joins library and session. `tests/library-tests.cpp` has a host that says also what no right one would, `tests/window-tests.cpp` goes through the rules above with
 a made-up library, and `window_tests library MADE_UP_SERVICE` does it all with the whole app and a real service: with the keys, a pad and a pointer.
 
 Pictures: kept as `art/<mark>/<title>-<kind>-<size>-<stamp>.png` beside the settings, never under a name that the host has made up but for the id, which `IsTitleId` has seen. The mark is that of the system's lasting key (`MarkOf`), 16 digits: `SystemInfo::id` can be an address, which is
 no name for a folder on Windows and another one tomorrow. Of a system that is seen by a secret nothing is kept. Unpairing deletes them.
 
-### c. Kyty
+**The emulator's**, as Kyty has it: `src/link_service/` is the service, `kyty_emulator --link-service`; `src/graphics/presentation/link/` the title's end, and the pairing for both; `tools/kytyps5-native/kytyps5-run.sh` starts a title; `tools/kytyps5-native/kytyps5-link.py` is the switch, the unit and the list; the
+Decky plugin shows all that. What goes for each:
 
-Files: `src/main.cpp` (`--link-service`, before anything of the graphics card or the title is there); a new folder `src/link_service/` (`TitlesHere`: `titles.json`, pictures from `sce_sys` of folder, archive and overlay, start, how it ended, end from outside; the doors' addresses, announcer, log);
-`src/graphics/presentation/link/` (`host.cpp`, `pairing.*`, `control.*`: attach, let go of the door and take it again, EndTitle as the menu's own exit, `watch`, who may start); `tools/kytyps5-native/kytyps5-run.sh`; `docs/KYTYLINK.md`; tests beside those of `link/`.
-
-Starting: `steam steam://rungameid/<steam>` when Steam is up, else the run script. **Both by `systemd-run --user` in a unit of their own**, with their words as a list and never through a shell: a program that the service starts itself has its bounds for memory and threads, and the word `steam` starts
-the whole of Steam when that is just going. While Steam is coming back, or the script still has its lock and has written that its title has ended: NotYet. The lock without that: Failed, "Another game runs". Without Steam the unit is `kytyps5-<title>` with the same settings for memory as the
-script gives it, `KYTYPS5_DETACHED=1` and `KYTYPS5_SERIES_STEAM_DOWN=1`: the title is shown as without Steam, and Steam is left alone. On the screen or in a headset for one start: a file `next-start` in the user's runtime folder with id, word and time, which the
-run script takes away and heeds for three minutes. How it ended: the run script leaves the status and its reason in a file for each title. The end screen after a crash (60 seconds) must give way to a new start: it looks for `next-start`.
-
-From outside, also one that has not attached: the script's unit when it has one, else the processes of the one that holds its lock. The script writes beside the lock which title it runs, and nothing is ended when that is another one.
-
-New devices: after 100 wrong codes without a right one the library gives nobody a code any more, and says so (`PairingScreen::Shut`, `HostPairing::IsShut`). Then the switch goes to Blocked, with a notice, and is kept there; when the player allows new devices again it is
-`HostPairing::AllowAgain` as well as `Allow` (`pairing.*`; [SECURITY.md](SECURITY.md)).
-
-Done when tests show, with a program in place of the emulator and one in place of Steam: exactly the right words are started, also for a path with spaces and quotes; an id that is not on the list starts nothing; a title that hangs is ended and nobody else, also before it has attached; a start during the end screen and while Steam comes back; nothing that was started is in the service's own unit; pictures of 3840x2160, of more, of 16 bits, cut off and none; the 100th wrong code; the service takes no graphics card and less than 20 MB. With `KYTY_KYTYLINK=OFF` the option says so and
-ends. Then, once, on the real machine: start and close three titles from another device, with Steam up and unloaded, and a run with and without the service for frames and memory.
-
-### d. Decky plugin and the unit
-
-Files: `tools/kytyps5-native/kytyps5-link.py` (writes `titles.json`; makes, starts and removes the unit; also for the run script's `--kytylink on|off`, without Decky), `decky-plugin/main.py`, `decky-plugin/src/link.tsx`, their tests.
-
-The unit is `~/.config/systemd/user/kytylink.service`, so an update of the system leaves it alone: `Type=simple`, `Restart=always`, `RestartSec=1`, `StartLimitIntervalSec=0` (else five quick ends are the last), `NoNewPrivileges=yes`, `MemoryMax=192M`, `TasksMax=32`, `WantedBy=default.target`. The switch **KytyLink** writes the list, makes the unit and starts it;
-off, it removes the switch's file first, by which the service knows that it was switched off, then stops and deletes unit and list. The devices stay. The list is written again when titles, names or Steam entries change, and when Decky starts. The code: a connection with `watch` for as long as the plugin runs, shown at once wherever Steam is; each linked device has a row
-"Can start games".
-
-Done when tests show, with a made-up `systemctl` and a made-up `control`: on, off, on again and an update leave exactly the files that belong there; nothing is left when it is off but the pairing and the empty `service.lock`; a list with 1,000 titles.
+- **Starting**: `steam steam://rungameid/<steam>` when Steam is up, else the run script. Both by `systemd-run --user` **in a unit of their own**, with their words as a list and never through a shell: a program that the service starts itself has its bounds for memory and threads, and the word `steam` starts the whole of
+  Steam when that is just going. While Steam is coming back, or the script still has its lock and has written that its title has ended: NotYet. The lock without that: Failed, "Another game runs". Without Steam the title is shown as the script does it when it has unloaded Steam, and Steam is left alone.
+- **What the script and the service say to each other** is in small files. From the script: which title it runs, by which process and unit, and whether it runs or has ended and is put away; how each title ended; that Steam is being brought back. From the service: how the next start of a title is to be, on the screen, in a
+  headset or as it is set, for this once and for three minutes, or that a title waits, to which the end screen after a crash gives way; and that a title is ended from outside, of which nothing is shown then.
+- **From outside**, also one that has not attached: the emulator below the script gets SIGTERM and three seconds later SIGKILL; without one the script's unit is ended, else the script. Nothing is ended when the script says that it runs another title.
+- **CloseTitle** ends the title as its own menu's "Exit game" does. The screen says "Closing" with the device's name for two seconds before; nobody there has to agree.
+- **A device that may not start and close** plays, but "Exit game" and "Restart game" in the emulator's menu do nothing for its pads.
+- **One switch**: it writes the list, makes the unit and starts it; off, it takes the switch's file away first, by which the service knows that it was switched off, then stops the unit and deletes it and the list. The devices stay, and an empty `service.lock`. The unit is `~/.config/systemd/user/kytylink.service`, so an update of the
+  system leaves it alone: `Type=simple`, `Restart=always`, `RestartSec=1`, `StartLimitIntervalSec=0` (else five quick ends are the last), `TimeoutStopSec=10`, `NoNewPrivileges=yes`, `MemoryMax=192M`, `TasksMax=32`, `WantedBy=default.target`. The plugin has it, and `kytyps5-run.sh --kytylink on` and `off`.
+- **The list** is written again when titles, names or Steam entries change, and when Decky starts; without the plugin by each `--kytylink on`.
+- **The plugin watches** for as long as Steam's side of it is there, for only that can show a code. The code is shown at once wherever Steam is; each linked device has a switch "Can start games".
+- **Pictures**: `icon0.png`, `pic0.png` and `pic2.png` of `sce_sys`, from the overlay, the folder or the archive. `pic2.png` counts as a logo only when what is in it is one compact block, and is cut to that.
+- **The service is no title** for whoever looks which one runs: its process is called `KytyLink`.

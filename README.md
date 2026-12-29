@@ -57,7 +57,8 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 ## What you need
 
 - **Kyty with KytyLink in it**, version @OPEN: the first Kyty version with KytyLink@ or newer, on the machine that runs the game. There, in the Decky plugin's side panel, switch **KytyLink** on and
-  start the game again. That also starts the small service that lists, starts and closes games. Without Decky, start the game with `KYTY_KYTYLINK=1`: then the app shows only the game that runs.
+  start the game again. That also starts the small service that lists, starts and closes games. Without Decky: `kytyps5-run.sh --kytylink on` in Kyty's folder, and `off`. A single game without that service: start it with
+  `KYTY_KYTYLINK=1`, and the app shows that one alone.
 - On the device with the app: a graphics card with Vulkan 1.3. On a PC, one from NVIDIA is the only kind that was tried.
 - A network that carries the picture ([below](#network)).
 
@@ -95,7 +96,7 @@ The pictures alone are in [packages/steam-art](packages/steam-art), and in the f
 
 Once for each device:
 
-1. Switch KytyLink on in Decky, on the machine with Kyty. Without Decky, start a game: then there is nothing to connect to before that.
+1. Switch KytyLink on in Decky, on the machine with Kyty. Without Decky, start a game after `--kytylink on`: the code comes on the game's screen.
 2. In the app, pick the machine under **Systems**. If it is not there, choose **Address** and type its address.
 3. Type the six digits that come on the TV. The app connects by itself.
 
@@ -221,7 +222,7 @@ About 10 ms of that are on purpose: a picture is not sent in one burst. No other
 
 ## If it does not connect
 
-First: KytyLink has to be on at the machine with Kyty. Without Decky a game has to run there, too, and Settings, Console in Kyty's menu has to say "Ready".
+First: KytyLink has to be on at the machine with Kyty, and while a game runs Settings, Console in Kyty's menu has to say "Ready". A new device needs somebody who shows its code: Steam with Decky there, or a game that runs.
 
 | The app says | Do |
 |---|---|
@@ -233,7 +234,7 @@ First: KytyLink has to be on at the machine with Kyty. Without Decky a game has 
 | Wait a minute | somebody else is pairing. The app asks again by itself |
 | Not paired, System changed | pair again: the device was removed in Kyty, or this is another machine |
 | Busy | another app is connected. Leave it there |
-| Library with nothing but "Game" | nobody lists games on that machine: Kyty is older than its service, or KytyLink was not switched on in Decky |
+| Library with nothing but "Game" | nobody lists games on that machine: Kyty is older than its service, or KytyLink was not switched on there |
 | Watch only | this device may not start games: allow it in Decky, on the machine with Kyty |
 | Not started, with "Another game runs", "Files missing", "Nobody signed in" | what it says, at the machine with Kyty |
 | Not started, "Other version" | take the newest of both, KytyLink and Kyty |
