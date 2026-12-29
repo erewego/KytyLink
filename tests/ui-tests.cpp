@@ -1434,7 +1434,7 @@ void SettingsValues() {
 		p.Press(p.Find(Act::Change, SETTING_WARNS));
 		CHECK(p.data.state.settings.fullscreen && p.data.state.settings.mute_behind && !p.data.state.settings.warns);
 		// The most that the pictures may take: round and round.
-		for (const char* next: {"50 Mbit/s", "100 Mbit/s", "200 Mbit/s", "400 Mbit/s", "Automatic", "50 Mbit/s"}) {
+		for (const char* next: {"50 Mbit/s", "100 Mbit/s", "200 Mbit/s", "400 Mbit/s", "600 Mbit/s", "800 Mbit/s", "Automatic", "50 Mbit/s"}) {
 			p.Press(p.Find(Act::Change, SETTING_BITRATE));
 			CHECK(p.Find(Act::Change, SETTING_BITRATE)->value == next);
 		}
