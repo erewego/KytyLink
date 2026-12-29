@@ -42,6 +42,19 @@ std::string_view TakeLast(std::string_view& name) {
 	return piece;
 }
 
+// The last part of a path, if it is one that could be ours: else it is empty. (To make a string of any other may end the program on Windows.)
+std::string Name(const fs::path& path) {
+	const fs::path last = path.filename();
+	std::string    name;
+	for (const auto c: last.native()) {
+		if (c < 0x20 || c > 0x7E) {
+			return {};
+		}
+		name += static_cast<char>(c);
+	}
+	return name;
+}
+
 bool IsMark(const std::string& name) {
 	return name.size() == 16 && std::ranges::all_of(name, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
@@ -58,12 +71,12 @@ void ForEach(const fs::path& folder, Each each) {
 template <typename Each>
 void ForAll(const fs::path& folder, Each each) {
 	ForEach(folder, [&](const fs::directory_entry& system) {
-		if (!IsMark(system.path().filename().string())) {
+		if (!IsMark(Name(system.path()))) {
 			return;
 		}
 		ForEach(system.path(), [&](const fs::directory_entry& file) {
 			std::error_code error;
-			if (const uint64_t bytes = file.file_size(error); !error && NameOf(file.path().filename().string())) {
+			if (const uint64_t bytes = file.file_size(error); !error && NameOf(Name(file.path()))) {
 				each(file, bytes);
 			}
 		});
@@ -178,7 +191,7 @@ void KeptArt::Store(const fs::path& of, const ArtName& name, std::span<const uin
 	fs::create_directories(of, error);
 	std::vector<fs::path> former;
 	ForEach(of, [&](const fs::directory_entry& e) {
-		const auto other = NameOf(e.path().filename().string());
+		const auto other = NameOf(Name(e.path()));
 		if (other && other->title == name.title && other->kind == name.kind && other->size == name.size) {
 			former.push_back(e.path());
 		}
@@ -233,7 +246,7 @@ void KeptArt::Remove(const fs::path& of, const ArtName& name) {
 
 void KeptArt::Forget(const fs::path& of) {
 	std::error_code ignored;
-	if (IsMark(of.filename().string())) {
+	if (IsMark(Name(of))) {
 		fs::remove_all(of, ignored);
 		m_counted.clear(); // to be counted anew
 	}

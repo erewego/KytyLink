@@ -3,6 +3,7 @@
 // "window_tests against ADDRESS SECRETFILE [presses]" does the pad's part against a host in another program (made_up_host), which shakes the pad while its
 // lower button is held. "window_tests pairs ASKS_AT ADDRESS LOG COMMANDS FOLDER" finds that program, is paired by it and connected by the keys, and
 // each unpairs the other: its output goes to LOG, and it is told by lines that are added to COMMANDS.
+// "window_tests library MADE_UP_SERVICE" starts that program and does with it all that a player does with the library, once with the keys, once with a pad and once with a pointer (Linux).
 // "window_tests pictures FOLDER" writes what is on the screen, to be looked at.
 #include "app/window/appWindow.h"
 
@@ -31,6 +32,16 @@
 #include <mutex>
 #include <string>
 #include <vector>
+
+#ifdef __linux__
+#include <csignal>
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char** environ;
+#endif
 
 using namespace KytyLink;
 
@@ -1405,6 +1416,337 @@ int Photographs(const SessionSecret& secret, const std::string& folder) {
 	return Result();
 }
 
+#ifdef __linux__
+
+// made_up_service in another process: it is told by lines and says others.
+class TheirService {
+public:
+	TheirService(const std::string& program, const std::filesystem::path& keys, const std::string& at, const std::string& tells_at): m_log(keys / "said") {
+		std::vector<std::string> words = {program, "--keys", keys.string(), "--titles", "300", "--each", "--at", at, "--tells-at", tells_at, "--host-word", "--size", "--host-word", "640x360"};
+		std::vector<char*>       pointers;
+		for (auto& w: words) {
+			pointers.push_back(w.data());
+		}
+		pointers.push_back(nullptr);
+		std::array<int, 2>         in = {-1, -1};
+		posix_spawn_file_actions_t files;
+		CHECK(pipe2(in.data(), O_CLOEXEC) == 0 && posix_spawn_file_actions_init(&files) == 0);
+		posix_spawn_file_actions_adddup2(&files, in[0], 0);
+		posix_spawn_file_actions_addopen(&files, 1, m_log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+		CHECK(posix_spawn(&m_process, program.c_str(), &files, nullptr, pointers.data(), environ) == 0);
+		posix_spawn_file_actions_destroy(&files);
+		close(in[0]);
+		m_in = in[1];
+	}
+	~TheirService() { End(SIGTERM); }
+	TheirService(const TheirService&)            = delete;
+	TheirService& operator=(const TheirService&) = delete;
+
+	void End(int how) {
+		if (m_process > 0) {
+			kill(m_process, how);
+			waitpid(m_process, nullptr, 0);
+			close(m_in);
+			m_process = 0;
+		}
+	}
+	void Tell(const std::string& line) const { CHECK(write(m_in, (line + "\n").data(), line.size() + 1) == static_cast<ssize_t>(line.size() + 1)); }
+	// The code that is on its screen; empty: none.
+	[[nodiscard]] std::string Code() const {
+		std::ifstream in(m_log);
+		std::string   code;
+		for (std::string line; std::getline(in, line);) {
+			code = line.starts_with("code ") ? line.substr(5, 6) : line.starts_with("the code is gone") ? "" : code;
+		}
+		return code;
+	}
+
+private:
+	std::filesystem::path m_log;
+	pid_t                 m_process = 0;
+	int                   m_in      = -1;
+};
+
+std::string FreePlace() {
+	TcpSocket some;
+	Error     error;
+	CHECK(some.Listen(Address::Loopback(Family::V4, 0), error));
+	return AddressText(some.Local()).data();
+}
+
+// A player with one way of input, before the hidden app.
+class Hand {
+public:
+	Hand(AppWindow& window, By way): m_window(window), m_way(way) {
+		if (way == By::Pad) {
+			m_pad = std::make_unique<VirtualPad>();
+		}
+	}
+
+	bool Until(const std::function<bool()>& is_so, uint64_t most_us = 15 * SECOND_US) {
+		for (const uint64_t end = NowUs() + most_us; !is_so();) {
+			if (NowUs() > end || !m_window.Step(m_error)) {
+				return false;
+			}
+		}
+		return true;
+	}
+	void For(uint64_t us) {
+		Until([] { return false; }, us);
+	}
+	[[nodiscard]] const Element* Find(uint64_t key) const {
+		for (const auto& e: m_window.ThePages().Elements()) {
+			if (e.key == key && e.top && !e.by_pointer) {
+				return &e;
+			}
+		}
+		return nullptr;
+	}
+	// Goes there and presses.
+	bool Press(uint64_t key) {
+		if (!Until([&] { return Find(key) != nullptr; })) {
+			return false;
+		}
+		For(400000); // the pages take no press before it could be seen what it is for
+		if (m_way == By::Pointer) {
+			const Rect  r = m_window.ThePages().Shown(*Find(key));
+			const float s = m_window.ThePages().Scale();
+			for (const float off: {20.0f, 0.0f}) {
+				SDL_Event e = {};
+				e.type      = SDL_EVENT_MOUSE_MOTION;
+				e.motion.x  = r.CentreX() * s + off;
+				e.motion.y  = r.CentreY() * s;
+				SDL_PushEvent(&e);
+				For(300000);
+			}
+			SDL_Event e    = {};
+			e.type         = SDL_EVENT_MOUSE_BUTTON_DOWN;
+			e.button.button = SDL_BUTTON_LEFT;
+			e.button.down  = true;
+			e.button.x     = r.CentreX() * s;
+			e.button.y     = r.CentreY() * s;
+			SDL_PushEvent(&e);
+			For(50000);
+			return true;
+		}
+		for (int step = 0; step < 40; step++) {
+			const auto& all = m_window.ThePages().Elements();
+			const int   f   = m_window.ThePages().Focus();
+			const auto* to  = Find(key);
+			if (f < 0 || to == nullptr) {
+				return false;
+			}
+			const auto& here = all[static_cast<size_t>(f)];
+			if (here.key == key) {
+				Tap(SDL_SCANCODE_RETURN, SDL_GAMEPAD_BUTTON_SOUTH);
+				return true;
+			}
+			const bool beside = to->rect.y < here.rect.Bottom() && here.rect.y < to->rect.Bottom();
+			if (beside) {
+				to->rect.x > here.rect.x ? Tap(SDL_SCANCODE_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) : Tap(SDL_SCANCODE_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+			} else {
+				to->rect.y > here.rect.y ? Tap(SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN) : Tap(SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP);
+			}
+		}
+		return false;
+	}
+	// The panel over the title. A mouse is the title's then, so whoever has nothing else gets it as in a headset, by the controller's chord, which does the same as this.
+	void OpenPanel() {
+		if (m_way == By::Pointer) {
+			m_window.Data().OpenPanel();
+		} else if (m_way == By::Keys) {
+			PushKey(SDL_SCANCODE_ESCAPE);
+		} else {
+			m_pad->Set(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+			m_pad->Set(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
+			For(60000);
+			m_pad->Set(SDL_GAMEPAD_BUTTON_BACK, true);
+			For(60000);
+			for (const auto b: {SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}) {
+				m_pad->Set(b, false);
+			}
+		}
+	}
+
+private:
+	void Tap(SDL_Scancode key, SDL_GamepadButton button) {
+		if (m_way == By::Keys) {
+			PushKey(key);
+		} else {
+			m_pad->Set(button, true);
+			For(40000);
+			m_pad->Set(button, false);
+		}
+		For(60000);
+	}
+
+	AppWindow&                  m_window;
+	By                          m_way;
+	std::unique_ptr<VirtualPad> m_pad;
+	Error                       m_error;
+};
+
+// Start, see, leave, come back and close.
+void OnceThrough(AppWindow& window, By way) {
+	std::printf("with %s\n", way == By::Pad ? "a pad" : way == By::Keys ? "the keys" : "a pointer");
+	std::fflush(stdout);
+	Hand        hand(window, way);
+	const auto& state  = window.Data().State();
+	const auto  pages  = [&](Page page) { return hand.Until([&] { return !window.ThePages().Alone() && window.ThePages().Where() == page && window.ThePages().Asked() == Question::None; }); };
+	const auto  answer = [](Text text) { return KeyOf(Act::Answer, static_cast<int>(text)); };
+	bool        starting = false;
+	CHECK(pages(Page::Library) && state.step == TitleStep::None && hand.Press(KeyOf(Act::PickTitle, 0, "MADE00011")));
+	CHECK(hand.Until([&] {
+		starting = starting || window.ThePages().Asked() == Question::Starting;
+		return window.TitleHasPads();
+	}));
+	const uint32_t connection = window.Status().connection;
+	CHECK(starting && state.title == "MADE00011" && state.step == TitleStep::Running && window.ThePages().Alone());
+	hand.For(300000);
+	hand.OpenPanel();
+	CHECK(pages(Page::Panel) && hand.Press(KeyOf(Act::ToPages)) && pages(Page::Library) && !window.TitleHasPads());
+	CHECK(hand.Press(KeyOf(Act::Continue)) && hand.Until([&] { return window.TitleHasPads(); }) && window.Status().connection == connection);
+	hand.For(300000);
+	hand.OpenPanel();
+	CHECK(pages(Page::Panel) && hand.Press(KeyOf(Act::ToPages)) && pages(Page::Library) && hand.Press(KeyOf(Act::AskClose)));
+	CHECK(hand.Until([&] { return window.ThePages().Asked() == Question::CloseGame; }) && hand.Press(answer(Text::Close)));
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.link == LinkStep::Connected && window.Status().link == LinkStep::None);
+	hand.For(3200000); // so long the service starts no other; and nothing is said of what the player has done himself
+	CHECK(state.problem == Problem::None && window.ThePages().Where() == Page::Library && window.ThePages().Asked() == Question::None);
+}
+
+// How a title ends by itself, and the service.
+void WhatCanHappen(AppWindow& window, std::unique_ptr<TheirService>& service, const std::function<std::unique_ptr<TheirService>()>& again) {
+	Hand        hand(window, By::Keys);
+	auto&       data  = window.Data();
+	const auto& state = data.State();
+	const auto  ended = [&](Problem problem, const char* title, const char* note = "") {
+		CHECK(hand.Until([&] { return state.problem != Problem::None; }, 30 * SECOND_US));
+		if (state.problem != problem || state.problem_title != title || state.problem_note != note) {
+			std::printf("said: %d, \"%s\", \"%s\"\n", static_cast<int>(state.problem), state.problem_title.c_str(), state.problem_note.c_str());
+			CHECK(!"the words for it");
+		}
+		CHECK(state.link == LinkStep::Connected && window.ThePages().Asked() == Question::Problem);
+		data.DismissProblem();
+		hand.For(3200000);
+	};
+	const auto seen = [&] { return hand.Until([&] { return window.TitleHasPads(); }, 20 * SECOND_US); };
+	std::printf("how titles end\n");
+	std::fflush(stdout);
+	const auto* away = hand.Find(KeyOf(Act::PickTitle, 0, "MADE00008"));
+	CHECK(away != nullptr && !away->enabled && away->note == "Missing");
+	data.Start("MADE00002", false, "");
+	CHECK(seen());
+	ended(Problem::TitleCrashed, "Made-up: crash");
+	data.Start("MADE00003", false, "");
+	ended(Problem::Ended, "Made-up: memory", "Out of memory");
+	data.Start("MADE00007", false, "");
+	CHECK(hand.Until([&] { return state.problem == Problem::NotStarted; }) && state.problem_title == "Made-up: other" && state.title == "OTHER00001" && window.Status().link == LinkStep::None);
+	data.DismissProblem();
+	hand.For(SECOND_US);
+	CHECK(window.Status().link == LinkStep::None);
+	data.CloseTitle("OTHER00001");
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None);
+	hand.For(3200000);
+	data.Start("MADE00004", false, ""); // hangs after five seconds
+	CHECK(seen() && hand.Until([&] { return !data.ShowsTitle(); }));
+	data.CloseTitle("MADE00004");
+	CHECK(hand.Until([&] { return window.ThePages().Asked() == Question::NoAnswer; }, 20 * SECOND_US));
+	data.EndTitle("MADE00004");
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None);
+	hand.For(3200000);
+	CHECK(state.problem == Problem::None);
+
+	std::printf("what becomes of the service\n");
+	std::fflush(stdout);
+	const std::string name = ThisSystem::DeviceName();
+	service->Tell("may-not " + name);
+	CHECK(hand.Until([&] { return !state.may_start; }) && !hand.Find(KeyOf(Act::PickTitle, 0, "MADE00011"))->enabled);
+	service->Tell("may " + name);
+	CHECK(hand.Until([&] { return state.may_start; }));
+	data.Start("MADE00011", false, "");
+	CHECK(seen());
+	const uint32_t connection = window.Status().connection;
+	service->End(SIGKILL);
+	CHECK(hand.Until([&] { return state.service_away; }, 3 * SECOND_US));
+	const uint64_t taken = window.Pictures().taken;
+	hand.For(SECOND_US);
+	CHECK(window.TitleHasPads() && window.Pictures().taken > taken + 5 && state.problem == Problem::None);
+	service = again();
+	CHECK(hand.Until([&] { return !state.service_away && state.step == TitleStep::Running; }, 20 * SECOND_US));
+	hand.For(SECOND_US);
+	CHECK(window.TitleHasPads() && window.Status().connection == connection && state.title == "MADE00011");
+	data.ShowPages();
+	data.CloseTitle("MADE00011");
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None && state.link == LinkStep::Connected);
+}
+
+int WithTheirService(const std::string& program) {
+	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-window-" + std::to_string(NowUs()));
+	std::filesystem::create_directories(folder / "app");
+	std::filesystem::create_directories(folder / "host");
+	std::string at       = FreePlace();
+	std::string tells_at = FreePlace();
+	const auto  start    = [&] { return std::make_unique<TheirService>(program, folder / "host", at, tells_at); };
+	auto        service  = start();
+	{
+		AppWindow window;
+		Error     error;
+		Options   o = Hidden("", "");
+		o.keys      = folder / "app";
+		o.asks_at   = tells_at;
+		if (!window.Begin(o, error)) {
+			std::printf("the window: %s\n", error.Text());
+			return 77;
+		}
+		const auto& state = window.Data().State();
+		const auto  icons = [&] { return window.ThePages().TitlePictures().Count() >= 14; };
+		{
+			Hand hand(window, By::Keys);
+			CHECK(hand.Until([&] { return state.systems.size() == 1; }) && hand.Press(KeyOf(Act::PickBox, 0, state.systems[0].id)));
+			CHECK(hand.Until([&] { return !service->Code().empty(); }));
+			hand.For(400000);
+			for (const char c: service->Code()) {
+				PushKey(c == '0' ? SDL_SCANCODE_0 : static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (c - '1')));
+			}
+			hand.For(400000);
+			PushKey(SDL_SCANCODE_RETURN);
+			CHECK(hand.Until([&] { return state.link == LinkStep::Connected && state.titles.size() == 300; }) && state.has_service && state.may_start && !window.ThePages().Alone());
+			CHECK(hand.Until(icons) && hand.Until([&] { return window.ThePages().Behind().Here().picture != nullptr; }));
+			std::printf("%u pictures were asked for\n", window.Library().Asked());
+			CHECK(window.Library().Asked() >= 15 && window.Library().Asked() < 40); // those that are seen, and not all
+		}
+		for (const By way: {By::Keys, By::Pad, By::Pointer}) {
+			OnceThrough(window, way);
+		}
+		WhatCanHappen(window, service, start);
+		window.End();
+
+		// The next start, and the system is somewhere else: the pictures are here already.
+		service->End(SIGTERM);
+		at      = FreePlace();
+		service = start();
+		CHECK(window.Begin(o, error));
+		Hand hand(window, By::Keys);
+		CHECK(hand.Until([&] { return window.Data().State().systems.size() == 1 && window.Data().State().systems[0].here && window.Data().State().systems[0].address == at; }));
+		CHECK(hand.Press(KeyOf(Act::PickBox, 0, window.Data().State().systems[0].id)) && hand.Until([&] { return window.Data().State().titles.size() == 300 && window.ThePages().TitlePictures().Count() >= 14; }));
+		CHECK(hand.Until([&] { return window.ThePages().Behind().Here().picture != nullptr; }) && window.Library().Asked() == 0);
+		service->Tell("off");
+		CHECK(hand.Until([&] { return window.Data().State().problem == Problem::Lost; }) && window.Data().State().problem_note == "Switched off" && window.Data().State().link == LinkStep::None);
+		window.Data().DismissProblem();
+		CHECK(!std::filesystem::is_empty(folder / "app" / "art"));
+		window.Data().Unpair(window.Data().State().systems[0].id);
+		CHECK(hand.Until([&] { return std::filesystem::is_empty(folder / "app" / "art"); }));
+		window.End();
+	}
+	service.reset();
+	std::error_code ignored;
+	std::filesystem::remove_all(folder, ignored);
+	return Result();
+}
+
+#endif
+
 int Against(const char* address, const char* secret, int presses) {
 	AppWindow window;
 	Error     error;
@@ -1459,6 +1801,15 @@ int main(int argc, char** argv) {
 	if (argc == 7 && std::strcmp(argv[1], "pairs") == 0) {
 		return PairsWith(argv[2], argv[3], argv[4], argv[5], argv[6]);
 	}
+#ifdef __linux__
+	if (argc == 3 && std::strcmp(argv[1], "library") == 0) {
+		if (MadeUpCoder coder; !coder.Begin()) {
+			std::printf("no graphics card to test it with\n");
+			return 77;
+		}
+		return WithTheirService(argv[2]);
+	}
+#endif
 	TheOptions();
 	TheData();
 	TheLibrary();

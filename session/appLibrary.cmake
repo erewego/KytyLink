@@ -11,4 +11,8 @@ if (PROJECT_IS_TOP_LEVEL)
 	target_link_libraries(library_tests PRIVATE kytylink_app_library SDL3::SDL3-static)
 	target_compile_options(library_tests PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
 	kytylink_test_in_parts(library_tests 4)
+	if (TARGET window_tests AND TARGET made_up_service) # the whole app and a service, each a program of its own
+		add_test(NAME window_library_tests COMMAND window_tests library $<TARGET_FILE:made_up_service>)
+		set_tests_properties(window_library_tests PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics)
+	endif()
 endif()

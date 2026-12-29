@@ -62,7 +62,7 @@ public:
 	// What was said at the start: it goes before the setting until that is changed, and is not kept.
 	void FullColour(std::optional<bool> on) { m_full_colour = on; }
 	// Whether the title's picture is under the pages, or nothing.
-	[[nodiscard]] bool ShowsTitle() const { return m_here && m_state.show != Show::Pages; }
+	[[nodiscard]] bool ShowsTitle() const { return m_here && m_show != Show::Pages; }
 	[[nodiscard]] bool IsOver() const { return m_over; }
 	// Settings::brightness as SdrLook::white_nits.
 	static uint32_t WhiteOf(int brightness);
