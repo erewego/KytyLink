@@ -392,6 +392,19 @@ void SteamInput() {
 	CHECK(Until([&] { return desk.pads.Now().other_way; }) && desk.Count() == 1 && desk.link.Of(0).description->way == PadWay::Direct);
 }
 
+// All that there is on a Steam Frame, where its own controllers come as a pad of Steam's: it is used, but for the time that they are read in the headset.
+void OnlySteams() {
+	Desk             desk;
+	const VirtualPad steams({VALVE, STEAM_VIRTUAL_PAD, "Steam's"});
+	CHECK(Until([&] { return desk.Count() == 1; }) && desk.link.Of(0).description->way == PadWay::SteamInput && desk.pads.Now().other_way);
+	desk.pads.Set({.in_headset = true});
+	CHECK(Until([&] { return desk.Count() == 0; }));
+	Rest();
+	CHECK(desk.Count() == 0);
+	desk.pads.Set({});
+	CHECK(Until([&] { return desk.Count() == 1; }));
+}
+
 void Effects() {
 	VirtualPad dualsense(DUALSENSE), xbox(XBOX), lit({.product = 0x0b13, .name = "With a light", .light = true});
 	{
@@ -714,7 +727,7 @@ int main(int argc, char** argv) {
 	SDL_SetHint(SDL_HINT_AUDIO_DISK_INPUT_FILE, HEARD);
 	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "480"); // as Windows' devices, and whole milliseconds, which is all that the driver can wait
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
-	SDL_setenv_unsafe("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "1", 1); // as Steam does
+	SDL_unsetenv_unsafe("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD"); // Steam sets it for what it starts, and it has to go without that
 	std::vector<int16_t> sound(48000 * 2 * 20, 8192);
 	SDL_SaveFile(HEARD, sound.data(), sound.size() * 2);
 	SdlPads::BeforeSdl();
@@ -742,6 +755,7 @@ int main(int argc, char** argv) {
 	TwoSurfaces();
 	ChordAndKeys();
 	SteamInput();
+	OnlySteams();
 	Effects();
 	Stuck();
 	Sound();

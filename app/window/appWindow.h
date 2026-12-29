@@ -138,6 +138,7 @@ private:
 	uint64_t m_alone_at = 0;     // since when; 0: not
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
+	PadSettings m_pad_settings;  // the pads'
 	bool     m_whole    = false; // Settings::fullscreen, as the window has followed it,
 	uint32_t m_presses  = 0;     // and fullscreen_presses
 	uint32_t              m_connection = 0;     // SessionStatus's, and

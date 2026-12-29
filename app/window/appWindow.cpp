@@ -410,6 +410,7 @@ void AppWindow::Leave() {
 	m_controllers.reset();
 	m_headset = nullptr;
 	m_screen.reset();
+	m_pad_settings  = {};
 	m_events.reset();
 	m_pages.reset();
 	m_steam.reset();
@@ -793,8 +794,9 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	}
 
 	const Settings& wanted = m_data->State().settings;
-	if (wanted.controllers != m_settings.controllers) {
-		m_pads->Set({.controllers = wanted.controllers});
+	if (const PadSettings pads_as {.controllers = wanted.controllers, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
+		m_pad_settings = pads_as;
+		m_pads->Set(pads_as);
 	}
 	// It goes on all the same, and the host hears nothing of it: so it is there again at once.
 	if (const bool silent = wanted.sound == SoundAt::Tv || (wanted.mute_behind && m_headset == nullptr && !front); silent != m_silent) {

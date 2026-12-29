@@ -16,6 +16,9 @@ void SdlPads::BeforeSdl() {
 	// (over what Steam has put into the environment)
 	SDL_SetHintWithPriority(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES, "", SDL_HINT_OVERRIDE);
 	SDL_SetHintWithPriority(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "", SDL_HINT_OVERRIDE);
+	// SDL leaves out the pads that Steam makes unless Steam has started the app. On a Steam Frame its controllers are nothing else, and which of them count IsUsed says.
+	// (It reads this from the environment alone; what is said there already stays, so "0" turns it off.)
+	SDL_setenv_unsafe("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "1", 0);
 }
 
 bool SdlPads::Begin(PadsLink& link, Error& error) {
@@ -80,7 +83,7 @@ void SdlPads::Tick(uint64_t now_us) {
 	bool look = now_us >= m_look_at;
 	{
 		const std::lock_guard lock(m_mutex);
-		look       = look || m_wanted.controllers != m_settings.controllers;
+		look       = look || m_wanted.controllers != m_settings.controllers || m_wanted.in_headset != m_settings.in_headset;
 		m_settings = m_wanted;
 	}
 	FollowConnection();
@@ -152,7 +155,7 @@ void SdlPads::Look() {
 		}
 	}
 	const PadWay chosen = m_settings.controllers == Controllers::Direct ? PadWay::Direct : PadWay::SteamInput;
-	const auto   used   = [&](size_t i) { return IsUsed(i, std::span(seen).first(count), chosen); };
+	const auto   used   = [&](size_t i) { return IsUsed(i, std::span(seen).first(count), chosen, m_settings.in_headset); };
 	for (size_t i = 0; i < count; i++) { // first those that go, so that their numbers are free
 		const Seat* seat = Find(m_known[which[i]].id);
 		if (seat != nullptr && !used(i)) {

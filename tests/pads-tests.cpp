@@ -155,6 +155,11 @@ void Which() {
 	CHECK(used({dualsense, steams, xbox}, PadWay::SteamInput) == "011");
 	CHECK(used({dualsense, xbox, nameless, nameless}, PadWay::Direct) == "1100" && used({dualsense, xbox, nameless, nameless}, PadWay::SteamInput) == "0011");
 	CHECK(used({nameless}, PadWay::Direct) == "1");
+	// In a headset one without a name may be the headset's own controllers, which are read there already. It does not stand for a real pad either.
+	const auto in_headset = [](size_t which, std::vector<PadSeen> all, PadWay chosen) { return IsUsed(which, all, chosen, true); };
+	CHECK(!in_headset(0, {nameless}, PadWay::Direct) && !in_headset(0, {nameless}, PadWay::SteamInput));
+	CHECK(in_headset(0, {dualsense, nameless}, PadWay::SteamInput) && !in_headset(1, {dualsense, nameless}, PadWay::SteamInput));
+	CHECK(!in_headset(0, {dualsense, steams}, PadWay::SteamInput) && in_headset(1, {dualsense, steams}, PadWay::SteamInput));
 }
 
 void Turning() {

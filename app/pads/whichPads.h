@@ -20,7 +20,9 @@ struct PadSeen {
 
 // With Steam running, one pad can be there twice: itself, and as the pad that Steam makes of it. The player's choice decides which of the two is used. One
 // that is there in the other way alone is used too, and says so by its PadWay: better than a pad that does nothing.
-bool IsUsed(size_t which, std::span<const PadSeen> all, PadWay chosen);
+//
+// `in_headset`: the headset's controllers are read there. One of Steam's that does not say what it is may be these, and each press would count twice.
+bool IsUsed(size_t which, std::span<const PadSeen> all, PadWay chosen, bool in_headset = false);
 
 } // namespace KytyLink
 
