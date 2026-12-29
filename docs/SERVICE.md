@@ -1,7 +1,7 @@
 # The service
 
 With it the app shows the titles that a system has, starts one and closes it. For that something has to be there when no title runs: a small program of the emulator's, the **service**.
-Without it all is as before: a title that runs has its own door, is found and pairs, and the app shows that one title. **It is not built yet**; this is what it has to do, for those who build it.
+Without it all is as before: a title that runs has its own door, is found and pairs, and the app shows that one title. The library's end of it is there; **the emulator's and the app's are not yet**, and this is what they have to do, for those who build them.
 The messages are in [PROTOCOL.md](PROTOCOL.md) ("The library"), what others can do to it in [SECURITY.md](SECURITY.md) ("When the service runs").
 
 ## Who does what
@@ -55,7 +55,7 @@ answered that much later, too; the app waits five seconds for it.
 The title gets the connection itself, not what is said on it: the socket, and what `ControlWay` knows of it (`transport/handOver.h`). From then on `HostSession` has it as if it had come through its own door, and the
 service has no keys of it any more. The keys for datagrams are drawn in the title, as always. The service does it after the app's first message and before anything was answered, but for a Ping.
 
-It is one packet over the socket `title`, a message as those below with the number 259, and with it exactly one descriptor.
+It is one packet over the socket `title`, a message as those below with the number 259, and with it exactly one descriptor. It alone may have more than 4,096 bytes, for there is a whole message in it: 6,144.
 
 | Entry | Size | What |
 |---|---|---|
@@ -271,23 +271,18 @@ While it waits the service is to take less than 20 MB and nothing of the graphic
 |---|---|
 | `protocol/library.h`, `protocol/local.h` | the messages, built and tested |
 | `session/linkService.h` | `LinkService`, and `TitlesHere`, which an emulator supplies: list, pictures, start, close |
-| `session/titleAtService.h`, `transport/handOver.h` | the title's end. `HostSettings` gets a pointer to `TitleAtService`, in place of doors and pairing |
+| `session/titleAtService.h`, `transport/handOver.h` | the title's end. `HostSettings` has a pointer to `TitleAtService`; with that a session needs neither doors nor pairing, and gets them by `HostSession::Listen` when there is no service |
+| `transport/localSocket.h` | the sockets on the machine, and `OwnLock` for the folder of the pairing |
 | `app/library.h` | `TitleLibrary`, for whoever fills `AppState` |
 
 ## What is to be built
 
-In parts that touch different files. All four can begin at once; (c) needs (a) as soon as what attaches is to be compiled. They come together in this order: a, b, c, d. This chapter goes when they are there.
+In parts that touch different files. They come together in this order: a, b, c, d. This chapter goes when they are there.
 
 ### a. The service's end in the library
 
-Files: `session/linkService.*`, `session/titleAtService.*`, `transport/handOver.*`, `session/service.cmake`; small changes in `session/hostSession.*` (apps from `TitleAtService` in place of the doors; the device may stay unless it was dropped), `transport/controlWay.*` and
-`transport/noise.h` (friends of `HandOver`), `transport/tcpSocket.*` (take a descriptor, give a second one, end the connection for all who hold it); `tests/service-tests.cpp`, `tests/made-up-service.cpp`.
-
-`made_up_service --keys FOLDER --titles N` is a service with a made-up list, pictures that it draws itself and a "title" that is `made_up_host` as another process; options make it slow, crash, stop (`SIGSTOP`), not answer, not attach or attach as another one. (b) tries the app with it.
-
-Done when tests on the loopback show: Enter and Greeting, each against a service with and without a title and against a `HostSession` alone; the picture goes on when the service is killed, and all is right when it is back; a title that is killed is
-Crashed over the library; switched on and off while a title runs; each layout but 1 refused; no keys in the service's memory after handing on; two apps, one of which may not start; rubbish on `title` and in every message; the bounds, with 8 apps that each take a picture of 8 MiB slowly, and the service's memory as before; the port taken by another program: the title is told so, and is seen without a new start as soon as the port is free; a second service, which changes nothing for the first; an app that comes in the
-first second of a new service while a title runs, and is not told that none does; a title that never attaches, closed from outside; another one attaching than was started; a start that has to wait for the one before; a title that is stopped, to which ten apps come one after the other: no descriptor stays; 50 times start and end with memory as before. No thread sanitizer finds anything.
+It is there: `session/linkService.*`, `session/titleAtService.*`, `transport/handOver.*`, `transport/localSocket.*`; `tests/service-tests.cpp` does what is said above, and `made_up_service --keys FOLDER --titles N` is one to try an app with: a made-up list, pictures that it draws itself, and
+`made_up_host` in another process as the title. `--each` lets the first titles each do something that a title should not: slow, crash, want of memory, stop, not answer, never attach, another one attaches, its files are away, the one before is not put away yet.
 
 ### b. The app
 
@@ -311,9 +306,10 @@ run script takes away and heeds for three minutes. How it ended: the run script 
 
 From outside, also one that has not attached: the script's unit when it has one, else the processes of the one that holds its lock. The script writes beside the lock which title it runs, and nothing is ended when that is another one.
 
-New devices: after 20 wrong codes since the player last allowed them the switch goes to Blocked by itself, with a notice (`pairing.*`; [SECURITY.md](SECURITY.md)).
+New devices: after 100 wrong codes without a right one the library gives nobody a code any more, and says so (`PairingScreen::Shut`, `HostPairing::IsShut`). Then the switch goes to Blocked, with a notice, and is kept there; when the player allows new devices again it is
+`HostPairing::AllowAgain` as well as `Allow` (`pairing.*`; [SECURITY.md](SECURITY.md)).
 
-Done when tests show, with a program in place of the emulator and one in place of Steam: exactly the right words are started, also for a path with spaces and quotes; an id that is not on the list starts nothing; a title that hangs is ended and nobody else, also before it has attached; a start during the end screen and while Steam comes back; nothing that was started is in the service's own unit; pictures of 3840x2160, of more, of 16 bits, cut off and none; the 20th wrong code; the service takes no graphics card and less than 20 MB. With `KYTY_KYTYLINK=OFF` the option says so and
+Done when tests show, with a program in place of the emulator and one in place of Steam: exactly the right words are started, also for a path with spaces and quotes; an id that is not on the list starts nothing; a title that hangs is ended and nobody else, also before it has attached; a start during the end screen and while Steam comes back; nothing that was started is in the service's own unit; pictures of 3840x2160, of more, of 16 bits, cut off and none; the 100th wrong code; the service takes no graphics card and less than 20 MB. With `KYTY_KYTYLINK=OFF` the option says so and
 ends. Then, once, on the real machine: start and close three titles from another device, with Steam up and unloaded, and a run with and without the service for frames and memory.
 
 ### d. Decky plugin and the unit

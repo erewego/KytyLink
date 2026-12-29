@@ -53,7 +53,7 @@ std::vector<PairedDevice> HostPairing::Devices() const {
 	std::vector<PairedDevice> all;
 	all.reserve(m_devices.All().size());
 	for (const auto& device: m_devices.All()) {
-		all.push_back({device, m_connected == device.key});
+		all.push_back({device, std::find(m_connected.begin(), m_connected.end(), device.key) != m_connected.end()});
 	}
 	return all;
 }
@@ -105,7 +105,11 @@ void HostPairing::Left(const PublicKey& device) {
 
 void HostPairing::IsThere(const PublicKey& device, bool connected) {
 	const std::lock_guard lock(m_mutex);
-	m_connected = connected ? std::optional(device) : std::nullopt;
+	if (const auto one = std::find(m_connected.begin(), m_connected.end(), device); connected) {
+		m_connected.push_back(device);
+	} else if (one != m_connected.end()) {
+		m_connected.erase(one);
+	}
 	if (m_devices.Seen(device, WallSeconds())) { // else it was removed meanwhile
 		m_unsaved = true;
 	}
@@ -114,7 +118,7 @@ void HostPairing::IsThere(const PublicKey& device, bool connected) {
 // ---- The door's thread
 
 void HostPairing::Look() {
-	m_asks = m_allowed && m_screen != nullptr;
+	m_asks = m_allowed && !m_shut && m_screen != nullptr;
 	if (const uint32_t changes = m_changes; changes != m_seen) {
 		const std::lock_guard lock(m_mutex);
 		m_at_door = m_devices;
@@ -189,8 +193,16 @@ void HostPairing::End(CodeGone why) {
 }
 
 void HostPairing::Wrong(uint64_t now_us) {
+	if (m_forgive.exchange(false)) {
+		m_limits.Forgive();
+	}
 	Say(m_connection, {.kind = PairingKind::Wrong, .seconds = Seconds(m_limits.Wrong(m_from, now_us))});
 	End(CodeGone::Wrong);
+	if (m_limits.AreTooMany()) {
+		m_shut = true;
+		m_asks = false; // from this moment on
+		m_screen->Shut();
+	}
 }
 
 void HostPairing::Close() {

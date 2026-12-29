@@ -4,12 +4,14 @@
 #ifdef _WIN32
 #define _CRT_SECURE_NO_WARNINGS // for strcpy and fopen
 #endif
+#include "made-up-library.h"
 #include "made-up-title.h"
 #include "session/announcer.h"
 #include "session/calendar.h"
 #include "session/hostPairing.h"
 #include "session/hostSession.h"
 #include "session/secretFile.h"
+#include "session/titleAtService.h"
 #include "transport/sleeper.h"
 #ifdef KYTYLINK_MADE_UP_VIDEO
 #include "made-up-video.h"
@@ -56,12 +58,16 @@ constexpr char USAGE[] =
     "  --bytes N           of a coded picture at that size; if not said, one bit a pixel, in HDR a quarter more. In full colour half as much again\n"
     "  --bytes-only        made-up bytes in any case\n"
     "  --seconds N         ends after that\n"
+    "  --service SOCKET    where the service has its socket: while there is one, apps come from it, and this title has no door of its own\n"
+    "  --title ID          and --title-name TEXT: what it is called there; --headset: it is played in one\n"
+    "  --does WORD         something that a title should not do: slow, crash, memory, stop, no-answer or absent (made_up_service says what they are)\n"
     "  --trace FILE        writes there when each picture was sent: its number and NowUs\n";
 
 constexpr SoundFormat SOUND {.frames = 120};
 constexpr double      PI = 3.14159265358979323846;
 
 std::atomic<bool> g_over {false};
+std::atomic<bool> g_closed {false}; // by the service
 
 // Where the emulator would draw over the title.
 class Screen final: public PairingScreen {
@@ -86,8 +92,13 @@ public:
 };
 
 // What the emulator's own page for this would do.
-void Obey(HostPairing& pairing) {
+void Obey(OwnFolder& own) {
 	for (std::string line; std::getline(std::cin, line);) {
+		const std::lock_guard lock(own.mutex);
+		if (own.Pairing() == nullptr) { // the service has the list
+			continue;
+		}
+		HostPairing& pairing = *own.Pairing();
 		while (!line.empty() && line.back() == '\r') {
 			line.pop_back();
 		}
@@ -124,6 +135,67 @@ void Play(HostSession& host) {
 		host.SendSound({reinterpret_cast<const uint8_t*>(block.data()), sizeof(block)});
 	}
 }
+
+// The title's end of the service: who has the door, and what it says of itself.
+class AtService {
+public:
+	std::string socket, title = "MADE00001", name = "Made-up title", does;
+	bool        headset = false;
+
+	bool Begin(TitleAtService& service, Error& error) {
+		AtServiceSettings settings {.socket = socket};
+		SetText(settings.attach.title, title.c_str());
+		SetText(settings.attach.name, name.c_str());
+		m_begin = NowUs();
+		return service.Begin(settings, error);
+	}
+	// Whether it draws by now.
+	[[nodiscard]] bool Loaded() const { return NowUs() > m_begin + (does == "slow" ? 10000000 : 1000000); }
+	void               Step(TitleAtService& service, HostSession& host, OwnFolder& own, const std::filesystem::path& folder, const std::array<Address, 2>& doors, PairingScreen& screen, const char* host_name) {
+		const uint64_t now = NowUs();
+#ifndef _WIN32
+		if (now > m_begin + 5000000) {
+			if (does == "crash") {
+				std::raise(SIGKILL);
+			} else if (does == "memory") {
+				std::_Exit(12);
+			} else if (does == "stop") {
+				std::raise(SIGSTOP);
+			}
+		}
+#endif
+		service.Say({.step = Loaded() ? RunStep::Running : RunStep::Loading, .takes_app = now > m_begin + (does == "slow" ? 3000000 : 300000), .headset = headset});
+		if (LibraryText who; service.Asked(who)) {
+			std::printf("closed by \"%s\"\n", who.data());
+			std::fflush(stdout);
+			g_closed = does != "no-answer";
+			g_over   = g_over || g_closed;
+		}
+		const auto state = service.Now();
+		if (state != m_state) {
+			std::printf("the service: %s\n", state == TitleAtService::State::Alone ? "there is none" : state == TitleAtService::State::Attached ? "it is there" : state == TitleAtService::State::Waits ? "gone for a moment" : "switched off");
+			std::fflush(stdout);
+			m_state = state;
+			m_try   = now;
+		}
+		Error error;
+		if (state == TitleAtService::State::Alone && !m_door && now >= m_try) {
+			m_try  = now + 1000000;
+			m_door = own.Take(folder, host_name, screen, error) && host.Listen(doors, own.Pairing(), error);
+			std::printf("it has the door%s%s\n", m_door ? "" : " not: ", m_door ? "" : error.Text());
+			std::fflush(stdout);
+		} else if (state == TitleAtService::State::Attached && own.Pairing() != nullptr) {
+			host.Listen({}, nullptr, error);
+			own.Leave();
+			m_door = false;
+		}
+	}
+
+private:
+	TitleAtService::State m_state = TitleAtService::State::Attached;
+	uint64_t              m_begin = 0, m_try = 0;
+	bool                  m_door = false;
+};
 
 // The title's picture.
 class Pictures {
@@ -312,6 +384,7 @@ int main(int argc, char** argv) {
 	HostSettings settings;
 	HostOffer    offer {.width = 1920, .height = 1080, .full_colour = true, .sound = SOUND};
 	std::string  secret, keys, trace, name = "Made-up host";
+	AtService    at_service;
 	Address      tells_at;
 	uint32_t     rate = 60, seconds = 0, turns = 0, late_one = 0, late_ms = 0;
 	bool         understood = true, bytes_only = false;
@@ -319,6 +392,11 @@ int main(int argc, char** argv) {
 		const std::string word  = argv[i];
 		if (word == "--bytes-only") {
 			bytes_only = true;
+			i--;
+			continue;
+		}
+		if (word == "--headset") {
+			at_service.headset = true;
 			i--;
 			continue;
 		}
@@ -344,6 +422,14 @@ int main(int argc, char** argv) {
 			keys = value;
 		} else if (word == "--name") {
 			name = value;
+		} else if (word == "--service") {
+			at_service.socket = value;
+		} else if (word == "--title") {
+			at_service.title = value;
+		} else if (word == "--title-name") {
+			at_service.name = value;
+		} else if (word == "--does") {
+			at_service.does = value;
 		} else if (word == "--tells-at") {
 			understood = understood && ReadAddress(value, tells_at);
 		} else if (word == "--trace") {
@@ -385,18 +471,35 @@ int main(int argc, char** argv) {
 	}
 	std::snprintf(settings.name.data(), settings.name.size(), "%s", name.c_str());
 	offer.rate = rate * 1000;
-	Error       error;
-	Screen      screen;
-	HostPairing pairing;
-	HostSession host;
-	Announcer   announcer;
-	if (!keys.empty()) {
-		const auto folder = std::filesystem::path(keys);
-		if (!pairing.Begin({.key = folder / "host-key", .devices = folder / "devices"}, name.c_str(), screen, error)) {
+	Error          error;
+	Screen         screen;
+	OwnFolder      own;
+	TitleAtService service;
+	HostSession    host;
+	Announcer      announcer;
+	const auto     doors = settings.doors;
+	const auto     folder = std::filesystem::path(keys);
+	std::signal(SIGINT, [](int) { g_over = true; });
+	std::signal(SIGTERM, [](int) { g_over = true; });
+	if (at_service.does == "absent") {
+		for (Sleeper sleeper; !g_over;) {
+			sleeper.Until(NowUs() + 100000);
+		}
+		return 0;
+	}
+	if (!at_service.socket.empty()) {
+		if (!at_service.Begin(service, error)) {
 			std::printf("%s\n", error.Text());
 			return 1;
 		}
-		settings.pairing = &pairing;
+		settings.service = &service;
+		settings.doors   = {}; // Step opens them when there is no service
+	} else if (!keys.empty()) {
+		if (!own.Take(folder, name.c_str(), screen, error)) {
+			std::printf("%s\n", error.Text());
+			return 1;
+		}
+		settings.pairing = own.Pairing();
 	}
 	if ((!secret.empty() && !ReadSecretFile(secret, settings.secret, error)) || !host.Begin(settings, offer, error)) {
 		std::printf("%s\n", error.Text());
@@ -409,21 +512,19 @@ int main(int argc, char** argv) {
 	}
 	// On the loopback nobody could come to where it calls them.
 	const auto calls = [&](const Address& at) { return at.family != Family::None && at.bytes != Address::Loopback(at.family, 0).bytes; };
-	if (!keys.empty() && (tells_at.family != Family::None || calls(settings.doors[0]) || calls(settings.doors[1]))) {
+	if (own.Pairing() != nullptr && (tells_at.family != Family::None || calls(settings.doors[0]) || calls(settings.doors[1]))) {
 		const Address door = host.Door(settings.doors[0].family != Family::None ? 0 : 1);
-		if (!announcer.Begin({.key = pairing.Shown(), .name = settings.name, .port = door.port, .only = tells_at}, error)) {
+		if (!announcer.Begin({.key = own.Pairing()->Shown(), .name = settings.name, .port = door.port, .only = tells_at}, error)) {
 			std::printf("apps do not find it: %s\n", error.Text());
 		}
 	}
 	std::fflush(stdout);
 	std::FILE* const traced = !trace.empty() ? std::fopen(trace.c_str(), "wb") : nullptr;
-	std::signal(SIGINT, [](int) { g_over = true; });
-	std::signal(SIGTERM, [](int) { g_over = true; });
 #ifdef SIGTTIN
 	std::signal(SIGTTIN, SIG_IGN); // in the background nothing can be typed, and that is no reason to stop
 #endif
 	if (!keys.empty()) {
-		std::thread(Obey, std::ref(pairing)).detach();
+		std::thread(Obey, std::ref(own)).detach();
 	}
 
 	std::thread    sound([&] { Play(host); });
@@ -441,6 +542,12 @@ int main(int argc, char** argv) {
 		if (const auto colour = hdr ? Colour::Hdr10 : Colour::Sdr709; turns != 0 && colour != offer.colour) {
 			offer.colour = colour;
 			host.Offer(offer);
+		}
+		if (settings.service != nullptr) {
+			at_service.Step(service, host, own, folder, doors, screen, name.c_str());
+			if (!at_service.Loaded()) {
+				continue;
+			}
 		}
 		const auto     wanted = host.NextPicture(now);
 		if (CoderOutput coded; wanted.connection != 0 && pictures.Next(wanted, coded)) {
@@ -461,6 +568,7 @@ int main(int argc, char** argv) {
 	sound.join();
 	announcer.End();
 	host.End();
+	service.End({.why = g_closed ? RunEnd::Asked : RunEnd::Quit});
 	if (traced != nullptr) {
 		std::fclose(traced);
 	}
