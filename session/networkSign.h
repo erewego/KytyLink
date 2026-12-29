@@ -1,11 +1,13 @@
 #ifndef KYTYLINK_SESSION_NETWORKSIGN_H_
 #define KYTYLINK_SESSION_NETWORKSIGN_H_
 
+#include "app/ui/data.h"
 #include "session/evenness.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace KytyLink {
 
@@ -21,23 +23,39 @@ public:
 
 	void Begin() { *this = NetworkSign(); } // a new connection
 	// The figures of the second that ends now.
-	void Second(uint64_t now_us, bool bad);
+	void Second(uint64_t now_us, const Weakness& why);
 	// What Evenness has found out.
 	void Uneven(const Evenness::Second& second);
 
 	[[nodiscard]] bool Is() const { return m_is; }
+	// A line for the report when it has come or gone since the last call, with how many seconds were bad for which reason. False: it has not. `over`: the connection is, and the sign with it.
+	bool Say(std::span<char> text, bool over = false);
 
 private:
 	struct One {
 		uint64_t end_us = 0; // 0: there was none
-		bool     bad    = false;
+		Weakness why    = {};
+
+		[[nodiscard]] bool IsBad() const { return why.why != Weakness::Why::None; }
 	};
-	void Count(uint64_t from_us);
+	struct Late {
+		uint64_t from_us = 0; // 0: none
+		Weakness why     = {};
+	};
+	struct Sum { // of the seconds that were bad for one reason
+		uint32_t seconds = 0;
+		Weakness last    = {};
+	};
+	void Count(const Late& late);
+	void Add(const Weakness& why);
 	void Look();
 
 	std::array<One, SECONDS> m_last    = {}; // the newest first
-	std::array<uint64_t, 3>  m_waiting = {}; // when uneven seconds began that the figures have not come to the end of; 0: none
+	std::array<Late, 3>      m_waiting = {}; // uneven seconds that the figures have not come to the end of
 	bool                     m_is      = false;
+	bool                     m_said    = false; // Say has told that it is there
+	uint64_t                 m_came_us = 0;
+	std::array<Sum, static_cast<size_t>(Weakness::Why::Count)> m_sums = {}; // since it came, and of those that brought it
 };
 
 } // namespace KytyLink

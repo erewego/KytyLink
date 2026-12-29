@@ -275,6 +275,8 @@ void NotWatched() {
 	CHECK(t.seconds.empty() && t.sum.seconds == 0 && t.sum.gaps == 0);
 }
 
+constexpr Weakness POOR {Weakness::Why::LeftOut, 5, 60};
+
 // The sign for a weak network at each of so many seconds. `bad`: those that the connection's figures call so. What Evenness has found of the title comes some time after each second.
 std::vector<bool> Sign(const Told& told, const std::vector<bool>& bad, uint64_t phase_us) {
 	NetworkSign       sign;
@@ -285,7 +287,7 @@ std::vector<bool> Sign(const Told& told, const std::vector<bool>& bad, uint64_t 
 		for (; next < told.seconds.size() && told.seconds[next].from_us + SECOND + 400000 <= end; next++) {
 			sign.Uneven(told.seconds[next]);
 		}
-		sign.Second(end, bad[s]);
+		sign.Second(end, bad[s] ? POOR : Weakness {});
 		is.push_back(sign.Is());
 	}
 	return is;
@@ -368,13 +370,65 @@ void WeakNetwork() {
 	}
 	NetworkSign sign;
 	for (uint64_t s = 1; s < 10; s++) {
-		sign.Second(BEGIN + s * SECOND, true);
+		sign.Second(BEGIN + s * SECOND, POOR);
 	}
 	CHECK(sign.Is());
 	sign.Begin();
 	CHECK(!sign.Is());
 	sign.Uneven({.shown = 10, .too_long = 10, .where = Evenness::Where::Way, .from_us = BEGIN}); // of a second that it has not heard of
 	CHECK(!sign.Is());
+}
+
+// What the report has of it: a line when it comes and one when it goes, each once.
+void WhyWeak() {
+	using Why = Weakness::Why;
+	NetworkSign           sign;
+	std::array<char, 500> text;
+	uint64_t              s    = 0;
+	const auto            next = [&](const Weakness& why = {}) { sign.Second(BEGIN + ++s * SECOND, why); };
+	const auto            says = [&](const char* what, bool over = false) {
+		const bool is = sign.Say(text, over) && std::strcmp(text.data(), what) == 0 && !sign.Say(text, over);
+		if (!is) {
+			std::printf("it says: %s\n", text.data());
+		}
+		return is;
+	};
+	next({Why::Lost, 31, 1000});
+	next();
+	next({Why::LeftOut, 4, 60});
+	CHECK(!sign.Say(text));
+	next({Why::LeftOut, 7, 59});
+	CHECK(says("weak network: begins. Weak of the last 5 s: 1 (3.1 % of the data lost), 2 (the last: 7 of 59 pictures left out by the host)"));
+	next({Why::Coarse, 42, 100});
+	next();
+	sign.Uneven({.shown = 58, .too_long = 6, .where = Evenness::Where::Way, .from_us = BEGIN + 5 * SECOND}); // the one before, that was good so far
+	next({Why::Holes, 9, 57});
+	next({Why::Silent});
+	for (int i = 0; i < 4; i++) {
+		next();
+	}
+	CHECK(!sign.Say(text));
+	next();
+	CHECK(says("weak network: over after 9 s. Weak in all, those before it too: 1 (nothing came), 1 (3.1 % of the data lost), 1 (9 of 57 pictures with holes), 1 (coarse, with 42 % of the bytes), "
+	           "2 (the last: 7 of 59 pictures left out by the host), 1 (6 of 58 pictures late on the way)"));
+	// What was before is forgotten. The connection ends while it is there.
+	for (int i = 0; i < 3; i++) {
+		next(POOR);
+	}
+	CHECK(says("weak network: begins. Weak of the last 5 s: 3 (the last: 5 of 60 pictures left out by the host)"));
+	next(POOR);
+	CHECK(says("weak network: over after 1 s. Weak in all, those before it too: 4 (the last: 5 of 60 pictures left out by the host)", true));
+	// The longest there can be.
+	constexpr uint32_t MOST = UINT32_MAX;
+	NetworkSign        most;
+	for (const auto why: {Why::Silent, Why::Lost, Why::Holes, Why::Coarse, Why::LeftOut, Why::Late}) {
+		for (int i = 0; i < 1000; i++) {
+			most.Second(BEGIN + ++s * SECOND, {why, MOST, MOST});
+		}
+	}
+	CHECK(most.Say(text) && most.Is() && most.Say(text, true) && std::strlen(text.data()) < text.size() - 1);
+	std::array<char, 40> little;
+	CHECK(most.Say(little) && std::strlen(little.data()) == little.size() - 1);
 }
 
 void Lines() {
@@ -451,6 +505,7 @@ int main() {
 	StandStill();
 	NotWatched();
 	WeakNetwork();
+	WhyWeak();
 	Lines();
 	Cost();
 	return Result();

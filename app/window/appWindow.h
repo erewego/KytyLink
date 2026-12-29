@@ -95,6 +95,7 @@ private:
 	void      Sum();
 	void      SayUneven(uint64_t now_us, bool over);
 	void      FollowNetwork(const SessionStatus& status, uint64_t now_us);
+	void      SayNetwork(uint64_t now_us, bool over);
 
 	const PFN_xrGetInstanceProcAddr m_way;
 	Options                       m_options;
@@ -166,6 +167,8 @@ private:
 	uint64_t    m_minute_at         = 0;
 	FewLines    m_uneven_lines;
 	NetworkSign m_network;
+	FewLines    m_network_lines;
+	bool        m_network_told      = false; // the report has the line that says that it came
 	uint32_t    m_network_of        = 0; // connection,
 	uint32_t    m_network_second    = 0; // and Figures::second
 	uint64_t    m_unpacked          = 0; // pictures that were counted,

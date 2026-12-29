@@ -82,6 +82,16 @@ struct Settings {
 
 enum class Quality : uint8_t { Good, Weak, Lost };
 
+// Why that is not Good, for the report: the first of these that is so, and `number` of `of`.
+struct Weakness {
+	// Silent: nothing came. Lost: of the data. Holes: pictures that had some. Coarse: the bytes that a picture had, of what it asks for. LeftOut: pictures that the host did not send, because the
+	// network was busy. Late: pictures that were, on the way (Evenness; not in Figures).
+	enum class Why : uint8_t { None, Silent, Lost, Holes, Coarse, LeftOut, Late, Count };
+	Why      why    = Why::None;
+	uint32_t number = 0;
+	uint32_t of     = 0;
+};
+
 struct Figures {
 	Quality     quality = Quality::Good;
 	PictureSize asked;
@@ -93,6 +103,7 @@ struct Figures {
 	uint32_t    second            = 0;     // of the connection that they are of; 0: there was none yet
 	bool        hdr               = false; // the title's picture is, and is shown so
 	bool        full_colour       = false; // it comes in 4:4:4
+	Weakness    weakness          = {};    // None: `quality` is Good
 };
 
 enum class Show : uint8_t {
