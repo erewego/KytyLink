@@ -25,6 +25,7 @@ class HandOver {
 public:
 	static constexpr uint16_t LAYOUT     = 1;    // Attach::handed: what this build writes, and the newest that it reads
 	static constexpr size_t   MOST_BEGUN = 1024; // of a record of which not all has come yet
+	static constexpr size_t   MOST_BYTES = 6144; // of the packet: a greeting may be as large as any message, so it is the one message that can be larger than MAX_CONTROL
 
 	// What the service has learned of the app before it gave it away.
 	struct Caller {
@@ -39,6 +40,8 @@ public:
 	// `kept`: a second descriptor of the connection. After Taken it is closed, which the connection does not notice; if that does not come the connection is ended by it, for the title as well.
 	static bool Give(int to, uint16_t layout, ControlWay& way, const Caller& caller, TcpSocket& kept, Error& error);
 
+	// Whether a packet is one for Take: whole, and of this kind.
+	static bool IsHanded(std::span<const uint8_t> packet);
 	// `packet`: received together with `socket`, which this takes in any case. `way` is as the door would have given it. False: another layout, or something in it that cannot be.
 	// The packet's keys are wiped.
 	static bool Take(std::span<uint8_t> packet, int socket, ControlWay& way, Caller& caller, Error& error);

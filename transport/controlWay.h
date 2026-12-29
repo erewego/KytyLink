@@ -67,6 +67,9 @@ public:
 	bool TellKeys(std::span<uint8_t> share, Error& error);
 
 	[[nodiscard]] Address Local() const { return m_connection.Local(); }
+	// For a connection over which much goes that can wait: no more than about so much of it lies in the system on its way, so that what is said later is there soon, and one that takes
+	// nothing costs no more memory than that.
+	void KeepShort(uint32_t bytes) { m_connection.KeepShort(bytes); }
 	// It did not end but was cut. A host does that at its door to make room when too many come (Door); one that refuses a key ends the connection.
 	[[nodiscard]] bool WasCut() const { return m_was_cut || m_connection.WasCut(); }
 	// Host: which paired device this is; null: it came in by a secret.
@@ -74,6 +77,7 @@ public:
 
 private:
 	friend class Door;
+	friend class HandOver; // which takes all of it out of one and into one of another process
 
 	template <typename Ask>
 	bool Begin(TcpSocket connection, uint64_t until_us, Error& error, Ask ask);
