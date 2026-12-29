@@ -274,7 +274,7 @@ std::string Pages::SizeText(const PictureSize& size) const {
 void Pages::Build() {
 	Follow();
 	m_elements.clear();
-	m_view    = {0, Style::TOP, m_width, m_height - Style::TOP - Style::BOTTOM};
+	m_view    = AboveHelp();
 	m_content = 0;
 	m_rows    = 0;
 	m_keys.clear();
@@ -296,6 +296,11 @@ void Pages::Build() {
 		case Page::Panel: BuildPanel(); break;
 		case Page::PicturePanel: BuildPicturePanel(); break;
 		case Page::Count: break;
+	}
+	// Without the line of help the page is seen down to the edge. What is on it has been laid out for the page with the line: so nothing moves when another way of input takes over, but at
+	// the very end of a list, which glides by as much.
+	if (!HasHelp() && !OverTitle()) {
+		m_view.h += Style::BOTTOM;
 	}
 	if (m_question != Question::None) {
 		BuildQuestion();

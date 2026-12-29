@@ -5,6 +5,7 @@
 #include "app/ui/data.h"
 #include "app/ui/element.h"
 #include "app/ui/events.h"
+#include "app/ui/look.h"
 #include "app/ui/painter.h"
 #include "app/ui/pictures.h"
 
@@ -109,6 +110,7 @@ private:
 	Element& AddAct(Look look, const Rect& rect, std::string_view text, Act act, int which = 0, std::string_view id = {});
 	Element& AddAct(Look look, const Rect& rect, Text text, Act act, int which = 0) { return AddAct(look, rect, std::string_view(Say(text)), act, which); }
 	Element& AddSetting(float& y, const Rect& column, int which, Text name, std::string_view value, std::string_view note, bool warns, bool enabled = true);
+	[[nodiscard]] Rect        AboveHelp() const { return {0, Style::TOP, m_width, m_height - Style::TOP - Style::BOTTOM}; } // between the tabs and the line of help
 	[[nodiscard]] Rect        Column(float widest) const; // in the middle, under the tabs
 	[[nodiscard]] std::string SizeText(const PictureSize& size) const;
 	[[nodiscard]] std::string NameOf(std::string_view name, std::string_view id) const;
@@ -173,6 +175,7 @@ private:
 	void DrawBackdrop();
 	void DrawDark(float dark);
 	void Draw(const Element& e, bool focused);
+	[[nodiscard]] bool HasHelp() const { return m_by != By::Pointer; } // a pointer needs no buttons' names
 	void DrawHelp();
 	void DrawSign();
 	void DrawTile(const Element& e, const Rect& r);

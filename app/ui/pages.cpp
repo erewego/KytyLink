@@ -145,8 +145,9 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 		}
 		Build();
 		for (const auto& e: m_events) {
+			const bool helped = HasHelp();
 			Handle(e);
-			if (e.kind != PageEvent::Kind::Point) {
+			if (e.kind != PageEvent::Kind::Point || helped != HasHelp()) {
 				Build();
 			}
 		}

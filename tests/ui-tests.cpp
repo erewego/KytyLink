@@ -2694,6 +2694,10 @@ void WhereTheListEnds() {
 						e.y    = y;
 						p.Send(e);
 					};
+					if (way == By::Pointer) { // (without the line of help the page is higher)
+						p.At(Kind::Point, 2, 2);
+						p.At(Kind::Point, 20, 20);
+					}
 					const Rect  view  = p.pages->View();
 					const float above = kind == 1 ? Style::BAND + 16 : kind == 2 ? 40.0f : 0.0f;
 					if (titles == 1 && kind == 1) { // it is the card
@@ -2775,6 +2779,100 @@ void WhereTheListEnds() {
 		}
 		CHECK(Near(last, p.pages->View().Bottom() - 8));
 	}
+}
+
+// A pointer needs no line of help, so the page goes down to the edge; and nothing jumps when another way of input takes over.
+void TheLineOfHelp() {
+	PageEvent key;
+	key.kind = Kind::Digit; // that does nothing here
+	PageEvent point;
+	point.kind = Kind::Point;
+	point.by   = By::Pointer;
+	for (const auto [width, height]: SIZES) {
+		for (const int page: {0, 1, 2}) {
+			for (const bool end: {false, true}) {
+				g_where = "page " + std::to_string(page) + " at " + std::to_string(width) + "x" + std::to_string(height) + (end ? ", at its end" : "");
+				Player p(By::Pad, [&](MadeUpData& d) {
+					d.Connected(60);
+					d.icon = 8;
+					for (int i = 0; i < 30; i++) {
+						d.state.systems.push_back({"more" + std::to_string(i), "Another " + std::to_string(i), true, true, ""});
+					}
+				}, width, height);
+				if (page != 1) {
+					p.Press(p.Find(Act::GoTo, page));
+				}
+				PageEvent wheel;
+				wheel.kind = Kind::Scroll;
+				wheel.y    = 1;
+				for (int i = 0; i < (end ? 40 : 0); i++) {
+					p.Send(wheel);
+				}
+				const float bottom = static_cast<float>(height) / p.pages->Scale();
+				const auto  first  = [&]() {
+					for (const auto& e: p.pages->Elements()) {
+						if (e.scrolls) {
+							return p.pages->Shown(e).y;
+						}
+					}
+					return 0.0f;
+				};
+				const auto places = [&]() {
+					std::string all;
+					for (const auto& e: p.pages->Elements()) {
+						all += std::to_string(e.key) + ":" + std::to_string(e.rect.x) + "," + std::to_string(e.rect.y) + "," + std::to_string(e.rect.w) + "," + std::to_string(e.rect.h) + ";";
+					}
+					return all;
+				};
+				const std::string before = places();
+				const float       at     = first();
+				CHECK(Near(p.pages->View().Bottom(), bottom - Style::BOTTOM));
+				const bool hides = end && at < p.pages->View().y; // there is an end to glide to
+				float      last  = at;
+				for (const float x: {0.001f, 0.02f}) { // (in the margin: nothing is pointed at)
+					point.x = x;
+					point.y = 0.5f;
+					p.pages->Take(point);
+					p.Frame();
+				}
+				for (int i = 0; i < 100; i++) {
+					CHECK(first() >= last - 0.01f && first() - last < Style::BOTTOM / 3);
+					last = first();
+					p.Frame();
+				}
+				CHECK(places() == before && Near(p.pages->View().Bottom(), bottom));
+				CHECK(hides ? first() > at && first() - at <= Style::BOTTOM + 0.5f : Near(first(), at));
+				key.by = By::Keys;
+				p.pages->Take(key);
+				p.Frame();
+				CHECK(places() == before && Near(p.pages->View().Bottom(), bottom - Style::BOTTOM));
+			}
+		}
+	}
+	g_where = "it is gone, and what is on the page is seen there";
+	Player     p(By::Pointer, [](MadeUpData& d) { d.Connected(1); d.background = 0; for (int i = 0; i < 12; i++) { d.state.systems.push_back({"more" + std::to_string(i), "Another", true, true, ""}); } });
+	const auto lower = [&]() { // the same as the page above it, from left to right
+		const auto drawn = p.Drawn();
+		int        other = 0;
+		for (float y = 800 - Style::BOTTOM; y < 800; y += 1) {
+			for (float x = 0; x < 200; x += 1) { // beside the cards
+				other += p.At(drawn, x, y) != Style::GROUND ? 1 : 0;
+			}
+		}
+		return other;
+	};
+	p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Systems)));
+	CHECK(lower() == 0);
+	const auto drawn = p.Drawn();
+	int        card  = 0;
+	for (float y = 800 - Style::BOTTOM; y < 800; y += 1) {
+		card += p.At(drawn, 640, y) == Style::PANEL ? 1 : 0;
+	}
+	CHECK(card > 20);
+	key.by = By::Keys;
+	p.pages->Take(key);
+	p.Frame();
+	CHECK(lower() > 100);
 }
 
 void Disconnecting() {
@@ -4288,6 +4386,7 @@ int main(int argc, char** argv) {
 		{"whole rows", WholeRows},
 		{"where the list ends", WhereTheListEnds},
 		{"disconnecting", Disconnecting},
+		{"the line of help", TheLineOfHelp},
 		{"arrows under a pointer", ArrowsUnderAPointer},
 		{"still playing", StillPlaying},
 		{"taps while the list moves", TapsWhileTheListMoves},
