@@ -1,7 +1,11 @@
 // What full colour (4:4:4) needs beside half colour (4:2:0): made-up pictures through PyroWave and back, and how near they come to what they were, in dB, for
 // brightness and for colour at every pixel. full_colour [folder]: and there the two beside each other as PNGs, enlarged four times. It needs a graphics card that can code.
+//
+//   full_colour coarse [folder [PNG...]]   the same pictures, and those of 1920x1080 or more that are named, with fewer and fewer bytes: from where on is it seen? COARSE_SHARE in
+//                                          session/networkSign.cpp is from here. It codes on the processor (processor-coder.h), and a driver for the processor may unpack
 #include "protocol/pictureFacts.h"
 
+#include "processor-coder.h"
 #include "ui-raster.h"
 
 #include <SDL3/SDL_surface.h>
@@ -273,13 +277,14 @@ public:
 			pyrowave_device_destroy(m_device);
 		}
 	}
-	bool Begin() {
+	bool Begin(bool processor = false) {
+		m_processor = processor;
 		bool ok = pyrowave_create_default_device(&m_device) == PYROWAVE_SUCCESS;
 		for (size_t full = 0; ok && full < 2; full++) {
 			const auto                         chroma = full != 0 ? PYROWAVE_CHROMA_SUBSAMPLING_444 : PYROWAVE_CHROMA_SUBSAMPLING_420;
 			const pyrowave_encoder_create_info in {m_device, WIDTH, HEIGHT, chroma};
 			const pyrowave_decoder_create_info out {m_device, WIDTH, HEIGHT, chroma, false};
-			ok = pyrowave_encoder_create(&in, &m_coders[full]) == PYROWAVE_SUCCESS && pyrowave_decoder_create(&out, &m_decoders[full]) == PYROWAVE_SUCCESS;
+			ok = (processor || pyrowave_encoder_create(&in, &m_coders[full]) == PYROWAVE_SUCCESS) && pyrowave_decoder_create(&out, &m_decoders[full]) == PYROWAVE_SUCCESS;
 		}
 		return ok;
 	}
@@ -303,7 +308,20 @@ public:
 		std::vector<uint8_t>        bits(bytes * 2);
 		pyrowave_packet             packet {};
 		pyrowave_decoder_clear(decoder);
-		if (pyrowave_encoder_encode_cpu(coder, &places, &rate) != PYROWAVE_SUCCESS || pyrowave_encoder_compute_num_packets(coder, bits.size(), &count) != PYROWAVE_SUCCESS || count != 1 ||
+		if (m_processor) {
+			const auto packets = CodeOnProcessor(places, ++m_sequence, bytes, 1000);
+			bytes              = 0;
+			for (const auto& p: packets) {
+				bytes += p.size();
+				if (pyrowave_decoder_push_packet(decoder, p.data(), p.size()) != PYROWAVE_SUCCESS) {
+					return {};
+				}
+			}
+			if (packets.empty() || pyrowave_decoder_decode_cpu_buffer_synchronous(decoder, &places) != PYROWAVE_SUCCESS) {
+				return {};
+			}
+			packet.size = bytes;
+		} else if (pyrowave_encoder_encode_cpu(coder, &places, &rate) != PYROWAVE_SUCCESS || pyrowave_encoder_compute_num_packets(coder, bits.size(), &count) != PYROWAVE_SUCCESS || count != 1 ||
 		    pyrowave_encoder_packetize(coder, &packet, bits.size(), &count, bits.data(), bits.size()) != PYROWAVE_SUCCESS ||
 		    pyrowave_decoder_push_packet(decoder, bits.data() + packet.offset, packet.size) != PYROWAVE_SUCCESS ||
 		    pyrowave_decoder_decode_cpu_buffer_synchronous(decoder, &places) != PYROWAVE_SUCCESS) {
@@ -321,6 +339,8 @@ private:
 	pyrowave_device                 m_device   = nullptr;
 	std::array<pyrowave_encoder, 2> m_coders   = {};
 	std::array<pyrowave_decoder, 2> m_decoders = {};
+	bool                            m_processor = false;
+	uint32_t                        m_sequence  = 0;
 };
 
 double Decibel(const Planes& a, const Planes& b, size_t first, size_t last) {
@@ -332,6 +352,28 @@ double Decibel(const Planes& a, const Planes& b, size_t first, size_t last) {
 		}
 	}
 	return -10 * std::log10(std::max(sum / static_cast<double>(POINTS * (last - first + 1)), 1e-10));
+}
+
+// How alike the two are in brightness, as an eye sees it (SSIM), in each square of 16 pixels; the lowest first. 1: the same.
+std::vector<double> Alike(const Planes& a, const Planes& b) {
+	constexpr size_t    SIDE = 16;
+	std::vector<double> all;
+	for (size_t y = 0; y + SIDE <= HEIGHT; y += SIDE) {
+		for (size_t x = 0; x + SIDE <= WIDTH; x += SIDE) {
+			double sa = 0, sb = 0, aa = 0, bb = 0, ab = 0;
+			for (size_t i = 0; i < SIDE * SIDE; i++) {
+				const size_t at = (y + i / SIDE) * WIDTH + x + i % SIDE;
+				const double p = a[0][at] / double {MOST}, q = b[0][at] / double {MOST};
+				sa += p, sb += q, aa += p * p, bb += q * q, ab += p * q;
+			}
+			constexpr double N = SIDE * SIDE, C1 = 0.0001, C2 = 0.0009;
+			sa /= N, sb /= N;
+			const double va = aa / N - sa * sa, vb = bb / N - sb * sb, both = ab / N - sa * sb;
+			all.push_back((2 * sa * sb + C1) * (2 * both + C2) / ((sa * sa + sb * sb + C1) * (va + vb + C2)));
+		}
+	}
+	std::sort(all.begin(), all.end());
+	return all;
 }
 
 // ---- For the eye
@@ -365,23 +407,92 @@ bool Save(const std::string& file, const std::array<const Planes*, 3>& what, con
 	return ok;
 }
 
+struct Picture {
+	std::string       name;
+	Points            points;
+	std::vector<Part> parts;
+};
+
+// The middle of one that is a file. Empty: it cannot be read, or is too small.
+Points FromFile(const char* file) {
+	SDL_Surface* const read    = SDL_LoadPNG(file);
+	SDL_Surface* const surface = read != nullptr ? SDL_ConvertSurface(read, SDL_PIXELFORMAT_ABGR8888) : nullptr;
+	Points             points;
+	if (surface != nullptr && surface->w >= static_cast<int>(WIDTH) && surface->h >= static_cast<int>(HEIGHT)) {
+		const auto left = (static_cast<size_t>(surface->w) - WIDTH) / 2, top = (static_cast<size_t>(surface->h) - HEIGHT) / 2;
+		points.resize(POINTS);
+		for (size_t i = 0; i < POINTS; i++) {
+			const auto* p = static_cast<const uint8_t*>(surface->pixels) + (top + i / WIDTH) * static_cast<size_t>(surface->pitch) + (left + i % WIDTH) * 4;
+			points[i]     = {static_cast<float>(p[0]) / 255, static_cast<float>(p[1]) / 255, static_cast<float>(p[2]) / 255};
+		}
+	}
+	SDL_DestroySurface(surface);
+	SDL_DestroySurface(read);
+	return points;
+}
+
+// What is left with fewer and fewer bytes: brightness in dB, and SSIM in the middle and where it is worst, in one square of twenty.
+int Coarse(std::vector<Picture>& pictures, const std::string& folder) {
+	Coder coder;
+	if (!coder.Begin(true)) {
+		std::printf("no graphics card, and no driver for the processor\n");
+		return 77;
+	}
+	constexpr std::array THOUSANDTHS = {1000, 700, 500, 400, 300, 250, 200, 150, 100, 60};
+	const auto           table       = [&](const char* title, const Way& way, bool full) {
+		std::printf("\n%s, 4:%s, at so many thousandths of a bit a pixel: dB, SSIM / of the worst twentieth\n%-22s", title, full ? "4:4" : "2:0", "");
+		for (const int bits: THOUSANDTHS) {
+			std::printf(" %8d         ", bits);
+		}
+		std::printf("\n");
+		for (const auto& picture: pictures) {
+			const Planes was = ToPlanes(picture.points, way);
+			std::printf("%-22s", picture.name.c_str());
+			std::vector<Planes> seen;
+			for (const int bits: THOUSANDTHS) {
+				size_t bytes = POINTS * static_cast<size_t>(bits) / 8000;
+				seen.push_back(coder.Through(was, full, bytes));
+				if (seen.back()[0].empty()) {
+					std::printf(" it does not work here\n");
+					return false;
+				}
+				const auto alike = Alike(was, seen.back());
+				std::printf(" %4.1f %.3f/%.3f ", Decibel(was, seen.back(), 0, 0), alike[alike.size() / 2], alike[alike.size() / 20]);
+			}
+			std::printf("\n");
+			for (size_t i = 0; i < seen.size() && !folder.empty() && !full; i++) {
+				std::string file = picture.name + (&way == &HDR ? "-hdr-" : "-") + std::to_string(THOUSANDTHS[i]) + ".png";
+				std::replace(file.begin(), file.end(), ' ', '-');
+				if (!Save(folder + "/" + file, {&was, seen.data(), &seen[i]}, way, picture.parts)) {
+					std::printf("no picture could be written there\n");
+					return false;
+				}
+			}
+		}
+		return true;
+	};
+	if (!table("SDR", SDR, false) || !table("SDR", SDR, true)) {
+		return 1;
+	}
+	for (auto& picture: pictures) {
+		ToPq(picture.points);
+	}
+	return table("HDR", HDR, false) ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
-	const std::string folder = argc > 1 ? argv[1] : "";
+	const bool        coarse = argc > 1 && std::string(argv[1]) == "coarse";
+	const std::string folder = argc > (coarse ? 2 : 1) ? argv[coarse ? 2 : 1] : "";
 	Coder             coder;
-	if (!coder.Begin()) {
+	if (!coarse && !coder.Begin()) {
 		std::printf("no graphics card can code\n");
 		return 77;
 	}
 	Drawing    drawing;
 	const auto plain = [](float r, float g, float b) { return [=](uint32_t, uint32_t) { return Rgb {r, g, b}; }; };
-	struct Picture {
-		const char*       name;
-		Points            points;
-		std::vector<Part> parts;
-	};
 	std::vector<Picture> pictures;
 	pictures.push_back({"text on dark", drawing.Over(plain(0.05f, 0.06f, 0.08f), Text), {{40, 20}, {40, 330}}});
 	pictures.push_back({"text on bright", drawing.Over(plain(0.90f, 0.90f, 0.87f), Text), {{40, 20}, {40, 330}}});
@@ -389,6 +500,18 @@ int main(int argc, char** argv) {
 	pictures.push_back({"HUD over a scene", drawing.Over(Scene, Hud), {{1490, 34}, {1620, 830}, {50, 920}}});
 	pictures.push_back({"red on blue", drawing.Over(plain(0.05f, 0.10f, 0.75f), RedOnBlue), {{25, 20}, {25, 740}}});
 	pictures.push_back({"the scene alone", drawing.Over(Scene, [](ImDrawList&, ImFont*) {}), {}});
+	if (coarse) {
+		pictures.back().parts = {{900, 500}, {300, 900}};
+		for (int i = 3; i < argc; i++) {
+			const std::string file = argv[i];
+			pictures.push_back({"file " + std::to_string(i - 2), FromFile(argv[i]), {{845, 475}, {400, 700}}});
+			if (pictures.back().points.empty()) {
+				std::printf("%s cannot be read, or is too small\n", file.c_str());
+				return 1;
+			}
+		}
+		return Coarse(pictures, folder);
+	}
 
 	constexpr std::array RATES = {1.0, 1.25, 1.5, 1.75, 2.0};
 	for (const bool hdr: {false, true}) {
@@ -406,7 +529,7 @@ int main(int argc, char** argv) {
 			const Planes        was   = ToPlanes(picture.points, way);
 			const auto          bytes = static_cast<size_t>(static_cast<double>(POINTS) / 8 * usual);
 			std::vector<Planes> seen;
-			std::printf("%-18s", picture.name);
+			std::printf("%-18s", picture.name.c_str());
 			for (size_t i = 0; i <= RATES.size(); i++) {
 				size_t took = i == 0 ? bytes : static_cast<size_t>(static_cast<double>(bytes) * RATES[i - 1]);
 				seen.push_back(coder.Through(was, i != 0, took));

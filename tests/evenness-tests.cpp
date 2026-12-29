@@ -431,6 +431,39 @@ void WhyWeak() {
 	CHECK(most.Say(little) && std::strlen(little.data()) == little.size() - 1);
 }
 
+// Whether a picture is coarse goes by what is seen: by the bytes for its size and colour, and not by what was wanted.
+void HowCoarse() {
+	Agreement  flat {.session = 1, .width = 1920, .height = 1080, .rate = 120000, .picture_bytes = 1920 * 1080 / 8};
+	const auto after = [](const Agreement& a, std::initializer_list<int> shares) { // the host's words; -1: a second without one
+		Coarseness c;
+		for (const int share: shares) {
+			const NetworkFigures says {.share = static_cast<uint32_t>(share)};
+			c.Second(a, share < 0 ? nullptr : &says);
+		}
+		return c;
+	};
+	CHECK(!Coarseness().Is() && !after(flat, {100}).Is() && !after(flat, {57}).Is() && !after(flat, {40, 31}).Is() && after(flat, {29}).Is() && after(flat, {29}).Share() == 29);
+	CHECK(after(flat, {29, 34}).Is() && !after(flat, {29, 35}).Is() && !after(flat, {29, 35, 34}).Is());
+	CHECK(after(flat, {20, -1}).Is() && !after(flat, {20, -1, -1}).Is() && after(flat, {20, -1, 20, -1}).Is());
+	// Full colour, HDR and two eyes: each by what its size asks for in 4:2:0.
+	Agreement full     = flat;
+	full.codec         = Codec::PyroWave1Full;
+	full.picture_bytes = flat.picture_bytes * 3 / 2;
+	Agreement hdr      = flat;
+	hdr.colour         = Colour::Hdr10;
+	hdr.picture_bytes  = flat.picture_bytes * 5 / 4;
+	const Agreement eyes {.session = 1, .width = 4000, .height = 2040, .eyes = true, .rate = 120000, .picture_bytes = 4000 * 2040 / 8};
+	for (const auto& a: {full, hdr, eyes}) {
+		CHECK(!after(a, {31}).Is() && after(a, {28}).Is() && after(a, {28}).Share() <= 28 && after(a, {28}).Share() >= 27);
+	}
+	// A ceiling that leaves it 40 %: with half of that it is coarse. One that leaves it 20 % is the player's own wish, as long as the network carries that.
+	Agreement less     = flat;
+	less.picture_bytes = flat.picture_bytes * 2 / 5;
+	CHECK(!after(less, {100}).Is() && !after(less, {80}).Is() && after(less, {50}).Is() && after(less, {50}).Share() == 20);
+	less.picture_bytes = flat.picture_bytes / 5;
+	CHECK(!after(less, {100}).Is() && !after(less, {95}).Is() && after(less, {90}).Is());
+}
+
 void Lines() {
 	std::array<char, 380>  text;
 	constexpr uint32_t     MOST = UINT32_MAX;
@@ -506,6 +539,7 @@ int main() {
 	NotWatched();
 	WeakNetwork();
 	WhyWeak();
+	HowCoarse();
 	Lines();
 	Cost();
 	return Result();

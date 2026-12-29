@@ -176,7 +176,7 @@ The app's panel has these, for the last second:
 
 | | |
 |---|---|
-| Good, Weak, No connection | Weak: more than 2 % of the data was lost, more than one picture in 20 had holes or did not come, or the network carries less than half of what the size asks for |
+| Good, Weak, No connection | Weak: more than 2 % of the data was lost, more than one picture in 20 had holes that can be seen or was not sent, or the network leaves a picture less than 30 % of what its size asks for: from there on small letters fray |
 | Picture, Asked | its size, "HDR" if it is that, "4:4:4" or, when full colour is on and does not run, "4:2:0", and the size that was asked for if that is another one |
 | Frames | pictures shown |
 | Delay | from the game's picture being ready in Kyty to the screen being given it. What the controller, the game and the screen take is not in it |
@@ -184,7 +184,8 @@ The app's panel has these, for the last second:
 | Lost | data that had to be sent again or was missing |
 
 **"Weak network"** in the upper right corner of the game's picture comes when three of the last five seconds were weak, or had many pictures that came late on the way, and goes after five good
-ones. A game that stutters by itself, loads or stands still does not bring it, and neither does a bitrate that you have set.
+ones. A game that stutters by itself, loads or stands still does not bring it, and neither does a bitrate that you have set, nor a network that carries less than was asked while the picture still
+looks good.
 
 Kyty's performance overlay (F2 there, or Monitoring in its menu) says more while an app is connected: the delay in parts, pictures dropped and why, and **Limit**, which is what keeps it from being
 smooth: Game, Network or Device.

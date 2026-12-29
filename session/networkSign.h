@@ -2,6 +2,8 @@
 #define KYTYLINK_SESSION_NETWORKSIGN_H_
 
 #include "app/ui/data.h"
+#include "protocol/agreement.h"
+#include "protocol/figures.h"
 #include "session/evenness.h"
 
 #include <array>
@@ -10,6 +12,21 @@
 #include <span>
 
 namespace KytyLink {
+
+// Whether pictures are seen to be coarse because the network does not carry more, by what the host says once a second. Not by what was wanted: with half of that a picture looks nearly as good.
+class Coarseness {
+public:
+	// `network`: null when the host has said nothing. Its word may come a little after its time, and none comes while the title stands still.
+	void Second(const Agreement& agreed, const NetworkFigures* network);
+
+	[[nodiscard]] bool     Is() const { return m_is; }
+	[[nodiscard]] uint32_t Share() const { return m_share; } // so many per cent of the bytes that their size asks for do the pictures have
+
+private:
+	bool     m_is     = false;
+	uint32_t m_share  = 100;
+	uint32_t m_untold = 0; // seconds
+};
 
 // Whether the player is to be told that the network is the trouble. Each second is bad or it is not: the connection's own figures say so at its end (Quality), and Evenness some time
 // later, when it has seen pictures come late that the host had sent in time. A second that both speak of counts once. What the host or this app was late with is not the network's, and a title

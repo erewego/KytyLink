@@ -936,6 +936,17 @@ void SlowNetwork() {
 	CHECK(Connected(rig.app));
 	Pause(2500000);
 	CHECK(quality() == Quality::Good);
+	// Less than was asked for, and not to be seen: that is no weak network.
+	rig.relay.mbit = 110;
+	Pause(3 * SECOND);
+	uint32_t least = 100, seen = 0;
+	for (int i = 0; i < 20; i++) {
+		Pause(SECOND / 5);
+		seen += quality() == Quality::Good ? 0 : 1;
+		least = std::min(least, rig.host.Status().quality);
+	}
+	std::printf("110 Mbit/s for 1920x1080: %u %% of the bytes, weak %u times of 20\n", least, seen);
+	CHECK(least < 90 && seen == 0);
 	rig.relay.mbit = 30;
 	Pause(3 * SECOND);
 	uint32_t              weak = 0, second = 0;
@@ -961,11 +972,12 @@ void SlowNetwork() {
 	title.reset();
 	Pause(3500000);
 	CHECK(quality() == Quality::Good);
-	// The least that the player allows is as good as it gets: no fault of the network's.
+	// The least that the player allows is as good as it gets: no fault of the network's, once the pictures have what it leaves them.
 	rig.relay.mbit = 0;
 	rig.app.Wish({.ceiling_kbit = 50000});
 	title.emplace(rig.host);
-	Pause(4 * SECOND);
+	CHECK(Until(10 * SECOND, [&] { return rig.host.Status().quality >= 95; }));
+	Pause(3 * SECOND);
 	CHECK(quality() == Quality::Good && rig.host.Status().kbit < 60000 && rig.app.Status().figures.frames_per_second > 15);
 }
 
@@ -984,7 +996,7 @@ public:
 		(void)feed.TakeFigures(1000);
 	}
 	// One that the host began then, and what of it comes now, all by our clock.
-	void Comes(uint32_t number, uint64_t began_us, uint64_t now_us, bool whole = true, uint64_t headset_state = 0) {
+	void Comes(uint32_t number, uint64_t began_us, uint64_t now_us, uint16_t missing = 0, uint64_t headset_state = 0, uint16_t packets = 2) {
 		std::array<uint8_t, MAX_BODY> body;
 		std::array<uint8_t, 1024>     facts;
 		PictureFacts                  f {.frame = number, .coded_width = 640, .coded_height = 384, .flat_width = 640, .flat_height = 360, .code_us = 2000};
@@ -995,9 +1007,9 @@ public:
 			f.headset_state              = headset_state;
 		}
 		const auto size = static_cast<uint32_t>(WritePictureFacts(f, {}, facts));
-		for (uint16_t piece = 0; piece < (whole ? 3 : 2); piece++) { // the facts and two packets, one of them coarse
+		for (uint16_t piece = 0; piece <= packets - missing; piece++) { // the facts and the packets, one of them coarse
 			const auto   began = static_cast<uint32_t>(began_us + ahead);
-			const size_t head  = WritePieceHead({.picture = number, .piece = piece, .packets = 2, .coarse = 1, .sent_so_far = static_cast<uint16_t>(piece + 1), .facts_bytes = size,
+			const size_t head  = WritePieceHead({.picture = number, .piece = piece, .packets = packets, .coarse = 1, .sent_so_far = static_cast<uint16_t>(piece + 1), .facts_bytes = size,
 			                                     .started_us = began, .sent_us = began}, body);
 			const size_t data  = piece == 0 ? size : 500;
 			std::copy_n(facts.begin(), data, body.begin() + static_cast<ptrdiff_t>(head));
@@ -1043,7 +1055,7 @@ void NotShown() {
 		uint64_t t = SECOND;
 		for (uint32_t i = 1; i <= 30; i++, t += R) {
 			if (i == 10 || i == 20) {
-				i == 10 ? s.Comes(i, t - 12000, t - 4000, false) : void();
+				i == 10 ? s.Comes(i, t - 12000, t - 4000, 1) : void();
 				continue;
 			}
 			s.Comes(i, t - 12000, t - 4000);
@@ -1118,6 +1130,16 @@ void NotShown() {
 		s.feed.End();
 		CHECK(s.Refresh(t) == 0);
 	}
+	{ // With holes: the host is told of all, and the sign counts those that can be seen, where more than one piece in twenty is missing.
+		Seen     s;
+		uint64_t t = SECOND;
+		for (uint32_t i = 1; i <= 60; i++, t += R) {
+			s.Comes(i, t - 12000, t - 4000, i % 6 == 0 ? 1 : i % 10 == 1 ? 4 : i % 10 == 3 ? 5 : 0, 0, 80);
+			CHECK(s.Refresh(t) == i);
+		}
+		const auto f = s.feed.TakeFigures(t);
+		CHECK(f.says.shown == 60 && f.says.damaged == 22 && f.holes == 6);
+	}
 	{ // In a headset that shows two pictures for each of the title's.
 		Seen     s;
 		uint64_t t = SECOND, state = 0;
@@ -1125,7 +1147,7 @@ void NotShown() {
 			for (int half = 0; half < 2; half++, t += R / 2) {
 				s.feed.HeadsetAsked(++state, true, t - 5000);
 				if (half == 0) {
-					s.Comes(i, t - 12000, t - 4000, true, state > 4 ? state - 4 : 0);
+					s.Comes(i, t - 12000, t - 4000, 0, state > 4 ? state - 4 : 0);
 				}
 				(void)s.Refresh(t);
 			}

@@ -78,8 +78,9 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
 - The frame rate is `PlayerCan::rate`, the lower of the screen's and the player's, and is said again when the window comes to another screen. The host sends no more than that, and Kyty has it as
   `HostStatus::app.rate` for the title's own limit. In a headset the row is not there.
 - Whether the network is the trouble is said in two places and reckoned in one: `Figures::quality`, once a second, for the panel. In it are what was lost and had holes, as the app sees it, and what the
-  host kept back (`NetworkFigures`), which the app cannot see: a slow network loses little, because the pictures become smaller and fewer. `NetworkSign` makes of these seconds, and of those that
-  `Evenness` finds uneven on the way, the sign over the title, and says in the report why (`Figures::weakness`). Pictures that were not sent because the title handed over several at once
+  host kept back (`NetworkFigures`), which the app cannot see: a slow network loses little, because the pictures become smaller and fewer. It goes by what is seen and not by what was wanted: fewer
+  bytes count from where on a picture looks coarse (`Coarseness`, measured with `full_colour coarse`), and holes when more than a piece in twenty is missing. `NetworkSign` makes of these seconds,
+  and of those that `Evenness` finds uneven on the way, the sign over the title, and says in the report why (`Figures::weakness`). Pictures that were not sent because the title handed over several at once
   (`HostStatus::crowded`) are not in it: that is no fault of the network's. It is drawn by the pages, which then have triangles though `Pages::Alone()` is true. In a headset there is none yet.
 - The settings are kept in the file `settings` beside the device's key (`SettingsFile`): without a folder, as with `--secret`, they are not.
 - Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect).
