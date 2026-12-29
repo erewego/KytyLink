@@ -452,6 +452,66 @@ void TheLibrary() {
 		s.data.DismissProblem();
 		CHECK(!s.Now(runs(Runs::Running, 6, "MADE1", true)).title_seen && !s.Goes());
 	}
+	{ // as player 2: the session is told, and it stays so in this run until the player chooses again
+		SystemNow now = runs(Runs::Running, 5, "MADE1", true);
+		Served      s(now);
+		const auto& state = s.data.State();
+		CHECK(state.second == SecondPlace::None && state.player == 1);
+		now.second = PlaceTwo::InVr;
+		CHECK(s.Now(now).second == SecondPlace::VrGame);
+		now.second = PlaceTwo::Taken;
+		CHECK(s.Now(now).second == SecondPlace::Taken);
+		now.second = PlaceTwo::Free;
+		CHECK(s.Now(now).second == SecondPlace::Free);
+		s.data.Play(2);
+		CHECK(s.Goes() && s.session.can.player == 2);
+		s.Picture();
+		CHECK(s.Shows() && state.player == 2 && s.data.State().title_seen);
+		s.data.ShowPages();
+		s.Follow();
+		s.data.Continue();
+		CHECK(s.Follow().player == 2 && s.session.can.player == 2);
+		// The other one, while it is seen: no new connection.
+		const uint32_t connection = s.session.status.connection;
+		s.data.ShowPages();
+		s.Follow();
+		s.data.Play(1);
+		s.Follow();
+		CHECK(s.session.can.player == 1 && state.player == 1 && s.session.status.connection == connection && s.Shows());
+		s.data.Play(2);
+		s.Follow();
+		CHECK(s.session.can.player == 2);
+		// Put away by the system, and back.
+		s.data.Rest();
+		s.Follow();
+		s.data.WakeUp();
+		s.Arrives(now);
+		CHECK(s.Goes() && s.session.can.player == 2);
+		s.Picture();
+		// Somebody else is player 2 by now: it is said, and the next try can be the other one.
+		s.session.status = {.problem = Problem::Busy, .note = {"Player 2 taken"}};
+		s.Follow();
+		CHECK(s.Says(Problem::Busy, state.problem_title, "Player 2 taken"));
+		s.data.DismissProblem();
+		s.Follow();
+		CHECK(!s.Goes() && state.problem == Problem::None);
+		s.data.Play(1);
+		CHECK(s.Goes() && s.session.can.player == 1);
+		s.Picture();
+		// What is started here is started for player 1.
+		s.data.Play(2);
+		s.Follow();
+		s.data.Start("MADE2", false, "MADE1");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes() && s.session.can.player == 1 && state.player == 1);
+		s.Picture();
+		// So is one of a system that is picked anew.
+		s.data.Play(2);
+		s.Follow();
+		s.PickAnew(now);
+		CHECK(!s.Goes() && state.player == 1);
+	}
 	{ // disconnected: at once, and it stays so
 		Served s(runs(Runs::Running, 5, "MADE1", true));
 		s.See();

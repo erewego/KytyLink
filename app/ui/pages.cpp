@@ -424,7 +424,7 @@ void Pages::Answer(Text answer) {
 			if (answer == Text::CloseGame) {
 				m_ask = Question::CloseGame;
 			} else if (answer != Text::Cancel) {
-				m_data.Continue();
+				m_data.Play(answer == Text::PlayAsOne ? 1 : answer == Text::PlayAsTwo ? 2 : PlaysAs());
 			}
 			break;
 		case Question::CloseGame:
@@ -636,10 +636,10 @@ void Pages::PickTitle(const std::string& id) {
 	}
 }
 
-// Whoever may not close it has nothing to choose.
+// Whoever may not close it may have nothing to choose.
 void Pages::PickRunning() {
-	if (!State().may_start) {
-		m_data.Continue();
+	if (!State().may_start && !HasChoice()) {
+		m_data.Play(PlaysAs());
 		return;
 	}
 	m_moved    = true; // (it comes back to it, or to its place among the others)
@@ -723,7 +723,7 @@ Question Pages::QuestionNow() const {
 	const auto* picked  = FindTitle(m_picked_title);
 	const bool playable = connected && may && (same || !Runs()) && picked != nullptr && !picked->away;
 	switch (m_ask) {
-		case Question::PlayOrClose: return connected && s.may_start && Runs() && same && s.step != TitleStep::Closing ? m_ask : Question::None;
+		case Question::PlayOrClose: return connected && (s.may_start || s.second != SecondPlace::None) && Runs() && same && s.step != TitleStep::Closing ? m_ask : Question::None;
 		case Question::CloseGame: return closable ? m_ask : Question::None;
 		case Question::CloseFirst: return closable && playable ? m_ask : Question::None;
 		case Question::HowToPlay: return playable ? m_ask : Question::None;

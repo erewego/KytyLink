@@ -492,7 +492,7 @@ void Pages::BuildRunning(float& y) {
 	card.scrolls             = true;
 	card.enabled             = open || (s.may_start && !s.service_away && s.step != TitleStep::Closing);
 	card.start               = 255;
-	card.verb                = s.may_start ? Text::Select : SeeText();
+	card.verb                = s.may_start || HasChoice() ? Text::Select : SeeText();
 
 	auto& picture   = Add(Look::Picture, {r.x + PAD, r.y + PAD, PICTURE, PICTURE}, name);
 	picture.scrolls = true;
@@ -790,14 +790,21 @@ void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice
 	constexpr float LINE  = 38;
 
 	std::vector<float> widths;
-	float              all = -GAP;
+	float              all  = 0;
+	float              row  = -GAP;
+	int                rows = 1;
 	for (const auto& c: choices) {
 		widths.push_back(std::max(m_painter.Width(Say(c.text), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST));
-		all += widths.back() + GAP;
+		row += widths.back() + GAP + (c.why != Text::None ? m_painter.Width(Say(c.why), Style::TEXT_SMALL) + 1 + GAP : 0);
+		all = std::max(all, row);
+		if (c.ends) {
+			row = -GAP;
+			rows++;
+		}
 	}
 	const bool  turning = tone == Tone::Waits;
 	const float w       = std::min(std::max(all + 2 * PAD, LEAST), m_width);
-	const float h       = PAD + 44 + (note.empty() ? 0 : LINE) + (more.empty() ? 0 : LINE) + (advice == Text::None ? 0 : LINE) + 32 + BUTTON + PAD;
+	const float h       = PAD + 44 + (note.empty() ? 0 : LINE) + (more.empty() ? 0 : LINE) + (advice == Text::None ? 0 : LINE) + 32 + static_cast<float>(rows) * (BUTTON + GAP) - GAP + PAD;
 	const Rect  r       = {(m_width - w) / 2, (m_height - h) / 2, w, h};
 	Add(Look::Shade, {0, 0, m_width, m_height}).top = true;
 	Add(Look::Panel, r).top                         = true;
@@ -820,15 +827,23 @@ void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice
 		e.warns = true;
 	}
 	float x = r.x + PAD;
+	y       = r.Bottom() - PAD - static_cast<float>(rows) * (BUTTON + GAP) + GAP;
 	for (size_t i = 0; i < choices.size(); i++) {
 		const Text text = choices[i].text;
-		auto&      e    = AddAct(Look::Button, {x, r.Bottom() - PAD - BUTTON, widths[i], BUTTON}, text, Act::Answer, static_cast<int>(i));
+		if (choices[i].why != Text::None) {
+			Add(Look::Note, {x + widths[i] + GAP, y, r.Right() - PAD - x - widths[i] - GAP, BUTTON}, choices[i].why).top = true;
+		}
+		auto&      e    = AddAct(Look::Button, {x, y, widths[i], BUTTON}, text, Act::Answer, static_cast<int>(i));
 		e.key           = KeyOf(Act::Answer, static_cast<int>(text));
 		e.top           = true;
 		e.enabled       = choices[i].enabled;
 		// When the first cannot be pressed, one that changes nothing.
 		e.start = i == 0 ? 3 : text == Text::Cancel || text == Text::Back ? 2 : 1;
 		x += widths[i] + GAP;
+		if (choices[i].ends) {
+			x = r.x + PAD;
+			y += BUTTON + GAP;
+		}
 	}
 	m_choices = std::move(choices);
 }
@@ -895,7 +910,22 @@ void Pages::BuildQuestion() {
 		case Question::NoAnswer: Ask(Text::NoAnswer, title, {{Text::Wait}, {Text::EndGame}}, Tone::Fault); break;
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
-		case Question::PlayOrClose: Ask(StepText(s.step), title, {{SeeText(), s.step == TitleStep::Running}, {Text::CloseGame, !s.service_away}, {Text::Cancel}}); break;
+		case Question::PlayOrClose: {
+			const bool          open    = s.step == TitleStep::Running;
+			std::vector<Choice> choices = {{SeeText(), open}};
+			if (s.second != SecondPlace::None) {
+				const bool two    = PlaysAs() == 1;
+				const Text why    = !two ? Text::None : s.second == SecondPlace::Taken ? Text::Taken : s.second == SecondPlace::VrGame ? Text::VrGame : Text::None;
+				choices[0].ends   = true;
+				choices.push_back({two ? Text::PlayAsTwo : Text::PlayAsOne, open && why == Text::None, why, true});
+			}
+			if (s.may_start) {
+				choices.push_back({Text::CloseGame, !s.service_away});
+			}
+			choices.push_back({Text::Cancel});
+			Ask(StepText(s.step), title, std::move(choices));
+			break;
+		}
 		case Question::CloseGame: Ask(Text::CloseThis, title, {{Text::Cancel}, {Text::Close}}, Tone::Asks, Text::SaveFirst); break;
 		case Question::CloseFirst: Ask(Text::SwitchThis, title, {{Text::Cancel}, {Text::Switch}}, Tone::Asks, Text::SaveFirst); break;
 		case Question::HowToPlay: {

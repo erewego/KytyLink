@@ -84,6 +84,10 @@ public:
 	void CloseTitle(const std::string& running) override;
 	void EndTitle(const std::string& running) override;
 	void Continue() override;
+	void Play(int player) override {
+		m_player = static_cast<uint8_t>(player);
+		Continue();
+	}
 	void ShowPages() override { m_show = Show::Pages; }
 	void WaitLonger() override;
 	void Set(const Settings& settings) override {
@@ -176,6 +180,7 @@ private:
 	std::optional<TitleId> m_goes_to;            // from Connect until the library is there: back to that one
 	Shown                m_shown;
 	uint32_t             m_run       = 0;        // that was started or seen here, last; 0: none
+	uint8_t              m_player    = 1;        // that the player here has chosen to be in that run. It stays when the connection is lost or put away
 	uint32_t             m_seen_run  = 0;        // the last one that the session was opened for
 	bool                 m_may_go    = false;    // to m_run by itself, as soon as it takes apps
 	std::string          m_run_name;

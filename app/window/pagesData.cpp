@@ -25,6 +25,16 @@ TitleStep StepOf(RunStep step) {
 	return TitleStep::Loading;
 }
 
+SecondPlace SecondOf(PlaceTwo second) {
+	switch (second) {
+		case PlaceTwo::NotOffered: break;
+		case PlaceTwo::Free: return SecondPlace::Free;
+		case PlaceTwo::Taken: return SecondPlace::Taken;
+		case PlaceTwo::InVr: return SecondPlace::VrGame;
+	}
+	return SecondPlace::None;
+}
+
 // Why not, in the host's own words if it has any.
 std::string WordsOf(const RunReply& reply) {
 	if (reply.text[0] != '\0') {
@@ -101,7 +111,7 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	m_state.screen_hdr           = can.hdr;
 	m_state.screen_rate          = can.rate;
 	// (A headset may say another rate with each refresh, and has its own way to follow the title: there the rate counts as it was at Connect.)
-	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || (wish.rate != m_said.rate && !m_state.headset) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light)) {
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || (wish.rate != m_said.rate && !m_state.headset) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player)) {
 		m_said = wish; // another screen, or another wish of the player's
 		m_session.Wish(wish);
 	}
@@ -136,7 +146,9 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 		m_state.step       = !link ? TitleStep::None : m_here ? TitleStep::Running : TitleStep::Loading;
 		m_state.title      = link ? TITLE : "";
 		m_state.title_seen = true;
+		m_state.second     = SecondPlace::None; // (nobody says it)
 	}
+	m_state.player              = m_player;
 	m_state.figures             = status.figures;
 	m_state.figures.full_colour = seen && IsFullColour(agreed.codec);
 	m_state.figures.asked       = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish
@@ -260,6 +272,7 @@ void PagesData::FollowStart(const LibraryStatus& library, SessionStatus& status,
 		m_run_title = s.title;
 		m_run_name = NameOf(s.title);
 		m_may_go   = true;
+		m_player   = 1;
 		m_ended_at = 0;
 		m_show     = Show::Nothing;
 		m_starts.reset();
@@ -356,6 +369,7 @@ void PagesData::ShowStep(const LibraryStatus& library, const SessionStatus& stat
 	const SystemNow& now = library.now;
 	m_state.step         = StepOf(now.step);
 	m_state.title        = now.title.data();
+	m_state.second       = SecondOf(now.second);
 	const Shown shown    = {m_state.system, now.run, now.title};
 	m_shown              = ShowsTitle() && now.run == m_run ? shown : m_shown;
 	m_state.title_seen   = m_shown == shown;
@@ -489,6 +503,7 @@ PlayerCan PagesData::Wish() const {
 	can.ceiling_kbit    = s.most_mbit * 1000;
 	can.look.tone       = s.tone == ToneStyle::Highlights ? ToneMapping::Highlights : s.tone == ToneStyle::Contrast ? ToneMapping::Contrast : ToneMapping::Natural;
 	can.look.white_nits = WhiteOf(s.brightness);
+	can.player          = m_player;
 	return can;
 }
 
@@ -502,11 +517,13 @@ uint32_t PagesData::WhiteOf(int brightness) {
 
 void PagesData::Connect(const std::string& system) {
 	m_watched.reset();
+	m_player = 1;
 	Connect(system, false);
 }
 
 void PagesData::TryAgain(const std::string& system) {
 	if (system != m_state.system) {
+		m_player = 1;
 		m_watched.reset();
 	}
 	Connect(system, false);

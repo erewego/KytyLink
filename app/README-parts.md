@@ -70,6 +70,7 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
   50 ms, because the pads' thread hears of a press later than the window.
 - PyroWave does not divide a block, and in nearly every picture a few packets of the coarse part are larger than a datagram. `HostPictures` cuts them, the facts say which
   pieces belong together (`joined`), and `Feed` puts them together: nobody else sees it.
+- Which player the one here wants to be (`AppData::Play`) goes the same way, `PlayerCan::player`. `PagesData` keeps it for the run, so a connection that comes back says it again.
 - What the player sets for the picture (frame rate, bitrate, HDR, brightness, tone mapping) goes to the host at once by `Session::Wish`, in a greeting that is said again; the host does it. The bitrate's
   ceiling is in `Agreement::picture_bytes` and `rate`: whoever says how good a picture is measures it against these, or a ceiling looks like a fault of the network. `UsualBytes` is what the size
   asks for. Brightness and tone mapping count only where the host makes SDR of an HDR title (`AppState::makes_sdr`), and not for what this app turns into SDR itself while its window moves.

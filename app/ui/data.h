@@ -51,6 +51,9 @@ struct TitleInfo {
 
 enum class TitleStep : uint8_t { None, Starting, Loading, Running, Closing, NoAnswer };
 
+// Whether the title that runs can be played as player 2 from here. None: the system does not know that, and it is not offered.
+enum class SecondPlace : uint8_t { None, Free, Taken, VrGame };
+
 enum class Controllers : uint8_t { Direct, SteamInput };
 
 enum class SoundAt : uint8_t { Here, Tv, Both };
@@ -144,6 +147,8 @@ struct AppState {
 	TitleStep              step          = TitleStep::None;
 	std::string            title; // the one of `step`
 	bool                   title_seen    = false; // this app has shown its picture already, since it was started there
+	int                    player        = 1;     // that the player here was then, or is: 1 or 2
+	SecondPlace            second        = SecondPlace::None;
 
 	Settings               settings;
 	std::optional<bool>    fullscreen    = {};    // the window is, whatever has made it so: that is what the row says. None: there is none, and it says what was set
@@ -203,6 +208,7 @@ public:
 	virtual void EndTitle(const std::string& running)   = 0; // from outside, after TitleStep::NoAnswer
 
 	virtual void Continue()   = 0; // to the title's picture
+	virtual void Play(int player) = 0; // the same, as player 1 or 2 from now on
 	virtual void ShowPages()  = 0; // from there; the title goes on
 	virtual void WaitLonger() = 0; // after TitleStep::NoAnswer
 	virtual void Set(const Settings& settings) = 0;
