@@ -441,7 +441,7 @@ void AppWindow::Leave() {
 	m_headset_name.clear();
 	m_plays = m_over = m_alone = m_to_title = m_focused = false;
 	m_worn = m_worn_now = m_controllers_there = m_silent = false;
-	m_front                                 = true;
+	m_front = m_front_said                  = true;
 	m_alone_at                              = 0;
 	m_link                                  = LinkStep::None;
 	m_problem                               = Problem::None;
@@ -770,6 +770,12 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		if (m_controllers != nullptr) {
 			m_controllers->ToTitle(to_title);
 		}
+	}
+
+	// SDL throws the pads' presses away while another window has the keyboard, and so do we. Said, so that presses that do nothing can be told from presses that never came.
+	if (m_headset == nullptr && m_alone && front != m_front_said) {
+		m_front_said = front;
+		Say("%s", front ? "the window is in front, and presses are the title's" : "another window is in front: presses are not the title's");
 	}
 
 	// The click that brings the window to the front is lost with SDL, though the pointer is seen on the button already. On the pages it counts; to a title it would be a shot.

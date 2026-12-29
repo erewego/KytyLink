@@ -134,6 +134,7 @@ private:
 	bool     m_reports  = false; // the report is being made anew
 	bool     m_focused  = false; // the headset is worn, and its own menu closed
 	bool     m_front    = true;  // for a window that is hidden or none: as if it were in front
+	bool     m_front_said = true; // while the title was seen
 	bool     m_silent   = false; // the sound is
 	uint64_t m_alone_at = 0;     // since when; 0: not
 	uint64_t m_end_at   = 0;     // 0: until it is closed
