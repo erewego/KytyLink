@@ -38,7 +38,7 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 **What it does not do**
 - Show more than Kyty has: a game that Kyty does not run in VR is flat in a headset too, and an SDR game stays SDR on an HDR screen.
 - HDR in a headset: such games are shown in SDR there.
-- List or start games: start one in Kyty first. The app's library shows only the one that runs. A list of games is planned for 0.2.
+- List or start games: start one in Kyty first. The app's library shows only the one that runs. The list of games is being built.
 - Two apps at a time: one is connected, and others see "Busy".
 - Play over the internet: it is for the network at home.
 

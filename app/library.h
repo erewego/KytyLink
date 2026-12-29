@@ -5,6 +5,7 @@
 #include "protocol/library.h"
 #include "transport/address.h"
 #include "transport/handshake.h"
+#include "transport/keys.h"
 
 #include <array>
 #include <cstdint>
@@ -17,7 +18,7 @@ namespace KytyLink {
 enum class ServiceIs : uint8_t {
 	NotKnown, // nobody has answered yet
 	There,
-	Missing // a host is there and has none: an older one, or it is not switched on. Then a title is seen as before, by Session alone
+	Missing // a title is there without one. It is seen by Session alone, and nobody can start or close anything
 };
 
 struct LibraryStatus {
@@ -42,11 +43,12 @@ public:
 
 	// The window's thread, and no other. None of these waits.
 
-	// `kept`: the app's folder for pictures; empty: none are kept. `system`: this one's part of it, SystemInfo::id. Lost without a word it is looked for again: every two seconds for half a
+	// `kept`: the app's folder for pictures; empty: none are kept. This system's part of it is called by the mark of its lasting key (MarkOf(by.host)), which stays when its address changes and is a
+	// name for a folder everywhere; SystemInfo::id is neither. By a secret there is no such key, and nothing is kept. Lost without a word it is looked for again: every two seconds for half a
 	// minute, and then, with `Stay`, every ten.
-	virtual void Connect(const Address& to, const Introduction& by, const std::filesystem::path& kept, const std::string& system) = 0;
-	virtual void Disconnect()                                                                                                     = 0;
-	virtual void Stay(bool while_a_title_is_seen)                                                                                 = 0;
+	virtual void Connect(const Address& to, const Introduction& by, const std::filesystem::path& kept) = 0;
+	virtual void Disconnect()                                                                          = 0;
+	virtual void Stay(bool while_a_title_is_seen)                                                      = 0;
 
 	virtual const LibraryStatus&           Status() = 0; // as of now; the reference stays good until the next call
 	virtual const std::vector<TitleFacts>& Titles() = 0; // in the host's order
@@ -58,8 +60,8 @@ public:
 	// As AppData::Picture: false: not there yet, or there is none; asked again in the next frame. It looks into the folder first, by the stamp in TitleFacts, and asks the system only for
 	// what is not there. The title in focus goes before all others.
 	virtual bool Picture(const TitleId& title, ArtKind kind, int width, int height, TitlePicture& picture) = 0;
-	// Another system was unpaired: what was kept of it goes.
-	virtual void Forget(const std::filesystem::path& kept, const std::string& system) = 0;
+	// A system was unpaired: what was kept of it goes. SystemList::WayTo has its key, before SystemList::Unpair.
+	virtual void Forget(const std::filesystem::path& kept, const PublicKey& system) = 0;
 };
 
 } // namespace KytyLink

@@ -31,26 +31,31 @@ public:
 	virtual bool Titles(std::vector<TitleFacts>& titles) = 0;
 
 	struct ArtCopy {
-		ArtCoding            coding = ArtCoding::Png;
-		uint32_t             width  = 0;
-		uint32_t             height = 0;
-		uint64_t             stamp  = 0; // as in TitleFacts::art, of the picture that this is a copy of
-		std::vector<uint8_t> bytes  = {}; // MOST_ART_BYTES at most
+		ArtCoding             coding = ArtCoding::Png;
+		uint32_t              width  = 0;
+		uint32_t              height = 0;
+		uint64_t              stamp  = 0;  // as in TitleFacts::art, of the picture that this is a copy of
+		std::filesystem::path file   = {}; // the copy on the disk, MOST_ART_BYTES at most. The service opens it before the next call, and sends it from there: so no app costs the memory of
+		                                   // a picture. It is whole when it has this name, and may be deleted at any time after that
 	};
-	// The title's own picture made small, never larger. `title_runs`: only what is kept already; else ArtLater.
+	// The title's own picture made small, never larger. `title_runs`: only what is kept already; else ArtLater, as when the copy cannot be written. One that is too large to be unpacked
+	// (docs/SERVICE.md, "Bounds") is NoArt.
 	virtual ArtLack Art(const TitleId& title, ArtKind kind, ArtSize size, bool jpeg, bool title_runs, ArtCopy& copy) = 0;
 
-	// Does what the player would do at the system, and returns as soon as that is done: the title attaches when it is there. Accepted, NoFiles, NoScreen or Failed; NotYet
-	// when a title runs of which the service does not know, because it does not take part.
+	// Does what the player would do at the system, and returns as soon as that is done: the title attaches when it is there. Accepted, NoFiles, NoScreen or Failed, which is also the
+	// answer when a title runs that does not take part. NotYet: the one before has ended and is still being put away; nothing was done, and it is asked again each second for CLEARS_US.
+	// What it starts may not belong to the service's own unit, whose bounds are not made for it.
 	virtual RunAnswer Start(const TitleId& title, PlayOn on, LibraryText& text) = 0;
 
 	struct Ended {
 		RunEnd      why  = RunEnd::Unknown;
 		LibraryText text = {};
 	};
-	// Of one that was started and has not attached yet, or whose connection to the service has just ended without a word. None: it still goes on, or is not known yet; it is asked again.
+	// Of one that was started and has not attached, for as long as that is so, or whose connection to the service has just ended without a word. None: it still goes on, or is not known yet; it
+	// is asked again. Not for ever: when nothing of the title is there STARTS_US after its start, or after EndFromOutside, it has ended.
 	virtual std::optional<Ended> HasEnded(const TitleId& title) = 0;
-	// Without asking the title: first in a way that it can still hear, then for good. `process`: a descriptor of it (pidfd), so that nobody else is hit; -1: it has none.
+	// Without asking the title: first in a way that it can still hear, then for good. `process`: a descriptor of it (pidfd), so that nobody else is hit; -1: it has none, for the title was
+	// started and has never attached.
 	virtual void EndFromOutside(const TitleId& title, int process) = 0;
 
 	// Any thread. Whether this device may start and close titles; LinkService::RightsChanged says that it is another now.
@@ -61,11 +66,9 @@ public:
 };
 
 struct ServiceSettings {
-	std::array<Address, 2> doors   = {};      // as HostSettings::doors
-	HostPairing*           pairing = nullptr; // begun, and it stays longer. Its files belong to this process (docs/SERVICE.md, "Who has the door")
-	SessionSecret          secret  = {};      // for tests: who knows it comes in too. It may start and close
-	TitlesHere*            titles  = nullptr; // stays longer
-	std::filesystem::path  socket  = {};      // where titles attach (session/titleAtService.h); in a folder that only this user can open
+	SessionSecret         secret = {};      // for tests: who knows it comes in too. It may start and close
+	TitlesHere*           titles = nullptr; // stays longer
+	std::filesystem::path socket = {};      // where titles attach (session/titleAtService.h); in a folder that only this user can open
 };
 
 struct ServiceStatus {
@@ -86,7 +89,10 @@ public:
 	static constexpr uint32_t MOST_APPS       = 8;  // one more: the one that has said nothing for longest goes, but none that sees the title
 	static constexpr uint32_t MOST_OF_ONE     = 2;  // device
 	static constexpr uint32_t MOST_ART_ASKS   = 16; // that wait, of one app; one more is answered with ArtLater
-	static constexpr uint64_t STARTS_US       = 120000000; // so long may a title take to attach: Steam may have to end first
+	static constexpr uint64_t SETTLES_US      = 3000000;   // so long after Begin it says to nobody that nothing runs: a title that does looks for it every two seconds
+	static constexpr uint64_t TAKES_US        = 1000000;   // so long may a title take to say Taken
+	static constexpr uint64_t CLEARS_US       = 90000000;  // so long may TitlesHere::Start say NotYet, then it is NotStarted
+	static constexpr uint64_t STARTS_US       = 120000000; // and so long may a title take to attach: Steam may have to end first. Then it is NoAnswer
 	static constexpr uint64_t CLOSES_US       = 10000000;  // so long may it take to close, then it is NoAnswer
 	static constexpr uint64_t START_AGAIN_US  = 3000000;   // no sooner after a title has ended or a start has failed
 
@@ -95,10 +101,13 @@ public:
 	LinkService(const LinkService&)            = delete;
 	LinkService& operator=(const LinkService&) = delete;
 
-	// False: a door cannot be opened (a title that listens itself still has it: it lets go within some seconds after `socket` is there, so try again), or the socket cannot be made.
+	// Takes the lock beside `socket` (`service.lock`), then makes the socket: titles attach from now on, and one that has the door itself lets go of it. False: another service is there, or the
+	// socket cannot be made. Try again each second.
 	bool Begin(const ServiceSettings& settings, Error& error);
-	// This machine has other addresses now. Those who are connected stay.
-	bool Listen(const std::array<Address, 2>& doors, Error& error);
+	// Then opens the doors (as HostSettings::doors), and tells the title. `pairing`: begun, and it stays longer than this. Its files have to belong to this process, which they do only after a
+	// title has let go of them (docs/SERVICE.md, "Who has the door"); null: only `secret` lets in. False: try again each second. Again when this machine has other addresses: those who are
+	// connected stay, and `pairing` is the same.
+	bool Listen(const std::array<Address, 2>& doors, HostPairing* pairing, Error& error);
 	// `off`: KytyLink was switched off: the title sends its app away, too. Else it goes on, and waits for the service to be back.
 	void End(bool off);
 

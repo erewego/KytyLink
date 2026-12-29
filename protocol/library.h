@@ -72,7 +72,7 @@ enum class RunStep : uint8_t {
 	Loading  = 2, // it is there and has shown nothing yet. Also one that is not known: something goes on
 	Running  = 3,
 	Closing  = 4,
-	NoAnswer = 5  // it was to close and has not for ten seconds. It may still do so
+	NoAnswer = 5  // it was to close and has not for ten seconds, or was started and is not there after two minutes. It may still do so
 };
 
 enum class RunEnd : uint8_t {
@@ -138,7 +138,7 @@ enum class RunAnswer : uint8_t {
 	NotAllowed = 2, // this device may not
 	NotListed  = 3,
 	OtherRun   = 4, // another title runs than the app thinks, or none
-	NotYet     = 5, // something is just being started or closed, or was a moment ago
+	NotYet     = 5, // something is just being started or closed, or was a moment ago. (Not: the one before is still being put away. The host waits for that by itself)
 	NoFiles    = 6, // TitleFiles::Away
 	NoScreen   = 7, // nobody is signed in at the system, so there is nothing to show it on
 	Failed     = 8  // also one that is not known
@@ -175,7 +175,7 @@ struct ArtAsk {
 enum class ArtLack : uint8_t {
 	Comes    = 0,
 	NoArt    = 1, // there is no such picture. Also one that is not known
-	ArtLater = 2  // not now: a title runs and needs the memory. To be asked again when it has ended
+	ArtLater = 2  // not now: a title runs and needs the memory, for instance. To be asked again when one has ended, else on the next connection
 };
 
 // Its bytes follow in ArtPieces, in order, with no other Art between them; other messages may be.

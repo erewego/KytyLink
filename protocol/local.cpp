@@ -10,12 +10,13 @@ namespace KytyLink {
 namespace {
 
 enum class AttachItem : uint16_t { Handed = 1, Title = 2, Name = 3, GoesOn = 4 };
-enum class WelcomeItem : uint16_t { Run = 1 };
+enum class WelcomeItem : uint16_t { Run = 1, Door = 2 };
 enum class NowItem : uint16_t { Step = 1, TakesApp = 2, Headset = 3, App = 4, Device = 5 };
 enum class EndItem : uint16_t { Who = 1 };
 enum class DeviceItem : uint16_t { Key = 1 };
 enum class EndingItem : uint16_t { Why = 1, GoesOn = 2, Text = 3 };
 enum class LeavingItem : uint16_t { Off = 1 };
+enum class TakenItem : uint16_t { Number = 1 };
 
 template <size_t N>
 std::span<const uint8_t> UpToZero(const std::array<char, N>& text) {
@@ -47,6 +48,9 @@ bool IsRight(const Ending& /*ending*/) {
 }
 bool IsRight(const Leaving& /*leaving*/) {
 	return true;
+}
+bool IsRight(const Taken& t) {
+	return t.number != 0;
 }
 
 template <typename Id, typename T, typename Fill>
@@ -105,15 +109,19 @@ bool ReadAttach(std::span<const uint8_t> packet, Attach& attach) {
 }
 
 size_t WriteWelcome(const Welcome& welcome, std::span<uint8_t> out) {
-	return Write<WelcomeItem>(LocalKind::Welcome, welcome, out, [&](auto& e) { e.Add(WelcomeItem::Run).U32(welcome.run); });
+	return Write<WelcomeItem>(LocalKind::Welcome, welcome, out, [&](auto& e) {
+		e.Add(WelcomeItem::Run).U32(welcome.run);
+		e.Add(WelcomeItem::Door).U8(welcome.door ? 1 : 0);
+	});
 }
 
 bool ReadWelcome(std::span<const uint8_t> packet, Welcome& welcome) {
 	return Read<WelcomeItem>(LocalKind::Welcome, packet, welcome, [](Welcome& one, WelcomeItem id, ByteReader& v) {
-		if (id != WelcomeItem::Run) {
-			return false;
+		switch (id) {
+			case WelcomeItem::Run: one.run = v.U32(); break;
+			case WelcomeItem::Door: one.door = v.Flag(); break;
+			default: return false;
 		}
-		one.run = v.U32();
 		return true;
 	});
 }
@@ -213,6 +221,20 @@ bool ReadLeaving(std::span<const uint8_t> packet, Leaving& leaving) {
 			return false;
 		}
 		one.off = v.Flag();
+		return true;
+	});
+}
+
+size_t WriteTaken(const Taken& taken, std::span<uint8_t> out) {
+	return Write<TakenItem>(LocalKind::Taken, taken, out, [&](auto& e) { e.Add(TakenItem::Number).U32(taken.number); });
+}
+
+bool ReadTaken(std::span<const uint8_t> packet, Taken& taken) {
+	return Read<TakenItem>(LocalKind::Taken, packet, taken, [](Taken& one, TakenItem id, ByteReader& v) {
+		if (id != TakenItem::Number) {
+			return false;
+		}
+		one.number = v.U32();
 		return true;
 	});
 }

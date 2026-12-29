@@ -1842,6 +1842,8 @@ void OnOneMachine() {
 	SetText(attach.name, "Made-up");
 	Message("attach", attach, 6, WriteAttach, ReadAttach);
 	Message("welcome", Welcome {.run = 5}, 6, WriteWelcome, ReadWelcome);
+	Message("welcome, with the door", Welcome {.run = 5, .door = true}, 6, WriteWelcome, ReadWelcome);
+	Message("taken", Taken {.number = 7}, 6, WriteTaken, ReadTaken);
 	Message("title now", TitleNow {.step = RunStep::Running, .takes_app = true, .headset = true, .app = true, .device = LocalKey {1, 2}}, 6, WriteTitleNow, ReadTitleNow);
 	Message("title now, least", TitleNow {}, 6, WriteTitleNow, ReadTitleNow);
 	EndTitle end;
@@ -1863,7 +1865,7 @@ void OnOneMachine() {
 	CHECK(ReadLocalKind(read(size), kind) && kind == LocalKind::Welcome && !ReadLocalKind(read(size - 1), kind) && kind == LocalKind {0});
 	size = WriteEnter({.instance = {1}}, buffer);
 	CHECK(!ReadLocalKind(read(size), kind)); // the network's
-	CHECK(WriteAttach({.handed = 1, .title = IdOf("a/b")}, buffer) == 0 && WriteWelcome({}, buffer) == 0 && WriteTitleNow({.step = RunStep::Nothing}, buffer) == 0 &&
+	CHECK(WriteAttach({.handed = 1, .title = IdOf("a/b")}, buffer) == 0 && WriteWelcome({}, buffer) == 0 && WriteTaken({}, buffer) == 0 && WriteTitleNow({.step = RunStep::Nothing}, buffer) == 0 &&
 	      WriteLocalDevice(LocalKind::Drop, {}, buffer) == 0);
 }
 

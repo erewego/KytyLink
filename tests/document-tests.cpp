@@ -278,9 +278,10 @@ void OnOneMachine(const Document& d) {
 	}
 	Message(d, "Ending", of(LocalKind::Ending), [](auto out) { return WriteEnding({}, out); }, [](auto in) { Ending e; return ReadEnding(in, e); });
 	Message(d, "Leaving", of(LocalKind::Leaving), [](auto out) { return WriteLeaving({true}, out); }, [](auto in) { Leaving l; return ReadLeaving(in, l); });
-	Check(d.tables.size() == 9, "the service's document has the tables that are compared here, 8 of them, and those without numbers");
+	Message(d, "Taken", of(LocalKind::Taken), [](auto out) { return WriteTaken({1}, out); }, [](auto in) { Taken t; return ReadTaken(in, t); });
+	Check(d.tables.size() == 10, "the service's document has the tables that are compared here, 9 of them, and those without numbers");
 	const std::map<std::string, LocalKind> code {{"Attach", LocalKind::Attach}, {"Welcome", LocalKind::Welcome}, {"TitleNow", LocalKind::TitleNow}, {"Handed", LocalKind::Handed}, {"EndTitle", LocalKind::EndTitle},
-	                                             {"Drop", LocalKind::Drop}, {"Left", LocalKind::Left}, {"Ending", LocalKind::Ending}, {"Leaving", LocalKind::Leaving}};
+	                                             {"Drop", LocalKind::Drop}, {"Left", LocalKind::Left}, {"Ending", LocalKind::Ending}, {"Leaving", LocalKind::Leaving}, {"Taken", LocalKind::Taken}};
 	Check(d.messages.size() == code.size(), "the service's messages: as many as in the code");
 	for (const Row& row: d.messages) {
 		const auto one = code.find(row[1]);

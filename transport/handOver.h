@@ -5,6 +5,7 @@
 #include "transport/address.h"
 #include "transport/controlWay.h"
 #include "transport/error.h"
+#include "transport/tcpSocket.h"
 
 #include <array>
 #include <cstddef>
@@ -14,7 +15,7 @@
 namespace KytyLink {
 
 // A connection that stands goes from one process to another on the same machine: the service has the door, and an app that wants to see the title belongs to the title. The app
-// notices nothing. What goes over is the socket itself and all that ControlWay knows of it (docs/SERVICE.md, "Handed"), in one packet over a socket of this user's (AF_UNIX, SOCK_SEQPACKET).
+// notices nothing. What goes over is the socket itself and all that ControlWay knows of it (docs/SERVICE.md, "Handed on"), in one packet over a socket of this user's (AF_UNIX, SOCK_SEQPACKET).
 //
 // There are keys in it, and each is good for one sender: whoever gives it away has none any more, whether the other one has taken it or not. So it cannot be tried twice. If
 // it fails the app's connection is cut, and the app tries again.
@@ -31,10 +32,12 @@ public:
 		std::array<char, 64>             name     = {}; // from the list of devices; empty: it came in by a secret
 		std::array<uint8_t, MAX_CONTROL> greeting = {}; // its first message, whole
 		size_t                           size     = 0;
+		uint32_t                         number   = 0; // of this handing on, from 1: the title says it back (Taken)
 	};
 
 	// Host only, after the first message and before anything was answered. Takes `way` in any case. False: it is lost. Never waits: a title that takes nothing is as good as none.
-	static bool Give(int to, uint16_t layout, ControlWay& way, const Caller& caller, Error& error);
+	// `kept`: a second descriptor of the connection. After Taken it is closed, which the connection does not notice; if that does not come the connection is ended by it, for the title as well.
+	static bool Give(int to, uint16_t layout, ControlWay& way, const Caller& caller, TcpSocket& kept, Error& error);
 
 	// `packet`: received together with `socket`, which this takes in any case. `way` is as the door would have given it. False: another layout, or something in it that cannot be.
 	// The packet's keys are wiped.

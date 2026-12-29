@@ -58,8 +58,7 @@ Greeting. It stays while titles come and go; to see one the app opens the other 
 | 3 | host | Now, Library, and a Title for each. Or Close |
 | 4 | both | all else, in any order, until one says Close |
 
-**A host without it** says Close, because an Enter is no Greeting. Any Close to the Enter but one with Busy, NoRoom or Unpaired means so, and the app connects with a Greeting. **An app that does not know of it** begins with a Greeting, and sees a title that runs. When none
-runs the host says Close, TitleEnded.
+**A host without it** says Close, because an Enter is no Greeting. Any Close to the Enter but one with Busy, NoRoom or Unpaired means so, and the app connects with a Greeting. To a Greeting while no title runs a host with it says Close, TitleEnded.
 
 The app gives the host 5 seconds for step 3, the host the app 2 for step 2. Pings and what follows from silence are as on the other connection. Messages of the one kind of connection mean nothing on the other: they are skipped.
 
@@ -71,6 +70,8 @@ seen; if another one runs by now nothing is done. The app may open the connectio
 
 **Start and CloseTitle** get an Answer each, soon: whether it is done at all. What comes of it is in Now. Only a title of the list can be started, by its id; the app cannot name a file or an option.
 A title that is to close is asked, as if its player had done it at the host. If it has not ended after ten seconds the step is NoAnswer: then CloseTitle once more asks it once more, and with entry 3 it is ended from outside.
+NoAnswer is also a title that was started and is not there after two minutes. It has a run from the start on, and can be closed in the same way.
+When another title comes than the one that was started, that one's run is NotStarted in entry 8 of Now, and the other one has another run.
 
 **Pictures** come only when they are asked for: icon, background and the logo that lies over it, the title's own, made smaller but never larger. The app keeps them, and sees by the numbers in Title when one is another. Each ArtAsk gets an Art, in the order of the questions; then its bytes in
 ArtPieces, in order and with no other Art between them. 8,388,608 bytes at most. When more than 16 questions wait, the rest is answered with ArtLater.
@@ -445,7 +446,7 @@ A number that is not known counts as the one with a star; ArtKind and ArtCoding 
 | Loading | 2 | step*: it is there and has shown nothing yet |
 | Running | 3 | step |
 | Closing | 4 | step |
-| NoAnswer | 5 | step: it was to close and has not for ten seconds |
+| NoAnswer | 5 | step: it was to close and has not for ten seconds, or was started and is not there after two minutes |
 | Unknown | 0 | how it ended* |
 | Quit | 1 | how it ended: the player did it at the host |
 | Asked | 2 | how it ended: by CloseTitle |
@@ -473,7 +474,7 @@ A number that is not known counts as the one with a star; ArtKind and ArtCoding 
 | Large | 2 | size* |
 | Comes | 0 | art |
 | NoArt | 1 | art*: there is no such picture |
-| ArtLater | 2 | art: not now, to be asked again when no title runs |
+| ArtLater | 2 | art: not now. To be asked again when a title has ended, else on the next connection |
 | Png | 1 | coding |
 | Jpeg | 2 | coding |
 
