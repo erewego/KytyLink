@@ -28,7 +28,7 @@ if (KYTYLINK_APP)
 		session/systemList.cpp session/systemList.h
 		session/feed.cpp session/feed.h
 		session/finder.cpp session/finder.h
-		session/marksFile.cpp session/marksFile.h
+		session/fkatFile.cpp session/fkatFile.h
 		session/knownSystems.cpp session/knownSystems.h
 		session/networkSign.cpp session/networkSign.h
 		session/padsEnd.cpp session/padsEnd.h)

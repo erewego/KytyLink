@@ -43,6 +43,8 @@ public:
 
 	// False: no graphics card here can do it.
 	bool Begin();
+	// Instead of that: without a graphics card (processor-coder.h).
+	void BeginOnProcessor();
 	// At most so many bytes, in packets of `most_packet` at most, but for a few of the first ones.
 	bool Make(const MadeUpVideo& video, uint32_t frame, size_t bytes, MadeUpPicture& picture, size_t most_packet = KytyLink::PIECE_BYTES);
 	// Or other pixels, four bytes each, of coded_width * coded_height, both even.

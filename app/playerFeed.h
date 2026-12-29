@@ -2,7 +2,7 @@
 #define KYTYLINK_APP_PLAYERFEED_H_
 
 #include "protocol/agreement.h"
-#include "protocol/frameMark.h"
+#include "protocol/fkat.h"
 #include "protocol/overlay.h"
 #include "protocol/pictureFacts.h"
 #include "protocol/screenLight.h"
@@ -82,8 +82,8 @@ public:
 	virtual void Shown(uint32_t number, uint64_t at_us) = 0;
 	// And the screen began with it then, or never because a newer one took its place: where the graphics card's driver says that, some refreshes after Shown.
 	virtual void Seen(uint32_t /*number*/, uint64_t /*at_us*/, bool /*ever*/) {}
-	// What its strip says, some time after Shown. Only with ScreenWish::marks.
-	virtual void Marked(uint32_t /*number*/, const MarkSeen& /*seen*/) {}
+	// What its strip and the bar at its edge say, some time after Shown. Only with ScreenWish::fkat.
+	virtual void SawFkat(uint32_t /*number*/, const FkatSeen& /*seen*/, const FkatEdge& /*edge*/) {}
 	// The emulator's own menu and messages, over the picture, as OverlayReceiver::Take: only the part that changed, copied into `room`, which may be memory
 	// of the graphics card. After the end of a connection and at the beginning of one it says once that there is nothing to show.
 	virtual bool TakeOverlay(std::span<uint8_t> room, OverlayChange& change) = 0;

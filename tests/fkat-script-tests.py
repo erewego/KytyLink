@@ -1,4 +1,4 @@
-"""tools/frame-marks.py with a made-up session whose faults are known: frame-marks-tests.py [folder that keeps the files]"""
+"""tools/fkat.py with a made-up session whose faults are known: fkat-script-tests.py [folder that keeps the files]"""
 import importlib.util
 import os
 import subprocess
@@ -6,8 +6,8 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOL = os.path.join(HERE, '..', 'tools', 'frame-marks.py')
-spec = importlib.util.spec_from_file_location('frame_marks', TOOL)
+TOOL = os.path.join(HERE, '..', 'tools', 'fkat.py')
+spec = importlib.util.spec_from_file_location('fkat', TOOL)
 fm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fm)
 
@@ -19,7 +19,7 @@ WAY = 12000             # from put up to shown
 
 def session(blend=False):
     """2x: G n at n, R n half a frame later. Each kind of fault once or twice."""
-    host, app, number, shown = [], ['kytylink marks 1', 'agreed %d 1280 720 72000 100000' % (START + APART)], 0, 0
+    host, app, number, shown = [], ['kytylink fkat 1', 'agreed %d 1280 720 72000 100000' % (START + APART)], 0, 0
     lines = []  # (time, text)
     for n in range(1, 201):
         flip = START + n * EVERY
@@ -52,13 +52,18 @@ def session(blend=False):
                 app.append('mark %d broken - - - - - - - -' % number)
             else:
                 app.append('mark %d %s %d %d %d %d %d %s 0.90' % (number, 'made' if made else 'real', n, 1 if made else 0, 128 if made else 0, shown % 256, mark_at % (1 << 32), bar))
+            whole = '0:%s:%d' % ('made' if made else 'real', shown % 32)
+            if n in (90, 150) and made:  # the title's next one is in the lower part, and once the one before again below that
+                app.append('edge %d torn 23 %s 417:real:%d%s' % (number, whole, (shown + 1) % 32, ' 750:real:%d' % ((shown - 1) % 32) if n == 150 else ''))
+            else:
+                app.append('edge %d %s' % (number, 'unread 5' if n == 100 else 'none 0' if n == 101 else 'whole 24 ' + whole))
     host = ['F 1.0'] + [text for _, text in sorted(lines, key=lambda x: x[0])] + ['H %.6f 72000' % (START / 1e6), 'N 12']  # (the last line is cut off)
     return app, host
 
 
 def check(is_right, what):
     if not is_right:
-        sys.exit('frame-marks-tests: ' + what)
+        sys.exit('fkat-script-tests: ' + what)
 
 
 def near(a, b, by):
@@ -89,9 +94,28 @@ def main():
         check(len(phase) > 150 and all(near(x, .5, .02) for x in phase) and not any(p.blend for p in a['pictures']), 'the phase')
         check(near(fm.spread(a['app'].of(True))['p50'], .015, 1e-5) and len(a['app'].gaps) == 394, 'how long each stays: %d' % len(a['app'].gaps))
 
+        # Torn: where, and which pictures they are made of.
+        torn = [p for p in a['pictures'] if p.tears]
+        check([p.tears for p in torn] == [[(.417, 'G 89..90 at 0.50', 'R 90')], [(.417, 'G 149..150 at 0.50', 'R 150'), (.75, 'R 150', 'R 149')]], 'the torn ones: %s' % [p.tears for p in torn])
+        check(torn[0].torn() == 'TORN: G 89..90 at 0.50, from 42 % down R 90', torn[0].torn())
+
+        # The host's file ends before the app's, as when the title was ended hard, and the app came late, when the count was beyond what the strip has of it: the rest is known by its strips,
+        # and the order is as right as it was.
+        lines_app, lines_host = session()
+        write(lines_app[:2] + [line for line in lines_app[2:] if int(line.split()[1]) > 290], lines_host[:next(i for i, line in enumerate(lines_host) if line.startswith('N') and line.split()[2] == '1351')])
+        cut = fm.analyse(app, host)
+        beyond = [p for p in cut['pictures'] if p.beyond]
+        check(len(beyond) == 399 - 350 and beyond == cut['pictures'][-len(beyond):], 'beyond the end of the file: %d' % len(beyond))
+        check([p.picture.shown for p in beyond] == list(range(351, 400)) and beyond[-1].picture.name() == 'R 200', 'their counts: %s' % [p.picture.shown for p in beyond][:3])
+        check(not cut['app'].back and not cut['app'].same and cut['other'] == 0, 'the order goes on')
+        check(sum('after the end' in line for line in fm.listed(cut)) == len(beyond) and any('%d are from after the end' % len(beyond) in line for line in fm.verdict(cut)), 'and they are named')
+        check(any('are missing' in line and 'of 59 ' in line for line in fm.verdict(cut)), 'they are not counted as put up: %s' % fm.verdict(cut))
+        write(*session())
+
         # Without the host's file the strips alone say the same, but not where the missing ones went.
         alone = fm.analyse(app, None)
         check(alone['gaps_in_count'] == 5 and not alone['app'].back, 'missing in the count: %s' % alone['gaps_in_count'])
+        check([p.tears for p in alone['pictures'] if p.tears] == [p.tears for p in torn], 'the torn ones, by the app alone')
         check(len(alone['delay']) == len(a['delay']) and near(fm.spread(alone['delay'])['p50'], fm.spread(a['delay'])['p50'], 2e-6), 'the time in the strip, over the turn of its low half')
 
         # Two pictures laid over each other are not one in between.
@@ -124,13 +148,17 @@ def main():
         write(*session())
         page = os.path.join(folder, 'page.html')
         said = subprocess.run([sys.executable, TOOL, app, '--host', host, '--page', page], capture_output=True, text=True, check=True).stdout
+        check('torn: 2 of these (0.51 %)' in said and '2  between 40 and 50 % of the height' in said and 'TORN: G 89..90 at 0.50, from 42 % down R 90' in said, 'what it says of the torn ones:\n' + said)
         check('order: right' in said and '1 real' in said and 'asked 0.500, seen 0.500' in said, 'what it says:\n' + said)
         with open(page, encoding='utf-8') as file:
             text = file.read()
         check('@DATA@' not in text and 'http' not in text and 'src=' not in text, 'the page needs nothing from elsewhere')
+        check(text.count('TORN: ') == 4 and 'id="torn"' in text, 'the page has the torn ones')
+        by_app = subprocess.run([sys.executable, TOOL, app, '--list'], capture_output=True, text=True, check=True).stdout.splitlines()
+        check(sum('TORN: ' in row for row in by_app) == 2, 'the list has the torn ones')
         rows = subprocess.run([sys.executable, TOOL, '--host', host, '--list'], capture_output=True, text=True, check=True).stdout.splitlines()
         check(len(rows) == 399 and rows[0].endswith('R 1') and rows[1].endswith('G 1..2 at 0.50'), 'the list: %s' % rows[:2])
-    print('frame-marks-tests: ok')
+    print('fkat-script-tests: ok')
 
 
 main()

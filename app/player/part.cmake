@@ -39,7 +39,7 @@ target_compile_options(kytylink_player PRIVATE
 
 if (PROJECT_IS_TOP_LEVEL)
 	# Coded pictures that move, for the tests and for a host that is made up.
-	add_library(made_up_video STATIC tests/made-up-video.cpp tests/made-up-video.h tests/made-up-parts.h)
+	add_library(made_up_video STATIC tests/made-up-video.cpp tests/made-up-video.h tests/made-up-parts.h tests/processor-coder.cpp tests/processor-coder.h)
 	target_include_directories(made_up_video PUBLIC tests)
 	target_link_libraries(made_up_video PUBLIC kytylink_app_parts PRIVATE pyrowave_c)
 	# Without a graphics card: sums and sound. SDL's drivers that show and play nothing.
@@ -59,18 +59,19 @@ if (PROJECT_IS_TOP_LEVEL)
 	target_link_libraries(known_picture PRIVATE kytylink_player pyrowave_c)
 	add_executable(decoder_tests tests/decoder-tests.cpp tests/pads-check.h)
 	target_link_libraries(decoder_tests PRIVATE kytylink_player pyrowave_c)
-	# How large the blocks of a frame's mark have to be: mark_sizes code|read FILE
-	add_executable(mark_sizes tests/mark-sizes.cpp)
-	target_link_libraries(mark_sizes PRIVATE made_up_video pyrowave_c)
-	add_executable(marked_screen_tests tests/marked-screen-tests.cpp)
-	kytylink_bytes(marked_screen_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/marked-pictures.bits" MARKED_PICTURES)
-	target_link_libraries(marked_screen_tests PRIVATE kytylink_player)
-	foreach (program made_up_video player_tests screen_tests screen_bench full_colour known_picture decoder_tests mark_sizes marked_screen_tests)
+	# How large the blocks of FKAT have to be: fkat_sizes code|read FILE, and fkat_sizes check
+	add_executable(fkat_sizes tests/fkat-sizes.cpp)
+	target_link_libraries(fkat_sizes PRIVATE made_up_video pyrowave_c)
+	add_executable(fkat_screen_tests tests/fkat-screen-tests.cpp)
+	kytylink_bytes(fkat_screen_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/fkat-pictures.bits" FKAT_PICTURES)
+	target_link_libraries(fkat_screen_tests PRIVATE kytylink_player)
+	foreach (program made_up_video player_tests screen_tests screen_bench full_colour known_picture decoder_tests fkat_sizes fkat_screen_tests)
 		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
 	endforeach()
 	add_test(NAME player_tests COMMAND player_tests)
 	add_test(NAME screen_tests COMMAND screen_tests)
 	add_test(NAME decoder_tests COMMAND decoder_tests)
-	add_test(NAME marked_screen_tests COMMAND marked_screen_tests)
-	set_tests_properties(screen_tests decoder_tests marked_screen_tests PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics)
+	add_test(NAME fkat_screen_tests COMMAND fkat_screen_tests)
+	add_test(NAME fkat_sizes COMMAND fkat_sizes check) # what a coder with few bytes leaves of the marks: none is read wrong, and no whole picture is torn
+	set_tests_properties(screen_tests decoder_tests fkat_screen_tests fkat_sizes PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics)
 endif()

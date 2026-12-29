@@ -20,7 +20,7 @@ add_library(kytylink_protocol STATIC
 	protocol/datagram.cpp protocol/datagram.h
 	protocol/entries.h
 	protocol/figures.cpp protocol/figures.h
-	protocol/frameMark.cpp protocol/frameMark.h
+	protocol/fkat.cpp protocol/fkat.h
 	protocol/greeting.cpp protocol/greeting.h
 	protocol/headsetState.cpp protocol/headsetState.h
 	protocol/library.cpp protocol/library.h
@@ -125,13 +125,13 @@ if (PROJECT_IS_TOP_LEVEL)
 		target_compile_options(overlay_tests PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>)
 		add_test(NAME overlay_tests COMMAND overlay_tests)
 	endif()
-	add_executable(frame_mark_tests tests/frame-mark-tests.cpp)
-	target_link_libraries(frame_mark_tests PRIVATE kytylink_protocol)
-	target_compile_options(frame_mark_tests PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>)
-	add_test(NAME frame_mark_tests COMMAND frame_mark_tests)
+	add_executable(fkat_tests tests/fkat-tests.cpp)
+	target_link_libraries(fkat_tests PRIVATE kytylink_protocol)
+	target_compile_options(fkat_tests PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>)
+	add_test(NAME fkat_tests COMMAND fkat_tests)
 	find_package(Python3 COMPONENTS Interpreter)
 	if (Python3_FOUND)
-		add_test(NAME frame_marks_script COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/frame-marks-tests.py")
+		add_test(NAME fkat_script COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/fkat-script-tests.py")
 	endif()
 	# docs/ says the same numbers as the code.
 	add_executable(document_tests tests/document-tests.cpp)

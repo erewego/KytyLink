@@ -311,8 +311,8 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		error.Set("Trace unwritable");
 		return false;
 	}
-	if (!options.marks.empty() && !m_feed->Marks(options.marks)) {
-		error.Set("Marks unwritable");
+	if (!options.fkat.empty() && !m_feed->Fkat(options.fkat)) {
+		error.Set("FKAT unwritable");
 		return false;
 	}
 	if (!MakeData(error)) {
@@ -329,7 +329,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
 	}
 	if (m_headset == nullptr) {
-		m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .marks = !options.marks.empty()};
+		m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty()};
 		m_screen      = MakeScreen(m_screen_wish);
 	}
 	m_report.Step(m_headset != nullptr ? "the headset" : "the screen");
