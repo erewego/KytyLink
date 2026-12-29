@@ -22,6 +22,7 @@
 namespace KytyLink {
 
 class HostPairing;
+class TitleAtService;
 
 enum class HostNews : uint8_t {
 	App,  // one has come or is gone, or wants something else of the pictures (HostSession::Status, HostPairing::Devices)
@@ -35,6 +36,7 @@ struct HostSettings {
 	SessionSecret          secret        = {};
 	HostPairing*           pairing       = nullptr; // its devices may come in and new ones ask for a code (hostPairing.h). It stays longer than the session. Without
 	                                                // this and a secret nobody gets in
+	TitleAtService*        service       = nullptr; // begun, and it stays longer. While it has a service apps come from there, and no door is needed, no pairing and no secret (Listen)
 	std::array<char, 64>   name          = {}; // for the app, UTF-8
 	// Called by the session's own threads, so that the emulator does not have to ask again and again, and needs no thread of its own while nobody is there. It has to
 	// return soon, and may not call Begin or End.
@@ -92,6 +94,9 @@ public:
 	bool Begin(const HostSettings& settings, const HostOffer& offer, Error& error);
 	// Tells the app why, and waits until all threads have ended: some hundred ms, two seconds when somebody is just being let in.
 	void End(const Close& why = {.reason = CloseReason::TitleEnded});
+	// Other doors than those of Begin, with the pairing that belongs to them; the one before is not used any more when this returns. For a title whose service comes or goes: with no door
+	// at all nobody comes in but through HostSettings::service. The app that is there stays. False: none of the doors is open now, and it can be tried again. Not beside Begin and End.
+	bool Listen(const std::array<Address, 2>& doors, HostPairing* pairing, Error& error);
 	// Where it listens, with the port that the system chose.
 	[[nodiscard]] Address Door(size_t i) const;
 

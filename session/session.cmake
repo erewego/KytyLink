@@ -2,6 +2,7 @@
 find_package(Threads REQUIRED)
 add_library(kytylink_host STATIC
 	session/announcer.cpp session/announcer.h
+	session/bell.cpp session/bell.h
 	session/calendar.cpp session/calendar.h
 	session/fullColour.cpp session/fullColour.h
 	session/hostOverlay.cpp session/hostOverlay.h
@@ -23,7 +24,6 @@ if (KYTYLINK_APP)
 	add_library(kytylink_app_session STATIC
 		session/appPairing.cpp session/appPairing.h
 		session/appSession.cpp session/appSession.h
-		session/bell.cpp session/bell.h
 		session/evenness.cpp session/evenness.h
 		session/systemList.cpp session/systemList.h
 		session/feed.cpp session/feed.h
