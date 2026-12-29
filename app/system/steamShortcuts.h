@@ -14,7 +14,7 @@ struct SteamShortcut {
 	std::string starts_in; // the folder, with the slash at its end
 	std::string icon;      // a file; empty: none
 	std::string options;
-	bool        in_vr = false;
+
 };
 
 // The bytes of Steam's shortcuts.vdf: what the player has in the library beside Steam's own. It is changed by cutting and putting in, and what belongs to other

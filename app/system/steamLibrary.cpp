@@ -227,7 +227,7 @@ private:
 		const bool          moved  = m_entry == SteamEntry::Moved;
 		const auto          grid   = m_config / "grid";
 		const std::string   place  = Text(m_here.program.parent_path() / ""); // with the slash
-		SteamShortcut       wanted {.name = NAME, .program = Text(m_here.program), .starts_in = place, .icon = Text(m_here.program), .options = m_here.options, .in_vr = m_here.in_vr};
+		SteamShortcut       wanted {.name = NAME, .program = Text(m_here.program), .starts_in = place, .icon = Text(m_here.program), .options = m_here.options};
 #ifndef _WIN32 // there the program has its icon in it
 		// By its number, which is known only when it is in the list.
 		{

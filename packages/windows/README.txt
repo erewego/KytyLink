@@ -34,8 +34,10 @@ Steam: Settings, Add to Steam puts it into your library. If Steam runs, close
 it while KytyLink is open, and start it again when the row says "In Steam".
 That has not been tried with a real Steam yet.
 
-VR: start SteamVR first, then kytylink.exe. No real headset has been tried yet.
-"kytylink.exe --window" stays in the window, "kytylink.exe --help" says what
+VR: while SteamVR runs, a VR game that you start with "In VR" goes into the
+headset, and the app is back in its window when the game ends. No real headset
+has been tried with Windows yet. "kytylink.exe --headset" has all of the app in
+the headset, "kytylink.exe --window" nothing, "kytylink.exe --help" says what
 else there is.
 
 If something is wrong

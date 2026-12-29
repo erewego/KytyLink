@@ -33,8 +33,8 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 | Windows PC, window | a real game from another machine, both on cable, GeForce RTX 4090, 2560x1440: 13 minutes in SDR with keyboard, mouse and a DualSense, 5 minutes in HDR | finding and pairing between two machines (by its tests only), Wi-Fi, a PC without Visual Studio, cards that are not from NVIDIA |
 | Linux PC, window | by its tests; the package starts on Debian 12, Ubuntu 24.04 and Arch as far as it goes without a graphics card | a real game, a desktop, HDR |
 | Steam Deck | - | all of it |
-| SteamVR, on Windows or Linux | with a made-up headset | a real headset |
-| Steam Frame | in it, with a test program: unpacking pictures, fast enough for both eyes at 60 a second, and [its Wi-Fi](#network) | the app itself |
+| SteamVR, on Windows or Linux | with a made-up headset, also the way from the window into VR and back | a real headset |
+| Steam Frame | in it, one evening: pairing, a game in the window at 1920x1080 and 120 pictures a second, started from Steam, and a VR game with all of the app in VR; with a test program: unpacking pictures, and [its Wi-Fi](#network) | the way from the window into VR and back, Add to Steam |
 | Meta Quest 3 and 3S | the package is built | all of it |
 | BC-250 | **does not work**: its graphics chip unpacks the pictures wrongly. It is fine as the machine that Kyty runs on | other AMD cards. At its first start the app checks a known picture, and `report.txt` says how that went |
 
@@ -43,7 +43,7 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 | Add to Steam | with a made-up Steam folder, on Windows and Linux | a real Steam |
 | The games list, starting and closing | by its tests, with a made-up service, made-up games and 300 of them | the real Kyty |
 | Telling the game how bright the PC's HDR screen goes | by its tests, without an HDR screen | a real game |
-| A VR game | received by a test program on the machine with Kyty: both eyes, 53 to 56 pictures a second at 2000x2040 for each | the app in a headset |
+| A VR game | on a Steam Frame, one game for some minutes: both eyes, 55 to 66 pictures a second at 2000x2040 for each, 18 to 21 ms from Kyty to the headset | any other headset |
 
 - In the 13 minutes 36,776 pictures came. 48 of them had holes, 54 were left out, and each took 13 to 16 ms from Kyty to the window. At most 246 Mbit/s were used.
 - What it costs the game, with Kyty on a BC-250, one game, two runs: 1 to 2 % fewer pictures, and 1.2 ms of the graphics chip for each picture of 1920x1080.
@@ -74,11 +74,12 @@ Take one file from the [page of releases](https://github.com/erewego/KytyLink/re
 **Linux, x86-64** (`linux-x86_64.AppImage`): `chmod +x` it and start it. It needs glibc 2.36 or newer: Debian 12, Ubuntu 24.04 and what is newer. Without FUSE, start it with
 `--appimage-extract-and-run`. On a Steam Deck do this on the desktop, then [add it to Steam](#in-steams-library).
 
-**Steam Frame** (`frame.tar.gz`): copy it into the headset with `scp`, unpack it, and add `kytylink.sh` to Steam. [Step by step](packages/frame/HOWTO.md)
+**Steam Frame** (`frame.tar.gz`): copy it into the headset with `scp`, unpack it, and add it to Steam. It is a window there, and in VR while a VR game is played. [Step by step](packages/frame/HOWTO.md)
 
 **Meta Quest 3 and 3S** (`quest.apk`): switch on developer mode, then `adb install kytylink-*-quest.apk`. [Step by step](packages/quest/HOWTO.md)
 
-**SteamVR**: install it as for a window. Start SteamVR, then KytyLink, and it shows itself in the headset. `--window` keeps it in the window.
+**SteamVR**: install it as for a window. While SteamVR runs, a VR game that is started with "In VR" goes into the headset, and all else is in the window. `--headset` has all of the app in
+the headset, `--window` nothing.
 
 ### In Steam's library
 
@@ -144,7 +145,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Sound | always here in this version |
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
 | Connection warning | On or Off: "Weak network" at the edge of the picture, [while it is so](#how-well-it-runs). Not in a headset |
-| Eye tracking | only in a headset that has it |
+| Eye tracking | when a headset that has it was used |
 | Add to Steam, Report, Quit | |
 
 **Tone mapping** says what becomes of all that is brighter than an SDR screen. Natural is like Kyty on an SDR TV, Highlights keeps more of what is in bright places, Contrast is stronger.

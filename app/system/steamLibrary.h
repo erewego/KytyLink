@@ -17,7 +17,7 @@ struct SteamHere {
 	std::filesystem::path folder;  // Steam's own, with userdata in it. Empty: there is none
 	std::filesystem::path program; // empty: the one that runs will not be there the next time
 	std::string           options;
-	bool                  in_vr   = false;
+
 	bool                  from_it = false; // Steam has started this app
 	bool (*runs)()                = nullptr;
 	// For a Steam that nobody can close, because it is what the headset shows: gives this app to it as it runs. Null: it can be closed.

@@ -81,7 +81,7 @@ const std::string FIRST = Entry(0, Four("appid", "\x11\x22\x33\x84"s) + Word("ap
 const std::string FIFTH = Entry(5, Word("AppName", "KytyLink 2") + Word("Exe", PROGRAM + "2") + "\0tags\0\x08"s);
 
 SteamShortcut Ours() {
-	return {.name = "KytyLink", .program = PROGRAM, .starts_in = FOLDER, .icon = "/i.png", .options = "--x", .in_vr = false};
+	return {.name = "KytyLink", .program = PROGRAM, .starts_in = FOLDER, .icon = "/i.png", .options = "--x"};
 }
 
 std::string OursIn(int at, const std::string& number, const std::string& vr = "\0\0\0\0"s) {
@@ -101,17 +101,15 @@ void TheList() {
 	uint32_t       number = 0;
 	// Nothing, no entries, others: the new one comes to the end, and before and after it all is as it was.
 	for (const auto& [others, at]: {std::pair {""s, 0}, {FIRST, 1}, {FIRST + FIFTH, 6}, {FIFTH + FIRST, 6}}) {
-		for (const bool vr: {false, true}) {
-			CHECK(list.Read(others.empty() && vr ? "" : List(others)) && list.Bytes() == List(others));
+		for (const bool no_bytes: {false, true}) {
+			CHECK(list.Read(others.empty() && no_bytes ? "" : List(others)) && list.Bytes() == List(others));
 			CHECK(list.Look("KytyLink", PROGRAM, number) == SteamShortcuts::Has::Nothing && number == 0);
-			auto ours  = Ours();
-			ours.in_vr = vr;
-			number     = list.Put(ours);
+			number = list.Put(Ours());
 			CHECK(number >= 0x80000000u);
 #ifndef _WIN32
 			CHECK(number == 0xC35029E5u); // as zlib reckons it, and as Steam does from the program in its quotes and the name
 #endif
-			CHECK(list.Bytes() == List(others + OursIn(at, Bytes4(number), vr ? "\1\0\0\0"s : "\0\0\0\0"s)));
+			CHECK(list.Bytes() == List(others + OursIn(at, Bytes4(number), "\0\0\0\0"s)));
 			uint32_t found = 0;
 			CHECK(list.Look("KytyLink", PROGRAM, found) == SteamShortcuts::Has::Program && found == number);
 			CHECK(SteamShortcuts().Read(list.Bytes()));

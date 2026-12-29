@@ -1,4 +1,5 @@
 #!/bin/sh
-# Starts KytyLink from the folder that this file lies in, wherever that is. In the headset, if "--window" is not said.
+# Starts KytyLink from the folder that this file lies in, wherever that is: as a window over all of the screen that the headset gives it, and in VR while a VR game is played. "--headset" has all of it in VR.
 here=$(dirname "$(readlink -f "$0")")
-exec "$here/bin/kytylink" --headset "$@"
+[ -n "$DISPLAY$WAYLAND_DISPLAY" ] || export DISPLAY=:0 # over SSH nobody says which screen; this one is the headset's
+exec "$here/bin/kytylink" --fullscreen "$@"

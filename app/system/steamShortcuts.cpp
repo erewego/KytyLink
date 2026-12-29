@@ -251,7 +251,7 @@ uint32_t SteamShortcuts::Put(const SteamShortcut& s) {
 	if (old.end == 0) {
 		m_bytes.insert(end, Start(MAP, std::to_string(next)) + FourOf("appid", number) + WordOf("AppName", s.name) + WordOf("Exe", program) + WordOf("StartDir", starts_in) +
 		                        WordOf("icon", s.icon) + WordOf("ShortcutPath", "") + WordOf("LaunchOptions", s.options) + FourOf("IsHidden", 0) + FourOf("AllowDesktopConfig", 1) +
-		                        FourOf("AllowOverlay", 1) + FourOf("OpenVR", s.in_vr ? 1 : 0) + FourOf("Devkit", 0) + WordOf("DevkitGameID", "") + FourOf("DevkitOverrideAppID", 0) +
+		                        FourOf("AllowOverlay", 1) + FourOf("OpenVR", 0) + FourOf("Devkit", 0) + WordOf("DevkitGameID", "") + FourOf("DevkitOverrideAppID", 0) +
 		                        FourOf("LastPlayTime", 0) + WordOf("FlatpakAppID", "") + Start(MAP, "tags") + END + END);
 		return number;
 	}

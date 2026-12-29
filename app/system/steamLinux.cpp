@@ -51,7 +51,7 @@ std::filesystem::path Program(std::string& options) {
 		options = apart ? "--appimage-extract-and-run" : ""; // there is no FUSE here
 		return image;
 	}
-	const auto starter = self.parent_path().parent_path() / "kytylink.sh"; // packages/frame: it says "--headset"
+	const auto starter = self.parent_path().parent_path() / "kytylink.sh"; // packages/frame: it says how the app starts there
 	return std::filesystem::is_regular_file(starter, error) ? starter : self;
 }
 
@@ -158,7 +158,7 @@ SteamHere FindSteam(const std::filesystem::path& instead) {
 	here.runs            = SteamRuns;
 	here.from_it         = !here.folder.empty() && !id.empty() && id != "0";
 	if (IsFrame()) {
-		here.in_vr  = true;
+
 		here.ask    = AskSteam;
 		here.marker = "/tmp/addnonsteamgamefile";
 		here.own    = ThisSystem::OwnFolder();

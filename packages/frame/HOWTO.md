@@ -2,7 +2,10 @@
 
 This folder runs from wherever it lies and changes nothing outside of it but `~/.local/share/kytylink`, where the app keeps its own files, unless you add it to Steam. To remove it, delete both.
 
-The app itself has not been started in a Steam Frame yet. Measured there with test programs: the unpacking of pictures, and the way of the pictures over its Wi-Fi.
+It is a window, which SteamVR lets you move, resize and curve, and it goes into VR by itself while a VR game is played.
+
+**Tried in a Steam Frame**, one evening, with one person: pairing; a game in the window at 1920x1080 and 120 pictures a second, started from Steam, with the headset's controllers as a gamepad; a VR
+game with all of the app in VR (`--headset`). **Not tried there yet**: that the window goes into VR for a game and comes back (by tests with a made-up headset only), the row "Add to Steam", and this script as it is now.
 
 ## Copy it there
 
@@ -17,19 +20,25 @@ If the name `frame` is not found, use the headset's address from its network set
 
 ## Start it
 
-**From Steam**, so that it is in the library: start it from the PC once (below), then Settings > Add to Steam. That has not been tried yet; if it does not appear, in the headset's desktop, Steam > Games > Add a Non-Steam Game to My Library > Browse, and pick `kytylink.sh` in the folder. That has to be done
-once. Then **switch Steam Input off for it**: its page in the library > the gear > Properties > Controller > Disable Steam Input. Else Steam may offer the controllers as a gamepad as well, and
-each press counts twice.
+1. **Once from the PC**, while the headset is worn: `ssh steamos@frame ./kytylink-0.1.0-frame/kytylink.sh`. The controllers' ray works the pages as a mouse. Their buttons do nothing in a window that Steam has not
+   started.
+2. In it, Settings > Add to Steam. If it does not appear in the library: in the headset's desktop, Steam > Games > Add a Non-Steam Game to My Library > Browse, and pick `kytylink.sh` in the folder. Then quit it: Settings >
+   Quit.
+3. **From then on from Steam's library.** Leave Steam Input on for it: only by that the window gets the controllers, as a gamepad. (All of it in VR, with `--headset`, is the other way round: the app reads
+   the controllers itself there.)
 
-**From the PC**, while the headset is worn: `ssh steamos@frame ./kytylink-0.1.0-frame/kytylink.sh`
+On the machine with Kyty, start a game. "Systems" lists what is found in your network. Pick yours, and type the six digits that are on the TV; the code is good for two minutes. That is needed once. If yours
+is not in the list, choose "Address".
 
-On the machine with Kyty, start a game. In the headset "Systems" lists what it finds in your network. Pick yours, and type the six
-digits that are on the TV, with the ray of either controller, a gamepad or a keyboard; the code is good for two
-minutes. That is needed once. If yours is not in the list, choose "Address". If the pages are not before you, recentre the view in the headset's own menu.
+**A VR game**: pick it and choose "In VR". The app goes into VR when the game is there, and back into the window when it ends, or when you choose Library in its panel (both grips and Menu). If the pages are not
+before you in there, recentre the view in the headset's own menu.
 
-`./kytylink.sh --window` shows it in a window instead, `--help` says what else there is. To quit: Settings > Quit. The game goes on.
+**If the buttons do nothing in a game**: with the headset's controllers in gamepad mode, look whether another controller is on at the machine with Kyty. That one is player 1 then; switch it off, or join with the PS button.
+`report.txt` (below) says how many pads the app has, and whether the window was in front.
 
-Games in HDR are shown in SDR in the headset; Brightness and Tone mapping in the settings are for these.
+`./kytylink.sh --headset` has all of it in VR, `--window` never goes there, `--help` says what else there is. To quit: Settings > Quit. The game goes on.
+
+VR shows games in SDR; Brightness and Tone mapping in the settings are for those that are in HDR.
 
 ## If something is wrong
 
