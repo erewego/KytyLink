@@ -15,6 +15,13 @@
 #include <cstdio>
 #include <string>
 
+#ifdef KYTYLINK_SETS_ICON
+extern const unsigned char WINDOW_ICON[]; // (part.cmake)
+extern const size_t        WINDOW_ICON_BYTES;
+extern const unsigned char WINDOW_ICON_LARGE[]; // twice as wide
+extern const size_t        WINDOW_ICON_LARGE_BYTES;
+#endif
+
 namespace KytyLink {
 
 namespace {
@@ -96,6 +103,21 @@ void KeepHandsOff() {
 	}
 	SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // a window that is not seen is never in front
+}
+
+// What a desktop shows for a window that it does not know by its name: when the app is not in the system's menu, or in gamescope, which has none. False: it has no icon, and is as good without.
+bool SetIcon([[maybe_unused]] SDL_Window* window) {
+#ifdef KYTYLINK_SETS_ICON
+	const auto   read  = [](const unsigned char* bytes, size_t size) { return SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes, size), true); };
+	SDL_Surface* icon  = read(WINDOW_ICON, WINDOW_ICON_BYTES);
+	SDL_Surface* large = read(WINDOW_ICON_LARGE, WINDOW_ICON_LARGE_BYTES);
+	const bool   set   = icon != nullptr && (large == nullptr || SDL_AddSurfaceAlternateImage(icon, large)) && SDL_SetWindowIcon(window, icon);
+	SDL_DestroySurface(large);
+	SDL_DestroySurface(icon);
+	return set;
+#else
+	return true;
+#endif
 }
 
 // The renderer still has something to do for the pages' textures, though nothing of them is to be seen: to give their memory back above all.
@@ -182,6 +204,7 @@ bool AppWindow::MakeWindow(Error& error) {
 	}
 	if (m_headset != nullptr) { // it does without
 		m_window = SDL_CreateWindow("KytyLink", SMALL_WIDTH, SMALL_HEIGHT, m_options.hidden ? SDL_WINDOW_HIDDEN : 0);
+		m_window != nullptr ? void(SetIcon(m_window)) : void();
 		PaintWindow();
 		return true;
 	}
@@ -191,6 +214,9 @@ bool AppWindow::MakeWindow(Error& error) {
 	if (m_window == nullptr) {
 		SetFromSdl(error, "No window");
 		return false;
+	}
+	if (!SetIcon(m_window)) {
+		m_log.Line("the window has no icon: %s", SDL_GetError());
 	}
 	return true;
 }
