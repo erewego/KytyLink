@@ -44,6 +44,7 @@ public:
 
 	// Does what the player would do at the system, and returns as soon as that is done: the title attaches when it is there. Accepted, NoFiles, NoScreen or Failed, which is also the
 	// answer when a title runs that does not take part. NotYet: the one before has ended and is still being put away; nothing was done, and it is asked again each second for CLEARS_US.
+	// That is so as well in the moment after a title has said that it ends, when its program is still there: a start in the place of another title comes right behind that word.
 	// What it starts may not belong to the service's own unit, whose bounds are not made for it.
 	virtual RunAnswer Start(const TitleId& title, PlayOn on, LibraryText& text) = 0;
 

@@ -123,7 +123,8 @@ CloseTitle, and Now says so; when it does not answer, the start is off and NoAns
 
 **The Answer** comes at once. When nothing has to be waited for it is what `TitlesHere::Start` says; else it is Accepted, and what goes wrong later is NotStarted in Now, with a few words.
 
-**It waits until the one before is put away.** When a title has ended, its script is still busy: it shows how it ended, or a video, and has Steam come back. For so long `TitlesHere::Start` says NotYet, and the service asks it again each second, for 90 seconds at most. The step is Starting
+**It waits until the one before is put away.** When a title has ended, its script is still busy: it shows how it ended, or a video, and has Steam come back. For so long `TitlesHere::Start` says NotYet, also in the moment
+between the title's last word and the end of its program, for a start in its place comes right behind that word. The service asks it again each second, for 90 seconds at most. The step is Starting
 meanwhile, and the two minutes count from when it was done. When a title runs that does not take part, that is no NotYet but Failed, with a word for the player.
 
 ## On the machine

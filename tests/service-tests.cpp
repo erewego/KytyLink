@@ -751,7 +751,7 @@ void WrongPackets() {
 }
 
 // Afterwards the program that gave it has the keys nowhere. The app is another program, or its keys, which are the same, would be found.
-void NoKeysLeft() {
+[[maybe_unused]] void NoKeysLeft() {
 	std::array<int, 2> pipe_ = {-1, -1};
 	CHECK(pipe(pipe_.data()) == 0);
 	const pid_t app = fork();
@@ -1036,7 +1036,7 @@ void NoAnswer() {
 	run = app.now->run;
 	// Asked to close, nothing answers; then from outside, without a process, and it has ended when the emulator says so.
 	CHECK(app.CloseTitle(run) == RunAnswer::Accepted && app.Sees(RunStep::Closing) && app.Sees(RunStep::NoAnswer) && system.titles.ended_outside == 0);
-	int process = 5;
+	std::atomic<int> process {5};
 	system.titles.With([&] {
 		system.titles.outside = [&](int p) {
 			process             = p;
@@ -1503,6 +1503,74 @@ void OnAndOff() {
 	system.service.End(false); // before what it uses goes
 }
 
+uint16_t FreePort() {
+	TcpSocket socket;
+	Error     error;
+	CHECK(socket.Listen(Address::Loopback(Family::V4, 0), error));
+	return socket.Local().port;
+}
+
+// made_up_service with made_up_host as another process, each title doing what it should not. As an app sees it, and what is left of it.
+void Programs() {
+	Folder               folder;
+	DeviceKey            device;
+	KnownDevices         known;
+	NoScreen             screen;
+	Error                error;
+	PublicKey            host;
+	const Address        door = Address::Loopback(Family::V4, FreePort());
+	const auto           beside = std::filesystem::read_symlink("/proc/self/exe").parent_path();
+	std::array           words  = {(beside / "made_up_service").string(), std::string("--keys"), folder.path.string(), std::string("--each"), std::string("--at"), std::string(AddressText(door).data())};
+	std::vector<char*>   pointers;
+	pid_t                process = 0;
+	CHECK(device.Make(error) && known.Add(device.Shown(), std::string_view("Device"), 1, error) && known.Store(folder.path / "devices", error));
+	{
+		HostPairing pairing; // which makes the host's key
+		CHECK(pairing.Begin({.key = folder.path / "host-key", .devices = folder.path / "devices"}, "System", screen, error));
+		host = pairing.Shown();
+	}
+	for (auto& word: words) {
+		pointers.push_back(word.data());
+	}
+	pointers.push_back(nullptr);
+	CHECK(posix_spawn(&process, words[0].c_str(), nullptr, nullptr, pointers.data(), environ) == 0);
+	CHECK(Until(5 * SECOND, [&] { App tries; return tries.Connect(door, {device, host}); }));
+	App app;
+	CHECK(app.Enter(door, {device, host}) && app.HasList(6 * SECOND) && app.titles.size() == 12 && app.titles[7].files == TitleFiles::Away);
+	const auto starts = [&](const char* id) {
+		auto how = RunAnswer::NotYet;
+		for (int i = 0; i < 50 && how == RunAnswer::NotYet; i++) { // the one before has just ended
+			app.Hear(100 * MS);
+			how = app.Start(id);
+		}
+		return how == RunAnswer::Accepted;
+	};
+	CHECK(app.Start("MADE00008") == RunAnswer::NoFiles);
+	CHECK(starts("MADE00002") && app.Sees(RunStep::Running, 6 * SECOND) && app.Ended(RunEnd::Crashed, 8 * SECOND));
+	CHECK(starts("MADE00003") && app.Sees(RunStep::Running, 6 * SECOND) && app.Ended(RunEnd::OutOfMemory, 8 * SECOND));
+	for (const char* id: {"MADE00004", "MADE00005"}) { // it hangs, or does not want to
+		CHECK(starts(id) && app.Sees(RunStep::Running, 6 * SECOND));
+		app.Hear(100 * MS);
+		app.Until(id[8] == '4' ? 5 * SECOND : 0, [] { return false; }); // until it hangs
+		CHECK(app.CloseTitle(app.now->run) == RunAnswer::Accepted && app.Sees(RunStep::Closing) && app.Sees(RunStep::NoAnswer, 12 * SECOND) && app.CloseTitle(app.now->run, true) == RunAnswer::Accepted &&
+		      app.Ended(RunEnd::Stopped, 6 * SECOND));
+	}
+	CHECK(starts("MADE00006") && app.Sees(RunStep::Starting) && app.CloseTitle(app.now->run) == RunAnswer::Accepted && app.Sees(RunStep::NoAnswer, 12 * SECOND) &&
+	      app.CloseTitle(app.now->run, true) == RunAnswer::Accepted && app.Ended(RunEnd::Stopped, 6 * SECOND));
+	CHECK(starts("MADE00007") && app.Sees(RunStep::Running, 6 * SECOND) && app.now->title == IdOf("OTHER00001") && app.now->last && app.now->last->why == RunEnd::NotStarted);
+	// The one that waits, in place of this one; and it is seen, and closed.
+	CHECK(app.Start("MADE00009", app.now->run) == RunAnswer::Accepted && app.Until(12 * SECOND, [&] { return app.now->step == RunStep::Running && app.now->title == IdOf("MADE00009"); }));
+	{
+		Viewer viewer(door, {device, host});
+		CHECK(viewer.Connected() && viewer.Moves() && !app.now->other_app);
+		CHECK(app.CloseTitle(app.now->run) == RunAnswer::Accepted && app.Ended(RunEnd::Asked, 6 * SECOND) && Until(SECOND, [&] { return viewer.session.Status().problem == Problem::Ended; }));
+	}
+	kill(process, SIGTERM);
+	int status = 1;
+	waitpid(process, &status, 0);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0 && !std::filesystem::exists(folder.path / "title"));
+}
+
 // "service_tests service FOLDER PORT": until it is killed.
 int AsService(const char* folder, const char* port) {
 	Titles      titles(folder, 3);
@@ -1536,13 +1604,6 @@ public:
 private:
 	pid_t m_process = 0;
 };
-
-uint16_t FreePort() {
-	TcpSocket socket;
-	Error     error;
-	CHECK(socket.Listen(Address::Loopback(Family::V4, 0), error));
-	return socket.Local().port;
-}
 
 void Killed() {
 	Folder         folder;
@@ -1621,7 +1682,9 @@ int main(int argc, char** argv) {
 	};
 	run("handing", Handing);
 	run("wrong packets", WrongPackets);
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) // these have copies of their own of what is in the memory, and more of it than can be looked through
 	run("no keys", NoKeysLeft);
+#endif
 	run("first words", FirstWords);
 	run("first seconds", FirstSeconds);
 	run("start and close", StartAndClose);
@@ -1640,6 +1703,7 @@ int main(int argc, char** argv) {
 	run("on and off", OnAndOff);
 	run("killed", Killed);
 	run("often", Often);
+	run("programs", Programs);
 	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed.load());
 	return g_failed == 0 ? 0 : 1;
 }
