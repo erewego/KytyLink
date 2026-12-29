@@ -35,15 +35,17 @@ enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries
 // OtherKey: the system there is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
 // Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
 // Crashed: this app, the last time.
+// Ended, TitleCrashed, TitleClosed (from another device), TitleStopped (somebody ended it from outside), NotStarted, NotClosed: about the title that AppState::problem_title names.
 //
 // The others are about AppState::system. While that is connected, they are about the one that AskForCode has named, or that was sought.
-enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed };
+enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed };
 
 struct TitleInfo {
 	std::string id;
 	std::string name;
 	uint64_t    last_played = 0; // greater is later; 0: never
 	bool        vr          = false; // can also be played in a headset
+	bool        away        = false; // its files are not there now, so it cannot be started
 };
 
 enum class TitleStep : uint8_t { None, Starting, Loading, Running, Closing, NoAnswer };
@@ -118,11 +120,13 @@ struct AppState {
 	uint32_t               wait_s      = 0; // with Wait and TooManyTries, from when it began
 	Problem                problem = Problem::None;
 	std::string            problem_note; // why, in a word or two, if known
+	std::string            problem_title; // the name of the title that it is about; empty: not known
 
 	std::vector<TitleInfo> titles;
 	bool                   titles_known  = false; // false: the list is still on its way
 	bool                   may_start     = true;  // what the system lets this device do: start and close titles
 	bool                   has_service   = true;  // false: nobody at the system starts and closes titles for anyone, so that this device is not the one that may not
+	bool                   service_away  = false; // it has one, which cannot be reached now: so nothing can be started or closed, though a title is seen
 	bool                   may_pair      = true;  // false: this app knows its systems in another way than by codes, and the pages do not offer it
 	TitleStep              step          = TitleStep::None;
 	std::string            title; // the one of `step`
