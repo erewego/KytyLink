@@ -666,7 +666,8 @@ Question Pages::QuestionNow() const {
 	if (s.problem != Problem::None) {
 		return Question::Problem;
 	}
-	if (connected && s.may_start && s.step == TitleStep::NoAnswer) {
+	const bool may = s.may_start && !s.service_away;
+	if (connected && may && s.step == TitleStep::NoAnswer) {
 		return Question::NoAnswer;
 	}
 	if (s.link == LinkStep::Connecting) {
@@ -674,8 +675,9 @@ Question Pages::QuestionNow() const {
 	}
 	// Another title than the one that was asked about must not be closed.
 	const bool same     = Running() == m_asked_of;
-	const bool closable = connected && s.may_start && Runs() && same && s.step != TitleStep::Closing;
-	const bool playable = connected && s.may_start && (same || !Runs()) && FindTitle(m_picked_title) != nullptr;
+	const bool closable = connected && may && Runs() && same && s.step != TitleStep::Closing;
+	const auto* picked  = FindTitle(m_picked_title);
+	const bool playable = connected && may && (same || !Runs()) && picked != nullptr && !picked->away;
 	switch (m_ask) {
 		case Question::CloseGame: return closable ? m_ask : Question::None;
 		case Question::CloseFirst: return closable && playable ? m_ask : Question::None;
@@ -708,7 +710,7 @@ bool Pages::IsPairing() const {
 
 bool Pages::Alone() const {
 	const auto& s = State();
-	return s.show == Show::Nothing && Runs() && s.problem == Problem::None && s.link == LinkStep::Connected && !(s.may_start && s.step == TitleStep::NoAnswer);
+	return s.show == Show::Nothing && Runs() && s.problem == Problem::None && s.link == LinkStep::Connected && !(s.may_start && !s.service_away && s.step == TitleStep::NoAnswer);
 }
 
 // The focus goes from a title that starts to its place at the top, and back to it when it has ended.

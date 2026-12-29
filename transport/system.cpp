@@ -332,6 +332,42 @@ int PendingCode(Socket socket) {
 	return std::max(GetOption(socket, SOL_SOCKET, SO_ERROR), 0);
 }
 
+void LimitUnsent(Socket socket, uint32_t bytes) {
+	SetOption(socket, SOL_SOCKET, SO_SNDBUF, static_cast<int>(bytes));
+}
+
+void EndConnection(Socket socket) {
+#ifdef _WIN32
+	shutdown(socket, SD_BOTH);
+#else
+	shutdown(Native(socket), SHUT_RDWR);
+#endif
+}
+
+#ifdef __linux__
+Socket TakeConnection(int descriptor) {
+	auto       socket = descriptor < 0 ? NO_SOCKET : static_cast<Socket>(descriptor);
+	const int  domain = GetOption(socket, SOL_SOCKET, SO_DOMAIN);
+	const bool ours   = (domain == AF_INET || domain == AF_INET6) && GetOption(socket, SOL_SOCKET, SO_PROTOCOL) == IPPROTO_TCP && GetOption(socket, SOL_SOCKET, SO_ACCEPTCONN) == 0;
+	if (!ours || fcntl(descriptor, F_SETFD, FD_CLOEXEC) != 0 || fcntl(descriptor, F_SETFL, O_NONBLOCK) != 0) {
+		CloseSocket(socket);
+	}
+	return socket;
+}
+
+int DescriptorOf(Socket socket) {
+	return socket == NO_SOCKET ? -1 : Native(socket);
+}
+#else
+Socket TakeConnection(int /*descriptor*/) {
+	return NO_SOCKET;
+}
+
+int DescriptorOf(Socket /*socket*/) {
+	return -1;
+}
+#endif
+
 ptrdiff_t Send(Socket socket, std::span<const uint8_t> bytes) {
 #ifdef _WIN32
 	return send(socket, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0);

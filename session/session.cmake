@@ -2,6 +2,7 @@
 find_package(Threads REQUIRED)
 add_library(kytylink_host STATIC
 	session/announcer.cpp session/announcer.h
+	session/bell.cpp session/bell.h
 	session/calendar.cpp session/calendar.h
 	session/fullColour.cpp session/fullColour.h
 	session/hostOverlay.cpp session/hostOverlay.h
@@ -23,7 +24,6 @@ if (KYTYLINK_APP)
 	add_library(kytylink_app_session STATIC
 		session/appPairing.cpp session/appPairing.h
 		session/appSession.cpp session/appSession.h
-		session/bell.cpp session/bell.h
 		session/evenness.cpp session/evenness.h
 		session/systemList.cpp session/systemList.h
 		session/feed.cpp session/feed.h
@@ -33,6 +33,11 @@ if (KYTYLINK_APP)
 		session/padsEnd.cpp session/padsEnd.h)
 	target_link_libraries(kytylink_app_session PUBLIC kytylink_host kytylink_app_parts PRIVATE sodium)
 	list(APPEND session_targets kytylink_app_session)
+endif()
+# docs/SERVICE.md: the service's and the title's end, and the app's. Each says what it adds to the targets above, and has its tests with it.
+include(session/service.cmake OPTIONAL)
+if (KYTYLINK_APP)
+	include(session/appLibrary.cmake OPTIONAL)
 endif()
 foreach (target ${session_targets})
 	if (MSVC)
@@ -50,7 +55,7 @@ if (PROJECT_IS_TOP_LEVEL AND KYTYLINK_APP)
 	add_test(NAME evenness_tests COMMAND evenness_tests)
 	add_executable(pairing_tests tests/pairing-tests.cpp tests/cpace-vectors.h tests/some-of-them.h)
 	target_link_libraries(pairing_tests PRIVATE kytylink_app_session sodium)
-	add_executable(made_up_host tests/made-up-host.cpp tests/made-up-title.h)
+	add_executable(made_up_host tests/made-up-host.cpp tests/made-up-library.h tests/made-up-title.h)
 	target_link_libraries(made_up_host PRIVATE kytylink_host)
 	if (TARGET made_up_video) # with the player: pictures that are really coded
 		target_link_libraries(made_up_host PRIVATE made_up_video)

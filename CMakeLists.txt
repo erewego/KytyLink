@@ -22,6 +22,8 @@ add_library(kytylink_protocol STATIC
 	protocol/figures.cpp protocol/figures.h
 	protocol/greeting.cpp protocol/greeting.h
 	protocol/headsetState.cpp protocol/headsetState.h
+	protocol/library.cpp protocol/library.h
+	protocol/local.cpp protocol/local.h
 	protocol/multicastDns.cpp protocol/multicastDns.h
 	protocol/overlay.cpp protocol/overlay.h
 	protocol/overlayCode.cpp protocol/overlayCode.h
@@ -126,7 +128,8 @@ if (PROJECT_IS_TOP_LEVEL)
 	add_executable(document_tests tests/document-tests.cpp)
 	target_link_libraries(document_tests PRIVATE kytylink_host sodium)
 	target_compile_options(document_tests PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>)
-	add_test(NAME document_tests COMMAND document_tests "${CMAKE_CURRENT_SOURCE_DIR}/docs/PROTOCOL.md" "${CMAKE_CURRENT_SOURCE_DIR}/docs/SECURITY.md")
+	add_test(NAME document_tests COMMAND document_tests "${CMAKE_CURRENT_SOURCE_DIR}/docs/PROTOCOL.md" "${CMAKE_CURRENT_SOURCE_DIR}/docs/SECURITY.md"
+		"${CMAKE_CURRENT_SOURCE_DIR}/docs/SERVICE.md")
 	# The emulator may be built with -ffast-math, and the floats that come from the network are checked all the same.
 	add_executable(fast_math_tests tests/fast-math-tests.cpp protocol/control.cpp protocol/datagram.cpp protocol/headsetState.cpp protocol/pads.cpp
 		protocol/pose.cpp protocol/state.cpp protocol/text.cpp)

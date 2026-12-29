@@ -59,12 +59,14 @@ uint64_t PairingLimits::Wrong(const Address& from, uint64_t now_us) {
 	m_others_until = 0;
 	m_wrong        = now_us < m_wrong_at + CALM_US ? std::min(m_wrong + 1, MANY_WRONG) : 1;
 	m_wrong_at     = now_us;
+	GoOnFrom(m_in_a_row + 1);
 	return shut;
 }
 
 void PairingLimits::Right(const Address& from) {
 	PlaceOf(from)  = {};
 	m_others_until = 0;
+	m_in_a_row     = 0;
 }
 
 } // namespace KytyLink

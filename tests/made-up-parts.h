@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_TESTS_MADE_UP_PARTS_H_
 #define KYTYLINK_TESTS_MADE_UP_PARTS_H_
 
+#include "app/library.h"
 #include "app/session.h"
 #include "protocol/overlayCode.h"
 #include "transport/sleeper.h"
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -293,6 +295,68 @@ public:
 	KytyLink::SessionStatus Status() override { return status; }
 	KytyLink::PlayerFeed&   Player() override { return feed; }
 	KytyLink::PadsLink&     Pads() override { return pads; }
+};
+
+// The library of a system, as the test wants it: without a service, until `missing` is false and the test says what is there.
+class MadeUpLibrary final: public KytyLink::TitleLibrary {
+public:
+	struct Ask { // of Start and CloseTitle
+		bool              start   = false;
+		KytyLink::TitleId title   = {};
+		KytyLink::PlayOn  on      = KytyLink::PlayOn::AsSet;
+		uint32_t          run     = 0; // `ends`, or the one to close
+		bool              outside = false;
+
+		bool operator==(const Ask&) const = default;
+	};
+
+	bool                              missing = true; // what Connect finds
+	KytyLink::LibraryStatus           status;         // only the test changes it, but for what follows
+	std::vector<KytyLink::TitleFacts> titles;         // with another number in `status` each time
+	std::vector<Ask>                  asks;
+	KytyLink::Address                 to; // of the last Connect
+	KytyLink::Introduction            by;
+	std::filesystem::path             kept;
+	bool                              again = false;
+	bool                              stays = false;
+	int                               forgotten = 0; // systems
+
+	static KytyLink::TitleId Id(const char* text) {
+		KytyLink::TitleId id = {};
+		std::copy_n(text, std::min(std::strlen(text), id.size() - 1), id.begin());
+		return id;
+	}
+	static KytyLink::LibraryText Words(const char* text) {
+		KytyLink::LibraryText words = {};
+		std::copy_n(text, std::min(std::strlen(text), words.size() - 1), words.begin());
+		return words;
+	}
+
+	void Connect(const KytyLink::Address& address, const KytyLink::Introduction& introduction, const std::filesystem::path& folder, bool was_connected) override {
+		to     = address;
+		by     = introduction;
+		kept   = folder;
+		again  = was_connected;
+		status = missing ? KytyLink::LibraryStatus {.service = KytyLink::ServiceIs::Missing} : KytyLink::LibraryStatus {.link = KytyLink::LinkStep::Connecting};
+	}
+	void                                     Disconnect() override { status = {}; }
+	void                                     Stay(bool stay) override { stays = stay; }
+	const KytyLink::LibraryStatus&           Status() override { return status; }
+	const std::vector<KytyLink::TitleFacts>& Titles() override { return titles; }
+	bool                                     Start(const KytyLink::TitleId& title, KytyLink::PlayOn on, uint32_t ends) override { return Note({.start = true, .title = title, .on = on, .run = ends}); }
+	bool                                     CloseTitle(uint32_t run, bool outside) override { return Note({.run = run, .outside = outside}); }
+	bool                                     Picture(const KytyLink::TitleId&, KytyLink::ArtKind, int, int, KytyLink::TitlePicture&) override { return false; }
+	void                                     Forget(const std::filesystem::path&, const KytyLink::PublicKey&) override { forgotten++; }
+
+private:
+	bool Note(const Ask& ask) {
+		if (status.link != KytyLink::LinkStep::Connected) {
+			return false;
+		}
+		status.reply.reset();
+		asks.push_back(ask);
+		return true;
+	}
 };
 
 #endif // KYTYLINK_TESTS_MADE_UP_PARTS_H_

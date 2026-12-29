@@ -16,7 +16,7 @@ enum class Text : uint8_t {
 	// Code
 	CodeOnTv, Checking, WrongCode, WaitAMinute, TooManyTries, Ok, Erase,
 	// Library
-	NoTitles, WatchOnly, Vr, Running, Starting, Loading, Closing, Continue, Close,
+	NoTitles, WatchOnly, Vr, FilesAway, Running, Starting, Loading, Closing, Continue, Close,
 	// Settings
 	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Hdr, FullColour, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
 	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, NotWritten,
@@ -24,7 +24,7 @@ enum class Text : uint8_t {
 	// Questions
 	CloseThis, QuitThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
 	// Problems
-	NotFound, SystemChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Crashed, Again, PairAgain, SmallerPicture,
+	NotFound, SystemChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Crashed, GameCrashed, GameClosed, GameStopped, NotClosed, Again, PairAgain, SmallerPicture,
 	// Panel
 	Good, Weak, Lost, Picture, Asked, Frames, Delay, Network, LostData,
 	// Over the title

@@ -10,12 +10,14 @@ It needs
 Start
 1. Unpack the whole folder. The two files kytylink.exe and
    libpyrowave-shared-1.dll have to stay together.
-2. On the other machine start a game in Kyty.
+2. On the other machine switch KytyLink on in Decky. Without Decky, start a
+   game in Kyty.
 3. Start kytylink.exe. Windows may ask whether you trust it, because it is not
    signed. If it asks about the network, allow private networks.
 4. Systems lists what was found. Pick yours and type the six digits that come on
    the TV. That is needed once. If yours is not in the list, choose Address.
    The other machine's firewall has to let in TCP 47800 and UDP 5353.
+5. Library has its games: pick one to start it. One that runs is shown at once.
 
 Keys
 F11                       full screen

@@ -1,12 +1,14 @@
 // docs/PROTOCOL.md against the code: each table of a message is compared with what the code writes with everything in it that there is. The code must not know an
 // entry that the table does not have, and refuse the message without one that has a star there, and only then. Of docs/SECURITY.md it looks at the names and
-// numbers. "document_tests docs/PROTOCOL.md docs/SECURITY.md"
+// numbers, and of docs/SERVICE.md at the messages between two programs of one machine. "document_tests docs/PROTOCOL.md docs/SECURITY.md docs/SERVICE.md"
 #include "protocol/agreement.h"
 #include "protocol/control.h"
 #include "protocol/datagram.h"
 #include "protocol/figures.h"
 #include "protocol/greeting.h"
 #include "protocol/headsetState.h"
+#include "protocol/library.h"
+#include "protocol/local.h"
 #include "protocol/overlay.h"
 #include "protocol/multicastDns.h"
 #include "protocol/overlayCode.h"
@@ -17,6 +19,7 @@
 #include "protocol/pictureMessages.h"
 #include "protocol/sound.h"
 #include "session/meeting.h"
+#include "session/pairingLimits.h"
 #include "transport/door.h"
 #include "transport/handshake.h"
 #include "transport/record.h"
@@ -245,7 +248,46 @@ void Messages(const Document& d) {
 	const AppFigures figures {.period_us = 1, .display = Times {1, 2}, .total = Times {1, 2}, .headset = AppFigures::Headset {.pose = Times {1, 2}}};
 	Message(d, "Figures", ControlKind::Figures, [&](auto out) { return WriteAppFigures(figures, out); }, [](auto in) { AppFigures f; return ReadAppFigures(in, f); });
 	Message(d, "Network", ControlKind::Network, [](auto out) { return WriteNetworkFigures({70, 50, 10}, out); }, [](auto in) { NetworkFigures f; return ReadNetworkFigures(in, f); });
+	TitleId id = {};
+	SetText(id, "MADE00001");
+	Message(d, "Enter", ControlKind::Enter, [](auto out) { return WriteEnter({.instance = {1}}, out); }, [](auto in) { Enter e; return ReadEnter(in, e); });
+	Message(d, "Library", ControlKind::Library, [](auto out) { return WriteLibraryHead({1, 2}, out); }, [](auto in) { LibraryHead h; return ReadLibraryHead(in, h); });
+	Message(d, "Title", ControlKind::Title, [&](auto out) { return WriteTitleFacts({.list = 1, .id = id}, out); }, [](auto in) { TitleFacts f; return ReadTitleFacts(in, f); });
+	const SystemNow now {.step = RunStep::Running, .run = 1, .title = id, .last = SystemNow::Last {.run = 1, .title = id}};
+	Message(d, "Now", ControlKind::Now, [&](auto out) { return WriteSystemNow(now, out); }, [](auto in) { SystemNow n; return ReadSystemNow(in, n); });
+	Message(d, "Start", ControlKind::Start, [&](auto out) { return WriteStartAsk({.number = 1, .title = id}, out); }, [](auto in) { StartAsk a; return ReadStartAsk(in, a); });
+	Message(d, "CloseTitle", ControlKind::CloseTitle, [](auto out) { return WriteCloseAsk({1, 2, true}, out); }, [](auto in) { CloseAsk a; return ReadCloseAsk(in, a); });
+	Message(d, "Answer", ControlKind::Answer, [](auto out) { return WriteRunReply({.number = 1}, out); }, [](auto in) { RunReply r; return ReadRunReply(in, r); });
+	Message(d, "ArtAsk", ControlKind::ArtAsk, [&](auto out) { return WriteArtAsk({.number = 1, .title = id}, out); }, [](auto in) { ArtAsk a; return ReadArtAsk(in, a); });
+	Message(d, "Art", ControlKind::Art, [](auto out) { return WriteArtHead({.number = 1, .coding = ArtCoding::Png, .width = 1, .height = 1, .bytes = 1, .stamp = 1}, out); },
+	        [](auto in) { ArtHead h; return ReadArtHead(in, h); });
+	Message(d, "ArtPiece", ControlKind::ArtPiece, [&](auto out) { return WriteArtPiece({1, 0, coded}, out); }, [](auto in) { ArtPiece p; return ReadArtPiece(in, p); });
 	Message(d, "Card", ControlKind::Card, [](auto out) { return WriteCard({.key = {1}, .name = {'A'}}, out); }, [](auto in) { PairingCard c; return ReadCard(in, c); });
+}
+
+// Those of docs/SERVICE.md.
+void OnOneMachine(const Document& d) {
+	const auto of = [](LocalKind kind) { return static_cast<ControlKind>(kind); };
+	TitleId    id = {};
+	SetText(id, "MADE00001");
+	Message(d, "Attach", of(LocalKind::Attach), [&](auto out) { return WriteAttach({.handed = 1, .title = id}, out); }, [](auto in) { Attach a; return ReadAttach(in, a); });
+	Message(d, "Welcome", of(LocalKind::Welcome), [](auto out) { return WriteWelcome({1}, out); }, [](auto in) { Welcome w; return ReadWelcome(in, w); });
+	Message(d, "TitleNow", of(LocalKind::TitleNow), [](auto out) { return WriteTitleNow({.device = LocalKey {1}}, out); }, [](auto in) { TitleNow n; return ReadTitleNow(in, n); });
+	Message(d, "EndTitle", of(LocalKind::EndTitle), [](auto out) { return WriteEndTitle({}, out); }, [](auto in) { EndTitle e; return ReadEndTitle(in, e); });
+	for (const auto& [name, kind]: {std::pair {"Drop", LocalKind::Drop}, {"Left", LocalKind::Left}}) {
+		Message(d, name, of(kind), [&](auto out) { return WriteLocalDevice(kind, {.key = {1}}, out); }, [&](auto in) { LocalDevice l; return ReadLocalDevice(in, kind, l); });
+	}
+	Message(d, "Ending", of(LocalKind::Ending), [](auto out) { return WriteEnding({}, out); }, [](auto in) { Ending e; return ReadEnding(in, e); });
+	Message(d, "Leaving", of(LocalKind::Leaving), [](auto out) { return WriteLeaving({true}, out); }, [](auto in) { Leaving l; return ReadLeaving(in, l); });
+	Message(d, "Taken", of(LocalKind::Taken), [](auto out) { return WriteTaken({1}, out); }, [](auto in) { Taken t; return ReadTaken(in, t); });
+	Check(d.tables.size() == 10, "the service's document has the tables that are compared here, 9 of them, and those without numbers");
+	const std::map<std::string, LocalKind> code {{"Attach", LocalKind::Attach}, {"Welcome", LocalKind::Welcome}, {"TitleNow", LocalKind::TitleNow}, {"Handed", LocalKind::Handed}, {"EndTitle", LocalKind::EndTitle},
+	                                             {"Drop", LocalKind::Drop}, {"Left", LocalKind::Left}, {"Ending", LocalKind::Ending}, {"Leaving", LocalKind::Leaving}, {"Taken", LocalKind::Taken}};
+	Check(d.messages.size() == code.size(), "the service's messages: as many as in the code");
+	for (const Row& row: d.messages) {
+		const auto one = code.find(row[1]);
+		Check(one != code.end() && std::stoi(row[0]) == static_cast<int>(one->second), "the service's message " + row[1]);
+	}
 }
 
 // What is said before the handshake: "| Shown | host | 1 | ... (2) ...", and in brackets how many bytes each part has.
@@ -379,7 +421,8 @@ void Numbers(const Document& d) {
 	same("messages", d.messages, 1, 0,
 	     {IS(ControlKind, Greeting), IS(ControlKind, Agreement), IS(ControlKind, Pad), IS(ControlKind, PadGone), IS(ControlKind, Recentre), IS(ControlKind, Close),
 	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece), IS(ControlKind, Figures), IS(ControlKind, Network),
-	      IS(ControlKind, Card)});
+	      IS(ControlKind, Card), IS(ControlKind, Enter), IS(ControlKind, Library), IS(ControlKind, Title), IS(ControlKind, Now), IS(ControlKind, Start), IS(ControlKind, CloseTitle),
+	      IS(ControlKind, Answer), IS(ControlKind, ArtAsk), IS(ControlKind, Art), IS(ControlKind, ArtPiece)});
 	const auto greeting = d.tables.find("Greeting");
 	Check(greeting != d.tables.end(), "Greeting is in the document");
 	if (greeting != d.tables.end()) {
@@ -393,7 +436,13 @@ void Numbers(const Document& d) {
 	      IS(PictureKind, Second), IS(PictureKind, Again), IS(PictureKind, Ask), IS(PictureKind, Report), IS(Codec, PyroWave1), IS(Codec, PyroWave1Full), IS(Colour, Sdr709), IS(Colour, Hdr10),
 	      IS(ToneMapping, Natural), IS(ToneMapping, Highlights), IS(ToneMapping, Contrast),
 	      IS(SoundCoding, Pcm16), IS(CloseReason, Other), IS(CloseReason, Left), IS(CloseReason, TitleEnded), IS(CloseReason, NoRoom), IS(CloseReason, NoneShared),
-	      IS(CloseReason, Broken), IS(CloseReason, Busy), IS(CloseReason, Unpaired)});
+	      IS(CloseReason, Broken), IS(CloseReason, Busy), IS(CloseReason, Unpaired),
+	      IS(RunStep, Nothing), IS(RunStep, Starting), IS(RunStep, Loading), IS(RunStep, Running), IS(RunStep, Closing), IS(RunStep, NoAnswer),
+	      IS(RunEnd, Unknown), IS(RunEnd, Quit), IS(RunEnd, Asked), IS(RunEnd, Crashed), IS(RunEnd, OutOfMemory), IS(RunEnd, NotStarted), IS(RunEnd, Stopped),
+	      IS(TitleFiles, Here), IS(TitleFiles, Away), IS(PlayOn, AsSet), IS(PlayOn, OnScreen), IS(PlayOn, InHeadset),
+	      IS(RunAnswer, Accepted), IS(RunAnswer, NotAllowed), IS(RunAnswer, NotListed), IS(RunAnswer, OtherRun), IS(RunAnswer, NotYet), IS(RunAnswer, NoFiles), IS(RunAnswer, NoScreen),
+	      IS(RunAnswer, Failed), IS(ArtKind, Icon), IS(ArtKind, Background), IS(ArtKind, Logo), IS(ArtSize, Small), IS(ArtSize, Large), IS(ArtLack, Comes), IS(ArtLack, NoArt),
+	      IS(ArtLack, ArtLater), IS(ArtCoding, Png), IS(ArtCoding, Jpeg)});
 #undef IS
 	// One more reason than those would be read as itself.
 	Buffer       buffer = {};
@@ -404,8 +453,8 @@ void Numbers(const Document& d) {
 
 std::string Dotted(size_t n) { // 1452 as 1,452
 	std::string s = std::to_string(n);
-	if (s.size() > 3) {
-		s.insert(s.size() - 3, ",");
+	for (size_t at = s.size(); at > 3; at -= 3) {
+		s.insert(at - 3, ",");
 	}
 	return s;
 }
@@ -499,6 +548,7 @@ void Steps(const Text& text) {
 
 // What stands in the sentences about security.
 void Security(const Text& text) {
+	constexpr uint32_t CODES = 1000000; // of six digits
 	const auto bytes = [](size_t n) { return "**" + std::to_string(n) + " bytes**"; };
 	text.Says("**By lasting keys**: `" + std::string(Noise::IK.protocol_name) + "`");
 	text.Says("**By a secret**: `" + std::string(Noise::NN_PSK0.protocol_name) + "`");
@@ -512,6 +562,7 @@ void Security(const Text& text) {
 	      "ways and ciphers");
 	text.Says("the last " + Dotted(FirstMessages::REMEMBERED) + " that it has answered");
 	text.Says(std::to_string(Door::MAX_GUESTS) + " callers can be at the door at once, " + std::to_string(Door::MAX_OF_ONE_ADDRESS) + " from one address");
+	Check(CODES / PairingLimits::TOO_MANY_WRONG == 10000 && PairingLimits::TOO_MANY_WRONG == 100 && PairingLimits::MANY_WRONG == 20 && PairingLimits::SLOW_US == 60000000, "the numbers of wrong codes that it says in words");
 	text.Says("filled up to " + std::to_string(GREETING_BYTES) + " bytes");
 }
 
@@ -546,6 +597,9 @@ void Sentences(const Text& text) {
 	says(can);
 	says("up to " + std::to_string(OVERLAY_PIECE_BYTES));
 	says(std::to_string(MAX_OVERLAY_SIZE) + " at most");
+	says("up to " + std::to_string(ART_PIECE_BYTES));
+	says(Dotted(MOST_ART_BYTES) + " bytes at most");
+	says(Dotted(MOST_TITLES) + " titles at most");
 	Check(PadSoundKind(PadSound::Waveform, 0) == 16 && PadSoundKind(PadSound::Speaker, 0) == 32 && PadSoundKind(PadSound::Microphone, 0) == 48 && PadKind(0) == 1 &&
 	          static_cast<int>(SoundKind::Piece) == 1,
 	      "the kinds of sounds and pads");
@@ -575,13 +629,13 @@ void Sentences(const Text& text) {
 } // namespace
 
 int main(int argc, char** argv) {
-	if (argc != 3) {
-		std::printf("document_tests docs/PROTOCOL.md docs/SECURITY.md\n");
+	if (argc != 4) {
+		std::printf("document_tests docs/PROTOCOL.md docs/SECURITY.md docs/SERVICE.md\n");
 		return 2;
 	}
 	const Document d = Read(argv[1]);
 	const Text     text(d.text);
-	Check(d.tables.size() == 19, "the document has the tables that are compared here, 18 of them, and those without numbers"); // a new one belongs here too
+	Check(d.tables.size() == 29, "the document has the tables that are compared here, 28 of them, and those without numbers"); // a new one belongs here too
 	Messages(d);
 	Pairing(d);
 	Blocks(d);
@@ -590,6 +644,7 @@ int main(int argc, char** argv) {
 	Sentences(text);
 	Steps(text);
 	Security(Text(Read(argv[2]).text));
+	OnOneMachine(Read(argv[3]));
 	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed);
 	return g_failed == 0 ? 0 : 1;
 }

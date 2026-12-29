@@ -40,6 +40,14 @@ public:
 	// So that the other end sees that it was not an end: WasCut.
 	void Cut() { System::CutSocket(m_socket); }
 
+	// Between two programs of one machine, on Linux (handOver.h). From another program: takes it in any case. False: it is no connection.
+	bool              Take(int descriptor);
+	[[nodiscard]] int Descriptor() const { return System::DescriptorOf(m_socket); } // to be sent there; -1: there is none
+	// Ends the connection itself, also for another program that has it, and closes this end. Close would not do that: the other one holds it open.
+	void EndForAll();
+
+	void KeepShort(uint32_t bytes) { System::LimitUnsent(m_socket, bytes); } // ControlWay::KeepShort
+
 	[[nodiscard]] bool    IsOpen() const { return m_socket != System::NO_SOCKET; }
 	// Something can be received, or the connection is over.
 	[[nodiscard]] bool    HasMore() const { return System::WaitFor(m_socket, false, 0); }

@@ -60,6 +60,18 @@ bool TcpSocket::Connect(const Address& to, uint64_t until_us, Error& error) {
 	return true;
 }
 
+bool TcpSocket::Take(int descriptor) {
+	Close();
+	m_was_cut = false;
+	m_socket  = System::TakeConnection(descriptor);
+	return IsOpen();
+}
+
+void TcpSocket::EndForAll() {
+	System::EndConnection(m_socket);
+	Close();
+}
+
 bool TcpSocket::Send(std::span<const uint8_t> bytes, uint64_t until_us, Error& error) {
 	while (!bytes.empty()) {
 		const auto sent = System::Send(m_socket, bytes);

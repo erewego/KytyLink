@@ -40,6 +40,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::NoTitles, "No titles"},
 	{Text::WatchOnly, "Watch only"},
 	{Text::Vr, "VR"},
+	{Text::FilesAway, "Missing"}, // on a title
 	{Text::Running, "Running"},
 	{Text::Starting, "Starting"},
 	{Text::Loading, "Loading"},
@@ -105,6 +106,10 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::NotStarted, "Not started"},
 	{Text::GameEnded, "Game ended"},
 	{Text::Crashed, "KytyLink crashed"},
+	{Text::GameCrashed, "Game crashed"},
+	{Text::GameClosed, "Game closed"},
+	{Text::GameStopped, "Game stopped"},
+	{Text::NotClosed, "Not closed"},
 	{Text::Again, "Try again"},
 	{Text::PairAgain, "Pair again"},
 	{Text::SmallerPicture, "Smaller picture"},

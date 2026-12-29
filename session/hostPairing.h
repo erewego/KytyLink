@@ -30,7 +30,7 @@ enum class CodeGone : uint8_t {
 	TurnedAway, // HostPairing::TurnAway
 	Left,       // the device does not want it any more, or is gone
 	NotSaved,   // the right code, but the list of devices could not be written: a full disk. Nothing has changed, and the device is not paired
-	Closed      // Allow(false), or the end
+	Closed      // Allow(false), or the end, or nobody may ask any more (HostPairing::IsShut)
 };
 
 // What the player sees of it. Called by the thread that has the door, which waits meanwhile; no lock is held, so all calls of HostPairing may be made.
@@ -47,6 +47,11 @@ public:
 	virtual void Paired(const KnownDevice& device) = 0;
 	// The player has unpaired this host at the device, and it is off the list here as well.
 	virtual void Unpaired(const KnownDevice& device) = 0;
+	// So many wrong codes have come since the last right one: said when that is another number, and of a wrong one before the device hears that it was wrong. A program keeps it on the disk,
+	// for HostPairing::GoOnFrom: else whoever guesses begins anew when it does.
+	virtual void WrongCodes(uint32_t /*in_a_row*/) {}
+	// There were so many, without a right one among them, that no new device may ask any more (PairingLimits::TOO_MANY_WRONG), until HostPairing::AllowAgain.
+	virtual void Shut() {}
 };
 
 // One line of the list of devices.
@@ -72,11 +77,22 @@ public:
 	// Before anything else, and once. `name`: of this host, for the apps. False: one of the files is there and of no use, and nothing is changed about it.
 	bool Begin(const PairingFiles& files, const char* name, PairingScreen& screen, Error& error);
 
+	// After Begin, and before anybody has the door: the number of wrong codes in a row that PairingScreen::WrongCodes was told last, 0 when the player has allowed new devices since. From
+	// PairingLimits::TOO_MANY_WRONG on it is shut, and nobody is told so again.
+	void GoOnFrom(uint32_t wrong_codes);
+
 	// ---- Any thread
 
 	// Whether new devices may ask for a code, which they may if nothing is said. Those that are paired come in all the same. A code that is there goes; when that is
 	// said while PairingScreen::ShowCode is called, at once, and the device hears that it may not ask.
 	void Allow(bool new_devices) { m_allowed = new_devices; }
+	// After too many wrong codes nobody may ask, whatever Allow says: the player has to say himself that he wants new devices again, which is AllowAgain, and the count begins anew.
+	// Both are in memory only: a program that starts anew says how far it was (GoOnFrom).
+	[[nodiscard]] bool IsShut() const { return m_shut; }
+	void               AllowAgain() {
+		m_forgive = true;
+		m_shut    = false;
+	}
 	// The player does not want the code that is on the screen, or the device that asked. A tenth of a second later it is gone, and that device is not heard
 	// for ten minutes; nobody else for ten seconds. A stranger with many addresses is back then: Allow(false) keeps him out.
 	void TurnAway() { m_turn_away = true; }
@@ -131,11 +147,13 @@ private:
 	DeviceKey         m_key;
 	std::atomic<bool> m_allowed {true};
 	std::atomic<bool> m_turn_away {false};
+	std::atomic<bool> m_shut {false};
+	std::atomic<bool> m_forgive {false};
 
 	std::mutex               m_file_mutex; // who changes the list has it until the file is written, so that the others need not wait for the disk
 	mutable std::mutex       m_mutex;      // for these
 	KnownDevices             m_devices;
-	std::optional<PublicKey> m_connected;
+	std::vector<PublicKey>   m_connected; // one for each connection: a device may have several to a service
 	std::vector<KnownDevice> m_left; // for m_screen
 	std::atomic<uint32_t>    m_changes {0};
 	std::atomic<bool>        m_unsaved {false};

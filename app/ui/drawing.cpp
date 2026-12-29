@@ -349,6 +349,12 @@ void Pages::DrawTile(const Element& e, const Rect& r) {
 		m_painter.Fill(badge, SHADE, 13);
 		m_painter.Write(badge, Say(Text::Vr), TEXT_SMALL, e.enabled ? WHITE : GREY, Align::Middle);
 	}
+	if (!e.note.empty()) {
+		const float w     = std::min(m_painter.Width(e.note, TEXT_SMALL) + 17, picture.w - 16);
+		const Rect  badge = {picture.x + 8, picture.Bottom() - 34, w, 26};
+		m_painter.Fill(badge, SHADE, 13);
+		m_painter.Write(badge, e.note, TEXT_SMALL, AMBER, Align::Middle);
+	}
 	// While the page moves, names fade before its edge cuts through them.
 	const float over  = std::max(name.Bottom() - m_view.Bottom(), m_view.y - name.y);
 	const float shown = std::clamp(-over / FADE, 0.0f, 1.0f);

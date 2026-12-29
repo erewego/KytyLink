@@ -34,7 +34,18 @@ enum class ControlKind : uint16_t {
 	OverlayPiece = 12, // host: the pixels of that
 	Figures      = 13, // app: how the title was seen there in the last second (figures.h)
 	Network      = 14, // host: what it kept back of the title's pictures in the last second, because the network does not carry more (figures.h)
-	Card         = 32  // each, only while they are paired: its lasting key and name (pairing.h). Up to 47 is kept for that
+	Card         = 32, // each, only while they are paired: its lasting key and name (pairing.h). Up to 47 is kept for that
+	Enter        = 48, // app, first in place of its greeting: this connection is one to the library, and so are all below (library.h). Up to 79 is kept for that
+	Library      = 49, // host: a list of titles begins
+	Title        = 50, // host: one of them
+	Now          = 51, // host: what goes on
+	Start        = 52, // app
+	CloseTitle   = 53, // app
+	Answer       = 54, // host, to these two
+	ArtAsk       = 55, // app
+	Art          = 56, // host: a title's picture comes, or does not
+	ArtPiece     = 57  // host
+	                   // From 256 on: between two programs of one machine (local.h)
 };
 
 struct ControlHead {

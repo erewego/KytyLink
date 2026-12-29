@@ -3,6 +3,7 @@
 // "window_tests against ADDRESS SECRETFILE [presses]" does the pad's part against a host in another program (made_up_host), which shakes the pad while its
 // lower button is held. "window_tests pairs ASKS_AT ADDRESS LOG COMMANDS FOLDER" finds that program, is paired by it and connected by the keys, and
 // each unpairs the other: its output goes to LOG, and it is told by lines that are added to COMMANDS.
+// "window_tests library MADE_UP_SERVICE" starts that program and does with it all that a player does with the library, once with the keys, once with a pad and once with a pointer (Linux).
 // "window_tests pictures FOLDER" writes what is on the screen, to be looked at.
 #include "app/window/appWindow.h"
 
@@ -31,6 +32,16 @@
 #include <mutex>
 #include <string>
 #include <vector>
+
+#ifdef __linux__
+#include <csignal>
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char** environ;
+#endif
 
 using namespace KytyLink;
 
@@ -85,14 +96,20 @@ void TheOptions() {
 // What the pages are told, without a window.
 void TheData() {
 	MadeUpSession   session;
+	MadeUpLibrary   library; // there is no service
 	SessionSecret   secret;
-	PagesData       data(session, secret);
+	PagesData       data(session, library, secret);
 	const PlayerCan can {.width = 2560, .height = 1440};
 	uint64_t        now    = 10 * SECOND_US;
 	const auto      follow = [&](uint64_t later = 0) -> const AppState& {
 		now += later;
 		data.Follow(session.status, can, now);
 		return data.State();
+	};
+	const auto connect = [&](const std::string& system, const PlayerCan& with) { // whether there is a service is known in the next frame
+		data.Connect(system);
+		CHECK(session.status.link == LinkStep::None);
+		data.Follow(session.status, with, now);
 	};
 	CHECK(follow().link == LinkStep::None && data.State().step == TitleStep::None && !data.ShowsTitle() && data.State().systems.empty());
 	CHECK(!data.State().may_start && !data.State().has_service && !data.State().sound_moves && !data.State().may_pair); // so the pages offer nothing that does nothing
@@ -106,8 +123,8 @@ void TheData() {
 	const std::string system = data.State().systems[0].id;
 	CHECK(data.State().systems[0].address == "192.0.2.7" && data.State().systems[0].name == "192.0.2.7");
 
-	data.Connect(system);
-	CHECK(data.State().link == LinkStep::Connecting && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == system);
+	connect(system, can);
+	CHECK(data.State().link == LinkStep::Connecting && library.to == session.to && library.kept.empty() && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == system);
 	session.status = {.connection = 1, .link = LinkStep::Connected, .figures = {.asked = {2560, 1440}, .shown = {1920, 1080}}};
 	CHECK(follow().step == TitleStep::Loading && data.State().show == Show::Pages && !data.ShowsTitle()); // the window is not black meanwhile
 	CHECK(data.State().figures.asked == PictureSize {} && data.State().figures.shown.width == 1920);
@@ -142,33 +159,35 @@ void TheData() {
 	CHECK(follow().problem == Problem::None && data.State().system == system);
 
 	// Put away and taken up again: the system is looked for as after a loss, and otherwise not. One that nobody was connected to is left alone.
-	data.Connect(system);
-	CHECK(!session.again);
+	connect(system, can);
+	CHECK(!session.again && !library.again);
 	session.status = {.connection = 4, .link = LinkStep::Connected, .picture = true};
 	follow();
 	data.Rest();
 	CHECK(session.status.link == LinkStep::None && follow().link == LinkStep::None);
 	data.WakeUp();
-	CHECK(session.status.link == LinkStep::Connecting && session.again && data.State().system == system);
+	follow();
+	CHECK(session.status.link == LinkStep::Connecting && session.again && library.again && data.State().system == system);
 	data.Disconnect();
 	follow();
 	data.Rest();
 	data.WakeUp();
+	follow();
 	CHECK(session.status.link == LinkStep::None);
 
 	// Unpaired while it is connected; and no more systems than there is room for.
-	data.Connect(system);
+	connect(system, can);
 	data.Unpair(system);
 	CHECK(session.status.link == LinkStep::None && follow().systems.empty() && data.State().system.empty());
 	data.Connect(system);
 	CHECK(session.status.link == LinkStep::None);
 	const std::string first = data.AddSystem("192.0.2.1");
-	data.Connect(first);
+	connect(first, can);
 	for (int i = 2; i < 40; i++) {
 		data.AddSystem("192.0.2." + std::to_string(i));
 	}
 	CHECK(data.State().systems.size() == 16 && data.State().systems[0].id == first); // the one that is used stays
-	data.Connect(data.State().systems[15].id);
+	connect(std::string(data.State().systems[15].id), can);
 	CHECK(session.to.bytes[3] == 39);
 	// HDR: what the screen has and the player wants, said at each connection and when it changes in one.
 	PlayerCan bright = can;
@@ -184,11 +203,11 @@ void TheData() {
 	settings.hdr = false;
 	data.Set(settings);
 	CHECK(look(bright).screen_hdr && !session.can.hdr && session.status.connection == 5);
-	data.Connect(first);
+	connect(first, bright);
 	CHECK(!session.can.hdr);
 	settings.hdr = true;
 	data.Set(settings);
-	data.Connect(first);
+	connect(first, bright);
 	CHECK(session.can.hdr && !look(can).screen_hdr && !session.can.hdr);
 
 	// Full colour: what the graphics card can and the player wants. What runs is what was agreed on, and nothing else.
@@ -207,10 +226,10 @@ void TheData() {
 	CHECK(look(full).figures.full_colour && session.wishes == asked + 1);
 	look(can); // there was no room for it on the card
 	CHECK(!session.can.full_colour && session.wishes == asked + 2 && data.State().settings.full_colour);
-	data.Connect(first);
+	connect(first, can);
 	CHECK(!session.can.full_colour);
 	look(full);
-	data.Connect(first);
+	connect(first, full);
 	CHECK(session.can.full_colour);
 	settings.full_colour = false;
 	data.Set(settings);
@@ -246,7 +265,7 @@ void TheData() {
 	look(can);
 	look(can);
 	CHECK(session.wishes == before + 1 && session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
-	data.Connect(first);
+	connect(first, can);
 	CHECK(session.can.ceiling_kbit == 100000 && session.can.look == (SdrLook {100, ToneMapping::Contrast}));
 	// The frame rate: the lower of the screen's and the player's, at once, once each time.
 	session.status = {.connection = 6, .link = LinkStep::Connected, .picture = true};
@@ -265,7 +284,7 @@ void TheData() {
 	CHECK(session.wishes == said && wants(144000, 30) == 30000 && session.wishes == said && wants(144000, 0) == 144000 && session.wishes == said + 1 && session.status.connection == 6);
 	settings.frame_rate = 90;
 	data.Set(settings);
-	data.Connect(first);
+	connect(first, quick);
 	CHECK(session.can.rate == 90000);
 	wants(can.rate, 0);
 	// What its screen can goes with HDR, and with nothing else.
@@ -301,7 +320,7 @@ void TheData() {
 	data.Set(settings);
 	quick.rate = 90000;
 	look(quick);
-	data.Connect(first);
+	connect(first, quick);
 	const int in_headset = session.wishes;
 	CHECK(session.can.rate == 90000);
 	quick.rate = 90100;
@@ -309,7 +328,7 @@ void TheData() {
 	CHECK(session.can.rate == 90000 && session.wishes == in_headset);
 	// The sign for a weak network: as the player wants it, and not in a headset.
 	{
-		PagesData  flat(session, secret);
+		PagesData  flat(session, library, secret);
 		const auto signs = [&](PagesData& d, bool weak) {
 			d.HasWeakNetwork(weak);
 			return d.State().weak_network;
@@ -321,6 +340,319 @@ void TheData() {
 	CHECK(!data.IsOver());
 	data.Quit();
 	CHECK(data.IsOver());
+}
+
+// A system with a service, as the pages are told of it.
+class Served {
+public:
+	MadeUpSession session;
+	MadeUpLibrary library;
+	SessionSecret secret;
+	PagesData     data {session, library, secret};
+	std::string   system;
+
+	// What goes on there when the player picks it.
+	explicit Served(const SystemNow& first = {.may_start = true}) {
+		library.missing = false;
+		for (const char* id: {"MADE1", "MADE2", "MADE3"}) {
+			library.titles.push_back({.list = 1, .id = Id(id), .name = MadeUpLibrary::Words((std::string("Name ") + id).c_str()), .vr = std::string_view(id) == "MADE3"});
+		}
+		system = data.AddSystem("192.0.2.7");
+		data.Connect(system);
+		CHECK(Follow().link == LinkStep::Connecting && session.status.link == LinkStep::None);
+		library.status = {.service = ServiceIs::There, .link = LinkStep::Connected, .now = first, .titles = 1};
+		Follow();
+	}
+	const AppState& Follow(uint64_t later_us = 16000) {
+		m_now += later_us;
+		data.Follow(session.status, {.width = 1280, .height = 720}, m_now);
+		return data.State();
+	}
+	const AppState& Now(const SystemNow& now) {
+		library.status.now = now;
+		return Follow();
+	}
+	const AppState& Answer(RunAnswer what, const char* text = "") {
+		library.status.reply = RunReply {1, what, MadeUpLibrary::Words(text)};
+		return Follow();
+	}
+	const AppState& Picture() { // of the title is here
+		session.status = {.connection = ++m_connections, .link = LinkStep::Connected, .picture = true};
+		return Follow();
+	}
+	[[nodiscard]] bool Goes() const { return session.status.link == LinkStep::Connecting; }
+	[[nodiscard]] bool Shows() { return data.ShowsTitle() && data.State().show == Show::Nothing && data.State().step == TitleStep::Running; }
+	[[nodiscard]] bool Says(Problem problem, const std::string& title = "", const std::string& note = "") {
+		const auto& s = data.State();
+		return s.problem == problem && (problem == Problem::None || (s.problem_title == title && s.problem_note == note));
+	}
+
+	static TitleId Id(const char* text) { return MadeUpLibrary::Id(text); }
+	static SystemNow Runs(RunStep step, uint32_t run, const char* title, bool takes = false) { return {.step = step, .run = run, .title = Id(title), .name = MadeUpLibrary::Words("There"), .takes_app = takes, .may_start = true}; }
+	static SystemNow Over(uint32_t run, RunEnd why, const char* title, const char* text = "") { return {.may_start = true, .last = SystemNow::Last {run, why, Id(title), MadeUpLibrary::Words(text)}}; }
+
+private:
+	uint64_t m_now         = 10 * SECOND_US;
+	uint32_t m_connections = 0;
+};
+
+void TheLibrary() {
+	using Runs       = RunStep;
+	const auto runs  = [](RunStep step, uint32_t run, const char* title, bool takes = false) { return Served::Runs(step, run, title, takes); };
+	const auto over  = [](uint32_t run, RunEnd why, const char* title, const char* text = "") { return Served::Over(run, why, title, text); };
+	const auto id    = Served::Id;
+	{ // nothing runs, and the titles are shown
+		Served      s;
+		const auto& state = s.data.State();
+		CHECK(state.link == LinkStep::Connected && state.has_service && state.may_start && !state.service_away && state.titles_known && state.titles.size() == 3 && state.step == TitleStep::None && state.show == Show::Pages);
+		CHECK(state.titles[2].vr && state.titles[0].name == "Name MADE1" && s.session.status.link == LinkStep::None);
+		// Started by somebody else: it is shown, also one that is not on the list, and not gone to.
+		CHECK(s.Now(runs(Runs::Running, 5, "OTHER", true)).step == TitleStep::Running && !s.Goes() && !s.data.ShowsTitle() && state.show == Show::Pages && state.title == "OTHER" && state.titles.size() == 4 && state.titles[3].name == "There");
+		s.data.Continue(); // but by the player's wish
+		CHECK(s.Goes() && s.Follow().step == TitleStep::Loading && state.link == LinkStep::Connected);
+		s.Picture();
+		CHECK(s.Shows() && s.library.stays);
+		s.data.ShowPages();
+		CHECK(s.Follow().show == Show::Pages && s.session.status.link == LinkStep::Connected);
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.Shows() && !s.Goes()); // the same connection
+		CHECK(s.Now({.may_start = true}).titles.size() == 3);
+	}
+	{ // a title runs when the system is picked
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		CHECK(s.Goes() && s.data.State().step == TitleStep::Loading);
+		s.Picture();
+		CHECK(s.Shows());
+		SystemNow taken = runs(Runs::Running, 5, "MADE1", true);
+		taken.other_app = true;
+		CHECK(!Served(taken).Goes() && !Served(runs(Runs::Loading, 5, "MADE1")).Goes());
+	}
+	{ // a start, from the first press to the picture
+		Served s;
+		s.data.Start("MADE2", false, "");
+		CHECK(s.library.asks.size() == 1 && s.library.asks[0] == (MadeUpLibrary::Ask {.start = true, .title = id("MADE2")}));
+		CHECK(s.Follow().step == TitleStep::Starting && s.data.State().title == "MADE2");
+		s.data.Start("MADE1", false, "");
+		s.data.Start("MADE1", false, "MADE2");
+		CHECK(s.library.asks.size() == 1);
+		s.Now(runs(Runs::Starting, 6, "MADE2")); // before the answer
+		CHECK(s.Answer(RunAnswer::Accepted).step == TitleStep::Starting && !s.Goes());
+		CHECK(s.Now(runs(Runs::Loading, 6, "MADE2")).step == TitleStep::Loading && !s.Goes());
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes() && !s.session.again);
+		s.Picture();
+		CHECK(s.Shows());
+		// It starts itself again. What Now says in that moment may be old, and nobody is sent to a title that is ending.
+		s.session.status = {.problem = Problem::Ended, .note = {}};
+		CHECK(s.Follow().problem == Problem::None && !s.Goes() && !s.data.ShowsTitle());
+		CHECK(s.Now(runs(Runs::Starting, 6, "MADE2")).step == TitleStep::Starting && !s.Goes());
+		s.Follow(10 * SECOND_US);
+		CHECK(s.Says(Problem::None));
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes() && s.session.again);
+		s.Picture();
+		CHECK(s.Shows());
+		// The same while the player looks at the pages: he stays there.
+		s.data.ShowPages();
+		s.session.status = {.problem = Problem::Ended};
+		s.Follow();
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		s.Now(runs(Runs::Running, 6, "MADE2", true));
+		CHECK(s.Goes() && s.Picture().show == Show::Pages);
+	}
+	for (const bool in_vr: {false, true}) {
+		Served s;
+		s.data.Start("MADE3", in_vr, "");
+		CHECK(s.library.asks[0].on == (in_vr ? PlayOn::InHeadset : PlayOn::OnScreen));
+	}
+	for (const auto& [what, text, note]: {std::tuple {RunAnswer::NotAllowed, "", "Not allowed"}, {RunAnswer::NotListed, "", "Not listed"}, {RunAnswer::OtherRun, "", "Another game runs"}, {RunAnswer::NotYet, "", "Not yet"},
+	                                      {RunAnswer::NoFiles, "", "Files missing"}, {RunAnswer::NoScreen, "", "Nobody signed in"}, {RunAnswer::Failed, "", ""}, {RunAnswer::Failed, "Disk full", "Disk full"}}) {
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Answer(what, text);
+		CHECK(s.Says(Problem::NotStarted, "Name MADE2", note) && s.data.State().step == TitleStep::None && s.data.State().link == LinkStep::Connected);
+		s.data.DismissProblem();
+		CHECK(s.Follow().problem == Problem::None && s.data.State().link == LinkStep::Connected);
+		s.data.Start("MADE1", false, "");
+		CHECK(s.library.asks.size() == 2);
+	}
+	{ // somebody at the system was quicker, with another title
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		SystemNow other = runs(Runs::Running, 7, "MADE1", true);
+		other.last      = {6, RunEnd::NotStarted, id("MADE2"), MadeUpLibrary::Words("Another game")};
+		s.Now(other);
+		CHECK(s.Says(Problem::NotStarted, "Name MADE2", "Another game") && !s.Goes() && s.data.State().title == "MADE1" && s.data.State().step == TitleStep::Running);
+		// The same, and it was all over before this app has heard anything.
+		Served t;
+		t.data.Start("MADE2", false, "");
+		t.library.status.now = other;
+		t.Answer(RunAnswer::Accepted);
+		CHECK(t.Says(Problem::NotStarted, "Name MADE2", "Another game") && !t.Goes());
+	}
+	{ // nobody answers; and the connection goes with the question
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Follow();
+		CHECK(s.Follow(9 * SECOND_US).problem == Problem::None);
+		s.Follow(2 * SECOND_US);
+		CHECK(s.Says(Problem::NotStarted, "Name MADE2", "No answer"));
+		for (const bool arrived: {false, true}) {
+			Served t;
+			t.data.Start("MADE2", false, "");
+			t.library.status.link = LinkStep::Connecting;
+			t.Follow();
+			CHECK(t.data.State().problem == Problem::None && t.data.State().service_away);
+			t.library.status.link = LinkStep::Connected;
+			t.Now(arrived ? runs(Runs::Loading, 6, "MADE2", true) : SystemNow {.may_start = true});
+			CHECK(arrived ? t.Goes() && t.Says(Problem::None) : t.Says(Problem::NotStarted, "Name MADE2", "Connection lost"));
+		}
+	}
+	// How a title ends that was seen, and what is said. When this player has closed it he knows.
+	for (const auto& [why, problem, note]: {std::tuple {RunEnd::Unknown, Problem::Ended, ""}, {RunEnd::Quit, Problem::Ended, ""}, {RunEnd::Asked, Problem::TitleClosed, ""}, {RunEnd::Crashed, Problem::TitleCrashed, ""},
+	                                        {RunEnd::OutOfMemory, Problem::Ended, "Out of memory"}, {RunEnd::NotStarted, Problem::NotStarted, ""}, {RunEnd::Stopped, Problem::TitleStopped, ""}}) {
+		for (const bool session_first: {false, true}) {
+			Served s(runs(Runs::Running, 5, "OTHER", true));
+			s.Picture();
+			if (session_first) {
+				s.session.status = {.problem = Problem::Ended};
+				CHECK(s.Follow().problem == Problem::None);
+			}
+			s.Now(over(5, why, "OTHER"));
+			CHECK(s.Says(problem, "There", note) && s.session.status.link == LinkStep::None && s.data.State().link == LinkStep::Connected && s.data.State().step == TitleStep::None);
+			s.data.DismissProblem();
+			CHECK(s.Follow(5 * SECOND_US).problem == Problem::None && s.data.State().link == LinkStep::Connected);
+			CHECK(s.Now(over(5, why, "OTHER", "x")).problem == Problem::None); // once
+		}
+		Served closed(runs(Runs::Running, 5, "MADE1", true));
+		closed.Picture();
+		closed.data.CloseTitle("MADE2"); // not the one that runs
+		CHECK(closed.library.asks.empty());
+		closed.data.CloseTitle("MADE1");
+		CHECK(closed.library.asks.size() == 1 && closed.library.asks[0] == (MadeUpLibrary::Ask {.run = 5}));
+		closed.Answer(RunAnswer::Accepted);
+		CHECK(closed.Now(runs(Runs::Closing, 5, "MADE1")).step == TitleStep::Closing);
+		closed.Now(over(5, why, "MADE1"));
+		CHECK(why == RunEnd::Asked || why == RunEnd::Stopped ? closed.Says(Problem::None) : closed.data.State().problem == problem);
+		Served stranger; // one that was neither started nor seen here
+		stranger.Now(runs(Runs::Running, 5, "MADE1", true));
+		CHECK(stranger.Now(over(5, why, "MADE1")).problem == Problem::None);
+	}
+	{ // this app was sent away, and the title goes on
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.session.status = {.problem = Problem::Ended, .note = {'N', 'o'}};
+		s.Follow();
+		CHECK(s.Follow(2 * SECOND_US).problem == Problem::None && !s.Goes() && s.data.State().step == TitleStep::Running && s.data.State().show == Show::Pages);
+		s.Follow(2 * SECOND_US);
+		CHECK(s.data.State().problem == Problem::Lost && s.data.State().problem_note == "No" && !s.Goes());
+		s.data.DismissProblem();
+		s.data.Continue();
+		CHECK(s.Goes());
+	}
+	{ // the service goes and comes back while a title is seen: it counts anew, and the title is the same
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.library.status.link = LinkStep::Connecting;
+		CHECK(s.Follow(5 * SECOND_US).service_away && s.data.State().link == LinkStep::Connected && s.Says(Problem::None));
+		s.Picture();
+		CHECK(s.Shows() && s.library.stays);
+		s.data.CloseTitle("MADE1");
+		CHECK(s.library.asks.empty() && s.Follow().problem == Problem::NotClosed && s.data.State().problem_note == "Connection lost");
+		s.data.DismissProblem();
+		const uint32_t connection = s.session.status.connection;
+		s.library.status.link     = LinkStep::Connected;
+		s.Now(runs(Runs::Running, 900, "MADE1", true));
+		CHECK(s.Shows() && !s.data.State().service_away && s.session.status.connection == connection);
+		s.Now(over(900, RunEnd::Crashed, "MADE1"));
+		CHECK(s.Says(Problem::TitleCrashed, "Name MADE1"));
+	}
+	{ // both are lost: that is said after a while, and only once the library gives up it is over
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.library.status.link = LinkStep::Connecting;
+		s.session.status      = {.link = LinkStep::Connecting, .picture = true};
+		CHECK(s.Follow(SECOND_US).link == LinkStep::Connected && s.Shows());
+		CHECK(s.Follow(2 * SECOND_US).link == LinkStep::Connecting && !s.data.ShowsTitle());
+		s.session.status        = {.problem = Problem::Lost};
+		s.library.status        = {.service = ServiceIs::There, .problem = Problem::Lost};
+		CHECK(s.Follow().link == LinkStep::None && s.data.State().problem == Problem::Lost);
+		s.data.DismissProblem();
+		CHECK(s.Follow().problem == Problem::None && s.data.State().link == LinkStep::None && s.data.State().titles.empty());
+	}
+	{ // another title in place of the one that runs
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.data.Start("MADE2", false, "MADE3"); // that one is gone by now
+		CHECK(s.library.asks.empty());
+		s.data.Start("MADE2", false, "MADE1");
+		CHECK(s.library.asks.size() == 1 && s.library.asks[0].run == 5);
+		s.Answer(RunAnswer::Accepted);
+		CHECK(s.Now(runs(Runs::Closing, 5, "MADE1")).step == TitleStep::Closing);
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		CHECK(s.session.status.link == LinkStep::None && s.Says(Problem::None) && s.data.State().title == "MADE2");
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes());
+		s.Picture();
+		CHECK(s.Shows() && s.Follow(5 * SECOND_US).problem == Problem::None);
+		// The one before does not answer: the start is off, and that one is asked about.
+		s.data.Start("MADE1", false, "MADE2");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Closing, 6, "MADE2"));
+		CHECK(s.Now(runs(Runs::NoAnswer, 6, "MADE2")).step == TitleStep::NoAnswer && s.Says(Problem::None));
+		const size_t asks = s.library.asks.size();
+		s.data.WaitLonger();
+		CHECK(s.library.asks.size() == asks + 1 && s.library.asks.back() == (MadeUpLibrary::Ask {.run = 6}) && s.Follow().step == TitleStep::Closing);
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Closing, 6, "MADE2"));
+		CHECK(s.Now(runs(Runs::NoAnswer, 6, "MADE2")).step == TitleStep::NoAnswer); // asked once more
+		s.data.EndTitle("MADE1");
+		CHECK(s.library.asks.size() == asks + 1);
+		s.data.EndTitle("MADE2");
+		CHECK(s.library.asks.back() == (MadeUpLibrary::Ask {.run = 6, .outside = true}) && s.Follow().step == TitleStep::Closing);
+		s.Answer(RunAnswer::Accepted);
+		CHECK(s.Now(over(6, RunEnd::Stopped, "MADE2")).problem == Problem::None);
+		// It cannot be closed.
+		s.Now(runs(Runs::Running, 8, "MADE2", true));
+		s.data.CloseTitle("MADE2");
+		s.Answer(RunAnswer::NotAllowed);
+		CHECK(s.Says(Problem::NotClosed, "Name MADE2", "Not allowed"));
+	}
+	{ // a start that takes more than two minutes: to wait is to say nothing
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		CHECK(s.Now(runs(Runs::NoAnswer, 6, "MADE2")).step == TitleStep::NoAnswer);
+		s.data.WaitLonger();
+		CHECK(s.library.asks.size() == 1 && s.Follow(60 * SECOND_US).step == TitleStep::Starting);
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes());
+	}
+	{ // switched off: both ends are told, and once is enough
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.Picture();
+		s.library.status = {.service = ServiceIs::There, .problem = Problem::Lost, .note = {'O', 'f', 'f'}, .now = runs(Runs::Running, 5, "MADE1", true), .titles = 1};
+		CHECK(s.Follow().problem == Problem::None); // as long as the title is seen
+		s.session.status = {.problem = Problem::Ended};
+		CHECK(s.Follow().problem == Problem::Lost && s.data.State().problem_note == "Off" && s.Follow(5 * SECOND_US).link == LinkStep::None);
+		s.data.DismissProblem();
+		CHECK(s.Follow().problem == Problem::None);
+	}
+	for (const bool seen: {false, true}) { // put away and taken up again
+		Served s(seen ? runs(Runs::Running, 5, "MADE1", true) : SystemNow {.may_start = true});
+		seen ? s.Picture() : s.Now(runs(Runs::Running, 5, "MADE1", true));
+		s.data.Rest();
+		CHECK(s.session.status.link == LinkStep::None && s.library.status.link == LinkStep::None);
+		s.data.WakeUp();
+		CHECK(s.library.again);
+		s.library.status = {.service = ServiceIs::There, .link = LinkStep::Connected, .now = runs(Runs::Running, 5, "MADE1", true), .titles = 2};
+		s.Follow();
+		CHECK(s.Goes() == seen && (!seen || s.session.again) && s.data.State().link == LinkStep::Connected);
+	}
 }
 
 // What was set is there again at the next start.
@@ -1107,6 +1439,337 @@ int Photographs(const SessionSecret& secret, const std::string& folder) {
 	return Result();
 }
 
+#ifdef __linux__
+
+// made_up_service in another process: it is told by lines and says others.
+class TheirService {
+public:
+	TheirService(const std::string& program, const std::filesystem::path& keys, const std::string& at, const std::string& tells_at): m_log(keys / "said") {
+		std::vector<std::string> words = {program, "--keys", keys.string(), "--titles", "300", "--each", "--at", at, "--tells-at", tells_at, "--host-word", "--size", "--host-word", "640x360"};
+		std::vector<char*>       pointers;
+		for (auto& w: words) {
+			pointers.push_back(w.data());
+		}
+		pointers.push_back(nullptr);
+		std::array<int, 2>         in = {-1, -1};
+		posix_spawn_file_actions_t files;
+		CHECK(pipe2(in.data(), O_CLOEXEC) == 0 && posix_spawn_file_actions_init(&files) == 0);
+		posix_spawn_file_actions_adddup2(&files, in[0], 0);
+		posix_spawn_file_actions_addopen(&files, 1, m_log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+		CHECK(posix_spawn(&m_process, program.c_str(), &files, nullptr, pointers.data(), environ) == 0);
+		posix_spawn_file_actions_destroy(&files);
+		close(in[0]);
+		m_in = in[1];
+	}
+	~TheirService() { End(SIGTERM); }
+	TheirService(const TheirService&)            = delete;
+	TheirService& operator=(const TheirService&) = delete;
+
+	void End(int how) {
+		if (m_process > 0) {
+			kill(m_process, how);
+			waitpid(m_process, nullptr, 0);
+			close(m_in);
+			m_process = 0;
+		}
+	}
+	void Tell(const std::string& line) const { CHECK(write(m_in, (line + "\n").data(), line.size() + 1) == static_cast<ssize_t>(line.size() + 1)); }
+	// The code that is on its screen; empty: none.
+	[[nodiscard]] std::string Code() const {
+		std::ifstream in(m_log);
+		std::string   code;
+		for (std::string line; std::getline(in, line);) {
+			code = line.starts_with("code ") ? line.substr(5, 6) : line.starts_with("the code is gone") ? "" : code;
+		}
+		return code;
+	}
+
+private:
+	std::filesystem::path m_log;
+	pid_t                 m_process = 0;
+	int                   m_in      = -1;
+};
+
+std::string FreePlace() {
+	TcpSocket some;
+	Error     error;
+	CHECK(some.Listen(Address::Loopback(Family::V4, 0), error));
+	return AddressText(some.Local()).data();
+}
+
+// A player with one way of input, before the hidden app.
+class Hand {
+public:
+	Hand(AppWindow& window, By way): m_window(window), m_way(way) {
+		if (way == By::Pad) {
+			m_pad = std::make_unique<VirtualPad>();
+		}
+	}
+
+	bool Until(const std::function<bool()>& is_so, uint64_t most_us = 15 * SECOND_US) {
+		for (const uint64_t end = NowUs() + most_us; !is_so();) {
+			if (NowUs() > end || !m_window.Step(m_error)) {
+				return false;
+			}
+		}
+		return true;
+	}
+	void For(uint64_t us) {
+		Until([] { return false; }, us);
+	}
+	[[nodiscard]] const Element* Find(uint64_t key) const {
+		for (const auto& e: m_window.ThePages().Elements()) {
+			if (e.key == key && e.top && !e.by_pointer) {
+				return &e;
+			}
+		}
+		return nullptr;
+	}
+	// Goes there and presses.
+	bool Press(uint64_t key) {
+		if (!Until([&] { return Find(key) != nullptr; })) {
+			return false;
+		}
+		For(400000); // the pages take no press before it could be seen what it is for
+		if (m_way == By::Pointer) {
+			const Rect  r = m_window.ThePages().Shown(*Find(key));
+			const float s = m_window.ThePages().Scale();
+			for (const float off: {20.0f, 0.0f}) {
+				SDL_Event e = {};
+				e.type      = SDL_EVENT_MOUSE_MOTION;
+				e.motion.x  = r.CentreX() * s + off;
+				e.motion.y  = r.CentreY() * s;
+				SDL_PushEvent(&e);
+				For(300000);
+			}
+			SDL_Event e    = {};
+			e.type         = SDL_EVENT_MOUSE_BUTTON_DOWN;
+			e.button.button = SDL_BUTTON_LEFT;
+			e.button.down  = true;
+			e.button.x     = r.CentreX() * s;
+			e.button.y     = r.CentreY() * s;
+			SDL_PushEvent(&e);
+			For(50000);
+			return true;
+		}
+		for (int step = 0; step < 40; step++) {
+			const auto& all = m_window.ThePages().Elements();
+			const int   f   = m_window.ThePages().Focus();
+			const auto* to  = Find(key);
+			if (f < 0 || to == nullptr) {
+				return false;
+			}
+			const auto& here = all[static_cast<size_t>(f)];
+			if (here.key == key) {
+				Tap(SDL_SCANCODE_RETURN, SDL_GAMEPAD_BUTTON_SOUTH);
+				return true;
+			}
+			const bool beside = to->rect.y < here.rect.Bottom() && here.rect.y < to->rect.Bottom();
+			if (beside) {
+				to->rect.x > here.rect.x ? Tap(SDL_SCANCODE_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) : Tap(SDL_SCANCODE_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+			} else {
+				to->rect.y > here.rect.y ? Tap(SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN) : Tap(SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP);
+			}
+		}
+		return false;
+	}
+	// The panel over the title. A mouse is the title's then, so whoever has nothing else gets it as in a headset, by the controller's chord, which does the same as this.
+	void OpenPanel() {
+		if (m_way == By::Pointer) {
+			m_window.Data().OpenPanel();
+		} else if (m_way == By::Keys) {
+			PushKey(SDL_SCANCODE_ESCAPE);
+		} else {
+			m_pad->Set(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+			m_pad->Set(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
+			For(60000);
+			m_pad->Set(SDL_GAMEPAD_BUTTON_BACK, true);
+			For(60000);
+			for (const auto b: {SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}) {
+				m_pad->Set(b, false);
+			}
+		}
+	}
+
+private:
+	void Tap(SDL_Scancode key, SDL_GamepadButton button) {
+		if (m_way == By::Keys) {
+			PushKey(key);
+		} else {
+			m_pad->Set(button, true);
+			For(40000);
+			m_pad->Set(button, false);
+		}
+		For(60000);
+	}
+
+	AppWindow&                  m_window;
+	By                          m_way;
+	std::unique_ptr<VirtualPad> m_pad;
+	Error                       m_error;
+};
+
+// Start, see, leave, come back and close.
+void OnceThrough(AppWindow& window, By way) {
+	std::printf("with %s\n", way == By::Pad ? "a pad" : way == By::Keys ? "the keys" : "a pointer");
+	std::fflush(stdout);
+	Hand        hand(window, way);
+	const auto& state  = window.Data().State();
+	const auto  pages  = [&](Page page) { return hand.Until([&] { return !window.ThePages().Alone() && window.ThePages().Where() == page && window.ThePages().Asked() == Question::None; }); };
+	const auto  answer = [](Text text) { return KeyOf(Act::Answer, static_cast<int>(text)); };
+	bool        starting = false;
+	CHECK(pages(Page::Library) && state.step == TitleStep::None && hand.Press(KeyOf(Act::PickTitle, 0, "MADE00011")));
+	CHECK(hand.Until([&] {
+		starting = starting || window.ThePages().Asked() == Question::Starting;
+		return window.TitleHasPads();
+	}));
+	const uint32_t connection = window.Status().connection;
+	CHECK(starting && state.title == "MADE00011" && state.step == TitleStep::Running && window.ThePages().Alone());
+	hand.For(300000);
+	hand.OpenPanel();
+	CHECK(pages(Page::Panel) && hand.Press(KeyOf(Act::ToPages)) && pages(Page::Library) && !window.TitleHasPads());
+	CHECK(hand.Press(KeyOf(Act::Continue)) && hand.Until([&] { return window.TitleHasPads(); }) && window.Status().connection == connection);
+	hand.For(300000);
+	hand.OpenPanel();
+	CHECK(pages(Page::Panel) && hand.Press(KeyOf(Act::ToPages)) && pages(Page::Library) && hand.Press(KeyOf(Act::AskClose)));
+	CHECK(hand.Until([&] { return window.ThePages().Asked() == Question::CloseGame; }) && hand.Press(answer(Text::Close)));
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.link == LinkStep::Connected && window.Status().link == LinkStep::None);
+	hand.For(3200000); // so long the service starts no other; and nothing is said of what the player has done himself
+	CHECK(state.problem == Problem::None && window.ThePages().Where() == Page::Library && window.ThePages().Asked() == Question::None);
+}
+
+// How a title ends by itself, and the service.
+void WhatCanHappen(AppWindow& window, std::unique_ptr<TheirService>& service, const std::function<std::unique_ptr<TheirService>()>& again) {
+	Hand        hand(window, By::Keys);
+	auto&       data  = window.Data();
+	const auto& state = data.State();
+	const auto  ended = [&](Problem problem, const char* title, const char* note = "") {
+		CHECK(hand.Until([&] { return state.problem != Problem::None; }, 30 * SECOND_US));
+		if (state.problem != problem || state.problem_title != title || state.problem_note != note) {
+			std::printf("said: %d, \"%s\", \"%s\"\n", static_cast<int>(state.problem), state.problem_title.c_str(), state.problem_note.c_str());
+			CHECK(!"the words for it");
+		}
+		CHECK(state.link == LinkStep::Connected && window.ThePages().Asked() == Question::Problem);
+		data.DismissProblem();
+		hand.For(3200000);
+	};
+	const auto seen = [&] { return hand.Until([&] { return window.TitleHasPads(); }, 20 * SECOND_US); };
+	std::printf("how titles end\n");
+	std::fflush(stdout);
+	const auto* away = hand.Find(KeyOf(Act::PickTitle, 0, "MADE00008"));
+	CHECK(away != nullptr && !away->enabled && away->note == "Missing");
+	data.Start("MADE00002", false, "");
+	CHECK(seen());
+	ended(Problem::TitleCrashed, "Made-up: crash");
+	data.Start("MADE00003", false, "");
+	ended(Problem::Ended, "Made-up: memory", "Out of memory");
+	data.Start("MADE00007", false, "");
+	CHECK(hand.Until([&] { return state.problem == Problem::NotStarted; }) && state.problem_title == "Made-up: other" && state.title == "OTHER00001" && window.Status().link == LinkStep::None);
+	data.DismissProblem();
+	hand.For(SECOND_US);
+	CHECK(window.Status().link == LinkStep::None);
+	data.CloseTitle("OTHER00001");
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None);
+	hand.For(3200000);
+	data.Start("MADE00004", false, ""); // hangs after five seconds
+	CHECK(seen() && hand.Until([&] { return !data.ShowsTitle(); }));
+	data.CloseTitle("MADE00004");
+	CHECK(hand.Until([&] { return window.ThePages().Asked() == Question::NoAnswer; }, 20 * SECOND_US));
+	data.EndTitle("MADE00004");
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None);
+	hand.For(3200000);
+	CHECK(state.problem == Problem::None);
+
+	std::printf("what becomes of the service\n");
+	std::fflush(stdout);
+	const std::string name = ThisSystem::DeviceName();
+	service->Tell("may-not " + name);
+	CHECK(hand.Until([&] { return !state.may_start; }) && !hand.Find(KeyOf(Act::PickTitle, 0, "MADE00011"))->enabled);
+	service->Tell("may " + name);
+	CHECK(hand.Until([&] { return state.may_start; }));
+	data.Start("MADE00011", false, "");
+	CHECK(seen());
+	const uint32_t connection = window.Status().connection;
+	service->End(SIGKILL);
+	CHECK(hand.Until([&] { return state.service_away; }, 3 * SECOND_US));
+	const uint64_t taken = window.Pictures().taken;
+	hand.For(SECOND_US);
+	CHECK(window.TitleHasPads() && window.Pictures().taken > taken + 5 && state.problem == Problem::None);
+	service = again();
+	CHECK(hand.Until([&] { return !state.service_away && state.step == TitleStep::Running; }, 20 * SECOND_US));
+	hand.For(SECOND_US);
+	CHECK(window.TitleHasPads() && window.Status().connection == connection && state.title == "MADE00011");
+	data.ShowPages();
+	data.CloseTitle("MADE00011");
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None && state.link == LinkStep::Connected);
+}
+
+int WithTheirService(const std::string& program) {
+	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-window-" + std::to_string(NowUs()));
+	std::filesystem::create_directories(folder / "app");
+	std::filesystem::create_directories(folder / "host");
+	std::string at       = FreePlace();
+	std::string tells_at = FreePlace();
+	const auto  start    = [&] { return std::make_unique<TheirService>(program, folder / "host", at, tells_at); };
+	auto        service  = start();
+	{
+		AppWindow window;
+		Error     error;
+		Options   o = Hidden("", "");
+		o.keys      = folder / "app";
+		o.asks_at   = tells_at;
+		if (!window.Begin(o, error)) {
+			std::printf("the window: %s\n", error.Text());
+			return 77;
+		}
+		const auto& state = window.Data().State();
+		const auto  icons = [&] { return window.ThePages().TitlePictures().Count() >= 14; };
+		{
+			Hand hand(window, By::Keys);
+			CHECK(hand.Until([&] { return state.systems.size() == 1; }) && hand.Press(KeyOf(Act::PickBox, 0, state.systems[0].id)));
+			CHECK(hand.Until([&] { return !service->Code().empty(); }));
+			hand.For(400000);
+			for (const char c: service->Code()) {
+				PushKey(c == '0' ? SDL_SCANCODE_0 : static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (c - '1')));
+			}
+			hand.For(400000);
+			PushKey(SDL_SCANCODE_RETURN);
+			CHECK(hand.Until([&] { return state.link == LinkStep::Connected && state.titles.size() == 300; }) && state.has_service && state.may_start && !window.ThePages().Alone());
+			CHECK(hand.Until(icons) && hand.Until([&] { return window.ThePages().Behind().Here().picture != nullptr; }));
+			std::printf("%u pictures were asked for\n", window.Library().Asked());
+			CHECK(window.Library().Asked() >= 15 && window.Library().Asked() < 40); // those that are seen, and not all
+		}
+		for (const By way: {By::Keys, By::Pad, By::Pointer}) {
+			OnceThrough(window, way);
+		}
+		WhatCanHappen(window, service, start);
+		window.End();
+
+		// The next start, and the system is somewhere else: the pictures are here already.
+		service->End(SIGTERM);
+		at      = FreePlace();
+		service = start();
+		CHECK(window.Begin(o, error));
+		Hand hand(window, By::Keys);
+		CHECK(hand.Until([&] { return window.Data().State().systems.size() == 1 && window.Data().State().systems[0].here && window.Data().State().systems[0].address == at; }));
+		CHECK(hand.Press(KeyOf(Act::PickBox, 0, window.Data().State().systems[0].id)) && hand.Until([&] { return window.Data().State().titles.size() == 300 && window.ThePages().TitlePictures().Count() >= 14; }));
+		CHECK(hand.Until([&] { return window.ThePages().Behind().Here().picture != nullptr; }) && window.Library().Asked() == 0);
+		service->Tell("off");
+		CHECK(hand.Until([&] { return window.Data().State().problem == Problem::Lost; }) && window.Data().State().problem_note == "Switched off" && window.Data().State().link == LinkStep::None);
+		window.Data().DismissProblem();
+		CHECK(!std::filesystem::is_empty(folder / "app" / "art"));
+		window.Data().Unpair(window.Data().State().systems[0].id);
+		CHECK(hand.Until([&] { return std::filesystem::is_empty(folder / "app" / "art"); }));
+		window.End();
+	}
+	service.reset();
+	std::error_code ignored;
+	std::filesystem::remove_all(folder, ignored);
+	return Result();
+}
+
+#endif
+
 int Against(const char* address, const char* secret, int presses) {
 	AppWindow window;
 	Error     error;
@@ -1161,8 +1824,18 @@ int main(int argc, char** argv) {
 	if (argc == 7 && std::strcmp(argv[1], "pairs") == 0) {
 		return PairsWith(argv[2], argv[3], argv[4], argv[5], argv[6]);
 	}
+#ifdef __linux__
+	if (argc == 3 && std::strcmp(argv[1], "library") == 0) {
+		if (MadeUpCoder coder; !coder.Begin()) {
+			std::printf("no graphics card to test it with\n");
+			return 77;
+		}
+		return WithTheirService(argv[2]);
+	}
+#endif
 	TheOptions();
 	TheData();
+	TheLibrary();
 	TheSettings();
 	TheFeed();
 	SessionSecret secret;

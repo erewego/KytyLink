@@ -422,6 +422,9 @@ const std::vector<std::pair<const char*, Before>> STARTS = {
 	{"not started", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::NotStarted; }},
 	{"crashed", [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::Crashed; d.state.problem_note = "Android/data/kytylink.app/files/report-before.txt"; }},
 	{"ended", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::Ended; d.state.problem_note = "Out of memory"; }},
+	{"ended, and which", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::TitleCrashed; d.state.problem_title = "Harbour Lights"; d.state.problem_note = "Out of memory"; }},
+	{"files that are away", [](MadeUpData& d) { d.Connected(9); d.state.titles[0].away = d.state.titles[2].away = true; }},
+	{"service away", [](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); d.state.service_away = true; }},
 };
 
 struct Step {
@@ -2328,6 +2331,54 @@ void NamesThatSayNothing() {
 	}
 }
 
+// What cannot be started or closed now is grey and does nothing; and nothing is asked that no answer could be given to.
+void WhatCannotBeStartedNow() {
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		g_where = std::string("files away, ") + NameOf(way);
+		Player p(way, [](MadeUpData& d) { d.Connected(5); d.state.titles[1].away = true; });
+		const auto* tile = p.FindId("MADE10001");
+		CHECK(tile != nullptr && !tile->enabled && tile->note == "Missing" && p.FindId("MADE10000")->enabled && p.FindId("MADE10000")->note.empty());
+		p.Press(tile->key);
+		CHECK(p.data.wishes.empty() && p.pages->Asked() == Question::None);
+		p.data.state.titles[1].away = false;
+		p.Settle();
+		p.Press(p.FindId("MADE10001")->key);
+		CHECK(p.data.wishes.size() == 1);
+
+		g_where = std::string("the service is away, ") + NameOf(way);
+		Player q(way, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Running); });
+		q.Press(q.Find(Act::AskClose));
+		CHECK(q.pages->Asked() == Question::CloseGame);
+		q.data.state.service_away = true;
+		q.Settle();
+		CHECK(q.pages->Asked() == Question::None && !q.Find(Act::AskClose)->enabled && !q.FindId("MADE10001")->enabled && q.Find(Act::Continue)->enabled);
+		q.Press(q.Find(Act::AskClose));
+		q.Press(q.FindId("MADE10001")->key);
+		CHECK(q.data.wishes.empty() && q.pages->Asked() == Question::None);
+		q.data.state.step = TitleStep::NoAnswer;
+		q.Settle();
+		CHECK(q.pages->Asked() == Question::None);
+		q.data.state.service_away = false;
+		q.Settle();
+		CHECK(q.pages->Asked() == Question::NoAnswer);
+	}
+}
+
+// How a title ended, which one, and why if that is known.
+void HowATitleEnded() {
+	for (const auto& [problem, words]: {std::pair {Problem::Ended, "Game ended"}, {Problem::TitleCrashed, "Game crashed"}, {Problem::TitleClosed, "Game closed"}, {Problem::TitleStopped, "Game stopped"},
+	                                    {Problem::NotStarted, "Not started"}, {Problem::NotClosed, "Not closed"}}) {
+		g_where = words;
+		Player p(By::Pad, [&](MadeUpData& d) { d.Connected(5); d.state.problem = problem; d.state.problem_title = "Orchard\n"; });
+		CHECK(p.pages->Where() == Page::Library && p.Says(words, true) && p.Says("Orchard ", true) && p.Find(Act::Answer, 1) == nullptr);
+		p.data.state.problem_note = "Full disk";
+		p.Settle();
+		CHECK(p.Says("Orchard ", true) && p.Says("Full disk", true));
+		p.Press(p.Find(Act::Answer, 0));
+		CHECK(p.pages->Asked() == Question::None && p.pages->Where() == Page::Library && p.data.wishes.size() == 1);
+	}
+}
+
 void AStartThatFailed() {
 	g_where = "not started";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(5); d.follows = false; });
@@ -2397,7 +2448,7 @@ void FaultsAreAmber() {
 		}
 		return count;
 	};
-	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired, Problem::Crashed}) {
+	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired, Problem::Crashed, Problem::TitleCrashed, Problem::TitleClosed, Problem::TitleStopped, Problem::NotClosed}) {
 		g_where = "problem " + std::to_string(static_cast<int>(problem));
 		Player p(By::Pad, [&](MadeUpData& d) { d.Boxes(); d.state.problem = problem; });
 		CHECK(amber(p) > 50);
@@ -3720,7 +3771,7 @@ void AnythingGoes(uint32_t seed, int count) {
 			switch (upto(20)) {
 				case 0: s.link = static_cast<LinkStep>(upto(3)); break;
 				case 1: s.pairing = static_cast<PairingStep>(upto(5)); break;
-				case 2: s.problem = static_cast<Problem>(upto(9)); break;
+				case 2: s.problem = static_cast<Problem>(upto(static_cast<uint32_t>(Problem::NotClosed) + 1)); break;
 				case 3: s.step = static_cast<TitleStep>(upto(6)); break;
 				case 4: s.show = static_cast<Show>(upto(3)); break;
 				case 5: s.title = s.titles.empty() ? "gone" : s.titles[upto(static_cast<uint32_t>(s.titles.size()))].id; break;
@@ -3732,6 +3783,7 @@ void AnythingGoes(uint32_t seed, int count) {
 				case 11:
 					if (!s.titles.empty()) {
 						s.titles[upto(static_cast<uint32_t>(s.titles.size()))].name = names[upto(6)];
+						s.titles[upto(static_cast<uint32_t>(s.titles.size()))].away = upto(2) == 0;
 					}
 					break;
 				case 12:
@@ -3743,6 +3795,8 @@ void AnythingGoes(uint32_t seed, int count) {
 				case 15:
 					s.may_start   = upto(4) != 0;
 					s.has_service = upto(4) != 0;
+					s.service_away = upto(4) == 0;
+					s.problem_title = names[upto(6)];
 					s.sound_moves = upto(4) != 0;
 					break;
 				case 16:
@@ -3901,6 +3955,8 @@ int main(int argc, char** argv) {
 		{"the same twice", TheSameTwice},
 		{"names that say nothing", NamesThatSayNothing},
 		{"a start that failed", AStartThatFailed},
+		{"what cannot be started now", WhatCannotBeStartedNow},
+		{"how a title ended", HowATitleEnded},
 		{"the middle", TheMiddle},
 		{"faults are amber", FaultsAreAmber},
 		{"watch only is dim", WatchOnlyIsDim},

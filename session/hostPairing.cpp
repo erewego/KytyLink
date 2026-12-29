@@ -46,6 +46,12 @@ bool HostPairing::Begin(const PairingFiles& files, const char* name, PairingScre
 	return true;
 }
 
+void HostPairing::GoOnFrom(uint32_t wrong_codes) {
+	m_limits.GoOnFrom(wrong_codes);
+	m_forgive = false;
+	m_shut    = m_limits.AreTooMany();
+}
+
 // ---- Any thread
 
 std::vector<PairedDevice> HostPairing::Devices() const {
@@ -53,7 +59,7 @@ std::vector<PairedDevice> HostPairing::Devices() const {
 	std::vector<PairedDevice> all;
 	all.reserve(m_devices.All().size());
 	for (const auto& device: m_devices.All()) {
-		all.push_back({device, m_connected == device.key});
+		all.push_back({device, std::find(m_connected.begin(), m_connected.end(), device.key) != m_connected.end()});
 	}
 	return all;
 }
@@ -105,7 +111,11 @@ void HostPairing::Left(const PublicKey& device) {
 
 void HostPairing::IsThere(const PublicKey& device, bool connected) {
 	const std::lock_guard lock(m_mutex);
-	m_connected = connected ? std::optional(device) : std::nullopt;
+	if (const auto one = std::find(m_connected.begin(), m_connected.end(), device); connected) {
+		m_connected.push_back(device);
+	} else if (one != m_connected.end()) {
+		m_connected.erase(one);
+	}
 	if (m_devices.Seen(device, WallSeconds())) { // else it was removed meanwhile
 		m_unsaved = true;
 	}
@@ -114,7 +124,7 @@ void HostPairing::IsThere(const PublicKey& device, bool connected) {
 // ---- The door's thread
 
 void HostPairing::Look() {
-	m_asks = m_allowed && m_screen != nullptr;
+	m_asks = m_allowed && !m_shut && m_screen != nullptr;
 	if (const uint32_t changes = m_changes; changes != m_seen) {
 		const std::lock_guard lock(m_mutex);
 		m_at_door = m_devices;
@@ -189,8 +199,21 @@ void HostPairing::End(CodeGone why) {
 }
 
 void HostPairing::Wrong(uint64_t now_us) {
-	Say(m_connection, {.kind = PairingKind::Wrong, .seconds = Seconds(m_limits.Wrong(m_from, now_us))});
+	if (m_forgive.exchange(false)) {
+		m_limits.Forgive();
+	}
+	const uint64_t wait_us = m_limits.Wrong(m_from, now_us);
+	const bool     shut    = m_limits.AreTooMany();
+	if (shut) {
+		m_shut = true;
+		m_asks = false; // from this moment on
+	}
+	m_screen->WrongCodes(m_limits.InARow()); // (first, or a program that ends just now would have forgotten what the device knows)
+	Say(m_connection, {.kind = PairingKind::Wrong, .seconds = Seconds(wait_us)});
 	End(CodeGone::Wrong);
+	if (shut) {
+		m_screen->Shut();
+	}
 }
 
 void HostPairing::Close() {
@@ -284,11 +307,15 @@ void HostPairing::Hear(const PairingMessage& message, uint64_t now_us) {
 		ok ? Say(m_connection, own) : Wrong(now_us);
 	} else if (m_at == At::Proof && message.kind == PairingKind::Proof && m_exchange.IsRight(message.proof)) {
 		KnownDevice device;
+		const bool  were_wrong = m_limits.InARow() != 0;
 		m_limits.Right(m_from);
 		Say(m_connection, {.kind = PairingKind::Proof, .proof = m_exchange.Proof()});
 		const CodeGone how = Swap(device);
 		Look(); // it may be at the door before the next Step
 		End(how);
+		if (were_wrong) {
+			m_screen->WrongCodes(0);
+		}
 		if (how == CodeGone::Paired) {
 			m_screen->Paired(device);
 		}

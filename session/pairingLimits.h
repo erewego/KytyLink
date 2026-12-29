@@ -22,6 +22,8 @@ namespace KytyLink {
 // - After MANY_WRONG wrong codes of all together, each less than CALM_US after the one before, a new one comes SLOW_US after the last at the earliest, whoever asks, until
 //   there was no wrong one for CALM_US. This locks nobody, and holds for one who has ever new addresses as well: MANY_WRONG and one a minute, 1,460 tries in a day, of
 //   a million. A right code changes nothing about it, for it may be another one's.
+// - After TOO_MANY_WRONG wrong codes of all together, however long that took and without a right one among them, there are no more codes at all until the player at the host allows
+//   them again (HostPairing::AllowAgain): one chance in 10,000 for whoever guesses, each time that he does. The count goes on from one start of the program to the next (GoOnFrom).
 // - Whom the player at the host has turned away waits for SHUT_US, and whoever else for OTHERS_US from then on.
 //
 // A device is its address here, for a stranger has nothing else that he cannot change at will. He can have several: IPv4 and IPv6, and with IPv6 ever new ones.
@@ -36,6 +38,7 @@ public:
 	static constexpr uint64_t SLOW_US    = 60000000;
 	static constexpr uint32_t MOST_WRONG = 5;
 	static constexpr uint32_t MANY_WRONG = 20;
+	static constexpr uint32_t TOO_MANY_WRONG = 100;
 	// So many addresses are remembered. The one with the least left to wait goes, and of those that need not wait the one that was here the longest ago. A stranger
 	// cannot push out one that is locked before its time: for each new address he needs a code, and there are not that many in SHUT_US.
 	static constexpr size_t MOST_DEVICES = 64;
@@ -54,6 +57,11 @@ public:
 	// For how long this one gets no code now; 0: it may ask again.
 	uint64_t Wrong(const Address& from, uint64_t now_us);
 	void     Right(const Address& from);
+
+	[[nodiscard]] uint32_t InARow() const { return m_in_a_row; } // up to TOO_MANY_WRONG
+	[[nodiscard]] bool     AreTooMany() const { return m_in_a_row >= TOO_MANY_WRONG; }
+	void                   GoOnFrom(uint32_t in_a_row) { m_in_a_row = in_a_row < TOO_MANY_WRONG ? in_a_row : TOO_MANY_WRONG; }
+	void                   Forgive() { m_in_a_row = 0; } // the player wants new devices again
 
 	[[nodiscard]] bool IsSlow(uint64_t now_us) const { return m_wrong >= MANY_WRONG && now_us < m_wrong_at + CALM_US; }
 
@@ -75,6 +83,7 @@ private:
 	uint64_t                         m_shown_at     = 0; // the last code
 	uint32_t                         m_wrong        = 0; // of all together, up to MANY_WRONG
 	uint64_t                         m_wrong_at     = 0;
+	uint32_t                         m_in_a_row     = 0; // of all together, since the last right one
 };
 
 } // namespace KytyLink

@@ -46,6 +46,13 @@ bool   WaitFor(Socket socket, bool to_send, uint64_t until_us);
 // Until something came on one of them, 32 at most; ready[i] says on which.
 bool   WaitForAny(std::span<const Socket> sockets, std::span<bool> ready, uint64_t until_us);
 int    PendingCode(Socket socket);
+// At most about so many bytes that the other end has not taken yet; what is more waits at the sender.
+void LimitUnsent(Socket socket, uint32_t bytes);
+// Both directions are over, for every program that has it.
+void EndConnection(Socket socket);
+// Linux: one that came from another program, NO_SOCKET and closed when it is no TCP connection. Elsewhere none ever comes.
+Socket            TakeConnection(int descriptor);
+[[nodiscard]] int DescriptorOf(Socket socket); // -1: none
 // How many bytes; -1: LastCode() has the reason. 0 from Receive: the other end closed.
 ptrdiff_t Send(Socket socket, std::span<const uint8_t> bytes);
 ptrdiff_t Receive(Socket socket, std::span<uint8_t> into);

@@ -10,6 +10,10 @@
 
 // The Noise Protocol Framework, revision 34 (https://noiseprotocol.org/noise.html), as far as KytyLink uses it: two patterns with 25519, ChaChaPoly
 // and BLAKE2b. Names and order are the specification's, so that the two can be read side by side. It knows nothing of KytyLink; Handshake does.
+namespace KytyLink {
+class HandOver;
+}
+
 namespace KytyLink::Noise {
 
 inline constexpr size_t DH_BYTES   = 32;
@@ -49,6 +53,8 @@ public:
 	void Forget();
 
 private:
+	friend class KytyLink::HandOver; // of one that is wiped right after it
+
 	static constexpr uint64_t RESERVED = UINT64_MAX;
 
 	Key      m_k;

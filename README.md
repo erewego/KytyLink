@@ -12,6 +12,18 @@ at the PC through SteamVR, or a Steam Frame or Quest 3 by itself.
 
 The names and numbers in the pictures are made up.
 
+## What it does
+
+| | |
+|---|---|
+| Show and play | the game that runs in Kyty: picture, sound, controllers, and Kyty's own menu |
+| Library | the games of that machine with their own pictures, the last played first |
+| Start, switch | pick a game. It starts on the TV as if you had picked it there, and the app goes to it as soon as it can be seen. One that can be played in VR asks how. If another one runs, that one is closed first, and the app asks before it does so |
+| Close | the game that runs, as from Kyty's menu. If it does not answer within ten seconds you can wait or end it. The TV shows which device has closed it; nobody there has to agree |
+| How it ended | the app says whether a game ended, crashed, ran out of memory, or was closed from another device |
+
+Each device can be kept from starting and closing, on the machine with Kyty: in the app its library then says "Watch only". Such a device can still play.
+
 ## What has been tried, and what has not
 
 This is the first version. "By its tests" means: a made-up game, a hidden window, both ends on one machine.
@@ -29,6 +41,7 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 | What | Tried | Not tried yet |
 |---|---|---|
 | Add to Steam | with a made-up Steam folder, on Windows and Linux | a real Steam |
+| The games list, starting and closing | by its tests, with a made-up service, made-up games and 300 of them | the real Kyty |
 | Telling the game how bright the PC's HDR screen goes | by its tests, without an HDR screen | a real game |
 | A VR game | received by a test program on the machine with Kyty: both eyes, 53 to 56 pictures a second at 2000x2040 for each | the app in a headset |
 
@@ -38,18 +51,18 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 **What it does not do**
 - Show more than Kyty has: a game that Kyty does not run in VR is flat in a headset too, and an SDR game stays SDR on an HDR screen.
 - HDR in a headset: such games are shown in SDR there.
-- List or start games: start one in Kyty first. The app's library shows only the one that runs. A list of games is planned for 0.2.
 - Two apps at a time: one is connected, and others see "Busy".
 - Play over the internet: it is for the network at home.
 
 ## What you need
 
 - **Kyty with KytyLink in it**, version @OPEN: the first Kyty version with KytyLink@ or newer, on the machine that runs the game. There, in the Decky plugin's side panel, switch **KytyLink** on and
-  start the game again. Without Decky, start the game with `KYTY_KYTYLINK=1`.
+  start the game again. That also starts the small service that lists, starts and closes games. Without Decky: `kytyps5-run.sh --kytylink on` in Kyty's folder, and `off`. A single game without that service: start it with
+  `KYTY_KYTYLINK=1`, and the app shows that one alone.
 - On the device with the app: a graphics card with Vulkan 1.3. On a PC, one from NVIDIA is the only kind that was tried.
 - A network that carries the picture ([below](#network)).
 
-Someone who does not switch it on has nothing of it: no open port, and nothing that runs.
+Someone who does not switch it on has nothing of it: no open port, and nothing that runs. Switched on, the machine can be found and connected to also while no game runs.
 
 ## Install
 
@@ -83,18 +96,23 @@ The pictures alone are in [packages/steam-art](packages/steam-art), and in the f
 
 Once for each device:
 
-1. Start a game in Kyty. Without one there is nothing to connect to.
+1. Switch KytyLink on in Decky, on the machine with Kyty. Without Decky, start a game after `--kytylink on`: the code comes on the game's screen.
 2. In the app, pick the machine under **Systems**. If it is not there, choose **Address** and type its address.
 3. Type the six digits that come on the TV. The app connects by itself.
 
 From then on the device gets in without a code: pick the machine under **Systems**. Either end can unpair: with the cross in the app's list, or in Kyty's **Linked devices**.
 
-A code on the TV that you did not ask for: press the PS button and choose **Turn away**. Kyty's menu, Settings, Console, KytyLink, **New devices: Blocked** keeps all new ones out.
+A code on the TV that you did not ask for: press the PS button and choose **Turn away**. Kyty's menu, Settings, Console, KytyLink, **New devices: Blocked** keeps all new ones out. After 100 wrong codes
+in a row that comes by itself, until you allow new devices again.
 
 ## Play
 
 F11 is full screen and back, until the app ends; how it opens is in the settings. Escape, or L1 and R1 held and then Share, opens the app's panel over the game: how the connection is, **Picture**
 with the settings for it, and **Library**, which leads to the other pages. Escape again goes back to the game.
+
+**Library**: a game in the focus shows its own background. One that says "Missing" has its files on a drive that is not there. While a game starts, "Back" leads to the other pages, and the app still goes to
+the game when it is there. If somebody at the TV starts a game, the library shows it, and **Continue** goes to it. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
+unpairing the machine deletes them.
 
 **To quit**: Settings, Quit, or Escape (Circle) under Systems. The game goes on in Kyty.
 
@@ -171,7 +189,7 @@ smooth: Game, Network or Device.
 ## Network
 
 - **Home network only.** Kyty listens at its addresses in the home network and at no other. Do not open the ports to the internet.
-- **What goes over it**: picture, sound, Kyty's menu and what the controllers do, between the two devices only. The app calls nobody else: no account, no updates, no statistics.
+- **What goes over it**: the list of games with their pictures, picture, sound, Kyty's menu and what the controllers do, between the two devices only. The app calls nobody else: no account, no updates, no statistics.
 - **Always encrypted**, with no switch to turn that off. Others in the network can see that the two talk and how much, and the name of the machine with Kyty.
   [Who can connect, and what others can see](docs/SECURITY.md)
 - **Firewall of the machine with Kyty**: let in TCP 47800, for the connection, and UDP 5353, for being found. Without the second one, type the address. The pictures take a UDP port of their own that
@@ -204,7 +222,7 @@ About 10 ms of that are on purpose: a picture is not sent in one burst. No other
 
 ## If it does not connect
 
-First: a game has to run in Kyty, KytyLink has to be on there, and Settings, Console in Kyty's menu has to say "Ready".
+First: KytyLink has to be on at the machine with Kyty, and while a game runs Settings, Console in Kyty's menu has to say "Ready". A new device needs somebody who shows its code: Steam with Decky there, or a game that runs.
 
 | The app says | Do |
 |---|---|
@@ -216,6 +234,9 @@ First: a game has to run in Kyty, KytyLink has to be on there, and Settings, Con
 | Wait a minute | somebody else is pairing. The app asks again by itself |
 | Not paired, System changed | pair again: the device was removed in Kyty, or this is another machine |
 | Busy | another app is connected. Leave it there |
+| Library with nothing but "Game" | nobody lists games on that machine: Kyty is older than its service, or KytyLink was not switched on there |
+| Watch only | this device may not start games: allow it in Decky, on the machine with Kyty |
+| Not started, with "Another game runs", "Files missing", "Nobody signed in" | what it says, at the machine with Kyty |
 | Not started, "Other version" | take the newest of both, KytyLink and Kyty |
 | No memory | take the smaller picture that it offers, or close what uses the graphics card |
 
@@ -238,7 +259,7 @@ cut off. Settings, Report shows where they are:
 The file is written at each start. Pressing Report adds how it runs now: do that while the fault is there. Copy the file before you start KytyLink again.
 
 In it are: the steps of the start, the device's model, its system, graphics card and driver, the screen's HDR, the headset's software, how fast and how right pictures are unpacked, and what went
-wrong. There are no names, addresses, networks, serial numbers or titles in it. Read it before you send it. The other files in that folder are the device's key and its pairings: give them to nobody.
+wrong. There are no names, addresses, networks, serial numbers or titles in it. Read it before you send it. The other files in that folder are the device's key and its pairings: give them to nobody. `art` has the games' pictures.
 
 ## Build
 

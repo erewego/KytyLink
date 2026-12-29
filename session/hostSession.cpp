@@ -6,6 +6,7 @@
 #include "session/line.h"
 #include "session/mediaEnd.h"
 #include "session/thread.h"
+#include "session/titleAtService.h"
 #include "transport/door.h"
 #include "transport/sleeper.h"
 
@@ -45,6 +46,10 @@ struct HostSession::Inside {
 	FirstMessages                 answered; // stays from one Begin to the next
 	std::array<KytyLink::Door, 2> doors;
 	std::atomic<bool>             over {false}; // for all threads
+	std::atomic<bool>             turns {false}; // the door's thread ends, and nobody else: there will be other doors
+
+	std::mutex               pairing_mutex; // for settings.pairing and this: the connection's thread uses it while the doors may change
+	std::optional<PublicKey> present;       // who is connected, by its key
 
 	std::mutex mutex; // for these
 	HostStatus status;
@@ -75,7 +80,13 @@ struct HostSession::Inside {
 	Thread media_thread;
 
 	void Wait();
-	void LetIn(std::unique_ptr<Line> caller, const Address& from);
+	void LetIn(std::unique_ptr<Line> caller, const Address& from, std::span<const uint8_t> greeting = {});
+	bool OpenDoors(Error& error);
+	void Change(HostPairing* pairing);
+	bool IsKnown(const PublicKey& device);
+	void Came(const PublicKey* device);
+	void Went(const PublicKey* device, bool was_there);
+	void Left(const PublicKey& device);
 	void Connection();
 	void Datagrams();
 	bool Agree(Agreement& agreed, Close& last);
@@ -94,14 +105,89 @@ struct HostSession::Inside {
 	}
 };
 
+// ---- Who is paired: the service's list while there is one, else that of the pairing
+
+bool HostSession::Inside::IsKnown(const PublicKey& device) {
+	if (settings.service != nullptr && settings.service->Now() != TitleAtService::State::Alone) {
+		return !settings.service->IsDropped(device);
+	}
+	const std::lock_guard lock(pairing_mutex);
+	return settings.pairing != nullptr ? settings.pairing->IsKnown(device) : settings.service != nullptr; // (a service that is gone, and the list is just being read)
+}
+
+void HostSession::Inside::Came(const PublicKey* device) {
+	if (settings.service != nullptr) {
+		settings.service->Sees(true, device);
+	}
+	if (const std::lock_guard lock(pairing_mutex); device != nullptr) {
+		present = *device;
+		if (settings.pairing != nullptr) {
+			settings.pairing->Came(*device);
+		}
+	}
+}
+
+void HostSession::Inside::Went(const PublicKey* device, bool was_there) {
+	if (settings.service != nullptr && was_there) {
+		settings.service->Sees(false, nullptr);
+	}
+	if (const std::lock_guard lock(pairing_mutex); device != nullptr) {
+		present.reset();
+		if (settings.pairing != nullptr) {
+			settings.pairing->Went(*device);
+		}
+	}
+}
+
+void HostSession::Inside::Left(const PublicKey& device) {
+	if (settings.service != nullptr && settings.service->Now() != TitleAtService::State::Alone) {
+		settings.service->Left(device);
+		return;
+	}
+	const std::lock_guard lock(pairing_mutex);
+	if (settings.pairing != nullptr) {
+		settings.pairing->Left(device);
+	}
+}
+
+void HostSession::Inside::Change(HostPairing* pairing) {
+	const std::lock_guard lock(pairing_mutex);
+	if (settings.pairing == pairing) {
+		return;
+	}
+	if (settings.pairing != nullptr) {
+		if (present) {
+			settings.pairing->Went(*present);
+		}
+		settings.pairing->Save();
+	}
+	settings.pairing = pairing;
+	if (pairing != nullptr && present) {
+		pairing->Came(*present);
+	}
+}
+
 // ---- The door's thread
 
 void HostSession::Inside::Wait() {
 	const uint64_t        each = IsSet(settings.doors[0]) && IsSet(settings.doors[1]) ? DOOR_US / 2 : DOOR_US;
+	const bool            any  = IsSet(settings.doors[0]) || IsSet(settings.doors[1]);
 	Sleeper               sleeper;
 	std::unique_ptr<Line> caller; // the next one
-	while (!over) {
-		for (size_t i = 0; i < doors.size() && !over; i++) {
+	while (!over && !turns) {
+		if (settings.service != nullptr) {
+			HandOver::Caller handed;
+			caller.reset(caller != nullptr ? caller.release() : new (std::nothrow) Line);
+			if (caller == nullptr) {
+				sleeper.Until(NowUs() + each);
+				continue;
+			}
+			if (settings.service->Next(any ? 0 : NowUs() + DOOR_US, caller->Way(), handed)) {
+				LetIn(std::move(caller), handed.from, std::span<const uint8_t>(handed.greeting).first(handed.size));
+				continue;
+			}
+		}
+		for (size_t i = 0; i < doors.size() && !over && !turns; i++) {
 			if (!IsSet(settings.doors[i])) {
 				continue;
 			}
@@ -134,25 +220,23 @@ void HostSession::Inside::Wait() {
 	if (settings.pairing != nullptr) {
 		settings.pairing->Close();
 	}
-	line_thread.Join();
-	if (settings.pairing != nullptr) {
-		settings.pairing->Save();
-	}
 }
 
-void HostSession::Inside::LetIn(std::unique_ptr<Line> caller, const Address& from) {
+// `greeting`: what it has said to the service already.
+void HostSession::Inside::LetIn(std::unique_ptr<Line> caller, const Address& from, std::span<const uint8_t> greeting) {
 	const Address            at    = caller->Way().Local();
 	const uint64_t           until = NowUs() + GREETING_US;
 	std::span<const uint8_t> message;
 	AppCan                   can;
-	if (const auto* device = caller->Way().Device(); device != nullptr && !settings.pairing->IsKnown(*device)) {
+	if (const auto* device = caller->Way().Device(); device != nullptr && !IsKnown(*device)) {
 		return; // taken off the list in this moment: hung up on, as the door does it from now on
 	}
 	caller->Begin();
-	const auto got = caller->Hear(until, message);
+	const auto got = greeting.empty() ? caller->Hear(until, message) : Line::Got::Message;
+	message        = greeting.empty() ? message : greeting;
 	if (got == Line::Got::Closed && caller->Word().reason == CloseReason::Unpaired) { // it has come only to say this, also when another one is connected
 		if (const auto* device = caller->Way().Device(); device != nullptr) {
-			settings.pairing->Left(*device);
+			Left(*device);
 		}
 		caller->Finish({});
 		return;
@@ -297,7 +381,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 // It may be taken off the list at any time.
 bool HostSession::Inside::MayStay() {
 	const PublicKey* const device = line->Way().Device();
-	return device == nullptr || settings.pairing->IsKnown(*device);
+	return device == nullptr || IsKnown(*device);
 }
 
 // Until one of the two ends it. False: without a word, so that there is nobody to say goodbye to.
@@ -360,6 +444,10 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			last = Closing(CloseReason::NoRoom);
 			return true;
 		}
+		if (settings.service != nullptr && settings.service->Now() == TitleAtService::State::Off) {
+			last = Closing(CloseReason::Left, "Switched off");
+			return true;
+		}
 		if (!MayStay()) {
 			last = Closing(CloseReason::Unpaired);
 			return true;
@@ -412,9 +500,7 @@ void HostSession::Inside::Connection() {
 		media_over = false;
 		last       = {}; // lost, unless it ends otherwise
 		if (media_thread.Start<&Inside::Datagrams>(*this, "link media")) {
-			if (device) {
-				settings.pairing->Came(*device);
-			}
+			Came(device ? &*device : nullptr);
 			{
 				const std::lock_guard lock(mutex);
 				status.connection = number;
@@ -429,9 +515,7 @@ void HostSession::Inside::Connection() {
 			leaving = true; // first: who sees that nobody is there may knock at once
 			status  = {.last = last, .sent_away = status.sent_away, .refused = status.refused};
 		}
-		if (device) {
-			settings.pairing->Went(*device);
-		}
+		Went(device ? &*device : nullptr, true);
 		Tell(HostNews::App);
 		// First those who use the datagrams, then their thread, then the port.
 		pictures.End();
@@ -440,8 +524,8 @@ void HostSession::Inside::Connection() {
 		overlay.End();
 		media_over = true;
 		media_thread.Join();
-	} else if (device) {
-		settings.pairing->Went(*device);
+	} else {
+		Went(device ? &*device : nullptr, false);
 	}
 	{
 		const std::lock_guard lock(mutex);
@@ -452,7 +536,7 @@ void HostSession::Inside::Connection() {
 		line->Finish(last);
 	}
 	if (device && line->Word().reason == CloseReason::Unpaired) {
-		settings.pairing->Left(*device);
+		Left(*device);
 	}
 	media.reset();
 	line.reset();
@@ -556,26 +640,33 @@ HostSession::~HostSession() {
 	End();
 }
 
+bool HostSession::Inside::OpenDoors(Error& error) {
+	Admits admits = settings.pairing != nullptr ? settings.pairing->Admitted() : Admits {};
+	admits.secret = &settings.secret;
+	for (size_t i = 0; i < doors.size(); i++) {
+		if (IsSet(settings.doors[i]) && !doors[i].Open(settings.doors[i], admits, answered, error)) {
+			doors[0].Close();
+			return false;
+		}
+	}
+	return true;
+}
+
 bool HostSession::Begin(const HostSettings& settings, const HostOffer& offer, Error& error) {
 	End();
 	auto& in = *m_inside;
-	if (!settings.secret.Is() && settings.pairing == nullptr) {
+	if (!settings.secret.Is() && settings.pairing == nullptr && settings.service == nullptr) {
 		error.Set("there is no secret and no list of devices: nobody could be let in");
 		return false;
 	}
-	if (!IsSet(settings.doors[0]) && !IsSet(settings.doors[1])) {
+	if (!IsSet(settings.doors[0]) && !IsSet(settings.doors[1]) && settings.service == nullptr) {
 		error.Set("there is no address to listen at");
 		return false;
 	}
-	in.settings   = settings;
-	Admits admits = settings.pairing != nullptr ? settings.pairing->Admitted() : Admits {};
-	admits.secret = &in.settings.secret;
-	for (size_t i = 0; i < in.doors.size(); i++) {
-		if (IsSet(settings.doors[i]) && !in.doors[i].Open(settings.doors[i], admits, in.answered, error)) {
-			in.doors[0].Close();
-			in.settings.secret = {};
-			return false;
-		}
+	in.settings = settings;
+	if (!in.OpenDoors(error)) {
+		in.settings.secret = {};
+		return false;
 	}
 	in.offer  = offer;
 	in.status = {};
@@ -591,8 +682,36 @@ bool HostSession::Begin(const HostSettings& settings, const HostOffer& offer, Er
 	return true;
 }
 
+bool HostSession::Listen(const std::array<Address, 2>& doors, HostPairing* pairing, Error& error) {
+	auto& in = *m_inside;
+	if (!in.door_thread.IsThere()) {
+		error.Set("the session has not begun");
+		return false;
+	}
+	in.turns = true;
+	in.door_thread.Join();
+	in.turns = false;
+	for (auto& door: in.doors) {
+		door.Close();
+	}
+	in.Change(pairing);
+	in.settings.doors = doors;
+	const bool open   = in.OpenDoors(error);
+	if (!open) {
+		in.settings.doors = {};
+	}
+	if (!in.door_thread.Start<&Inside::Wait>(in, "link door")) {
+		error.Set("the system has no thread for it");
+		for (auto& door: in.doors) {
+			door.Close();
+		}
+		return false;
+	}
+	return open;
+}
+
 void HostSession::End(const Close& why) {
-	if (!m_inside->door_thread.IsThere()) {
+	if (!m_inside->door_thread.IsThere() && !m_inside->line_thread.IsThere()) {
 		return;
 	}
 	{
@@ -601,6 +720,10 @@ void HostSession::End(const Close& why) {
 	}
 	m_inside->over = true;
 	m_inside->door_thread.Join();
+	m_inside->line_thread.Join();
+	if (m_inside->settings.pairing != nullptr) {
+		m_inside->settings.pairing->Save();
+	}
 	for (auto& door: m_inside->doors) {
 		door.Close();
 	}
