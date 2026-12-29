@@ -30,6 +30,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::NoSystems, "No systems"},
 	{Text::Searching, "Searching"},
 	{Text::Address, "Address"},
+	{Text::OffPerhaps, "KytyLink off?"}, // under "Not found": it may be switched off there
 	{Text::CodeOnTv, "TV code"},
 	{Text::Checking, "Checking"},
 	{Text::WrongCode, "Wrong code"},

@@ -158,7 +158,7 @@ const std::vector<Scene> SCENES = {
 	{"systems-searching", [](MadeUpData& d) { d.state.searching = true; }, {}},
 	{"systems-connected", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Kind(PageEvent::Kind::Back); }, By::Pad, PadLook::PlayStation},
 	{"systems-busy", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down); }, By::Keys},
-	{"systems-not-found", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Move(Direction::Down, 2); }, By::Pad, PadLook::PlayStation},
+	{"systems-not-found", [](MadeUpData& d) { d.Boxes(); d.state.searching = false; }, [](Player& p) { p.Move(Direction::Down, 2); }, By::Pad, PadLook::PlayStation},
 	{"systems-new", [](MadeUpData& d) { d.Boxes(); d.state.systems.erase(d.state.systems.begin()); d.state.systems.resize(1); }, {}},
 	{"systems-not-paired", [](MadeUpData& d) { d.Boxes(); d.state.systems[0].unpaired_there = true; }, {}},
 	{"systems-pointer", [](MadeUpData& d) { d.Boxes(); }, [](Player& p) { p.Point(0.5f + 0.31f, 0.27f); }, By::Pointer},

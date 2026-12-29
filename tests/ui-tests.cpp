@@ -1967,7 +1967,7 @@ void TwoOfOneName() {
 		g_where = std::string("two of one name, ") + NameOf(way);
 		Player     p(way, two);
 		const auto note = [&](const char* id) { return p.FindId(id)->note; };
-		CHECK(note("a") == "192.0.2.7 \xC2\xB7 Tablet" && note("b") == "192.0.2.8 \xC2\xB7 12 days ago" && note("c").empty() && note("d").empty());
+		CHECK(note("a") == "192.0.2.7 \xC2\xB7 Tablet" && note("b") == (p.data.state.searching ? "192.0.2.8 \xC2\xB7 12 days ago" : "192.0.2.8 \xC2\xB7 KytyLink off? \xC2\xB7 12 days ago") && note("c").empty() && note("d").empty());
 		for (const char* id: {"a", "b"}) {
 			const char* own   = id[0] == 'a' ? "192.0.2.7" : "192.0.2.8";
 			const char* other = id[0] == 'a' ? "192.0.2.8" : "192.0.2.7";
@@ -3161,6 +3161,21 @@ void TheTitleThatRuns() {
 	CHECK(c.pages->Where() == Page::Library && c.Focused()->act == Act::PickRunning && c.data.wishes.empty());
 }
 
+void NotFoundSaysWhy() {
+	g_where = "not found";
+	Player p(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.systems.push_back({"attic", "Attic", true, false, ""}); });
+	CHECK(p.FindId("cabin")->note == "12 days ago" && p.FindId("attic")->note.empty()); // it is still being looked for
+	p.data.state.searching = false;
+	p.Settle();
+	CHECK(p.FindId("cabin")->note == "KytyLink off? \xC2\xB7 12 days ago" && p.FindId("attic")->note == "KytyLink off?" && p.FindId("attic")->value == "Not found");
+	CHECK(p.FindId("living")->note.empty() && p.FindId("study")->note.empty() && p.FindId("kids")->note == "Steam Deck");
+	for (const bool paired: {false, true}) {
+		Player q(By::Pad, [&](MadeUpData& d) { d.Boxes(); d.state.system = paired ? "living" : "study"; d.state.problem = Problem::NotFound; });
+		const auto says = [&](const char* text) { return std::ranges::any_of(q.pages->Elements(), [&](const Element& e) { return e.top && e.look == Look::Note && e.text == text; }); };
+		CHECK(q.pages->Asked() == Question::Problem && says(paired ? "Living room" : "Study") && says("KytyLink off?") == paired);
+	}
+}
+
 void AnAddressWithoutABox() {
 	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
 		g_where = std::string("an address, ") + NameOf(way);
@@ -4099,6 +4114,7 @@ int main(int argc, char** argv) {
 		{"which one they saw running", WhichOneTheySawRunning},
 		{"the title ends and nobody says", TheTitleEndsAndNobodySays},
 		{"the title that runs", TheTitleThatRuns},
+		{"not found says why", NotFoundSaysWhy},
 		{"an address without a box", AnAddressWithoutABox},
 		{"broken names", BrokenNames},
 		{"Steam Input says what it is", SteamInputSaysWhatItIs},

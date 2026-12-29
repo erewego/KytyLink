@@ -342,6 +342,7 @@ void Pages::BuildBoxes() {
 			count++;
 			const bool busy  = !connected && box.here && !box.used_by.empty();
 			const bool ended = !connected && box.unpaired_there; // from the other end
+			const bool off   = paired && !s.searching;           // may be why it is not found
 			const Rect r     = {column.x, y, column.w, CARD_HEIGHT};
 			auto&      e     = AddAct(Look::Card, r, NameOf(box.name, box.id), Act::PickBox, 0, box.id);
 			e.scrolls        = true;
@@ -351,7 +352,7 @@ void Pages::BuildBoxes() {
 			e.warns          = busy || (box.here && ended);
 			e.faint          = !connected && !box.here;
 			e.value          = Say(connected ? Text::Connected : !box.here ? Text::Away : busy ? Text::Busy : !paired ? Text::New : ended ? Text::NotPaired : Text::Ready);
-			e.note           = Beside(AddressOf(box, twins), busy ? Clean(box.used_by) : e.faint ? DaysText(box.last_seen_days) : std::string());
+			e.note           = Beside(AddressOf(box, twins), busy ? Clean(box.used_by) : e.faint ? Beside(off ? Say(Text::OffPerhaps) : "", DaysText(box.last_seen_days)) : std::string());
 			e.verb           = connected ? Text::Library : !paired ? Text::Pair : ended ? Text::PairAgain : Text::Connect;
 			// The first that can be used; the last one that was, before all others.
 			e.start          = s.system == box.id ? 255 : start;
@@ -863,6 +864,10 @@ void Pages::BuildQuestion() {
 			                                 s.problem == Problem::TitleStopped || s.problem == Problem::NotClosed);
 			const std::string which = !of_title ? std::string() : !s.problem_title.empty() ? NameOf(s.problem_title, s.problem_title) : title;
 			const bool        both  = !which.empty() && !s.problem_note.empty();
+			if (s.problem == Problem::NotFound && box != nullptr && box->paired) {
+				Ask(Text::NotFound, BoxName(about), std::move(choices), Tone::Fault, Text::None, s.problem_note.empty() ? std::string_view(Say(Text::OffPerhaps)) : std::string_view(s.problem_note));
+				break;
+			}
 			Ask(paired ? ProblemText(s.problem) : Text::NotPaired, both || (of_title && s.problem_note.empty()) ? which : !s.problem_note.empty() ? s.problem_note : BoxName(about), std::move(choices), Tone::Fault,
 			    Text::None, both ? std::string_view(s.problem_note) : std::string_view());
 			break;

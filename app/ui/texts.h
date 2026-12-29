@@ -12,7 +12,7 @@ enum class Text : uint8_t {
 	// Tabs
 	Systems, Library, Settings,
 	// Systems
-	New, Ready, Connected, Busy, Away, NotPaired, Today, Yesterday, DaysAgo, NoSystems, Searching, Address,
+	New, Ready, Connected, Busy, Away, NotPaired, Today, Yesterday, DaysAgo, NoSystems, Searching, Address, OffPerhaps,
 	// Code
 	CodeOnTv, Checking, WrongCode, WaitAMinute, TooManyTries, Ok, Erase,
 	// Library
