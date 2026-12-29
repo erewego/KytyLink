@@ -100,6 +100,7 @@ public:
 	bool TakeReport(PictureReport& report);
 
 	[[nodiscard]] uint32_t                   Number() const { return m_number; } // of the last picture begun
+	[[nodiscard]] bool                       IsStarved() const { return m_patience > 1; } // none of the last ones could be shown, so that a picture gets the time of several
 	[[nodiscard]] uint32_t                   RoundTripUs() const { return m_round_trip_us; } // 0: not known yet
 	[[nodiscard]] const PictureSenderCounts& Counts() const { return m_counts; }
 	[[nodiscard]] size_t                     MemoryBytes() const;

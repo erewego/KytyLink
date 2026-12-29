@@ -7,6 +7,7 @@
 #include "some-of-them.h"
 #include "session/appSession.h"
 #include "session/fullColour.h"
+#include "session/hostPictures.h"
 #include "session/hostSession.h"
 #include "session/hostSound.h"
 #include "session/line.h"
@@ -875,9 +876,9 @@ void Losses() {
 		title.reset();
 		Pause(2200000);
 		const auto h = rig.host.Status();
-		std::printf("  not shown: %llu left out, %llu lost, %llu late, %llu spare\n", static_cast<unsigned long long>(h.in_all.left_out), static_cast<unsigned long long>(h.in_all.lost),
-		            static_cast<unsigned long long>(h.in_all.late), static_cast<unsigned long long>(h.in_all.spare));
-		const uint64_t accounted = watcher.pictures + h.in_all.left_out + h.in_all.lost + h.in_all.late + h.in_all.spare;
+		std::printf("  not shown: %llu left out, %llu lost, %llu late, %llu spare, %llu crowded\n", static_cast<unsigned long long>(h.in_all.left_out), static_cast<unsigned long long>(h.in_all.lost),
+		            static_cast<unsigned long long>(h.in_all.late), static_cast<unsigned long long>(h.in_all.spare), static_cast<unsigned long long>(h.in_all.crowded));
+		const uint64_t accounted = watcher.pictures + h.in_all.left_out + h.in_all.lost + h.in_all.late + h.in_all.spare + h.in_all.crowded;
 		CHECK(h.app_says && accounted <= begun + 1 && accounted + 4 >= begun);
 	}
 }
@@ -1126,7 +1127,7 @@ void ToldTheHost() {
 	Watcher              watcher(rig.app.Player());
 	const auto           nothing = [&]() -> bool {
 		const auto s = rig.host.Status();
-		return s.connection == 0 && !s.app_says && !s.input && !s.encode && !s.network && s.quality == 0 && s.in_all.left_out + s.in_all.lost + s.in_all.late + s.in_all.spare == 0;
+		return s.connection == 0 && !s.app_says && !s.input && !s.encode && !s.network && s.quality == 0 && s.in_all.left_out + s.in_all.lost + s.in_all.late + s.in_all.spare + s.in_all.crowded == 0;
 	};
 	CHECK(nothing());
 	rig.Connect();
@@ -1215,6 +1216,133 @@ void DrawnAhead() {
 		count += wanted(at);
 	}
 	CHECK(count >= 119 && count <= 122);
+}
+
+// A picture that a title's graphics card has finished late, and those behind it one directly after the other: what is handed over then is more than goes out in its time, whatever the network does.
+struct HandedOver {
+	uint64_t ask_us = 0; // asked for when its commands are written,
+	uint64_t at_us  = 0; // and handed over when it is coded
+};
+
+// Pictures at this pace, each up to `uneven_us` early or late, and in each second so many for which the card takes `gap_us` from the one before.
+std::vector<HandedOver> Uneven(uint32_t seconds, uint32_t pace_us, uint32_t uneven_us, uint32_t gap_us, std::span<const uint32_t> gaps) {
+	constexpr uint64_t      AHEAD_US = 20000, CODING_US = 2400;
+	std::vector<HandedOver> all;
+	std::minstd_rand        random; // the same each time
+	uint64_t                last = 0;
+	uint32_t                had = 0, second = UINT32_MAX;
+	for (uint64_t at = AHEAD_US + pace_us; at < seconds * SECOND; at += pace_us) {
+		had                  = std::exchange(second, static_cast<uint32_t>(at / SECOND)) != at / SECOND ? 0 : had;
+		const uint32_t here  = gaps[second % gaps.size()];
+		uint64_t       ready = at + random() % (2 * uneven_us) - uneven_us;
+		if (had < here && at % SECOND >= (2 * had + 1) * SECOND / (2 * here)) {
+			had++;
+			ready = last + gap_us;
+		}
+		last = std::max(ready, last + CODING_US);
+		all.push_back({at - AHEAD_US, last});
+	}
+	return all;
+}
+
+void HandOver(HostSession& host, std::span<const HandedOver> all) {
+	Sleeper                    sleeper;
+	MadeUpPictures             pictures;
+	std::vector<PictureWanted> wanted(all.size());
+	const uint64_t             from = NowUs();
+	for (size_t asked = 0, handed = 0; handed < all.size();) {
+		if (asked < all.size() && all[asked].ask_us <= all[handed].at_us) {
+			wanted[asked] = host.NextPicture(sleeper.Until(from + all[asked].ask_us));
+			asked++;
+			continue;
+		}
+		if (const auto& w = wanted[handed]; w.connection != 0) {
+			const auto coded = pictures.Next(w);
+			sleeper.Until(from + all[handed].at_us);
+			CHECK(host.SendPicture(NowUs(), w, pictures.facts, {}, coded) == PictureSent::Yes);
+		}
+		handed++;
+	}
+}
+
+// Such a title on a network that has room for all of it and loses nothing: that is no weak network. Frame generation that doubles 28 frames a second did it, on a busy card.
+void UnevenTitle() {
+	constexpr uint32_t GAPS[] = {5, 3, 3, 4, 3};
+	HostOffer          offer  = Offer(2560, 1440);
+	offer.full_colour         = true;
+	offer.colour              = Colour::Hdr10;
+	Rig rig(offer);
+	rig.relay.mbit = 1000;
+	Watcher watcher(rig.app.Player(), 120);
+	rig.app.Connect(rig.relay.Door(), Secret(), {.hdr = true, .full_colour = true});
+	CHECK(Connected(rig.app));
+	std::atomic<bool> over {false};
+	std::thread       title([&] {
+		HandOver(rig.host, Uneven(14, 17850, 1900, 45500, GAPS));
+		over = true;
+	});
+	uint32_t   second = 0, weak = 0;
+	HostStatus h;
+	while (!over) {
+		Pause(5000);
+		if (const auto f = rig.app.Status().figures; f.second != second) {
+			second = f.second;
+			h      = rig.host.Status();
+			weak += f.quality != Quality::Good ? 1 : 0;
+		}
+	}
+	title.join();
+	std::printf("a title with gaps, 1 Gbit/s: %llu crowded, %llu left out, weak in %u of %u s, %s, the relay lost %llu\n", static_cast<unsigned long long>(h.in_all.crowded),
+	            static_cast<unsigned long long>(h.in_all.left_out), weak, second, h.rate.data(), static_cast<unsigned long long>(rig.relay.Lost()));
+	CHECK(second > 10 && weak <= 1 && h.in_all.crowded > 15 && h.in_all.left_out <= 2 && IsFullColour(rig.app.Status().agreed.codec)); // (a machine that is busy may bring a bad second)
+}
+
+// Who is to blame for a picture that was not sent, by a clock that is made up.
+void WhoseFault() {
+	MediaEnd                  media; // without a network
+	MadeUpPictures            made;
+	const Agreement           agreed {.session = 1, .width = 1280, .height = 720, .picture_bytes = 100000, .picture_pieces = 200};
+	std::array<uint8_t, 1500> body;
+	const auto                begin = [&](HostPictures& p) { p.Begin(1, media, agreed, {}); };
+	const auto                send  = [&](HostPictures& p, uint64_t at_us, uint32_t bytes = 0) {
+		auto wanted = p.Next(at_us, false);
+		CHECK(wanted.connection == 1);
+		wanted.bytes     = bytes != 0 ? bytes : wanted.bytes;
+		const auto coded = made.Next(wanted);
+		return p.Send(at_us, wanted, made.facts, {}, coded);
+	};
+	const auto figures = [](HostPictures& p) {
+		const auto f = p.TakeFigures();
+		return std::array {f.begun, f.left_out, f.crowded, f.ForTheApp(Codec::PyroWave1).left_out};
+	};
+	constexpr uint64_t T = SECOND;
+	{ // Three within 9 ms: the second one waits for the first, and the third takes its place.
+		HostPictures p;
+		begin(p);
+		CHECK(send(p, T) == PictureSent::Yes && send(p, T + 2400) == PictureSent::Yes && send(p, T + 9000) == PictureSent::Yes);
+		CHECK((figures(p) == std::array {2u, 0u, 1u, 0u}));
+	}
+	{ // Nothing of the last three could be shown, and a picture gets the time of two: now it is the network.
+		HostPictures p;
+		begin(p);
+		for (const uint64_t at: {0, 100000, 200000}) {
+			CHECK(send(p, T + at) == PictureSent::Yes);
+		}
+		Reports reports {.room = 200, .count = 1};
+		reports.list[0]   = {.picture = 3, .pieces = 100, .here = 1, .lost = 99};
+		const size_t size = WriteReports(reports, body);
+		CHECK(size != 0);
+		p.Receive(T + 230000, {.header = {.session = 1, .channel = Channel::Picture, .kind = static_cast<uint8_t>(PictureKind::Report), .sequence = 1}, .body = std::span<const uint8_t>(body).first(size)});
+		(void)p.TakeFigures();
+		CHECK(send(p, T + 300000) == PictureSent::Yes && send(p, T + 301000) == PictureSent::Yes && send(p, T + 309000) == PictureSent::Yes);
+		CHECK((figures(p) == std::array {2u, 1u, 0u, 1u}));
+	}
+	{ // One that there is no room for: not sent, and not the network's.
+		HostPictures p;
+		begin(p);
+		CHECK(send(p, T) == PictureSent::Yes && send(p, T + 100000, 400000) == PictureSent::NoRoom);
+		CHECK((figures(p) == std::array {1u, 1u, 0u, 0u}));
+	}
 }
 
 // The title goes from SDR to HDR and back, and the app's window from one screen to another: the same connection all the time, and no picture is refused that was
@@ -2286,6 +2414,8 @@ int main(int argc, char** argv) {
 	run("losses", Losses);
 	run("slow network", SlowNetwork);
 	run("drawn ahead", DrawnAhead);
+	run("uneven title", UnevenTitle);
+	run("whose fault", WhoseFault);
 	run("colours", Colours);
 	run("full colour", InFullColour);
 	run("told of the network", ToldOfTheNetwork);

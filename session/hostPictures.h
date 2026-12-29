@@ -74,6 +74,8 @@ public:
 	struct Figures {
 		uint32_t              begun     = 0; // pictures, since the last call
 		uint32_t              left_out  = 0; // or given and not sent: the network or the memory did not allow it
+		uint32_t              not_taken = 0; // of these, that were given: no memory
+		uint32_t              crowded   = 0; // HostStatus's
 		uint32_t              spare     = 0; // more than were agreed on
 		uint32_t              quality   = 0; // HostStatus's
 		RateControl::Tried    tried;
@@ -86,6 +88,8 @@ public:
 
 		// What is short here or in the app is no fault of the network's.
 		[[nodiscard]] bool IsTheNetworks() const { return why != RateControl::Reason::AppRoom && why != RateControl::Reason::HostRoom; }
+		// What was surely not sent because of the network.
+		[[nodiscard]] uint32_t NetworkLeftOut() const { return IsTheNetworks() ? left_out - not_taken : 0; }
 		// So many per cent of the bytes that were agreed on did the network leave a picture.
 		[[nodiscard]] uint32_t NetworksShare() const { return IsTheNetworks() && quality != 0 ? std::min(quality, 100u) : 100; }
 		// For the app, of a picture with this codec. The share is always of what 4:2:0 asks for: with the same bytes full colour is not coarser because it asks for more.

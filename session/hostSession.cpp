@@ -469,7 +469,7 @@ void HostSession::Inside::LookAtColour(uint64_t now_us, const HostPictures::Figu
 		}
 		const bool ran = full_colour.May(), slow = full_colour.TooSlow();
 		full_colour.Look(now_us, {.pictures = f.begun,
-		                          .left_out = f.IsTheNetworks() ? f.left_out : 0,
+		                          .left_out = f.NetworkLeftOut(),
 		                          .share    = f.NetworksShare(),
 		                          .tried    = f.tried.pictures,
 		                          .waited   = f.tried.waited});
@@ -495,11 +495,13 @@ void HostSession::Inside::Look() {
 	status.rate      = f.rate;
 	status.why       = f.why;
 	status.spare     = f.spare;
+	status.crowded   = f.crowded;
 	status.quality   = f.quality;
 	status.encode    = f.encode;
 	status.network   = f.network;
 	status.in_all.left_out += f.left_out;
 	status.in_all.spare += f.spare;
+	status.in_all.crowded += f.crowded;
 	if (f.begun + f.left_out != 0) {
 		tells = f.ForTheApp(status.agreed.codec);
 	}

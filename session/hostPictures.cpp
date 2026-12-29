@@ -164,11 +164,18 @@ PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, con
 	if (m_connection == 0 || wanted.connection != m_connection) {
 		return PictureSent::Nobody;
 	}
-	const uint32_t before = m_sender->Number();
-	const auto     sent   = Begin(now_us, wanted.most_packet, facts, tables, output);
-	m_figures.left_out += 1 - (m_sender->Number() - before); // one that waited for its turn may have lost it, and its number
+	const bool     starved = m_sender->IsStarved();
+	const uint32_t before  = m_sender->Number();
+	const auto     sent    = Begin(now_us, wanted.most_packet, facts, tables, output);
+	const uint32_t more    = m_sender->Number() - before; // one that waited for its turn may have lost it, and its number
 	if (sent == PictureSent::Yes) {
+		// It waited behind one that goes out in its usual time, whatever the network does: then the title was uneven. Only when that gets longer because nothing arrives is it the network.
+		m_figures.begun += more;
+		(starved ? m_figures.left_out : m_figures.crowded) += 1 - more;
 		m_encode.Note(facts.code_us);
+	} else {
+		m_figures.left_out += 1 - more;
+		m_figures.not_taken += 1 - more;
 	}
 	return sent;
 }
@@ -209,7 +216,6 @@ PictureSent HostPictures::Begin(uint64_t now_us, uint32_t most_packet, const Pic
 	}
 	m_rate->Sent(now_us, m_sender->Number(), static_cast<uint32_t>(bytes), static_cast<uint32_t>(facts_bytes));
 	m_begun_at = now_us;
-	m_figures.begun++;
 	return PictureSent::Yes;
 }
 
@@ -248,7 +254,7 @@ bool HostPictures::Hopeless(uint64_t now_us) {
 
 NetworkFigures HostPictures::Figures::ForTheApp(Codec codec) const {
 	const uint32_t share = IsFullColour(codec) ? static_cast<uint32_t>(FullColourBytes(NetworksShare())) : NetworksShare();
-	return {.share = std::min(share, 100u), .pictures = begun, .left_out = IsTheNetworks() ? left_out : 0};
+	return {.share = std::min(share, 100u), .pictures = begun, .left_out = NetworkLeftOut()};
 }
 
 HostPictures::Figures HostPictures::TakeFigures() {

@@ -57,6 +57,7 @@ struct HostStatus {
 	uint32_t               pictures   = 0;
 	uint32_t               left_out   = 0; // for want of a faster network, or of memory
 	uint32_t               spare      = 0; // left out because the title makes more than the app's screen shows or its player wants: no fault
+	uint32_t               crowded    = 0; // not sent because the next one came while they still waited for their turn: the title handed over several at once. No fault of the network's
 	uint32_t               not_whole  = 0; // that the app got
 	uint32_t               kbit       = 0;
 	uint32_t               trip_us    = 0; // there and back, the shortest lately
@@ -67,12 +68,13 @@ struct HostStatus {
 	std::optional<Times>   encode     = {}; // PictureFacts::code_us
 	std::optional<Times>   network    = {}; // PictureReport::on_way_us, of those that became whole
 	std::optional<AppFigures> app_says = {}; // its last word, for three seconds. None also from an app that never says any
-	// Pictures that were not shown since it came. The first is counted here, the others come from the app.
+	// Pictures that were not shown since it came. The first and the last are counted here, the others come from the app.
 	struct NotShown {
 		uint64_t left_out = 0;
 		uint64_t lost     = 0;
 		uint64_t late     = 0;
 		uint64_t spare    = 0; // here and there
+		uint64_t crowded  = 0; // here
 	};
 	NotShown               in_all     = {};
 };
