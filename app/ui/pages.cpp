@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 extern const unsigned char ROBOTO[];
 extern const size_t        ROBOTO_BYTES;
@@ -123,7 +124,9 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 	const bool was_alone = m_alone;
 	m_alone              = Alone();
 	m_sign               = {};
+	m_left               = was_alone && !m_alone;
 	if (m_alone) {
+		m_seen_title = State().title;
 		m_events.clear();
 		m_held  = false;
 		m_speed = 0;
@@ -344,11 +347,8 @@ void Pages::Do(const Element& e) {
 		case Act::Enter: EnterTyped(); break;
 		case Act::Leave: GoBack(); break;
 		case Act::PickTitle: PickTitle(e.id); break;
+		case Act::PickRunning: PickRunning(); break;
 		case Act::Continue: m_data.Continue(); break;
-		case Act::AskClose:
-			m_asked_of = Running();
-			m_ask      = Question::CloseGame;
-			break;
 		case Act::Change: Change(e.which, 1); break;
 		case Act::ChangeBack: Change(e.which, -1); break;
 		case Act::AskUnpair: AskUnpair(e.id); break;
@@ -395,7 +395,7 @@ void Pages::Answer(Text answer) {
 				GoTo(Page::Systems);
 			}
 			if (answer == Text::Again || answer == Text::SmallerPicture) {
-				m_data.Connect(box);
+				m_data.TryAgain(box);
 			} else if (answer == Text::Unpair) {
 				AskUnpair(box);
 			}
@@ -409,6 +409,13 @@ void Pages::Answer(Text answer) {
 			break;
 		case Question::Connecting: m_data.Disconnect(); break;
 		case Question::Starting: m_started = false; break; // it goes on, and the library shows it
+		case Question::PlayOrClose:
+			if (answer == Text::CloseGame) {
+				m_ask = Question::CloseGame;
+			} else if (answer != Text::Cancel) {
+				m_data.Continue();
+			}
+			break;
 		case Question::CloseGame:
 			if (answer == Text::Close) {
 				m_data.CloseTitle(m_asked_of);
@@ -564,6 +571,8 @@ void Pages::PickBox(const std::string& id) {
 		return;
 	}
 	if (State().link == LinkStep::Connected && State().system == id) {
+		auto& kept = m_kept[static_cast<size_t>(Page::Library)];
+		kept       = Runs() ? 0 : kept;
 		GoTo(Page::Library);
 	} else if (IsPaired(*box)) {
 		m_address.clear();
@@ -601,6 +610,17 @@ void Pages::PickTitle(const std::string& id) {
 	} else {
 		StartPicked();
 	}
+}
+
+// Whoever may not close it has nothing to choose.
+void Pages::PickRunning() {
+	if (!State().may_start) {
+		m_data.Continue();
+		return;
+	}
+	m_moved    = true; // (it comes back to it, or to its place among the others)
+	m_asked_of = Running();
+	m_ask      = Question::PlayOrClose;
 }
 
 void Pages::StartPicked() {
@@ -679,6 +699,7 @@ Question Pages::QuestionNow() const {
 	const auto* picked  = FindTitle(m_picked_title);
 	const bool playable = connected && may && (same || !Runs()) && picked != nullptr && !picked->away;
 	switch (m_ask) {
+		case Question::PlayOrClose: return connected && s.may_start && Runs() && same && s.step != TitleStep::Closing ? m_ask : Question::None;
 		case Question::CloseGame: return closable ? m_ask : Question::None;
 		case Question::CloseFirst: return closable && playable ? m_ask : Question::None;
 		case Question::HowToPlay: return playable ? m_ask : Question::None;
@@ -721,10 +742,10 @@ void Pages::FollowTitle() {
 	const bool     begins  = Runs() && (!m_ran || s.title != m_ran_title);
 	const bool     ends    = !Runs() && m_ran;
 	const uint64_t tile    = KeyOf(Act::PickTitle, 0, ends ? m_ran_title : s.title);
-	const auto     on_card = [](uint64_t key) { return key == KeyOf(Act::Continue) || key == KeyOf(Act::AskClose); };
+	const uint64_t card    = KeyOf(Act::PickRunning);
 	if (ends) {
-		kept = on_card(kept) ? tile : kept;
-		if (here && on_card(m_focus)) {
+		kept = kept == card ? tile : kept;
+		if (here && m_focus == card) {
 			kept      = tile;
 			m_focus   = tile;
 			m_moved   = true;
@@ -789,14 +810,30 @@ void Pages::FollowPairing() {
 	m_wrong_codes = s.wrong_codes;
 }
 
+// From its picture to the library, where it has the focus: as the one that runs, or among the others when it has ended.
+void Pages::LeaveTitle() {
+	if (!TabOpen(Page::Library)) {
+		if (OverTitle()) {
+			GoTo(TabOpen(m_tab) ? m_tab : Page::Systems);
+		}
+		return;
+	}
+	GoTo(Page::Library);
+	m_focus = m_seen_title.empty() || m_seen_title == Running() ? 0 : KeyOf(Act::PickTitle, 0, m_seen_title);
+	m_moved = m_focus != 0;
+	m_kept[static_cast<size_t>(Page::Library)] = m_focus;
+}
+
 void Pages::Follow() {
-	const auto& s = State();
+	const auto& s    = State();
+	const bool  left = std::exchange(m_left, false);
 	if (s.show == Show::Panel && s.link == LinkStep::Connected) {
+		m_seen_title = Runs() ? s.title : m_seen_title;
 		if (!OverTitle()) {
 			GoTo(Page::Panel);
 		}
-	} else if (OverTitle()) {
-		GoTo(TabOpen(m_tab) ? m_tab : Page::Systems);
+	} else if (OverTitle() || left) {
+		LeaveTitle();
 	}
 	if (s.link == LinkStep::Connected && m_link != LinkStep::Connected) {
 		// Other titles than those the focus was on, perhaps.
@@ -809,11 +846,11 @@ void Pages::Follow() {
 		GoTo(Page::Systems);
 	}
 	m_link = s.link;
-	if (s.link != LinkStep::Connected && (m_ask == Question::CloseGame || m_ask == Question::CloseFirst || m_ask == Question::HowToPlay)) {
+	if (s.link != LinkStep::Connected && (m_ask == Question::PlayOrClose || m_ask == Question::CloseGame || m_ask == Question::CloseFirst || m_ask == Question::HowToPlay)) {
 		m_ask = Question::None; // not to come back with the connection
 	}
 	FollowPairing();
-	const bool of_title = m_question == Question::CloseGame || m_question == Question::CloseFirst || m_question == Question::NoAnswer || m_question == Question::Starting;
+	const bool of_title = m_question == Question::PlayOrClose || m_question == Question::CloseGame || m_question == Question::CloseFirst || m_question == Question::NoAnswer || m_question == Question::Starting;
 	const bool other    = of_title && m_ran && s.title != m_ran_title;
 	FollowTitle();
 
@@ -845,7 +882,7 @@ void Pages::FollowFocus(int width, int height, float seconds) {
 	const int   f     = Focus();
 	if (starting) {
 		title = m_started_title;
-	} else if (const auto* e = f >= 0 ? &m_elements[static_cast<size_t>(f)] : nullptr; m_question == Question::None && e != nullptr && (e->act == Act::PickTitle || e->act == Act::Continue || e->act == Act::AskClose)) {
+	} else if (const auto* e = f >= 0 ? &m_elements[static_cast<size_t>(f)] : nullptr; m_question == Question::None && e != nullptr && (e->act == Act::PickTitle || e->act == Act::PickRunning)) {
 		title = e->act == Act::PickTitle ? e->id : Running();
 	} else if (!known) {
 		title = FirstTitle();

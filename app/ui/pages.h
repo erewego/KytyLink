@@ -23,7 +23,7 @@ namespace KytyLink {
 enum class Page : uint8_t { Systems, Library, Settings, Code, Address, Panel, PicturePanel, Count };
 
 // What is in front of the page.
-enum class Question : uint8_t { None, Problem, NoAnswer, Connecting, Starting, CloseGame, CloseFirst, HowToPlay, SystemGone, Quit, Unpair };
+enum class Question : uint8_t { None, Problem, NoAnswer, Connecting, Starting, PlayOrClose, CloseGame, CloseFirst, HowToPlay, SystemGone, Quit, Unpair };
 
 // All pages of the app. They know nothing of windows, headsets or graphics interfaces: events in, ImGui's triangles out.
 //
@@ -139,11 +139,13 @@ private:
 	void PairWith(const std::string& id);
 	void AskUnpair(const std::string& id);
 	void PickTitle(const std::string& id);
+	void PickRunning();
 	void StartPicked();
 	void Start(bool in_vr); // the picked one
 	void Change(int setting, int by);
 	[[nodiscard]] bool OverTitle() const { return m_page == Page::Panel || m_page == Page::PicturePanel; }
 	void Follow(); // what the box did
+	void LeaveTitle();
 	void FollowTitle();
 	void FollowPairing();
 
@@ -179,6 +181,7 @@ private:
 	[[nodiscard]] bool              Runs() const { return State().step != TitleStep::None; }
 	[[nodiscard]] std::string       Running() const; // empty: none
 	[[nodiscard]] std::string       FirstTitle() const;
+	[[nodiscard]] Text              SeeText() const { return State().title_seen ? Text::Continue : Text::Play; }
 	[[nodiscard]] bool              IsSought() const;
 	[[nodiscard]] std::string       ProblemBox() const;
 	[[nodiscard]] bool              IsPairing() const;
@@ -219,6 +222,8 @@ private:
 	TitleStep                                 m_ran_step = TitleStep::None;
 	std::string                               m_ran_title;
 	bool                                      m_alone    = false;
+	bool                                      m_left     = false;          // the title's picture was alone in the last frame, and is not any more
+	std::string                               m_seen_title;                // whose that was
 	Rect                                      m_sign;
 	std::string                               m_picked_box;
 	std::string                               m_picked_name;

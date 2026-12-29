@@ -111,7 +111,8 @@ F11 is full screen and back, until the app ends; how it opens is in the settings
 with the settings for it, and **Library**, which leads to the other pages. Escape again goes back to the game.
 
 **Library**: a game in the focus shows its own background. One that says "Missing" has its files on a drive that is not there. While a game starts, "Back" leads to the other pages, and the app still goes to
-the game when it is there. If somebody at the TV starts a game, the library shows it, and **Continue** goes to it. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
+the game when it is there. A game that runs already, whoever has started it, is the first in the library: press it, and **Play** shows it (**Continue** if you
+have seen it before), **Close game** ends it. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
 unpairing the machine deletes them.
 
 **To quit**: Settings, Quit, or Escape (Circle) under Systems. The game goes on in Kyty.
@@ -227,6 +228,7 @@ First: KytyLink has to be on at the machine with Kyty, and while a game runs Set
 | The app says | Do |
 |---|---|
 | nothing under Systems | both devices in the same network, not one of them in a guest Wi-Fi? Firewall: UDP 5353. Or choose Address |
+| Not found, with "KytyLink off?" | is that machine on, and KytyLink switched on there? |
 | Not found, after an address | firewall: TCP 47800. The address is that of the machine with Kyty, such as 192.168.1.20 |
 | Not paired, "New devices blocked in Kyty" | in Kyty's menu: Settings, Console, KytyLink, set New devices to Allowed |
 | Wrong code, Locked | after five wrong codes this device gets none for a minute, then for two, four, eight and ten. The app says how long, and then asks for the next one. Other devices can pair meanwhile |

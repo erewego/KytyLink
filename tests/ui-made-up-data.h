@@ -38,6 +38,7 @@ public:
 	void SendCode(const std::string& code) override;
 	void StopPairing() override;
 	void Connect(const std::string& box) override;
+	void TryAgain(const std::string& box) override;
 	void Disconnect() override;
 	void Unpair(const std::string& box) override;
 	void DismissProblem() override;

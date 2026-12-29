@@ -53,7 +53,7 @@ told, and pictures come in 4:2:0. A headset does not ask for full colour yet.
 
 **Two connections** (`PagesData`): picking a system asks for its library first. Nobody there has one: the session is opened as if there were no such thing, and all that follows is about the one title. Else the library's
 connection stays, and the session's comes and goes with the title. What the pages say of a title is the library's word (`SystemNow`), but whether it is *seen* is the session's: `TitleStep::Running` needs a picture here
-while the session is open. The run (`SystemNow::run`) says which title is meant; it changes under a title that is seen when the service was started anew. No list and no picture is asked for while the title has the screen.
+while the session is open. Only a start by this player opens it by itself, or that the picture was lost while he looked at it (`m_watched`); a title that runs when he comes waits on the page for his press. The run (`SystemNow::run`) says which title is meant; it changes under a title that is seen when the service was started anew. No list and no picture is asked for while the title has the screen.
 
 **The titles' pictures** are asked for by the pages in each frame until they are there, so what nobody asks for any more is forgotten after a second. They are kept as they came, in `art/<mark of the system's key>/`
 beside the settings, 256 MB at most over all systems; the number in the file's name is the host's (`TitleFacts::art`), and another number is another picture.

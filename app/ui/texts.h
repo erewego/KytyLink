@@ -12,7 +12,7 @@ enum class Text : uint8_t {
 	// Tabs
 	Systems, Library, Settings,
 	// Systems
-	New, Ready, Connected, Busy, Away, NotPaired, Today, Yesterday, DaysAgo, NoSystems, Searching, Address,
+	New, Ready, Connected, Busy, Away, NotPaired, Today, Yesterday, DaysAgo, NoSystems, Searching, Address, OffPerhaps,
 	// Code
 	CodeOnTv, Checking, WrongCode, WaitAMinute, TooManyTries, Ok, Erase,
 	// Library
@@ -22,7 +22,7 @@ enum class Text : uint8_t {
 	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, NotWritten,
 	FullScreen, MuteBehind, ConnectionWarning,
 	// Questions
-	CloseThis, QuitThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
+	CloseGame, CloseThis, QuitThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
 	// Problems
 	NotFound, SystemChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Crashed, GameCrashed, GameClosed, GameStopped, NotClosed, Again, PairAgain, SmallerPicture,
 	// Panel

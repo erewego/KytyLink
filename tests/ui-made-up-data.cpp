@@ -296,6 +296,11 @@ void MadeUpData::Connect(const std::string& box) {
 	}
 }
 
+void MadeUpData::TryAgain(const std::string& box) {
+	Connect(box);
+	wishes.back() = "try again " + box;
+}
+
 void MadeUpData::Disconnect() {
 	wishes.push_back("disconnect");
 	state.link = follows ? LinkStep::None : state.link;

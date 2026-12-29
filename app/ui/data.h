@@ -143,6 +143,7 @@ struct AppState {
 	bool                   may_pair      = true;  // false: this app knows its systems in another way than by codes, and the pages do not offer it
 	TitleStep              step          = TitleStep::None;
 	std::string            title; // the one of `step`
+	bool                   title_seen    = false; // this app has shown its picture already, since it was started there
 
 	Settings               settings;
 	std::optional<bool>    fullscreen    = {};    // the window is, whatever has made it so: that is what the row says. None: there is none, and it says what was set
@@ -186,7 +187,9 @@ public:
 	virtual void AskForCode(const std::string& system) = 0; // it shows one. A pairing that is there stays until the code was right
 	virtual void SendCode(const std::string& code)  = 0;
 	virtual void StopPairing()                      = 0;
-	virtual void Connect(const std::string& system) = 0;
+	virtual void Connect(const std::string& system) = 0; // to its titles; when nobody there lists them, to the one that runs
+	// After a problem: the same, and on to the title that the player saw when it came, or was on his way to.
+	virtual void TryAgain(const std::string& system) = 0;
 	virtual void Disconnect()                       = 0;
 	// It counts at once and here, whether the system is there or not; one that is there is told, so that it takes this device off its list as well. A
 	// connection to it ends. If it was found in the network, it stays in `systems` as a new one.

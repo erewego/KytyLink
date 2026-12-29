@@ -380,6 +380,22 @@ public:
 		session.status = {.connection = ++m_connections, .link = LinkStep::Connected, .picture = true};
 		return Follow();
 	}
+	// The player goes to the title that runs.
+	const AppState& See() {
+		data.Continue();
+		CHECK(Goes());
+		return Picture();
+	}
+	// The library is there, after Connect.
+	void Arrives(const SystemNow& now) {
+		library.status = {.service = ServiceIs::There, .link = LinkStep::Connected, .now = now, .titles = 2};
+		Follow();
+	}
+	void PickAnew(const SystemNow& now) {
+		data.Connect(system);
+		Follow();
+		Arrives(now);
+	}
 	[[nodiscard]] bool Goes() const { return session.status.link == LinkStep::Connecting; }
 	[[nodiscard]] bool Shows() { return data.ShowsTitle() && data.State().show == Show::Nothing && data.State().step == TitleStep::Running; }
 	[[nodiscard]] bool Says(Problem problem, const std::string& title = "", const std::string& note = "") {
@@ -409,9 +425,9 @@ void TheLibrary() {
 		// Started by somebody else: it is shown, also one that is not on the list, and not gone to.
 		CHECK(s.Now(runs(Runs::Running, 5, "OTHER", true)).step == TitleStep::Running && !s.Goes() && !s.data.ShowsTitle() && state.show == Show::Pages && state.title == "OTHER" && state.titles.size() == 4 && state.titles[3].name == "There");
 		s.data.Continue(); // but by the player's wish
-		CHECK(s.Goes() && s.Follow().step == TitleStep::Loading && state.link == LinkStep::Connected);
+		CHECK(s.Goes() && s.Follow().step == TitleStep::Loading && state.link == LinkStep::Connected && !state.title_seen);
 		s.Picture();
-		CHECK(s.Shows() && s.library.stays);
+		CHECK(s.Shows() && s.library.stays && state.title_seen);
 		s.data.ShowPages();
 		CHECK(s.Follow().show == Show::Pages && s.session.status.link == LinkStep::Connected);
 		s.data.Continue();
@@ -419,14 +435,69 @@ void TheLibrary() {
 		CHECK(s.Shows() && !s.Goes()); // the same connection
 		CHECK(s.Now({.may_start = true}).titles.size() == 3);
 	}
-	{ // a title runs when the system is picked
+	for (const auto& [step, takes, other]: {std::tuple {Runs::Running, true, false}, {Runs::Running, true, true}, {Runs::Running, false, false}, {Runs::Loading, true, false}, {Runs::Loading, false, false}}) {
+		SystemNow now = runs(step, 5, "MADE1", takes); // a title runs when the system is picked: it is shown, and not gone to, whatever comes
+		now.other_app = other;
+		Served s(now);
+		CHECK(!s.Goes() && s.data.State().step == (step == Runs::Running ? TitleStep::Running : TitleStep::Loading) && s.data.State().title == "MADE1" && s.data.State().show == Show::Pages && !s.data.State().title_seen);
+		s.Now(runs(Runs::Loading, 5, "MADE1", false));
+		s.Now(runs(Runs::Running, 5, "MADE1", true));
+		CHECK(!s.Goes() && !s.Follow(60 * SECOND_US).title_seen && s.Says(Problem::None));
+		s.See();
+		CHECK(s.Shows() && s.data.State().title_seen);
+		s.data.ShowPages();
+		CHECK(s.Follow().title_seen);
+		// The same title once more is another run.
+		s.Now(over(5, RunEnd::Quit, "MADE1"));
+		s.data.DismissProblem();
+		CHECK(!s.Now(runs(Runs::Running, 6, "MADE1", true)).title_seen && !s.Goes());
+	}
+	{ // a system that is left and picked anew: what was seen there is known, and it is not gone to
 		Served s(runs(Runs::Running, 5, "MADE1", true));
-		CHECK(s.Goes() && s.data.State().step == TitleStep::Loading);
-		s.Picture();
-		CHECK(s.Shows());
-		SystemNow taken = runs(Runs::Running, 5, "MADE1", true);
-		taken.other_app = true;
-		CHECK(!Served(taken).Goes() && !Served(runs(Runs::Loading, 5, "MADE1")).Goes());
+		s.See();
+		s.PickAnew(runs(Runs::Running, 5, "MADE1", true));
+		CHECK(!s.Goes() && s.data.State().title_seen && s.data.State().show == Show::Pages);
+	}
+	// It is lost while it is seen, and the player tries again: he goes on there, if it still runs. Whoever does not, or had left it, does not.
+	for (const int what: {0, 1, 2, 3, 4}) {
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.See();
+		if (what == 2) {
+			s.data.ShowPages();
+			s.Follow();
+		}
+		s.session.status = {.problem = Problem::Lost};
+		s.library.status = {.service = ServiceIs::There, .problem = Problem::Lost};
+		CHECK(s.Follow().problem == Problem::Lost && s.Follow(SECOND_US).problem == Problem::Lost);
+		s.data.DismissProblem();
+		if (what == 1) { // "Back", and later the system
+			s.Follow();
+			s.PickAnew(runs(Runs::Running, 5, "MADE1", true));
+		} else {
+			s.data.TryAgain(s.system);
+			s.Follow();
+			if (what == 4) { // once more, before anybody has answered
+				s.library.status = {.service = ServiceIs::NotKnown, .problem = Problem::NotFound};
+				CHECK(s.Follow().problem == Problem::NotFound);
+				s.data.DismissProblem();
+				s.data.TryAgain(s.system);
+				s.Follow();
+			}
+			s.Arrives(runs(Runs::Running, 900, what == 3 ? "MADE2" : "MADE1", true)); // (the service may count anew)
+		}
+		CHECK(s.Goes() == (what == 0 || what == 4) && s.data.State().link == LinkStep::Connected);
+	}
+	{ // the title has sent this app away: "Back" is no way to it, also not when it starts itself again
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.See();
+		s.session.status = {.problem = Problem::Ended};
+		s.Follow();
+		CHECK(s.Follow(4 * SECOND_US).problem == Problem::Lost);
+		s.data.DismissProblem();
+		s.Now(runs(Runs::Starting, 5, "MADE1"));
+		s.Now(runs(Runs::Running, 5, "MADE1", true));
+		s.Goes() ? s.Picture() : s.Follow();
+		CHECK(!s.data.ShowsTitle() && s.data.State().show == Show::Pages);
 	}
 	{ // a start, from the first press to the picture
 		Served s;
@@ -516,7 +587,7 @@ void TheLibrary() {
 	                                        {RunEnd::OutOfMemory, Problem::Ended, "Out of memory"}, {RunEnd::NotStarted, Problem::NotStarted, ""}, {RunEnd::Stopped, Problem::TitleStopped, ""}}) {
 		for (const bool session_first: {false, true}) {
 			Served s(runs(Runs::Running, 5, "OTHER", true));
-			s.Picture();
+			s.See();
 			if (session_first) {
 				s.session.status = {.problem = Problem::Ended};
 				CHECK(s.Follow().problem == Problem::None);
@@ -528,7 +599,7 @@ void TheLibrary() {
 			CHECK(s.Now(over(5, why, "OTHER", "x")).problem == Problem::None); // once
 		}
 		Served closed(runs(Runs::Running, 5, "MADE1", true));
-		closed.Picture();
+		closed.See();
 		closed.data.CloseTitle("MADE2"); // not the one that runs
 		CHECK(closed.library.asks.empty());
 		closed.data.CloseTitle("MADE1");
@@ -543,7 +614,7 @@ void TheLibrary() {
 	}
 	{ // this app was sent away, and the title goes on
 		Served s(runs(Runs::Running, 5, "MADE1", true));
-		s.Picture();
+		s.See();
 		s.session.status = {.problem = Problem::Ended, .note = {'N', 'o'}};
 		s.Follow();
 		CHECK(s.Follow(2 * SECOND_US).problem == Problem::None && !s.Goes() && s.data.State().step == TitleStep::Running && s.data.State().show == Show::Pages);
@@ -555,7 +626,7 @@ void TheLibrary() {
 	}
 	{ // the service goes and comes back while a title is seen: it counts anew, and the title is the same
 		Served s(runs(Runs::Running, 5, "MADE1", true));
-		s.Picture();
+		s.See();
 		s.library.status.link = LinkStep::Connecting;
 		CHECK(s.Follow(5 * SECOND_US).service_away && s.data.State().link == LinkStep::Connected && s.Says(Problem::None));
 		s.Picture();
@@ -572,7 +643,7 @@ void TheLibrary() {
 	}
 	{ // both are lost: that is said after a while, and only once the library gives up it is over
 		Served s(runs(Runs::Running, 5, "MADE1", true));
-		s.Picture();
+		s.See();
 		s.library.status.link = LinkStep::Connecting;
 		s.session.status      = {.link = LinkStep::Connecting, .picture = true};
 		CHECK(s.Follow(SECOND_US).link == LinkStep::Connected && s.Shows());
@@ -585,7 +656,7 @@ void TheLibrary() {
 	}
 	{ // another title in place of the one that runs
 		Served s(runs(Runs::Running, 5, "MADE1", true));
-		s.Picture();
+		s.See();
 		s.data.Start("MADE2", false, "MADE3"); // that one is gone by now
 		CHECK(s.library.asks.empty());
 		s.data.Start("MADE2", false, "MADE1");
@@ -634,7 +705,7 @@ void TheLibrary() {
 	}
 	{ // switched off: both ends are told, and once is enough
 		Served s(runs(Runs::Running, 5, "MADE1", true));
-		s.Picture();
+		s.See();
 		s.library.status = {.service = ServiceIs::There, .problem = Problem::Lost, .note = {'O', 'f', 'f'}, .now = runs(Runs::Running, 5, "MADE1", true), .titles = 1};
 		CHECK(s.Follow().problem == Problem::None); // as long as the title is seen
 		s.session.status = {.problem = Problem::Ended};
@@ -642,16 +713,68 @@ void TheLibrary() {
 		s.data.DismissProblem();
 		CHECK(s.Follow().problem == Problem::None);
 	}
-	for (const bool seen: {false, true}) { // put away and taken up again
-		Served s(seen ? runs(Runs::Running, 5, "MADE1", true) : SystemNow {.may_start = true});
-		seen ? s.Picture() : s.Now(runs(Runs::Running, 5, "MADE1", true));
+	for (const int what: {0, 1, 2, 3, 4, 5}) { // put away and taken up again
+		const bool seen = what != 0; // and not only there; 2: left for the pages; 3: another one runs then; 4: it is loading then; 5: put away twice
+		Served     s(runs(Runs::Running, 5, "MADE1", true));
+		seen ? s.See() : s.Follow();
+		if (what == 2) {
+			s.data.ShowPages();
+			s.Follow();
+		}
 		s.data.Rest();
 		CHECK(s.session.status.link == LinkStep::None && s.library.status.link == LinkStep::None);
+		s.Follow(60 * SECOND_US);
 		s.data.WakeUp();
 		CHECK(s.library.again);
-		s.library.status = {.service = ServiceIs::There, .link = LinkStep::Connected, .now = runs(Runs::Running, 5, "MADE1", true), .titles = 2};
 		s.Follow();
-		CHECK(s.Goes() == seen && (!seen || s.session.again) && s.data.State().link == LinkStep::Connected);
+		if (what == 5) {
+			s.data.Rest();
+			s.Follow();
+			s.data.WakeUp();
+			s.Follow();
+		}
+		s.Arrives(runs(what == 4 ? Runs::Loading : Runs::Running, 5, what == 3 ? "MADE2" : "MADE1", what != 4));
+		if (what == 4) {
+			CHECK(!s.Goes());
+			s.Now(runs(Runs::Loading, 5, "MADE1", true));
+		}
+		const bool goes = seen && what != 2 && what != 3;
+		CHECK(s.Goes() == goes && (!goes || s.session.again) && s.data.State().link == LinkStep::Connected);
+	}
+	for (const bool left: {false, true}) { // there was no service, the title was seen all the same, and when the app is taken up again there is one
+		Served s;
+		s.library.missing = true;
+		s.data.Connect(s.system);
+		s.Follow();
+		CHECK(s.Goes() && s.Picture().title_seen && s.Shows());
+		for (const bool there: {false, true}) {
+			if (left && there) {
+				s.data.ShowPages();
+				s.Follow();
+			}
+			s.data.Rest();
+			s.Follow(SECOND_US);
+			s.library.missing = !there;
+			s.data.WakeUp();
+			s.Follow();
+			CHECK(s.Goes() == !there);
+			there ? s.Arrives(runs(Runs::Running, 5, "MADE1", true)) : static_cast<void>(s.Picture());
+		}
+		CHECK(s.Goes() == !left);
+	}
+	{ // put away while a title starts that was started here
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		s.data.Rest();
+		s.Follow(SECOND_US);
+		s.data.WakeUp();
+		s.Follow();
+		s.Arrives(runs(Runs::Starting, 6, "MADE2"));
+		CHECK(!s.Goes());
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes());
 	}
 }
 
@@ -1628,14 +1751,47 @@ void OnceThrough(AppWindow& window, By way) {
 	hand.For(300000);
 	hand.OpenPanel();
 	CHECK(pages(Page::Panel) && hand.Press(KeyOf(Act::ToPages)) && pages(Page::Library) && !window.TitleHasPads());
-	CHECK(hand.Press(KeyOf(Act::Continue)) && hand.Until([&] { return window.TitleHasPads(); }) && window.Status().connection == connection);
+	CHECK(hand.Press(KeyOf(Act::PickRunning)) && hand.Press(answer(Text::Continue)) && hand.Until([&] { return window.TitleHasPads(); }) && window.Status().connection == connection);
 	hand.For(300000);
 	hand.OpenPanel();
-	CHECK(pages(Page::Panel) && hand.Press(KeyOf(Act::ToPages)) && pages(Page::Library) && hand.Press(KeyOf(Act::AskClose)));
+	CHECK(pages(Page::Panel) && hand.Press(KeyOf(Act::ToPages)) && pages(Page::Library) && hand.Press(KeyOf(Act::PickRunning)) && hand.Press(answer(Text::CloseGame)));
 	CHECK(hand.Until([&] { return window.ThePages().Asked() == Question::CloseGame; }) && hand.Press(answer(Text::Close)));
 	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.link == LinkStep::Connected && window.Status().link == LinkStep::None);
 	hand.For(3200000); // so long the service starts no other; and nothing is said of what the player has done himself
 	CHECK(state.problem == Problem::None && window.ThePages().Where() == Page::Library && window.ThePages().Asked() == Question::None);
+}
+
+// The app is started while a title runs: the library comes, and the player goes to the title or not.
+void PickedWhileItRuns(AppWindow& window, const Options& options, By way) {
+	std::printf("picked while a title runs, with %s\n", way == By::Pad ? "a pad" : way == By::Keys ? "the keys" : "a pointer");
+	std::fflush(stdout);
+	const auto answer = [](Text text) { return KeyOf(Act::Answer, static_cast<int>(text)); };
+	const auto begin  = [&] {
+		Error error;
+		window.End();
+		CHECK(window.Begin(options, error));
+	};
+	{
+		Hand hand(window, By::Keys);
+		window.Data().Start("MADE00011", false, "");
+		CHECK(hand.Until([&] { return window.TitleHasPads(); }, 20 * SECOND_US));
+	}
+	begin();
+	Hand        hand(window, way);
+	const auto& state = window.Data().State();
+	CHECK(hand.Until([&] { return state.systems.size() == 1 && state.systems[0].here; }) && hand.Press(KeyOf(Act::PickBox, 0, state.systems[0].id)));
+	bool seen = false;
+	CHECK(hand.Until([&] {
+		seen = seen || window.ThePages().Alone() || window.Status().link != LinkStep::None;
+		return state.link == LinkStep::Connected && state.step == TitleStep::Running && state.titles.size() == 300;
+	}));
+	hand.Until([&] { return seen = seen || window.ThePages().Alone() || window.Status().link != LinkStep::None; }, 2 * SECOND_US);
+	CHECK(!seen && window.ThePages().Where() == Page::Library && state.title == "MADE00011" && !state.title_seen);
+	CHECK(hand.Press(KeyOf(Act::PickRunning)) && hand.Press(answer(Text::Play)) && hand.Until([&] { return window.TitleHasPads(); }) && state.title_seen);
+	window.Data().ShowPages();
+	CHECK(hand.Press(KeyOf(Act::PickRunning)) && hand.Press(answer(Text::CloseGame)) && hand.Press(answer(Text::Close)));
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None);
+	hand.For(3200000);
 }
 
 // How a title ends by itself, and the service.
@@ -1741,6 +1897,13 @@ int WithTheirService(const std::string& program) {
 		}
 		for (const By way: {By::Keys, By::Pad, By::Pointer}) {
 			OnceThrough(window, way);
+		}
+		for (const By way: {By::Keys, By::Pad, By::Pointer}) {
+			PickedWhileItRuns(window, o, way);
+		}
+		{
+			Hand hand(window, By::Keys);
+			CHECK(hand.Until(icons));
 		}
 		WhatCanHappen(window, service, start);
 		window.End();
