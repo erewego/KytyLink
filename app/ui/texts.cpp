@@ -145,6 +145,9 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::LostData, "Lost"},
 	{Text::WeakNetwork, "Weak network"},
 	{Text::NoPicture, "No picture"},
+	{Text::PanelIs, "KytyLink menu"}, // what the buttons before it open
+	{Text::Grips, "Grips"}, // of a headset's controllers, both
+	{Text::Share, "Share"}, // on a PlayStation's pad; the others have a sign there
 	{Text::InTheHeadset, "In the headset"},
 	{Text::Select, "Select"},
 	{Text::Connect, "Connect"},

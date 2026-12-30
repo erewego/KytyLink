@@ -30,7 +30,8 @@ Name NameOf(Control control, By by, PadLook pad, bool swaps) {
 	if (by == By::Keys) {
 		switch (control) {
 			case Control::Press: return {Say(Text::KeyEnter)};
-			case Control::Back: return {Say(Text::KeyEscape)};
+			case Control::Back:
+			case Control::Share: return {Say(Text::KeyEscape)}; // (which opens the panel, as Share does with the shoulders)
 			case Control::Erase: return {Say(Text::KeyDelete)};
 			case Control::TabNext: return {Say(Text::KeyTab)};
 			default: return {};
@@ -49,6 +50,11 @@ Name NameOf(Control control, By by, PadLook pad, bool swaps) {
 		case Control::TabBefore: return {pad == PadLook::Xbox ? "LB" : pad == PadLook::Nintendo ? "L" : "L1"};
 		case Control::TabNext: return {pad == PadLook::Xbox ? "RB" : pad == PadLook::Nintendo ? "R" : "R1"};
 		case Control::Sideways: return {};
+		case Control::Share: return pad == PadLook::PlayStation ? Name {Say(Text::Share)} : Name {nullptr, true};
+		case Control::Menu: return {nullptr, true};
+		case Control::Grips: return {Say(Text::Grips)};
+		case Control::LeftStick: return {"L3"};
+		case Control::RightStick: return {"R3"};
 	}
 	return {};
 }
@@ -220,6 +226,16 @@ float Painter::Button(float x, float y, Control control, By by, PadLook pad, boo
 	Disc(cx, y, BUTTON, Style::RAISED);
 	if (name.text != nullptr) {
 		WriteLine({x, y - BUTTON, width, 2 * BUTTON}, name.text, Style::TEXT_SMALL, Style::WHITE, Align::Middle);
+	} else if (control == Control::Menu) {
+		for (const float line: {-5.0f, 0.0f, 5.0f}) {
+			Line(cx - SYMBOL, y + line, cx + SYMBOL, y + line, Style::WHITE, 2);
+		}
+	} else if (control == Control::Share && pad == PadLook::Nintendo) { // Minus
+		Line(cx - SYMBOL, y, cx + SYMBOL, y, Style::WHITE, 2.4f);
+	} else if (control == Control::Share) { // View: a window before another
+		Outline({cx - 7, y - 6, 9, 8}, Style::WHITE, 1.6f, 1);
+		Fill({cx - 3, y - 2, 10, 9}, Style::RAISED);
+		Outline({cx - 2, y - 1, 9, 8}, Style::WHITE, 1.6f, 1);
 	} else if (name.face == Face::A) {
 		Line(cx - SYMBOL, y - SYMBOL, cx + SYMBOL, y + SYMBOL, Style::WHITE, 2.4f);
 		Line(cx - SYMBOL, y + SYMBOL, cx + SYMBOL, y - SYMBOL, Style::WHITE, 2.4f);

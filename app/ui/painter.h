@@ -15,8 +15,8 @@ namespace KytyLink {
 
 enum class Align : uint8_t { Left, Middle, Right };
 
-// The buttons that the line of help names.
-enum class Control : uint8_t { Press, Back, Erase, TabBefore, TabNext, Sideways };
+// The buttons that the line of help names, and those that open the panel.
+enum class Control : uint8_t { Press, Back, Erase, TabBefore, TabNext, Sideways, Share, Grips, Menu, LeftStick, RightStick };
 
 // Draws in the pages' own units.
 class Painter {

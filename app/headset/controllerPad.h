@@ -45,6 +45,7 @@ public:
 
 	[[nodiscard]] uint8_t Number() const { return m_number; }
 	[[nodiscard]] bool    IsThere() const { return m_there; }
+	[[nodiscard]] const PanelWay& ToPanel() const { return m_to_panel; }
 	[[nodiscard]] const std::string& Profile() const { return m_profile; } // OpenXR's name of their kind
 	// The ray of the hand that has the pointer: to the page, or a little way ahead when it points past it.
 	[[nodiscard]] const std::optional<Ray>& Pointing() const { return m_ray; }
@@ -56,6 +57,8 @@ private:
 		uint32_t feels   = 0;
 		GripKind grip    = GripKind::Unknown;
 	};
+
+	PanelWay m_to_panel;
 
 	static constexpr uint64_t AT_ONCE_US = 250000; // both sticks: who runs with one pressed and then presses the other means these two
 	static constexpr uint64_t GONE_US = 1000000; // both are off for so long: the pad is gone. While the headset's own menu is open it only rests

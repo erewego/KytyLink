@@ -100,6 +100,12 @@ public:
 		return drawn[static_cast<size_t>(y * s) * static_cast<size_t>(m_width) + static_cast<size_t>(x * s)];
 	}
 	// Until presses count again and nothing moves.
+	// The first seconds of a title's picture, with the hint.
+	void PassHint() {
+		for (int i = 0; i < 52; i++) {
+			Frame(100'000);
+		}
+	}
 	void Settle() {
 		Frame(300'000);
 		for (int i = 0; i < 200 && pages->Moving(); i++) {
@@ -961,6 +967,8 @@ void WhatComesInBetween() {
 	CHECK(s.pages->Asked() == Question::PlayOrClose && s.Focused()->text == "Play");
 	s.Send(Kind::Press);
 	CHECK(s.data.state.show == Show::Nothing);
+	CHECK(s.Frame()->TotalVtxCount > 0 && s.pages->Hint().w > 0); // the page before the start was left early
+	s.PassHint();
 	CHECK(s.Frame()->TotalVtxCount == 0);
 
 	g_where = "a hand that trembles";
@@ -1369,6 +1377,7 @@ void SignOverTitle() {
 				ImGui::SetCurrentContext(p.pages->Context());
 				return ImGui::GetDrawData()->TotalVtxCount;
 			};
+			p.PassHint();
 			CHECK(p.pages->Alone() && p.pages->Sign().w == 0 && drawn() == 0);
 			p.data.state.weak_network = true;
 			p.Settle();
@@ -1404,6 +1413,7 @@ void SignOverTitle() {
 			p.data.state.show       = Show::Nothing;
 			p.data.state.no_picture = p.data.state.headset = false;
 			p.Settle();
+			p.PassHint(); // (it is said again where the title goes)
 			CHECK(p.pages->Alone() && p.pages->Sign().w == 0 && drawn() == 0);
 		}
 	}
@@ -1967,9 +1977,111 @@ void WrongCodesInARow() {
 	ImGui::SetCurrentContext(pages.Context());
 }
 
+// How the panel is opened: said when a title's picture comes, for five seconds, below in it, by the buttons of what the player has.
+void HintOverTitle() {
+	using Way = PanelWay::By;
+	const std::initializer_list<PanelWay> ways = {{Way::Key}, {Way::Shoulders, PadLook::Xbox}, {Way::Shoulders, PadLook::PlayStation}, {Way::Shoulders, PadLook::Nintendo}, {Way::Shoulders, PadLook::Steam}, {Way::Grips}, {Way::Sticks}};
+	const auto shows = [](const PanelWay& way, const PictureSize& shown) {
+		return [way, shown](MadeUpData& d) { d.Connected(3); d.Run(TitleStep::Running); d.state.show = Show::Nothing; d.state.figures.shown = shown; d.state.to_panel = way; };
+	};
+	for (const auto [width, height]: {std::pair {1280, 800}, {3840, 2160}, {800, 1280}, {640, 360}}) {
+		for (const PictureSize shown: {PictureSize {1920, 1080}, PictureSize {1440, 1080}, PictureSize {2560, 1080}, PictureSize {}}) {
+			for (const PanelWay& way: ways) {
+				g_where = "hint " + std::to_string(static_cast<int>(way.by)) + "." + std::to_string(static_cast<int>(way.pad)) + " at " + std::to_string(width) + " over " + std::to_string(shown.width);
+				Player      p(By::Pad, shows(way, shown), width, height);
+				p.data.state.weak_network = true;
+				p.Frame();
+				const Rect  hint  = p.pages->Hint();
+				const Rect  sign  = p.pages->Sign();
+				const float wide  = static_cast<float>(width) / p.pages->Scale();
+				const float high  = static_cast<float>(height) / p.pages->Scale();
+				const float shape = shown.width != 0 ? static_cast<float>(shown.width) / static_cast<float>(shown.height) : wide / high;
+				const float w     = std::min(wide, high * shape);
+				const float h     = std::min(high, wide / shape);
+				CHECK(p.pages->Alone() && hint.w > 150 && hint.w < 420 && hint.h < 50 && p.pages->Cut().empty());
+				CHECK(hint.x >= (wide - w) / 2 && hint.Right() <= (wide + w) / 2 && std::abs(hint.CentreX() - wide / 2) < 1);
+				CHECK((high + h) / 2 - hint.Bottom() > 0 && (high + h) / 2 - hint.Bottom() < 30 && hint.y > sign.Bottom());
+			}
+		}
+	}
+	g_where = "when it is there";
+	Player     p(By::Pad, shows({Way::Shoulders, PadLook::Steam}, {}));
+	const auto there = [&] { return p.pages->Hint().w > 0; };
+	const auto alone = [&](bool is) { p.data.state.show = is ? Show::Nothing : Show::Panel; p.Settle(); };
+	CHECK(there());
+	const float pads = p.pages->Hint().w;
+	p.PassHint();
+	CHECK(!there());
+	alone(false);
+	CHECK(!there());
+	alone(true);
+	CHECK(!there()); // whoever has been there knows the way
+	p.data.state.link = LinkStep::Connecting;
+	p.data.state.step = TitleStep::None;
+	p.Settle();
+	p.data.state.link = LinkStep::Connected;
+	p.data.state.step = TitleStep::Running;
+	p.Settle();
+	CHECK(p.pages->Alone() && there()); // the network was gone: nobody knows who sits there now
+	p.PassHint();
+	CHECK(!there());
+	p.data.state.step = TitleStep::None;
+	p.Settle();
+	CHECK(!there());
+	p.data.state.step = TitleStep::Running;
+	p.Settle();
+	CHECK(p.pages->Alone() && there()); // started anew
+	alone(false);
+	alone(true);
+	CHECK(!there()); // the panel was opened meanwhile
+	p.data.state.title += "2";
+	p.Settle();
+	CHECK(p.pages->Alone() && there()); // another one
+
+	// Where the page before a start is seen it stands there, and the picture is left alone; when that was too short, for the rest of the time.
+	for (const int seen: {1, 30, 60}) { // tenths of a second
+		g_where = "after the page before a start, seen for " + std::to_string(seen);
+		Player     t(By::Pad, [](MadeUpData& d) { d.Connected(3); d.state.to_panel = {Way::Shoulders, PadLook::Steam}; });
+		const auto stands = [&] { return std::ranges::count_if(t.pages->Elements(), [](const Element& e) { return e.look == Look::PanelWay && e.top; }) == 1; };
+		t.Send(PageEvent::Kind::Press);
+		CHECK(t.pages->Asked() == Question::Starting && stands() && t.pages->Cut().empty());
+		t.data.Run(TitleStep::Starting);
+		for (int i = 0; i < seen; i++) {
+			t.Frame(100'000);
+		}
+		CHECK(t.pages->Asked() == Question::Starting && t.pages->Hint().w == 0);
+		t.data.Run(TitleStep::Running);
+		t.data.state.show = Show::Nothing;
+		t.Frame();
+		CHECK(t.pages->Alone() && (t.pages->Hint().w > 0) == (seen < 50));
+		for (int i = seen; i < 52; i++) {
+			t.Frame(100'000);
+		}
+		CHECK(t.pages->Alone() && t.pages->Hint().w == 0);
+		t.data.state.headset  = true; // the title goes there, where it is another way
+		t.data.state.to_panel = {Way::Grips};
+		t.Frame();
+		CHECK(t.pages->Alone() && t.pages->Hint().w > 0);
+	}
+
+	g_where = "whose buttons";
+	Player k(By::Keys, [](MadeUpData& d) { d.Connected(3); d.Run(TitleStep::Running); d.state.to_panel = {Way::Shoulders, PadLook::Steam}; });
+	k.Send(PageEvent::Kind::Move, true);
+	k.data.state.show = Show::Nothing;
+	k.Settle();
+	CHECK(k.pages->Hint().w > 0 && k.pages->Hint().w < pads - 30); // "Esc": a pad lies there, but the keyboard was used
+	for (const PanelWay& way: ways) {
+		Player     s(By::Pad, [&](MadeUpData& d) { d.Connected(3); d.state.to_panel = way; });
+		s.Send(PageEvent::Kind::Tab, true);
+		const auto& all = s.pages->Elements();
+		CHECK(std::ranges::count_if(all, [](const Element& e) { return e.look == Look::PanelWay && e.key == 0; }) == 1 && s.pages->Cut().empty());
+	}
+}
+
 void ProblemsOverTheTitle() {
 	g_where = "a title is shown";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Running); d.state.show = Show::Nothing; });
+	p.PassHint();
 	CHECK(p.pages->Alone() && p.Frame()->TotalVtxCount == 0);
 	g_where              = "the connection is lost";
 	p.data.state.link    = LinkStep::None;
@@ -4736,7 +4848,7 @@ void AStartShowsThePictureAsItIs() {
 		for (const float x: {2.0f, w / 2, w - 2}) {
 			int last = Light(data.colour);
 			for (float y = fades - 4; y < h - 1; y += 1) {
-				if (x > w / 4 && x < w * 3 / 4 && y > h - Style::BOTTOM) { // (the help may be as long as that)
+				if (x > w / 4 && x < w * 3 / 4 && y > h - Style::BOTTOM - Style::START_ROOM + 44) { // (how the panel is opened, and the help may be as long as that)
 					break;
 				}
 				const int light = Light(v.At(drawn, x, y));
@@ -5804,6 +5916,7 @@ int main(int argc, char** argv) {
 		{"picture over the title", PictureOverTitle},
 		{"what the picture is", WhatThePictureIs},
 		{"sign over the title", SignOverTitle},
+		{"hint over the title", HintOverTitle},
 		{"ray", TheRay},
 		{"code", TheCode},
 		{"code by two hands", TheCodeByTwoHands},

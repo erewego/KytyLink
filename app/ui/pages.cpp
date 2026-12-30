@@ -17,6 +17,7 @@ namespace KytyLink {
 
 namespace {
 constexpr uint64_t REPEAT_AFTER_US = 400'000;
+constexpr uint64_t HINT_US = 5'000'000; // long enough to find three buttons on the pad
 constexpr uint64_t REPEAT_EVERY_US = 110'000;
 // A second press right after the first must not answer the question that the first one has brought.
 constexpr uint64_t SETTLE_US       = 250'000;
@@ -136,6 +137,8 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 	const bool was_alone = m_alone;
 	m_alone              = Alone();
 	m_sign               = {};
+	m_hint               = {};
+	m_hint_waits         = m_hint_waits || (m_question != Question::Starting && (State().link != LinkStep::Connected || !Runs()));
 	m_pressed            = nullptr;
 	m_left               = was_alone && !m_alone;
 	if (m_alone) {
@@ -148,6 +151,10 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 		m_whole = 0;
 		if (State().no_picture || State().weak_network) {
 			DrawSign();
+		}
+		TellPanelWay();
+		if (m_now < m_hint_until) {
+			DrawHint();
 		}
 	} else {
 		if (was_alone) { // what is pressed now was meant for the title
@@ -176,6 +183,12 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 		MoveScroll(seconds);
 		FollowFocus(width, height, seconds);
 		Draw();
+		if (m_question == Question::Starting) { // it stands there
+			TellPanelWay();
+		} else {
+			m_hint_waits = m_hint_waits || (m_now < m_hint_until && !OverTitle()); // (whoever is in the panel has found it)
+			m_hint_until = 0;
+		}
 	}
 	ImGui::Render();
 	return ImGui::GetDrawData();
@@ -827,6 +840,15 @@ std::string Pages::ProblemBox() const {
 // The problem has ended the pairing on this page.
 bool Pages::IsPairing() const {
 	return m_page == Page::Code && State().problem != Problem::None && ProblemBox() == m_picked_box;
+}
+
+// While a title starts there is time to read it, and nothing is covered. Only when that was too short, or a picture comes without it, the hint is over the picture for the rest of its time.
+void Pages::TellPanelWay() {
+	if (std::exchange(m_hint_waits, false) || State().title != m_hint_of || State().headset != m_hint_there) {
+		m_hint_of    = State().title;
+		m_hint_there = State().headset; // (other things are in the player's hands there)
+		m_hint_until = m_now + HINT_US;
+	}
 }
 
 bool Pages::Alone() const {

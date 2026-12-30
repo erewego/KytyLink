@@ -692,6 +692,7 @@ void Buttons() {
 		return is;
 	};
 	CHECK(sticks(0) == both);
+	CHECK(pad.ToPanel() == PanelWay {PanelWay::By::Grips});
 	now.no_menu = true;
 	for (const PadButton first: {PadButton::LeftStick, PadButton::RightStick}) {
 		CHECK(sticks(0, first) == bit(PadButton::Start) && sticks(bit(PadButton::RightShoulder), first) == bit(PadButton::Back));
@@ -715,6 +716,7 @@ void Buttons() {
 	CHECK(state().held == bit(PadButton::Start));
 	now.held = 0;
 	take();
+	CHECK(pad.ToPanel() == PanelWay {PanelWay::By::Sticks});
 	now.no_menu = false;
 	// The Steam Frame's have both, and a cross.
 	now.hands[LEFT].has |= bit(PadButton::Back) | bit(PadButton::Up);

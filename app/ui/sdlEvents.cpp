@@ -71,8 +71,10 @@ void SdlEvents::Take(const SDL_Event& e, int width, int height, std::vector<Page
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
 		case SDL_EVENT_GAMEPAD_BUTTON_UP: TakeButton(e.gbutton, out); break;
 		case SDL_EVENT_GAMEPAD_AXIS_MOTION: TakeStick(e.gaxis, out); break;
+		case SDL_EVENT_GAMEPAD_ADDED: m_look = KindOf(e.gdevice.which, SDL_GetRealGamepadTypeForID(e.gdevice.which)); break;
 		case SDL_EVENT_GAMEPAD_REMOVED:
 			std::erase_if(m_pads, [&](const Pad& p) { return p.id == e.gdevice.which; });
+			m_look = !m_pads.empty() ? m_pads.back().kind : m_look;
 			Event(out, PageEvent::Kind::LetGo, By::Pad);
 			break;
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -191,6 +193,7 @@ void SdlEvents::TakeButton(const SDL_GamepadButtonEvent& e, std::vector<PageEven
 		to.down  = e.down;
 		return to;
 	};
+	m_look            = pad.kind;
 	const auto button = static_cast<SDL_GamepadButton>(e.button);
 	switch (button) {
 		case SDL_GAMEPAD_BUTTON_DPAD_LEFT: event(Kind::Move).direction = Direction::Left; return;

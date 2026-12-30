@@ -8,6 +8,10 @@
 namespace KytyLink {
 
 namespace {
+PadLook LookOf(const ControllersNow& now) {
+	return now.Has(PadButton::Up) ? PadLook::Steam : now.shapes ? PadLook::PlayStation : PadLook::Xbox;
+}
+
 
 constexpr float    PULLED     = 0.6f; // a trigger, as a press for the pages
 constexpr float    LET_GO     = 0.4f;
@@ -95,6 +99,7 @@ void ControllerPad::Take(const ControllersNow& seen, bool focused, const Plane& 
 		m_parts   = {};
 	}
 
+	m_to_panel          = now.Has(PadButton::Back) ? PanelWay {PanelWay::By::Shoulders, LookOf(now)} : PanelWay {now.no_menu ? PanelWay::By::Sticks : PanelWay::By::Grips};
 	const uint32_t held = BothSticks((now.held & ~Bit(PadButton::Start)) | MenuButton(now), now.no_menu, now_us);
 	Press(held, now, events);
 	for (size_t i = 0; i < PAD_BUTTONS; i++) {
@@ -155,7 +160,7 @@ void ControllerPad::Press(uint32_t held, const ControllersNow& now, std::vector<
 		auto& e = events.emplace_back();
 		e.kind  = kind;
 		e.by    = By::Pad;
-		e.pad   = now.Has(PadButton::Up) ? PadLook::Steam : now.shapes ? PadLook::PlayStation : PadLook::Xbox;
+		e.pad   = LookOf(now);
 		e.down  = (held & Bit(b)) != 0;
 		return e;
 	};

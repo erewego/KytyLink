@@ -148,6 +148,10 @@ only Steam's own keyboard types into the pages. What was held is let go, and a b
 and is there before the menu is. On a desktop, in Windows or Linux, Steam draws its overlay into the app's own
 window, and the app is not told, nor is it by the window that a Steam Frame shows: a controller that it reads itself ("Direct") goes on playing under it. Open the app's own panel first there.
 
+**The way back to the app** stands on the page that you see while a game starts, with the buttons of the pad that you have, and in the settings under **Controllers**. Where a game's picture comes without that page,
+as when you join one that runs or the connection comes back, it is said below in the picture for five seconds. The two shoulder buttons reach the game when you press them, because the app cannot know yet what comes
+third; with the third all are let go.
+
 **Player 1 or 2**: a game that you start, and one that you go to with **Play**, has you as player 1: your first controller has that place at once, and whoever had it gets it back when you leave.
 With **Player 2** player 1 stays as it is; it is grey while somebody is player 2 ("Taken") and in a VR game. More controllers join with their PS button.
 With **Watch** you only look on: your controllers take no place, and the machine keeps its sound, HDR and frame rate. To join, press Share and Options together, or the PS button, and Kyty asks who plays; or choose Play. Not in a VR game.

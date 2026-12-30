@@ -1,6 +1,8 @@
 #ifndef KYTYLINK_APP_UI_DATA_H_
 #define KYTYLINK_APP_UI_DATA_H_
 
+#include "app/ui/events.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -182,6 +184,7 @@ struct AppState {
 	PadTrouble             pad_trouble   = PadTrouble::None;
 	Figures                figures;
 	bool                   no_picture    = false; // pictures come and none can be shown: a sign for it, in a headset too
+	PanelWay               to_panel;              // with a pad that is there, or the keyboard
 	bool                   weak_network  = false; // for some seconds: the sign for it is shown while the title has the screen alone
 };
 

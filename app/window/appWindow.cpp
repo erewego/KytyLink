@@ -808,6 +808,7 @@ void AppWindow::FollowPadTrouble(uint64_t now_us) {
 		m_steam_too = too;
 		Say("%s", too ? "Steam runs too while a Steam Controller is used directly: it may press keys and move the mouse with it" : "no more: Steam beside a Steam Controller that is used directly");
 	}
+	m_data->HasPanelWay(m_controllers != nullptr && m_controllers->IsThere() ? m_controllers->ToPanel() : pads.pads != 0 ? PanelWay {PanelWay::By::Shoulders, m_events->Look()} : PanelWay {});
 	m_data->HasPadTrouble(pads.no_right ? PadTrouble::NoRight : m_steam_too ? PadTrouble::SteamToo : PadTrouble::None);
 }
 
