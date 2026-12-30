@@ -125,7 +125,15 @@ uint64_t UsualBytes(Colour colour, uint64_t width, uint64_t height) {
 	return colour == Colour::Hdr10 ? bytes + bytes / 4 : bytes;
 }
 
-bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement, HalfColour* half) {
+uint64_t CeilingBytes(const AppCan& can) {
+	return uint64_t {can.ceiling_kbit} * 125 * 5 / OF_FIVE; // kbit/s are 125 bytes
+}
+
+uint32_t NextPace(uint32_t pace, uint32_t makes) {
+	return pace <= makes && uint64_t {makes} * 4 <= uint64_t {pace} * 5 ? pace : makes / 20 * 19;
+}
+
+bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement, HalfColour* half, uint32_t pace) {
 	const bool     eyes = can.two_eyes && offer.eyes_width != 0;
 	const uint64_t full_width = eyes ? offer.eyes_width : offer.width, full_height = eyes ? offer.eyes_height : offer.height;
 	const bool     hdr = offer.colour == Colour::Hdr10 && can.hdr;
@@ -154,7 +162,7 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 	uint64_t       bytes      = full_bytes * (width * height) / (full_width * full_height);
 	const uint32_t rate  = std::clamp(std::min(offer.rate, can.rate != 0 ? can.rate : USUAL_RATE), LEAST_PICTURE_RATE, MOST_PICTURE_RATE);
 	uint32_t       every = 1; // so many of the title's pictures from one to the next
-	const uint64_t each  = can.ceiling_kbit != 0 ? uint64_t {can.ceiling_kbit} * 125 * 1000 / rate * 5 / OF_FIVE : UINT64_MAX; // kbit/s are 125 bytes
+	const uint64_t each  = can.ceiling_kbit != 0 ? CeilingBytes(can) * 1000 / rate : UINT64_MAX;
 	const uint64_t enough = LeastFullColourBytes(bytes);
 	HalfColour     why    = HalfColour::No;
 	if (!can.full_colour) {
@@ -183,7 +191,8 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 		while (each * every < least && every < MOST_APART && rate / (every + 1) >= LEAST_PICTURE_RATE) {
 			every++;
 		}
-		bytes = std::min(bytes, each * every);
+		const bool slower = pace != 0 && uint64_t {pace} * 10 < uint64_t {rate / every} * 9;
+		bytes             = std::min(bytes, slower ? CeilingBytes(can) * 1000 / std::max(pace, LEAST_PICTURE_RATE) : each * every);
 	}
 	agreement.session        = session;
 	agreement.codec          = full ? Codec::PyroWave1Full : Codec::PyroWave1;

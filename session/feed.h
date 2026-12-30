@@ -72,7 +72,7 @@ public:
 
 	struct Figures { // since the last call
 		AppFigures says; // what the host is told
-		uint32_t   not_whole = 0; // of those that were taken
+		uint32_t   holes     = 0; // of those that were taken, so many had some that can be seen
 		uint32_t   width     = 0; // of the last one
 		uint32_t   height    = 0;
 	};

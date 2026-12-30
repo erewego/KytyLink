@@ -1,5 +1,7 @@
 #include "session/networkSign.h"
 
+#include "session/meeting.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <utility>
@@ -9,6 +11,11 @@ namespace KytyLink {
 namespace {
 constexpr uint64_t SECOND_US = 1000000;
 constexpr uint32_t FROZEN_US = 100000; // a picture that stays for so long is seen by itself. Else one in 20 has to stay too long, as many as may have holes
+// Of the bytes that a picture's size asks for (UsualBytes: in SDR one bit a pixel). With less than 30 % small letters fray, thin lines lose their colour, and edges get a halo; with 40 a picture is softer, and that
+// is seen only beside the whole one (full_colour coarse, tests/full-colour.cpp).
+constexpr uint32_t COARSE_SHARE = 30;
+constexpr uint32_t FINE_SHARE   = 35; // and from here on it is not said any more, so that it does not change with each second
+constexpr uint32_t ALL_SHARE    = 95; // of what the host may give it: with more the network takes nothing away, and a picture that is coarse all the same is so by the player's ceiling
 
 int Describe(const Weakness& w, std::span<char> text) {
 	switch (w.why) {
@@ -24,6 +31,18 @@ int Describe(const Weakness& w, std::span<char> text) {
 	return 0;
 }
 } // namespace
+
+void Coarseness::Second(const Agreement& agreed, const NetworkFigures* network) {
+	if (network == nullptr) {
+		m_is = m_is && ++m_untold < 2;
+		return;
+	}
+	m_untold = 0;
+	// The host's share is of what the picture would have in 4:2:0. (In 4:4:4 as many bytes look about the same.) The ceiling is in it, for the eye does not know who took the bytes away.
+	const uint64_t may = IsFullColour(agreed.codec) ? uint64_t {agreed.picture_bytes} * 2 / 3 : agreed.picture_bytes;
+	m_share            = static_cast<uint32_t>(std::min<uint64_t>(may * network->share / std::max<uint64_t>(UsualBytes(agreed.colour, agreed.width, agreed.height), 1), 100));
+	m_is               = network->share < ALL_SHARE && m_share < (m_is ? FINE_SHARE : COARSE_SHARE);
+}
 
 void NetworkSign::Second(uint64_t now_us, const Weakness& why) {
 	std::shift_right(m_last.begin(), m_last.end(), 1);

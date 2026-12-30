@@ -208,7 +208,7 @@ then are still as before, and the app takes them.
 | 3* | 8 | width, height of what is shown; both eyes side by side |
 | 4 | 1 | 1: both eyes |
 | 5 | 4 | pictures in 1000 seconds |
-| 6* | 4 | bytes of a coded picture at most: without a ceiling a bit for each pixel, in HDR a quarter more, and with PyroWave1Full half as much again. The app's Ceiling is in it. Where they would be less than a tenth of a bit for a pixel, 5 is a half, a third and so on instead |
+| 6* | 4 | bytes of a coded picture at most: without a ceiling a bit for each pixel, in HDR a quarter more, and with PyroWave1Full half as much again. The app's Ceiling is in it: it is one for a second, so when the title makes clearly fewer pictures than 5 says, each may have more, and the host says the Agreement again. Never more than without a ceiling. Where they would be less than a tenth of a bit for a pixel, 5 is a half, a third and so on instead |
 | 7* | 4 | pieces of a picture at most |
 | 8 | 9 | the title's sound: coding (2), samples a second (4), channels (1), frames in a piece (2). Not there: silent |
 | 9 | 1 | 1: the title's own picture is HDR, whatever goes out; 0: it is not. Not there: the host does not say it, and SdrWhite and Tone do nothing there |
@@ -333,7 +333,7 @@ that draws little. It is only for the app's own display. A host may leave it out
 
 | Id | Size | What |
 |---|---|---|
-| 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100. With PyroWave1Full, of two thirds of those: of what the picture takes in 4:2:0 |
+| 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100. What the app's Ceiling does not allow is not missing. With PyroWave1Full, of two thirds of those: of what the picture takes in 4:2:0 |
 | 2 | 8 | pictures sent, pictures not sent |
 
 ### Card

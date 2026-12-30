@@ -67,9 +67,10 @@ struct Replaced {
 // The pictures of all connections, one after the other. NextPicture and Send are the emulator's, from any thread; the others are the session's.
 class HostPictures {
 public:
-	void Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, const SdrLook& look);
+	// `a_second`: CeilingBytes. When a title is suddenly quicker, its pictures are smaller from the next one on, and not only when another size was agreed on.
+	void Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, uint64_t a_second, const SdrLook& look);
 	// Another size or speed for the same app.
-	void Change(const Agreement& agreed);
+	void Change(const Agreement& agreed, uint64_t a_second);
 	void Change(const SdrLook& look);
 	// Whether the network carries them in full colour, before it runs and while it has too few bytes (RateControl::Try).
 	void TryFullColour(bool on);
@@ -107,7 +108,7 @@ public:
 		[[nodiscard]] bool IsTheNetworks() const { return why != RateControl::Reason::AppRoom && why != RateControl::Reason::HostRoom; }
 		// What was surely not sent because of the network.
 		[[nodiscard]] uint32_t NetworkLeftOut() const { return IsTheNetworks() ? left_out - not_taken : 0; }
-		// So many per cent of the bytes that were agreed on did the network leave a picture.
+		// So many per cent of the bytes that were agreed on, or that the ceiling left it, did the network leave a picture.
 		[[nodiscard]] uint32_t NetworksShare() const { return IsTheNetworks() && quality != 0 ? std::min(quality, 100u) : 100; }
 		// For the app, of a picture with this codec. The share is always of what 4:2:0 asks for: with the same bytes full colour is not coarser because it asks for more.
 		[[nodiscard]] NetworkFigures ForTheApp(Codec codec) const;
@@ -118,7 +119,8 @@ private:
 	static constexpr uint32_t MOST_PACKET = 65536; // no coder makes such a large one
 
 	void                              Try();
-	[[nodiscard]] static RateSettings Rate(const Agreement& agreed);
+	[[nodiscard]] RateSettings        Rate() const;
+	uint32_t                          CeilingNow(uint64_t now_us);
 	bool                              Cut(uint32_t most, size_t pieces, CoderOutput& coded);
 	[[nodiscard]] uint32_t            MostPiece() const; // bytes that get through in one datagram
 	PictureSent                       Begin(uint64_t now_us, uint32_t most_packet, const PictureFacts& facts, std::span<const uint16_t> tables, const CoderOutput& output);
@@ -127,6 +129,10 @@ private:
 	uint32_t                     m_connection = 0;
 	MediaEnd*                    m_media      = nullptr;
 	Agreement                    m_agreed;
+	uint64_t                     m_a_second   = 0; // the ceiling's bytes
+	uint64_t                     m_unspent    = 0; // of these, that pictures did not take
+	uint64_t                     m_unspent_at = 0; // as of then
+	uint32_t                     m_may_us     = 0; // in so much time comes together what it leaves the last picture; 0: there is none
 	SdrLook                      m_look;
 	bool                         m_tries = false; // TryFullColour
 	std::optional<PictureSender> m_sender;

@@ -21,7 +21,7 @@ IFS=. read -r major minor patch <<< "$VERSION"
 
 flags=; for word in "$@"; do case $word in -DFETCHCONTENT_SOURCE_DIR_*=*) flags+=" -ffile-prefix-map=${word#*=}=." ;; esac; done # (the others are in CMakeLists.txt)
 [ -f "$OUT/cmake/build.ninja" ] || cmake -S "$repo" -B "$OUT/cmake" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a \
-	-DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" "$@"
+	-DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DKYTYLINK_USUAL_MBIT=400 "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" "$@"
 cmake --build "$OUT/cmake" --target kytylink pyrowave-shared
 SDL=$(sed -n 's/^SDL3_SOURCE_DIR:STATIC=//p' "$OUT/cmake/CMakeCache.txt")
 

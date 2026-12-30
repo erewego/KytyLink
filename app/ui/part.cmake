@@ -19,7 +19,7 @@ add_library(kytylink_ui STATIC
 	app/ui/texts.cpp app/ui/texts.h
 	app/ui/texture.cpp app/ui/texture.h)
 target_include_directories(kytylink_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(kytylink_ui PUBLIC imgui kytylink_protocol PRIVATE roboto)
+target_link_libraries(kytylink_ui PUBLIC imgui kytylink_app_parts PRIVATE roboto)
 # What a window gives them. By itself, because a headset's face has no use for it.
 add_library(kytylink_ui_sdl STATIC app/ui/sdlEvents.cpp app/ui/sdlEvents.h)
 target_link_libraries(kytylink_ui_sdl PUBLIC kytylink_ui SDL3::SDL3-static)

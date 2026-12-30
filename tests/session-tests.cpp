@@ -124,9 +124,10 @@ public:
 	std::atomic<uint32_t> begun {0};
 	std::atomic<uint32_t> bytes {0}; // of the last one
 	std::atomic<bool>     picture_wrong {false};
+	std::atomic<uint32_t> rate; // pictures a second
 	Longest               picture_calls, sound_calls;
 
-	explicit Title(HostSession& host, uint32_t rate = 60): m_host(host), m_rate(rate) {
+	explicit Title(HostSession& host, uint32_t pictures = 60): rate(pictures), m_host(host) {
 		m_draws = std::thread([this] { Draw(); });
 		m_plays = std::thread([this] { Play(); });
 	}
@@ -140,7 +141,7 @@ private:
 	void Draw() {
 		Sleeper        sleeper;
 		MadeUpPictures pictures;
-		for (uint64_t at = NowUs(); !m_over; at += 1000000 / m_rate) {
+		for (uint64_t at = NowUs(); !m_over; at += 1000000 / rate) {
 			const uint64_t now    = sleeper.Until(at);
 			const auto     wanted = picture_calls([&] { return m_host.NextPicture(now); });
 			if (wanted.connection == 0) {
@@ -175,7 +176,6 @@ private:
 	}
 
 	HostSession&      m_host;
-	uint32_t          m_rate;
 	std::atomic<bool> m_over {false};
 	std::thread       m_draws, m_plays;
 };
@@ -350,6 +350,47 @@ void Settling() {
 	CHECK(Settle(Offer(1920, 1080), little, 7, a) && a.picture_bytes == 1920 * 1080 / 8 && a.rate == 60000); // more than it needs
 	little.ceiling_kbit = LEAST_CEILING;
 	CHECK(Settle(quick, little, 7, a) && a.rate == 12000 && under()); // no fewer than that
+	// It is one for a second: a title that makes fewer pictures than were agreed on has more for each, never more than without a ceiling. Colour and rate stay.
+	{
+		AppCan     headset = any;
+		HostOffer  gives   = Offer(1920, 1080);
+		HalfColour half    = HalfColour::No;
+		gives.eyes_width = 4000;
+		gives.eyes_height = 2040;
+		gives.rate = headset.rate = 120000;
+		headset.ceiling_kbit = 400000;
+		const auto bytes = [&](uint32_t pace) {
+			CHECK(Settle(gives, headset, 7, a, &half, pace) && a.rate == 120000);
+			return a.picture_bytes;
+		};
+		CHECK(CeilingBytes(headset) == 41666666 && bytes(0) == 347222 && bytes(120000) == 347222 && bytes(110000) == 347222 && bytes(80000) == 520833 && bytes(130000) == 347222);
+		CHECK(bytes(20000) == 4000 * 2040 / 8 && bytes(1) == 4000 * 2040 / 8);
+		headset.picture_bytes = 400000; // what the app has room for
+		CHECK(bytes(80000) == 400000);
+		headset.picture_bytes = 0;
+		headset.ceiling_kbit  = 0;
+		CHECK(CeilingBytes(headset) == 0 && bytes(80000) == 4000 * 2040 / 8);
+		// Full colour is not taken because the title is slow just now, and with it each picture has up to what that asks for.
+		gives.eyes_width     = 0;
+		gives.full_colour    = headset.full_colour = true;
+		headset.pieces       = 5000;
+		headset.ceiling_kbit = 300000;
+		CHECK(bytes(60000) == 1920 * 1080 / 8 && half == HalfColour::Bitrate);
+		headset.ceiling_kbit = 400000;
+		CHECK(bytes(0) == 347222 && half == HalfColour::No && bytes(60000) == 1920 * 1080 / 8 * 3 / 2);
+		// Fewer instead of worse ones: that goes by the agreed rate too.
+		headset.full_colour  = false;
+		headset.ceiling_kbit = 20000;
+		CHECK(Settle(gives, headset, 7, a) && a.rate == 60000 && a.picture_bytes == 34722 && Settle(gives, headset, 7, a, nullptr, 60000) && a.rate == 60000 && a.picture_bytes == 34722);
+		CHECK(Settle(gives, headset, 7, a, nullptr, 30000) && a.rate == 60000 && a.picture_bytes == 69444);
+		// The pace to settle with stays while the title wavers, and is never quicker than that.
+		uint32_t pace = 0, changed = 0;
+		for (const uint32_t makes: {80000u, 82000u, 79000u, 78000u, 84000u, 90000u, 77000u}) {
+			changed += NextPace(pace, makes) != std::exchange(pace, NextPace(pace, makes)) ? 1 : 0;
+			CHECK(pace <= makes);
+		}
+		CHECK(changed == 1 && NextPace(pace, 119000) > 108000 && NextPace(pace, 40000) == 38000);
+	}
 	// Full colour takes that both have it, and half as many bytes again. Never for both eyes, and not for what PyroWave cannot count.
 	{
 		AppCan    wants = deck;
@@ -908,6 +949,17 @@ void SlowNetwork() {
 	CHECK(Connected(rig.app));
 	Pause(2500000);
 	CHECK(quality() == Quality::Good);
+	// Less than was asked for, and not to be seen: that is no weak network.
+	rig.relay.mbit = 110;
+	Pause(3 * SECOND);
+	uint32_t least = 100, seen = 0;
+	for (int i = 0; i < 20; i++) {
+		Pause(SECOND / 5);
+		seen += quality() == Quality::Good ? 0 : 1;
+		least = std::min(least, rig.host.Status().quality);
+	}
+	std::printf("110 Mbit/s for 1920x1080: %u %% of the bytes, weak %u times of 20\n", least, seen);
+	CHECK(least < 90 && seen == 0);
 	rig.relay.mbit = 30;
 	Pause(3 * SECOND);
 	uint32_t              weak = 0, second = 0;
@@ -933,11 +985,12 @@ void SlowNetwork() {
 	title.reset();
 	Pause(3500000);
 	CHECK(quality() == Quality::Good);
-	// The least that the player allows is as good as it gets: no fault of the network's.
+	// The least that the player allows is as good as it gets: no fault of the network's, once the pictures have what it leaves them.
 	rig.relay.mbit = 0;
 	rig.app.Wish({.ceiling_kbit = 50000});
 	title.emplace(rig.host);
-	Pause(4 * SECOND);
+	CHECK(Until(10 * SECOND, [&] { return rig.host.Status().quality >= 95; }));
+	Pause(3 * SECOND);
 	CHECK(quality() == Quality::Good && rig.host.Status().kbit < 60000 && rig.app.Status().figures.frames_per_second > 15);
 }
 
@@ -956,7 +1009,7 @@ public:
 		(void)feed.TakeFigures(1000);
 	}
 	// One that the host began then, and what of it comes now, all by our clock.
-	void Comes(uint32_t number, uint64_t began_us, uint64_t now_us, bool whole = true, uint64_t headset_state = 0) {
+	void Comes(uint32_t number, uint64_t began_us, uint64_t now_us, uint16_t missing = 0, uint64_t headset_state = 0, uint16_t packets = 2) {
 		std::array<uint8_t, MAX_BODY> body;
 		std::array<uint8_t, 1024>     facts;
 		PictureFacts                  f {.frame = number, .coded_width = 640, .coded_height = 384, .flat_width = 640, .flat_height = 360, .code_us = 2000};
@@ -967,9 +1020,9 @@ public:
 			f.headset_state              = headset_state;
 		}
 		const auto size = static_cast<uint32_t>(WritePictureFacts(f, {}, facts));
-		for (uint16_t piece = 0; piece < (whole ? 3 : 2); piece++) { // the facts and two packets, one of them coarse
+		for (uint16_t piece = 0; piece <= packets - missing; piece++) { // the facts and the packets, one of them coarse
 			const auto   began = static_cast<uint32_t>(began_us + ahead);
-			const size_t head  = WritePieceHead({.picture = number, .piece = piece, .packets = 2, .coarse = 1, .sent_so_far = static_cast<uint16_t>(piece + 1), .facts_bytes = size,
+			const size_t head  = WritePieceHead({.picture = number, .piece = piece, .packets = packets, .coarse = 1, .sent_so_far = static_cast<uint16_t>(piece + 1), .facts_bytes = size,
 			                                     .started_us = began, .sent_us = began}, body);
 			const size_t data  = piece == 0 ? size : 500;
 			std::copy_n(facts.begin(), data, body.begin() + static_cast<ptrdiff_t>(head));
@@ -1015,7 +1068,7 @@ void NotShown() {
 		uint64_t t = SECOND;
 		for (uint32_t i = 1; i <= 30; i++, t += R) {
 			if (i == 10 || i == 20) {
-				i == 10 ? s.Comes(i, t - 12000, t - 4000, false) : void();
+				i == 10 ? s.Comes(i, t - 12000, t - 4000, 1) : void();
 				continue;
 			}
 			s.Comes(i, t - 12000, t - 4000);
@@ -1090,6 +1143,16 @@ void NotShown() {
 		s.feed.End();
 		CHECK(s.Refresh(t) == 0);
 	}
+	{ // With holes: the host is told of all, and the sign counts those that can be seen, where more than one piece in twenty is missing.
+		Seen     s;
+		uint64_t t = SECOND;
+		for (uint32_t i = 1; i <= 60; i++, t += R) {
+			s.Comes(i, t - 12000, t - 4000, i % 6 == 0 ? 1 : i % 10 == 1 ? 4 : i % 10 == 3 ? 5 : 0, 0, 80);
+			CHECK(s.Refresh(t) == i);
+		}
+		const auto f = s.feed.TakeFigures(t);
+		CHECK(f.says.shown == 60 && f.says.damaged == 22 && f.holes == 6);
+	}
 	{ // In a headset that shows two pictures for each of the title's.
 		Seen     s;
 		uint64_t t = SECOND, state = 0;
@@ -1097,7 +1160,7 @@ void NotShown() {
 			for (int half = 0; half < 2; half++, t += R / 2) {
 				s.feed.HeadsetAsked(++state, true, t - 5000);
 				if (half == 0) {
-					s.Comes(i, t - 12000, t - 4000, true, state > 4 ? state - 4 : 0);
+					s.Comes(i, t - 12000, t - 4000, 0, state > 4 ? state - 4 : 0);
 				}
 				(void)s.Refresh(t);
 			}
@@ -1321,13 +1384,76 @@ void UnevenTitle() {
 	CHECK(second > 10 && weak <= 1 && !shown && h.in_all.crowded > 15 && h.in_all.left_out <= 2); // (a machine that is busy may bring a bad second)
 }
 
+// The ceiling by the clock, which is made up: how large each picture may be when the title is slower than agreed, uneven, or suddenly quick again, and what comes together in a second.
+void UnderTheCeiling() {
+	MediaEnd           media; // without a network
+	constexpr uint64_t A_SECOND = 41666666;                 // 400 Mbit/s
+	constexpr uint64_t MOST     = A_SECOND + A_SECOND / 120; // and what is kept for a title that hands over two at once
+	const auto         agreed   = [](uint32_t pace) {
+		return Agreement {.session = 1, .width = 4000, .height = 2040, .rate = 120000, .picture_bytes = static_cast<uint32_t>(std::min<uint64_t>(A_SECOND * 1000 / pace, 1020000)), .picture_pieces = 4000};
+	};
+	struct Sent {
+		uint64_t at;
+		uint32_t bytes;
+	};
+	std::vector<Sent> all;
+	uint64_t          now  = SECOND;
+	const auto        most = [&] { // in any second
+		uint64_t sum = 0, largest = 0;
+		for (size_t first = 0, i = 0; i < all.size(); i++) {
+			for (sum += all[i].bytes; all[first].at + SECOND <= all[i].at; first++) {
+				sum -= all[first].bytes;
+			}
+			largest = std::max(largest, sum);
+		}
+		return largest;
+	};
+	const auto run = [&](HostPictures& p, std::initializer_list<uint32_t> apart_us, uint32_t count) {
+		uint64_t bytes = 0;
+		for (uint32_t i = 0; i < count; i++) {
+			now += apart_us.begin()[i % apart_us.size()];
+			const auto wanted = p.Next(now, false);
+			CHECK(wanted.connection == 1);
+			all.push_back({now, wanted.bytes});
+			bytes += wanted.bytes;
+		}
+		return static_cast<uint32_t>(bytes / count);
+	};
+	HostPictures p;
+	p.Begin(1, media, agreed(120000), A_SECOND, {});
+	CHECK(run(p, {8333}, 240) > 347000 && most() <= MOST);
+	CHECK(run(p, {12500}, 80) == 347222); // nobody has said another size yet
+	p.Change(agreed(76000), A_SECOND);
+	CHECK(run(p, {12500}, 160) > 515000 && run(p, {8333, 16667}, 160) > 515000 && most() <= MOST);
+	// Twice as quick at once: the second picture has no more than what its time gives, and no picture is missing.
+	const size_t slow = all.size();
+	run(p, {8333}, 120);
+	CHECK(all[slow + 1].bytes < 380000 && all.back().bytes > 347000 && all.back().bytes < 348000);
+	CHECK(most() <= A_SECOND * 1017 / 1000); // (the picture in which that second begins had its bytes from before it)
+	const auto f = p.TakeFigures();
+	CHECK(f.quality == 100 && f.left_out == 0 && f.spare == 0); // that is not the network's fault
+	// The same without a word of it, and after a pause. Once more, from the slowest pace on.
+	p.Change(agreed(28000), A_SECOND);
+	CHECK(run(p, {33333}, 60) > 1000000);
+	now += 3 * SECOND;
+	run(p, {8333}, 240);
+	std::printf("400 Mbit/s are 41.7 MB of coded pictures a second: %.1f at most, in the second in which 30 pictures a second became 120\n", static_cast<double>(most()) / 1e6);
+	CHECK(most() <= A_SECOND * 1035 / 1000);
+	// Two at once each time, as from an emulator that is ahead.
+	p.Change(agreed(120000), A_SECOND);
+	run(p, {8333}, 10);
+	CHECK(run(p, {1000, 15666}, 100) > 340000 && all.back().bytes > 325000 && (all.end() - 2)->bytes > 325000);
+	p.Change(agreed(120000), 0); // none any more
+	CHECK(run(p, {8333, 100}, 2) == 347222);
+}
+
 // Who is to blame for a picture that was not sent, by a clock that is made up.
 void WhoseFault() {
 	MediaEnd                  media; // without a network
 	MadeUpPictures            made;
 	const Agreement           agreed {.session = 1, .width = 1280, .height = 720, .picture_bytes = 100000, .picture_pieces = 200};
 	std::array<uint8_t, 1500> body;
-	const auto                begin = [&](HostPictures& p) { p.Begin(1, media, agreed, {}); };
+	const auto                begin = [&](HostPictures& p) { p.Begin(1, media, agreed, 0, {}); };
 	const auto                send  = [&](HostPictures& p, uint64_t at_us, uint32_t bytes = 0) {
 		auto wanted = p.Next(at_us, false);
 		CHECK(wanted.connection == 1);
@@ -1819,6 +1945,22 @@ void Wishes() {
 		}
 		std::printf("a ceiling of 50 Mbit/s: %.1f at most\n", most / 1000.0);
 		CHECK(most > 40000 && most <= 50000 && watcher.pictures > 150);
+		// A title that makes half as many has twice as much for each, in the same second's worth. Then it is quick again at once.
+		title.rate = 30;
+		CHECK(Until(3 * SECOND, [&] { return rig.app.Status().agreed.picture_bytes > 86805 * 2; }) && rig.app.Status().agreed.rate == 60000);
+		Pause(SECOND * 3 / 2);
+		CHECK(title.bytes > 86805 * 19 / 10 && rig.host.Status().quality >= 95 && rig.host.Status().kbit > 40000 && rig.host.Status().kbit <= 50000);
+		const uint64_t crowded = rig.host.Status().in_all.crowded;
+		title.rate             = 60;
+		most                   = 0;
+		for (int i = 0; i < 30; i++) {
+			most = std::max(most, rig.host.Status().kbit);
+			CHECK(rig.app.Status().figures.quality == Quality::Good);
+			Pause(SECOND / 10);
+		}
+		std::printf("and when 30 pictures a second became 60: %.1f at most\n", most / 1000.0);
+		CHECK(rig.host.Status().in_all.crowded <= crowded + 5); // none of them holds up the next ones
+		CHECK(most <= 50000 && title.bytes < 86805 * 21 / 20 && rig.app.Status().agreed.picture_bytes == 86805);
 		rig.app.Wish({.look = other}); // none again
 		CHECK(Until(3 * SECOND, [&] { return rig.host.Status().kbit > 100000; }));
 	}
@@ -2497,6 +2639,7 @@ int main(int argc, char** argv) {
 	run("slow network", SlowNetwork);
 	run("drawn ahead", DrawnAhead);
 	run("uneven title", UnevenTitle);
+	run("under the ceiling", UnderTheCeiling);
 	run("whose fault", WhoseFault);
 	run("colours", Colours);
 	run("full colour", InFullColour);

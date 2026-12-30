@@ -103,11 +103,19 @@ enum class HalfColour : uint8_t {
 // Of a pixel in thousandths of a bit: with less, PyroWave has nothing left for the colour, and all that has an edge gets a halo.
 inline constexpr uint64_t LEAST_MILLIBITS = 100;
 
+// The bytes of coded pictures that the app's ceiling leaves in a second; 0: it has none.
+uint64_t CeilingBytes(const AppCan& can);
+
 // The best that both can do: the title's picture, made smaller in its own shape when the app's screen is, and never larger. False: they have no
 // codec, colour or kind of picture in common. A ceiling of the app's makes each picture smaller in bytes. Where they would fall under LEAST_MILLIBITS so, there are fewer
 // pictures instead, every second one, or third: `rate` says it. Full colour only when all that is known here leaves it LeastFullColourBytes; `half` gets the reason if not. Whether the network
 // carries it is not looked at (fullColour.h).
-bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement, HalfColour* half = nullptr);
+// `pace`: so many pictures does the title really make in 1000 s; 0: not known. A ceiling is one for a second, so with clearly fewer than were agreed on each may have more, up to what it asks for
+// without a ceiling. Nothing else goes by it: a title may be quick again at any time, and colour and rate are not to change with that.
+bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement, HalfColour* half = nullptr, uint32_t pace = 0);
+// The pace to settle with, from the one before and what the title made in the last second. It is a little under that, so that each picture's own limit (HostPictures) has the last word, and stays while the
+// title only wavers.
+uint32_t NextPace(uint32_t pace, uint32_t makes);
 
 size_t WriteHostGreeting(std::span<const char> name, std::span<uint8_t> out);
 

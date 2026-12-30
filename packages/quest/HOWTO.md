@@ -22,6 +22,7 @@ App library > the filter at the top > Unknown sources > KytyLink, with both cont
 - The ray of either controller works the pages: the trigger presses, the stick scrolls. A gamepad or a keyboard by Bluetooth does it too.
 - While a game runs: both grips and Menu open the app's panel, the left stick pressed and Menu are the PS button, the right stick and Menu are Share.
 - Games in HDR are shown in SDR in the headset; Brightness and Tone mapping in the settings are for these.
+- Bitrate is 400 Mbit/s at first, as measured on another headset's Wi-Fi and not on a Quest's. If the picture stutters, try 300 or 200; with faster Wi-Fi, 600 or Automatic. What you choose stays.
 - To quit: Settings > Quit. The game goes on.
 - Taken off, it lets go of the system, and connects again when it is put on.
 

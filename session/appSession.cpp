@@ -23,8 +23,6 @@ constexpr uint64_t HELLO_US       = 2000000;  // and to show that it knows the s
 constexpr uint64_t MEETING_US     = 5000000;  // and to say what will come
 constexpr uint64_t LISTEN_US      = 10000;    // so late the connection's thread sees what else there is to do
 constexpr uint64_t NO_MEDIA_US    = 5000000;  // the two ends send datagrams twice a second at least: without any for so long there is no way for them
-constexpr uint32_t COARSE_SHARE   = 50;       // of the bytes that a picture's size asks for: with less it is seen to be coarse. (A headset on good Wi-Fi had 60.)
-constexpr uint32_t FINE_SHARE     = 60;       // and from here on it is not any more, so that it does not change with each second
 constexpr uint64_t LEAVE_US       = 1000;     // so late goes out what the pads left
 constexpr uint32_t GATHER_US      = 200;
 constexpr uint64_t SECOND_US      = 1000000;
@@ -439,10 +437,8 @@ void AppSession::Look(uint64_t now_us) {
 		const std::lock_guard lock(m_mutex);
 		m_says  = f.says;
 		network = std::exchange(m_network, std::nullopt);
+		m_coarse.Second(m_status.agreed, network ? &*network : nullptr);
 	}
-	m_untold = network ? 0 : m_untold + 1; // (a word may come a little after its time; none comes while the title stands still)
-	m_share  = network ? network->share : m_share;
-	m_coarse = network ? network->share < (m_coarse ? FINE_SHARE : COARSE_SHARE) : m_coarse && m_untold < 2;
 	// (While a title stands still a few datagrams come in a second, and a single one of them that is lost says nothing.)
 	using Why = Weakness::Why;
 	const auto why = [&]() -> Weakness {
@@ -452,11 +448,11 @@ void AppSession::Look(uint64_t now_us) {
 		if (lost > 20 && t.lost > 2) {
 			return {Why::Lost, lost, 1000};
 		}
-		if (f.not_whole * 20 > f.says.shown) {
-			return {Why::Holes, f.not_whole, f.says.shown};
+		if (f.holes * 20 > f.says.shown) {
+			return {Why::Holes, f.holes, f.says.shown};
 		}
-		if (m_coarse) {
-			return {Why::Coarse, m_share, 100};
+		if (m_coarse.Is()) {
+			return {Why::Coarse, m_coarse.Share(), 100};
 		}
 		if (network && network->left_out * 20 > network->pictures + network->left_out) {
 			return {Why::LeftOut, network->left_out, network->pictures + network->left_out};
@@ -479,8 +475,7 @@ void AppSession::Look(uint64_t now_us) {
 void AppSession::Datagrams() {
 	Sleeper  sleeper(GATHER_US);
 	uint64_t look_at = NowUs() + SECOND_US;
-	m_untold         = 0;
-	m_coarse         = false;
+	m_coarse         = {};
 	while (!m_media_over) {
 		const bool     something = m_media->Wait(sleeper, std::min({m_feed.NextDue(), m_pads.NextDue(), NowUs() + LEAVE_US}));
 		const uint64_t now       = NowUs();

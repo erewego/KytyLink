@@ -53,7 +53,7 @@ if (PROJECT_IS_TOP_LEVEL)
 	target_link_libraries(screen_bench PRIVATE kytylink_player made_up_video SDL3::SDL3-static)
 	# What full colour needs beside half colour: full_colour [folder for pictures]
 	add_executable(full_colour tests/full-colour.cpp)
-	target_link_libraries(full_colour PRIVATE ui_test_parts pyrowave_c roboto SDL3::SDL3-static)
+	target_link_libraries(full_colour PRIVATE ui_test_parts made_up_video pyrowave_c roboto SDL3::SDL3-static)
 	# Makes knownPicture.bits and knownPictureFull.bits, when another picture is wanted.
 	add_executable(known_picture EXCLUDE_FROM_ALL tests/known-picture.cpp)
 	target_link_libraries(known_picture PRIVATE kytylink_player pyrowave_c)
