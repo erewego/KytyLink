@@ -112,6 +112,9 @@ std::vector<Entry> Entries(std::span<const uint8_t> bytes) {
 		all.push_back(e);
 	}
 	Check(r.Ok() && !all.empty(), "the entries are whole");
+	for (size_t i = 0; i < all.size(); i++) {
+		Check(std::ranges::find(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(i), all[i].id, &Entry::id) == all.begin() + static_cast<std::ptrdiff_t>(i), "entry " + std::to_string(all[i].id) + " is written once");
+	}
 	return all;
 }
 

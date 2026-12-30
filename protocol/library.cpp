@@ -11,7 +11,7 @@ namespace {
 
 enum class EnterItem : uint16_t { Instance = 1 };
 enum class HeadItem : uint16_t { List = 1, Titles = 2 };
-enum class TitleItem : uint16_t { List = 1, Id = 2, Name = 3, LastPlayed = 4, Vr = 5, Files = 6, Art = 7, Start = 8 };
+enum class TitleItem : uint16_t { List = 1, Id = 2, Name = 3, LastPlayed = 4, Vr = 5, Files = 6, Art = 7, Start = 9 };
 // The first of TitleFacts::art are in one entry, whose size stays what it was in the first build. Each kind that came later has an entry of its own.
 constexpr size_t FIRST_KINDS = 3;
 constexpr size_t START       = static_cast<size_t>(ArtKind::Start) - 1;

@@ -1851,7 +1851,7 @@ void Libraries() {
 	Message("title", title, 6, WriteTitleFacts, ReadTitleFacts);
 	auto older = title; // a host or an app that does not know the picture of the start
 	older.art[3] = 0;
-	OldAndNew("title", title, older, 6, {8}, WriteTitleFacts, ReadTitleFacts);
+	OldAndNew("title", title, older, 6, {9}, WriteTitleFacts, ReadTitleFacts);
 	Message("title, least", TitleFacts {.list = 1, .id = IdOf("1")}, 6, WriteTitleFacts, ReadTitleFacts);
 	SystemNow now {.step = RunStep::Running, .run = 1790000001, .title = title.id, .name = title.name, .headset = true, .takes_app = true, .other_app = true, .may_start = true, .second = PlaceTwo::Taken,
 	               .last = SystemNow::Last {.run = 1790000000, .why = RunEnd::OutOfMemory, .title = IdOf("MADE00002")}};

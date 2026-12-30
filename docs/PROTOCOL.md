@@ -392,7 +392,7 @@ says in Player. A host may leave it out, and an app may skip it: then the app ta
 | 5 | 1 | 1: it can be played in a headset |
 | 6 | 1 | Here or Away |
 | 7 | 24 | for icon, background and logo a number of 8 bytes that is another one when the picture is; 0: there is none |
-| 8 | 8 | the same for Start. Not there: there is none, or the host does not know that kind, and is not asked for it |
+| 9 | 8 | the same for Start. Not there: there is none, or the host does not know that kind, and is not asked for it |
 
 ### Now
 
