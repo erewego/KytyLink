@@ -170,6 +170,7 @@ struct MadeUpHeadset::Parts {
 	uint32_t                         pictures = 0;
 	uint32_t                         sessions = 0;
 	uint32_t                         refuse   = 0;
+	uint32_t                         fail_spaces = 0;
 	uint32_t                         hold     = 0;
 	uint64_t                         next_us  = 0;
 	uint64_t                         period_us = 11111; // as it says
@@ -355,8 +356,9 @@ Pixels MadeUpHeadset::Parts::Read(const Chain& chain, uint32_t image, uint32_t l
 	}
 	const bool blue_first = chain.format == VK_FORMAT_B8G8R8A8_SRGB;
 	const auto* const ten = static_cast<const uint32_t*>(mapped);
+	const auto        number = [&](size_t i, size_t k) { return large ? FromHalf(half[i * 4 + k]) : static_cast<float>(ten[i] >> (10 * k) & 1023u) / 1023; };
 	for (size_t i = 0; chain.pq && i < out.light.size(); i++) {
-		const Colour4 n = {FromPq(static_cast<float>(ten[i] & 1023u) / 1023), FromPq(static_cast<float>(ten[i] >> 10u & 1023u) / 1023), FromPq(static_cast<float>(ten[i] >> 20u & 1023u) / 1023), 1};
+		const Colour4 n = {FromPq(number(i, 0)), FromPq(number(i, 1)), FromPq(number(i, 2)), 1};
 		// As light of BT.709, of which 1 is the brightest that a VR title has: so the eye sees the same as without HDR.
 		out.light[i] = nits ? n : Colour4 {(1.660491f * n[0] - 0.587641f * n[1] - 0.072850f * n[2]) / 265, (-0.124550f * n[0] + 1.132900f * n[1] - 0.008349f * n[2]) / 265,
 		                                   (-0.018151f * n[0] - 0.100579f * n[1] + 1.118730f * n[2]) / 265, 1};
@@ -550,6 +552,27 @@ XRAPI_ATTR XrResult XRAPI_CALL GetVulkanGraphicsRequirementsKHR(XrInstance, XrSy
 	return XR_SUCCESS;
 }
 
+// Vulkan's functions are the whole program's, and the app loads them anew before it asks for the card.
+PFN_vkCreateGraphicsPipelines           g_pipelines = nullptr;
+PFN_vkGetPhysicalDeviceFormatProperties g_formats   = nullptr;
+VKAPI_ATTR VkResult VKAPI_CALL PipelinesNotFine(VkDevice device, VkPipelineCache cache, uint32_t count, const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* by, VkPipeline* out) {
+	for (uint32_t i = 0; i < count; i++) {
+		const auto* const onto = static_cast<const VkPipelineRenderingCreateInfo*>(infos[i].pNext);
+		if (onto != nullptr && onto->sType == VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO && onto->colorAttachmentCount == 1 &&
+		    (onto->pColorAttachmentFormats[0] == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || onto->pColorAttachmentFormats[0] == VK_FORMAT_R16G16B16A16_SFLOAT)) {
+			std::fill_n(out, count, static_cast<VkPipeline>(VK_NULL_HANDLE));
+			return VK_ERROR_UNKNOWN;
+		}
+	}
+	return g_pipelines(device, cache, count, infos, by, out);
+}
+VKAPI_ATTR void VKAPI_CALL FormatsNotFine(VkPhysicalDevice card, VkFormat format, VkFormatProperties* out) {
+	g_formats(card, format, out);
+	if (format == VK_FORMAT_R16_UNORM) {
+		*out = {};
+	}
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL GetVulkanGraphicsDeviceKHR(XrInstance, XrSystemId, VkInstance instance, VkPhysicalDevice* out) {
 	uint32_t count = 0;
 	vkEnumeratePhysicalDevices(instance, &count, nullptr);
@@ -564,6 +587,12 @@ XRAPI_ATTR XrResult XRAPI_CALL GetVulkanGraphicsDeviceKHR(XrInstance, XrSystemId
 			best = rank;
 			*out = card;
 		}
+	}
+	if (g->wish.draws_no_fine && vkCreateGraphicsPipelines != PipelinesNotFine) {
+		g_pipelines = std::exchange(vkCreateGraphicsPipelines, PipelinesNotFine);
+	}
+	if (g->wish.no_fine_planes && vkGetPhysicalDeviceFormatProperties != FormatsNotFine) {
+		g_formats = std::exchange(vkGetPhysicalDeviceFormatProperties, FormatsNotFine);
 	}
 	return best >= 0 ? XR_SUCCESS : XR_ERROR_RUNTIME_FAILURE;
 }
@@ -795,12 +824,16 @@ XRAPI_ATTR XrResult XRAPI_CALL StopHapticFeedback(XrSession, const XrHapticActio
 
 // ---- Images
 
+VkFormat SpacesFormat() {
+	return g->wish.spaces_of_half ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL EnumerateSwapchainFormats(XrSession, uint32_t room, uint32_t* count, int64_t* out) {
 	std::vector<int64_t> all = {VK_FORMAT_R8G8B8A8_UNORM, g->wish.format, VK_FORMAT_D32_SFLOAT};
-	if (!g->wish.spaces.empty()) {
+	if (!g->wish.spaces.empty() && !g->wish.spaces_of_half) {
 		all.push_back(VK_FORMAT_A2B10G10R10_UNORM_PACK32);
 	}
-	if (g->wish.takes_half) {
+	if (g->wish.takes_half || g->wish.spaces_of_half) {
 		all.push_back(VK_FORMAT_R16G16B16A16_SFLOAT);
 	}
 	return FillList(all, room, count, out);
@@ -809,7 +842,7 @@ XRAPI_ATTR XrResult XRAPI_CALL EnumerateSwapchainFormats(XrSession, uint32_t roo
 XRAPI_ATTR XrResult XRAPI_CALL EnumerateColorSpacesSONY(XrSession, const XrColorSpacesEnumerateInfoSONY* info, uint32_t room, uint32_t* count, XrColorSpaceSONY* out) {
 	RULE(info->type == XR_TYPE_COLOR_SPACES_ENUMERATE_INFO_SONY, "a question about colour spaces of another type");
 	std::vector<XrColorSpaceSONY> all;
-	if (info->format == VK_FORMAT_A2B10G10R10_UNORM_PACK32) {
+	if (info->format == SpacesFormat()) {
 		for (const int space: g->wish.spaces) {
 			all.push_back(static_cast<XrColorSpaceSONY>(space));
 		}
@@ -821,7 +854,7 @@ XRAPI_ATTR XrResult XRAPI_CALL EnumerateColorSpacesSONY(XrSession, const XrColor
 
 XRAPI_ATTR XrResult XRAPI_CALL SetHdrMetadataSONY(XrSwapchain handle, const XrHdrMetadataSONY* about) {
 	Chain* const chain = g->Of(g->chains, handle, "swapchain");
-	RULE(chain != nullptr && chain->pq && about->type == XR_TYPE_HDR_METADATA_SONY && about->maxLuminance > 0 && about->maxLuminance <= 10000 && about->minLuminance >= 0, "HDR metadata that cannot be");
+	RULE(chain != nullptr && chain->pq && about->type == XR_TYPE_HDR_METADATA_SONY && about->maxLuminance >= 0 && about->maxLuminance <= 10000 && about->minLuminance >= 0, "HDR metadata that cannot be");
 	chain->told = about->maxContentLightLevel;
 	return XR_SUCCESS;
 }
@@ -833,12 +866,16 @@ XRAPI_ATTR XrResult XRAPI_CALL SetColorSpaceFB(XrSession, const XrColorSpaceFB s
 
 XRAPI_ATTR XrResult XRAPI_CALL CreateSwapchain(XrSession, const XrSwapchainCreateInfo* info, XrSwapchain* out) {
 	const auto* const as    = static_cast<const XrSwapchainCreateInfoColorSpaceSONY*>(info->next);
-	const bool        known = as != nullptr && as->type == XR_TYPE_SWAPCHAIN_CREATE_INFO_COLOR_SPACE_SONY && info->format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 &&
+	const bool        known = as != nullptr && as->type == XR_TYPE_SWAPCHAIN_CREATE_INFO_COLOR_SPACE_SONY && info->format == SpacesFormat() &&
 	                   std::ranges::find(g->wish.spaces, static_cast<int>(as->colorSpace)) != g->wish.spaces.end() &&
 	                   std::ranges::find(g->extensions, XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) != g->extensions.end();
 	RULE(as == nullptr || known, "a colour space that was not offered");
 	if (known && g->wish.refuses_spaces) {
 		return XR_ERROR_VALIDATION_FAILURE;
+	}
+	if (known && g->fail_spaces != 0) {
+		g->fail_spaces--;
+		return XR_ERROR_RUNTIME_FAILURE;
 	}
 	RULE((known || info->format == g->wish.format || (g->wish.takes_half && info->format == VK_FORMAT_R16G16B16A16_SFLOAT)) && info->sampleCount == 1 && info->faceCount == 1 && info->mipCount == 1 && info->arraySize >= 1 && info->width >= 1 && info->height >= 1 &&
 	         info->width <= 8192 && info->height <= 8192,
@@ -1178,6 +1215,10 @@ void MadeUpHeadset::Stick(size_t hand, float x, float y) {
 
 void MadeUpHeadset::Gaze(const std::optional<Vector3>& direction) {
 	m->gaze = direction;
+}
+
+void MadeUpHeadset::FailSpaces(uint32_t count) {
+	m->fail_spaces = count;
 }
 
 void MadeUpHeadset::RefusePictures(uint32_t count) {

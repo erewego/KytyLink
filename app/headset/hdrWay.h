@@ -3,6 +3,7 @@
 
 #include "app/headset/headsetImage.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -19,17 +20,24 @@ public:
 
 	// With each new session: its answers stay the same for as long as it lasts.
 	void Look(const XrCalls& calls, XrSession session, bool has_extension, const std::vector<int64_t>& formats);
-	// It was offered, and then not taken. For this session.
-	void Refuse(const std::string& why);
+	// It was offered, and an image was then not made. What says that there will be none ends it for this session. Another error may pass: the title is shown without for a second, and after so many in a
+	// row it ends all the same.
+	void Failed(XrResult result, const std::string& name, uint64_t now_us);
+	void Worked() { m_failed = 0; }
+	void NotDrawn(); // it is offered, but the graphics card cannot draw into it
 
-	[[nodiscard]] bool               Is() const { return m_format != VK_FORMAT_UNDEFINED && !m_refused; }
-	[[nodiscard]] bool               Refused() const { return m_refused; }
+	[[nodiscard]] bool               Is() const { return m_format != VK_FORMAT_UNDEFINED && !m_refused && m_drawn; }
+	[[nodiscard]] bool               Rests(uint64_t now_us) const { return now_us < m_again_at; }
+	[[nodiscard]] bool               Refused() const { return m_refused; } // by the headset
 	[[nodiscard]] VkFormat           Format() const { return m_format; }
 	[[nodiscard]] const std::string& Says() const { return m_says; } // for the report
 
 private:
 	VkFormat    m_format  = VK_FORMAT_UNDEFINED; // of its images; undefined: there is none
 	bool        m_refused = false;
+	bool        m_drawn   = true;
+	uint32_t    m_failed  = 0; // one after another
+	uint64_t    m_again_at = 0;
 	std::string m_says;
 };
 

@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -42,6 +43,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace KytyLink;
@@ -766,7 +768,7 @@ void BothEyes(MadeUpCoder& coder) {
 
 // ---- What the report says of colours
 
-std::string ReportOf(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish, int* colours = nullptr) {
+std::string ReportOf(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish, int* colours = nullptr, const ScreenWish& shows = {}) {
 	const auto folder = std::filesystem::absolute("headset-tests-colours");
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directories(folder);
@@ -774,6 +776,7 @@ std::string ReportOf(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish, int* c
 		ReportFile report;
 		CHECK(report.Open(folder));
 		Stage s(coder, wish, &report);
+		s.screen->Set(shows);
 		s.Steps(3);
 		if (colours != nullptr) {
 			*colours = s.headset.Colours();
@@ -993,7 +996,7 @@ void Hdr(MadeUpCoder& coder) {
 		ShowFields(s, true);
 		const auto white = s.headset.Nits(0, 0.125f, 0.5f), grey = s.headset.Nits(1, 0.375f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f), black = s.headset.Nits(0, 0.875f, 0.5f);
 		CHECK(white && about((*white)[0], 265) && about((*white)[2], 265) && about((*grey)[1], 265 * 0.2158f) && (*black)[1] < 0.1f);
-		CHECK(about((*red)[0], 265 * 0.6274f) && about((*red)[1], 265 * 0.0691f, 0.05f) && about(s.headset.ToldNits(), 265) && s.screen->Figures().hdr);
+		CHECK(about((*red)[0], 265 * 0.6274f) && about((*red)[1], 265 * 0.0691f, 0.05f) && about(s.headset.ToldNits(), 265) && !s.screen->Figures().hdr); // (its picture is no HDR)
 		std::printf("a VR title in HDR: white %.1f nits, grey %.1f; as without HDR by %.1f dB\n", (*white)[0], (*grey)[1], Alike(seen(s), plain));
 		CHECK(Alike(seen(s), plain) > 45);
 		s.screen->Set({.brightness = 5});
@@ -1002,7 +1005,15 @@ void Hdr(MadeUpCoder& coder) {
 		s.screen->Set({.brightness = 0});
 		ShowFields(s, false);
 		CHECK(about((*s.headset.Nits(0, 0.125f, 0.5f))[0], 203)); // an SDR picture on its plane
+		CHECK(about(s.headset.ToldNits(), 203) && !s.screen->Figures().hdr);
 		ShowPq(s);
+		CHECK(s.headset.ToldNits() == 0 && s.screen->Figures().hdr); // how bright this one goes nobody has said, and not what was said of the one before
+		s.screen->Set({.title_light = ScreenLight {1500 * 10000, 400 * 10000, 50}});
+		ShowPq(s);
+		CHECK(about(s.headset.ToldNits(), 1500));
+		s.screen->Set({});
+		ShowPq(s);
+		CHECK(s.headset.ToldNits() == 0);
 		CHECK(about((*s.headset.Nits(0, 0.375f, 0.5f))[1], 100) && about((*s.headset.Nits(0, 0.625f, 0.5f))[1], 1000) && about((*s.headset.Nits(0, 0.875f, 0.5f))[1], 4000)); // as it came
 		// The player does not want it, then does.
 		ShowFields(s, true);
@@ -1011,7 +1022,60 @@ void Hdr(MadeUpCoder& coder) {
 		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Figures().hdr);
 		s.screen->Set({});
 		s.Steps(3);
-		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() && s.screen->Figures().hdr && s.headset.Broken().empty());
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Figures().hdr_refused && s.headset.Broken().empty());
+	}
+	{ // One that has it for images of half floats alone.
+		Stage s(coder, {.spaces = PQ, .spaces_of_half = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		const auto white = s.headset.Nits(0, 0.125f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f);
+		CHECK(s.screen->Can().hdr && white && red && about((*white)[0], 265) && about((*red)[0], 265 * 0.6274f) && Alike(seen(s), plain) > 45);
+		ShowPq(s);
+		CHECK(about((*s.headset.Nits(0, 0.625f, 0.5f))[1], 1000) && s.screen->Figures().hdr);
+	}
+	{ // An error that may pass: without for a second, and then again.
+		Stage s(coder, {.spaces = PQ});
+		s.Steps(3);
+		s.headset.FailSpaces(1);
+		ShowFields(s, true);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && s.screen->Can().hdr && !s.screen->Figures().hdr_refused);
+		uint32_t     tries = 0;
+		const auto   again = [&] { // a picture each tenth of a second
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			ShowFields(s, true);
+			tries++;
+			return s.headset.Nits(0, 0.125f, 0.5f).has_value();
+		};
+		while (!again() && tries < 50) {
+		}
+		CHECK(tries > 1 && s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Figures().hdr_refused);
+		// It does not pass: three times, and no more in this session.
+		s.screen->Set({.hdr = false});
+		ShowFields(s, true);
+		s.headset.FailSpaces(1000);
+		s.screen->Set({});
+		tries                = 0;
+		const uint64_t since = NowUs();
+		while (!s.screen->Figures().hdr_refused && tries < 100) {
+			CHECK(!again());
+		}
+		CHECK(s.screen->Figures().hdr_refused && !s.screen->Can().hdr && NowUs() - since > 3 * SECOND_US / 2);
+		s.headset.FailSpaces(0);
+		for (int i = 0; i < 12; i++) {
+			CHECK(!again());
+		}
+	}
+	{ // The graphics card does not draw into such images: that is not the headset's doing.
+		Stage s(coder, {.spaces = PQ, .draws_no_fine = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Can().hdr && !s.screen->Figures().hdr_refused && s.screen->Figures().refused == 0);
+	}
+	{ // It has no planes for a picture in HDR: none is asked for. A VR title's eyes need none.
+		Stage s(coder, {.spaces = PQ, .no_fine_planes = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Can().hdr && !s.screen->Can().fine && !s.screen->Figures().hdr_refused);
 	}
 	{ // It refuses halfway: the same picture as without, at once, and it is said.
 		Stage s(coder, {.spaces = PQ, .refuses_spaces = true});
@@ -1034,7 +1098,7 @@ void Hdr(MadeUpCoder& coder) {
 			s.Step();
 			CHECK(s.Until([&] { return s.headset.Sessions() == sessions + 1 && s.headset.Layers().size() == 1; }, 4 * SECOND_US));
 			s.Steps(2);
-			CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() == !spaces.empty() && s.screen->Can().hdr == !spaces.empty() && s.screen->Figures().hdr == !spaces.empty() && !s.screen->Figures().hdr_refused);
+			CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() == !spaces.empty() && s.screen->Can().hdr == !spaces.empty() && !s.screen->Figures().hdr && !s.screen->Figures().hdr_refused);
 			CHECK(Alike(seen(s), plain) > 45);
 			if (spaces.empty()) {
 				ShowPq(s);
@@ -1049,8 +1113,11 @@ void Hdr(MadeUpCoder& coder) {
 		}
 		CHECK(s.headset.Broken().empty());
 	}
-	const auto text = ReportOf(coder, {.spaces = PQ, .refuses_spaces = true});
-	CHECK(text.find("HDR: the headset takes images of kind 64 in BT.2020 with PQ") != std::string::npos);
+	const auto says = [&](const MadeUpHeadset::Wish& wish, const char* what) { return ReportOf(coder, wish).find(what) != std::string::npos; };
+	CHECK(says({.spaces = PQ, .refuses_spaces = true}, "HDR: the headset takes images of kind 64 in BT.2020 with PQ"));
+	CHECK(says({.spaces = PQ, .spaces_of_half = true}, "HDR: the headset takes images of kind 97 in BT.2020 with PQ"));
+	CHECK(says({.spaces = PQ, .draws_no_fine = true}, "HDR: the headset offers it, but the graphics card does not draw into such images"));
+	CHECK(says({.spaces = PQ, .no_fine_planes = true}, "HDR: the graphics card cannot unpack pictures in HDR"));
 }
 
 // ---- A flat picture has the light that the window gives it

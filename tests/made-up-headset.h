@@ -46,6 +46,10 @@ public:
 		std::vector<int> spaces = {};
 		bool        takes_half = false; // images of half floats, too
 		bool        refuses_spaces = false; // but makes no image in any of them
+		bool        spaces_of_half = false; // it has them for images of half floats, and none of A2B10G10R10
+		// The graphics card, as Vulkan tells it to the whole program from then on: it has no planes of 16 bits a colour, and draws into no image of A2B10G10R10 or of half floats.
+		bool        no_fine_planes = false;
+		bool        draws_no_fine  = false;
 		bool        has_levels   = false; // it takes hints how fast it is to be
 	};
 
@@ -72,6 +76,8 @@ public:
 	void Gaze(const std::optional<KytyLink::Vector3>& direction); // as the head sees it
 	// The next so many pictures are refused, or the images for them come too late.
 	void RefusePictures(uint32_t count);
+	// The next so many images in a colour space cannot be made: an error that may pass.
+	void FailSpaces(uint32_t count);
 	void HoldBackImages(uint32_t count);
 
 	// What an eye sees of the last picture, red, green, blue and alpha.
