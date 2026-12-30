@@ -449,8 +449,13 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	if (m_report.BrokeBefore()) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
 	}
+	m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty(), .picture_test = options.picture_test};
+	if (options.picture_test && m_headset == nullptr) {
+		constexpr const char* ONLY_THERE = "the picture test is seen in a headset only: with --headset, or when a VR game goes there";
+		std::printf("%s\n", ONLY_THERE);
+		Say("%s", ONLY_THERE);
+	}
 	if (m_headset == nullptr) {
-		m_screen_wish   = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty(), .picture_test = options.picture_test};
 		m_window_screen = MakeScreen(m_screen_wish);
 		m_screen        = m_window_screen.get();
 	}

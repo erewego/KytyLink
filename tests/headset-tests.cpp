@@ -40,6 +40,7 @@
 #include <iterator>
 #include <mutex>
 #include <random>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -1748,6 +1749,10 @@ void MakeSecret(SessionSecret& secret) {
 	CHECK(secret.Set(bytes, error));
 }
 
+bool ReadOptions(std::span<const char* const> words, Options& options) {
+	return KytyLink::ReadOptions(static_cast<int>(words.size()), words.data(), options);
+}
+
 Options Hidden(const std::string& address, const char* secret, Face face) {
 	Options o;
 	o.connect = address;
@@ -2329,6 +2334,26 @@ void SystemSays(Uint32 what) {
 	SDL_PushEvent(&event);
 }
 
+// --picture-test, from the command line on: in a headset that is there from the start, and in a window, which only says where it would be.
+void PictureTestByOption(MadeUpCoder& coder, const SessionSecret& secret) {
+	const auto folder = std::filesystem::absolute("headset-tests-option");
+	const auto says   = [&](const char* what) { return Read(folder / "report.txt").find(what) != std::string::npos; };
+	for (const char* const face: {"--headset", "--window"}) {
+		std::filesystem::remove_all(folder);
+		std::filesystem::create_directory(folder);
+		const bool        there = std::strcmp(face, "--headset") == 0;
+		const std::string to    = folder.string();
+		Options           options;
+		CHECK(ReadOptions(std::to_array({face, "--hidden", "--picture-test", "--secret", SECRET_FILE, "--report", to.c_str()}), options) && options.picture_test);
+		{
+			Whole w(coder, secret, {.rate = 90, .takes_half = true});
+			CHECK(w.app.Begin(options, w.error) && w.app.InHeadset() == there);
+			CHECK(w.Until([&] { return says(there ? "the picture test is seen" : "the picture test is seen in a headset only"); }) && says("in images of kind 97") == there);
+		}
+		std::filesystem::remove_all(folder);
+	}
+}
+
 // A headset that is alone, without a PC: it is put away and comes back, has rates to choose from, and its battery is to last. And the report of all that.
 void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	constexpr uint64_t PATIENT_US = 60 * SECOND_US; // a processor in place of a graphics card takes its time
@@ -2706,7 +2731,13 @@ int main(int argc, char** argv) {
 		for (const char* const wish: {"plain", "100", "125", "150", "200"}) {
 			Save(letters.See(coder, wish, 1, 40).seen, std::string(argv[2]) + "/sharp-" + wish + ".png");
 		}
-	} else if (argc == 2 && std::strcmp(argv[1], "panel") == 0) {
+	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
+		Colours(coder);
+		PictureTest(coder);
+		PictureTestByOption(coder, secret);
+		Fine(coder);
+		Brighter(coder);
+		Hdr(coder);
 		Panel(coder);
 	} else {
 		FlatPicture(coder);
@@ -2738,6 +2769,7 @@ int main(int argc, char** argv) {
 		EachPlace(coder);
 		Refusals(coder);
 		Faces(secret);
+		PictureTestByOption(coder, secret);
 		Standalone(coder, secret);
 		Pairs(coder);
 		InTheHeadset(coder, secret);
