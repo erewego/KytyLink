@@ -52,6 +52,9 @@ constexpr float VIEW         = FLAT_WIDTH_M / FLAT_AWAY_M;
 constexpr float    RAY_WIDTH_M = 0.006f;
 constexpr uint32_t RAY_WIDTH   = 16;
 constexpr uint32_t RAY_HEIGHT  = 256;
+constexpr uint32_t DOT_SIZE    = 32;     // (as wide as it is seen it has about 20 of a headset's own pixels)
+constexpr float    DOT_WIDTH   = 0.017f; // of its distance from the eyes: about 1 degree
+constexpr float    DOT_PRESSED = 0.7f;   // it is so much smaller then
 
 constexpr uint32_t MOST_EYE     = 4096;
 constexpr uint32_t EVEN_EYE     = ~15u;
@@ -168,6 +171,7 @@ private:
 	bool     ReadyHands(VkResult& result);
 	void     TellHands();
 	[[nodiscard]] bool ShowsRay() const;
+	[[nodiscard]] float DotWidth() const;
 	void     Compose(bool title, bool pages);
 
 	[[nodiscard]] float EyeAcross(float tangent) const; // the headset's own pixels across a part of the view; 0: not known yet
@@ -208,6 +212,7 @@ private:
 	HeadsetImage   m_menu_image;
 	HeadsetImage   m_pages_image;
 	HeadsetImage   m_ray_image;
+	HeadsetImage   m_dot_image; // where the ray meets the pages
 	HeadsetImage   m_test_image;
 	uint64_t       m_test_until = 0; // 0: it was not seen yet
 	bool           m_can_test   = false;
@@ -236,7 +241,7 @@ private:
 	bool                                               m_with_hands = false;
 	std::array<XrCompositionLayerProjectionView, 2>    m_views = {};
 	XrCompositionLayerProjection                       m_around {};
-	std::array<XrCompositionLayerQuad, 5>              m_quads = {};
+	std::array<XrCompositionLayerQuad, 6>              m_quads = {};
 	std::vector<const XrCompositionLayerBaseHeader*>   m_layers;
 };
 
@@ -430,7 +435,7 @@ void HeadsetVulkan::StopDrawing() {
 	}
 	m_pages.End();
 	m_pages_picture.Release();
-	for (auto* const image: {&m_eyes, &m_flat, &m_menu_image, &m_pages_image, &m_ray_image, &m_test_image}) {
+	for (auto* const image: {&m_eyes, &m_flat, &m_menu_image, &m_pages_image, &m_ray_image, &m_dot_image, &m_test_image}) {
 		image->Release();
 	}
 	m_hands.End();
@@ -847,6 +852,16 @@ bool HeadsetVulkan::ShowsRay() const {
 	return m_ray && m_ray_image.Shown() && (m_hands_wish == HandsWish::Off || !m_hands.Works() || m_hands.IsReady(m_ray->hand));
 }
 
+// In metres. It looks as large everywhere on the page, from wherever the player looks at it.
+float HeadsetVulkan::DotWidth() const {
+	std::array<XrView, 2> eyes  = {};
+	const bool            known = m_headset.EyesFromSeat(eyes); // (else they are taken to be at the seat, whence it is all placed)
+	const XrVector3f      left  = known ? eyes[0].pose.position : XrVector3f {};
+	const XrVector3f      right = known ? eyes[1].pose.position : XrVector3f {};
+	const float           away  = std::hypot(m_ray->to[0] - (left.x + right.x) / 2, m_ray->to[1] - (left.y + right.y) / 2, m_ray->to[2] - (left.z + right.z) / 2);
+	return DOT_WIDTH * away * (m_ray->pressed ? DOT_PRESSED : 1);
+}
+
 // All that is new, into the headset's images.
 VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	VkResult r = m_gpu.Finish();
@@ -875,9 +890,10 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	const bool     has_pages   = pages != nullptr && !same && MakeRoomForPages(*pages);
 	const bool     hangs       = has_pages && Ready(m_pages_image, m_pages_picture.Width(), m_pages_picture.Height());
 	const bool     ray         = m_ray && pages != nullptr && !m_ray_image.Shown() && Ready(m_ray_image, RAY_WIDTH, RAY_HEIGHT);
+	const bool     dot         = m_ray && pages != nullptr && !m_dot_image.Shown() && Ready(m_dot_image, DOT_SIZE, DOT_SIZE);
 	const bool     test        = m_wish.picture_test && m_test_until == 0 && ReadyTest();
 	const bool     hands       = pages != nullptr && m_with_hands && ReadyHands(r);
-	if (r != VK_SUCCESS || (!m_draws_title && !m_takes_menu && !menu && !has_pages && !ray && !test && !hands)) {
+	if (r != VK_SUCCESS || (!m_draws_title && !m_takes_menu && !menu && !has_pages && !ray && !dot && !test && !hands)) {
 		return r;
 	}
 
@@ -909,6 +925,9 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	}
 	if (ray) {
 		m_pipes.DrawRay(m_ray_image);
+	}
+	if (dot) {
+		m_pipes.DrawDot(m_dot_image);
 	}
 	if (test) {
 		m_pipes.DrawTest(m_test_image);
@@ -946,6 +965,9 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	}
 	if (ray) {
 		m_ray_image.Give();
+	}
+	if (dot) {
+		m_dot_image.Give();
 	}
 	if (hands) {
 		m_hands.Give();
@@ -1004,6 +1026,10 @@ void HeadsetVulkan::Compose(bool title, bool pages) {
 			const Pose where  = Along(m_ray->from, m_ray->to, {}, length);
 			if (length > 0) {
 				hang(m_ray_image, where, RAY_WIDTH_M, length, true);
+			}
+			if (length > 0 && m_ray->meets && m_dot_image.Shown()) {
+				const float width = DotWidth();
+				hang(m_dot_image, {plane.centre.orientation, m_ray->to}, width, width, true);
 			}
 		}
 		if (m_with_hands) {

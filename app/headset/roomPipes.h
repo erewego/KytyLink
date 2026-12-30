@@ -13,7 +13,7 @@
 
 namespace KytyLink {
 
-// Draws the title's picture, what hangs in front of it, and the rays into the headset's images. Each of them whole: the runtime puts them into the room.
+// Draws the title's picture, what hangs in front of it, the ray and its dot into the headset's images. Each of them whole: the runtime puts them into the room.
 class RoomPipes {
 public:
 	~RoomPipes() { End(); }
@@ -41,7 +41,8 @@ public:
 	[[nodiscard]] float FinestHeight() const { return m_finest[1]; }
 	// `step`: so many pixels each way of the picture for one there.
 	void DrawPicture(Hanging which, const GpuImage& picture, uint32_t step, const HeadsetImage& to);
-	void DrawRay(const HeadsetImage& to);
+	void DrawRay(const HeadsetImage& to) { DrawShape(RAY, to); }
+	void DrawDot(const HeadsetImage& to) { DrawShape(DOT, to); }
 	// The picture test (shaders/test.frag), into an image of this kind.
 	VkResult ForTest(VkFormat format);
 	void     DrawTest(const HeadsetImage& to);
@@ -51,7 +52,7 @@ public:
 	static uint32_t StepFor(uint32_t width, float headset_pixels);
 
 private:
-	enum Pipe : size_t { TITLE, TITLE_HDR, PICTURE, RAY, TEST, PIPES };
+	enum Pipe : size_t { TITLE, TITLE_HDR, PICTURE, RAY, DOT, TEST, PIPES };
 	enum Set : size_t { TITLE_SET, MENU_SET, PAGES_SET, SETS };
 
 	enum class Way : int32_t { PixelForPixel, Plain, Sharp };
@@ -75,6 +76,7 @@ private:
 	static std::span<const uint32_t> TitleShader();
 	VkResult Make(VkPipeline& pipeline, std::span<const uint32_t> code, VkFormat format);
 	void     Write(size_t set, uint32_t binding, VkImageView view);
+	void     DrawShape(Pipe pipe, const HeadsetImage& to); // that needs to know nothing but the size
 	void     Draw(Pipe pipe, size_t set, const void* push, uint32_t bytes, const HeadsetImage& to, uint32_t layer);
 
 	Gpu*                              m_gpu     = nullptr;

@@ -45,7 +45,6 @@ void RayPointer::Take(const std::array<Hand, 2>& hands, const Plane& plane, std:
 		auto& e = out.emplace_back();
 		e.kind  = kind;
 		e.by    = By::Pointer;
-		e.dot   = true;
 		return e;
 	};
 	const auto on_page = [&](size_t hand, float& x, float& y) {

@@ -36,7 +36,7 @@ struct PageEvent {
 	PadLook   pad       = PadLook::Xbox; // with By::Pad
 	Direction direction = Direction::Down;
 	bool      down      = false;
-	bool      dot       = false; // the pages draw the pointer: a headset has none of its own
+	bool      dot       = false; // the pages draw the pointer: a mouse has none of its own in a headset, and a controller has one at the end of its beam
 	char      character = 0;
 	float     x         = 0; // 0 to 1, from the page's left
 	float     y         = 0; // and from its top
