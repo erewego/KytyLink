@@ -153,6 +153,7 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 		m_state.second     = SecondPlace::None; // (nobody says it)
 	}
 	m_state.player              = m_player;
+	m_state.second_is_ours      = m_player == 2 && status.link != LinkStep::None;
 	m_state.figures             = status.figures;
 	m_state.figures.full_colour = seen && IsFullColour(agreed.codec);
 	m_state.figures.asked       = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish

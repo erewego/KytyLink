@@ -2258,6 +2258,7 @@ void WhoPlays() {
 		p.data.state.title_seen = true;
 		p.data.state.show       = Show::Pages;
 		p.data.state.second     = SecondPlace::Taken;
+		p.data.state.second_is_ours = true;
 		p.Settle();
 		p.Press(p.Find(Act::PickRunning));
 		CHECK(p.Choice("Continue") != nullptr && p.Choice("Play as Player 1")->enabled && p.Choice("Play as Player 2") == nullptr && !p.Says("Taken"));
@@ -2268,6 +2269,22 @@ void WhoPlays() {
 		p.Press(p.Find(Act::PickRunning));
 		p.Press(p.Choice("Play as Player 1"));
 		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 1);
+
+		// Not connected any more, and somebody else is player 2 by now.
+		p.data.state.player         = 2;
+		p.data.state.second_is_ours = false;
+		p.data.state.show           = Show::Pages;
+		p.Settle();
+		p.Press(p.Find(Act::PickRunning));
+		const size_t asked = p.data.wishes.size();
+		CHECK(!p.Choice("Continue")->enabled && p.Says("Taken", true) && p.Choice("Play as Player 1")->enabled && p.Reachable() == p.Focusable());
+		p.Press(p.Choice("Continue"));
+		CHECK(p.pages->Asked() == Question::PlayOrClose && p.data.wishes.size() == asked);
+		p.data.state.second = SecondPlace::Free; // while it is asked
+		p.Settle();
+		CHECK(p.Choice("Continue")->enabled && !p.Says("Taken"));
+		p.Press(p.Choice("Continue"));
+		CHECK(p.data.wishes.back() == "continue as 2");
 
 		for (const auto& [second, why]: {std::pair {SecondPlace::Taken, "Taken"}, {SecondPlace::VrGame, "VR game"}}) {
 			g_where = why + who;

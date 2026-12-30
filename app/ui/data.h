@@ -149,6 +149,7 @@ struct AppState {
 	bool                   title_seen    = false; // this app has shown its picture already, since it was started there
 	int                    player        = 1;     // that the player here was then, or is: 1 or 2
 	SecondPlace            second        = SecondPlace::None;
+	bool                   second_is_ours = false; // this app is player 2 now, or on its way back there: then `second` is Taken by it
 
 	Settings               settings;
 	std::optional<bool>    fullscreen    = {};    // the window is, whatever has made it so: that is what the row says. None: there is none, and it says what was set
