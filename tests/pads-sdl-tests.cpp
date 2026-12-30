@@ -1558,6 +1558,26 @@ void FingersOnTheScreen() {
 	finger(SDL_EVENT_FINGER_UP, 4, 0.75f, 0.5f);
 	Rest();
 	CHECK(is(1, false, 0, 0, false)); // whoever was down then is nobody
+	mouse(SDL_EVENT_MOUSE_MOTION, 250, 250, false); // the same with the mouse that gamescope makes of one
+	mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, 250, 250, true);
+	CHECK(is(1, true, 16384, 0, false));
+	pads.ToTitle(false);
+	CHECK(is(1, false, 0, 0, false));
+	const uint8_t begun = last(1).touches[0].count;
+	mouse(SDL_EVENT_MOUSE_MOTION, 300, 250, true);
+	pads.ToTitle(true);
+	Rest();
+	mouse(SDL_EVENT_MOUSE_MOTION, 350, 250, true);
+	SDL_Delay(600); // it would hold the touch pad pressed by now
+	mouse(SDL_EVENT_MOUSE_BUTTON_UP, 350, 250, false);
+	Rest();
+	CHECK(is(1, false, 0, 0, false) && last(1).touches[0].count == begun);
+	mouse(SDL_EVENT_MOUSE_MOTION, 500, 250, false);
+	mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, 500, 250, true);
+	CHECK(is(1, true, 32768, 0, false));
+	mouse(SDL_EVENT_MOUSE_MOTION, 750, 250, true); // a swipe, which presses nothing
+	mouse(SDL_EVENT_MOUSE_BUTTON_UP, 750, 250, false);
+	CHECK(is(1, false, 0, 0, false));
 	pads.Shows({});                   // the player only looks on
 	Rest();
 	finger(SDL_EVENT_FINGER_DOWN, 3, 0.25f, 0.5f);

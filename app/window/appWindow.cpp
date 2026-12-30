@@ -1045,6 +1045,7 @@ void AppWindow::TakeEvents() {
 		// A key that comes all the same is the app's: gamescope gives it none that Steam's menu takes, but those of Steam's own keyboard.
 		const bool key = e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP;
 		if (m_alone || (!key && (m_input_of == InputOf::Steam || NowUs() < m_steams_until || (m_input_of == InputOf::Other && !m_listens_behind)))) { // it is the title's, and also the Escape that opens the panel is not to close it at once; or it is Steam's, or another program's
+			m_events->NoFinger(); // (one that goes up later, over a page, has pressed nothing there)
 			continue;
 		}
 		for (auto& to: m_page_events) {

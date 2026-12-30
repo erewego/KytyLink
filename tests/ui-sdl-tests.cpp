@@ -205,6 +205,15 @@ void FingersAsMouse() {
 	const auto& out = press(false, 200, 250);
 	CHECK(out.size() == 2 && out[0].kind == Kind::PointerPress && Near(out[0].x, 0.25f) && Near(out[0].y, 0.5f) && out[1].kind == Kind::PointerGone); // once, when it goes up
 
+	now += 500'000'000; // one that something else has taken while it was down
+	move(600, 100, false);
+	CHECK(press(true, 600, 100).empty());
+	ask.events.NoFinger();
+	CHECK(move(600, 105, true).empty() && press(false, 600, 105).empty());
+	now += 500'000'000;
+	move(200, 250, false);
+	CHECK(press(true, 200, 250).empty() && press(false, 200, 250).size() == 2 && ask.out[0].kind == Kind::PointerPress);
+
 	for (int x = 200; x < 300; x += 10) { // a mouse presses at once, and only then
 		CHECK(move(static_cast<float>(x), 250, false).size() == 1 && ask.out[0].kind == Kind::Point);
 	}
