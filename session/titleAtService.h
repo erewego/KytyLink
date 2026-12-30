@@ -19,6 +19,7 @@ struct AtServiceSettings {
 	// Called by this object's own thread. It has to return soon, and may not call Begin or End.
 	void (*tell)(void* context) = nullptr; // Now(), HasDoor() or Asked() is another
 	void* tell_context          = nullptr;
+	uint64_t waits_us           = 10000000; // State::Waits: a test does not wait for that long
 };
 
 // The running title's end of the service: says that it is there and what goes on, and gets the apps that want to see it. HostSession takes them from here (HostSettings::service, which
@@ -36,7 +37,7 @@ public:
 	enum class State : uint8_t {
 		Alone,   // there is no service: the title has its own door, pairs and is found, as if there was no such thing
 		Attached, // the service has the door, or tries for it. The title must have none, not be found, and leave the files of the pairing alone
-		Waits,   // it is gone without a word, or said that it is back in a moment. As Attached, for ten seconds, then Alone
+		Waits,   // it is gone without a word, or said that it is back in a moment. As Attached, for ten seconds (AtServiceSettings::waits_us), then Alone
 		Off      // it said that KytyLink was switched off: the app goes, and nobody comes in any more
 	};
 
