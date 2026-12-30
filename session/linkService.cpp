@@ -40,6 +40,7 @@ constexpr size_t   MOST_GUESTS = 8;      // who have not said yet what they want
 constexpr size_t   MOST_GUESTS_OF_ONE = 4; // device: its two apps may each come to the library and to the title at once. All who come by the secret are one
 constexpr size_t   MOST_COMERS = 4;      // the same of titles
 constexpr char     NOT_ALLOWED[] = "Not allowed"; // for the player
+constexpr char     TV_ONLY[]     = "TV only";
 constexpr int      AT_ONCE     = 64;     // packets of a title, before something else has its turn
 constexpr size_t   TITLES_AT_ONCE = 16;  // and titles to an app
 constexpr uint32_t ON_WAY_BYTES   = 128 * 1024; // to one app: pictures may wait, and what goes on may not
@@ -50,6 +51,7 @@ enum class At : uint8_t {
 	Asked,  // TitlesHere::Start has not taken it yet
 	Coming, // it was started, or has said that it goes on, and is not attached
 	There,  // attached
+	Alone,  // it runs and never attaches (TitlesHere::Alone)
 	Gone    // its connection has ended without a word, and why is being found out
 };
 
@@ -69,8 +71,8 @@ struct Run {
 	bool        outside   = false;
 	bool        no_right  = false; // it is to end because the device that sees it may not any more
 	bool        no_answer = false;
-	uint64_t    until     = NEVER; // Asked: it is given up; Coming and There: NoAnswer; Gone: Crashed
-	uint64_t    ask_at    = 0;     // Asked: Start; Coming, Gone: HasEnded; There, and it yields: Begins
+	uint64_t    until     = NEVER; // Asked: it is given up; Coming, There and Alone: NoAnswer; Gone: Crashed
+	uint64_t    ask_at    = 0;     // Asked: Start; Coming, Gone, Alone: HasEnded; There, and it yields: Begins
 	uint32_t    asker     = 0;     // the connection that has no answer yet to its Start
 	uint32_t    question  = 0;
 };
@@ -79,7 +81,7 @@ RunStep StepOf(const Run& run) {
 	if (run.at == At::Nothing || !run.said) {
 		return RunStep::Nothing;
 	}
-	return run.no_answer ? RunStep::NoAnswer : run.to_end ? RunStep::Closing : run.at == At::Asked || run.at == At::Coming ? RunStep::Starting : run.now.step;
+	return run.no_answer ? RunStep::NoAnswer : run.to_end ? RunStep::Closing : run.at == At::Asked || run.at == At::Coming ? RunStep::Starting : run.at == At::Alone ? RunStep::Running : run.now.step;
 }
 
 // The titles as they were at some time. It never changes: another one takes its place.
@@ -234,6 +236,7 @@ struct LinkService::Inside {
 
 	// The thread that calls TitlesHere.
 	std::optional<uint64_t> revision;
+	uint64_t                alone_at = 0;
 	uint64_t                list_at = 0;
 	size_t                  turn    = 0; // whose picture is the next one
 
@@ -261,6 +264,7 @@ struct LinkService::Inside {
 	bool HasOneEnded(uint64_t& due);
 	bool LookAtList(uint64_t& due);
 	bool LookWhatBegins(uint64_t& due);
+	bool LookWhoIsAlone(uint64_t& due);
 	bool OneArt();
 	[[nodiscard]] std::shared_ptr<const List> Listed(const std::vector<TitleFacts>& titles) const;
 
@@ -327,6 +331,7 @@ SystemNow LinkService::Inside::NowFor(const Slot* slot, bool may) const {
 	now.title   = run.title;
 	now.name    = run.name;
 	now.headset = run.at == At::There || run.at == At::Gone ? run.now.headset : run.on == PlayOn::InHeadset;
+	now.alone   = run.at == At::Alone;
 	if (run.at == At::There) {
 		const auto device = slot != nullptr && slot->device ? std::optional(slot->device->bytes) : std::nullopt;
 		now.takes_app     = run.now.takes_app && listens && !hangs;
@@ -349,7 +354,7 @@ void LinkService::Inside::Answer(RunAnswer what, const LibraryText& text) {
 std::optional<RunReply> LinkService::Inside::Start(const Slot& by, const StartAsk& ask, bool may) {
 	const uint64_t          now   = NowUs();
 	const TitleFacts* const facts = list != nullptr ? list->Find(ask.title) : nullptr;
-	const bool              runs  = run.at == At::There;
+	const bool              runs  = run.at == At::There || run.at == At::Alone;
 	const auto              say   = [&](RunAnswer what) { return RunReply {.number = ask.number, .what = what}; };
 	if (!may) {
 		return say(RunAnswer::NotAllowed);
@@ -421,6 +426,10 @@ void LinkService::Inside::AskToEnd(const std::array<char, 64>& who) {
 	run.no_answer = false;
 	run.who       = who;
 	run.until     = NowUs() + settings.times.closes_us;
+	if (run.at == At::Alone) { // it hears nothing
+		end_outside = true;
+		work.Ring();
+	}
 	SayEnd();
 	wake.Ring();
 }
@@ -732,6 +741,8 @@ void LinkService::Inside::Slot::HandOn(std::span<const uint8_t> greeting) {
 				in->Log("an app was not handed to %s: %s", run.title.data(), error.Text());
 			}
 			return; // in any case it is not ours any more
+		} else if (run.at == At::Alone) {
+			no = Closing(CloseReason::Other, TV_ONLY);
 		} else if (run.at != At::Nothing && run.at != At::Gone && run.said) {
 			no = Closing(CloseReason::Broken, "The game is starting");
 		} else if (in->HasSettled(NowUs())) {
@@ -1163,7 +1174,7 @@ void LinkService::Inside::LookAtDevice(uint64_t now_us) {
 void LinkService::Inside::Work() {
 	while (!over) {
 		uint64_t due = NEVER;
-		if (!EndOutside() && !StartOne(due) && !HasOneEnded(due) && !LookWhatBegins(due) && !LookAtList(due) && !OneArt()) {
+		if (!EndOutside() && !StartOne(due) && !HasOneEnded(due) && !LookWhatBegins(due) && !LookAtList(due) && !LookWhoIsAlone(due) && !OneArt()) {
 			work.Wait(due);
 		}
 	}
@@ -1239,7 +1250,7 @@ bool LinkService::Inside::HasOneEnded(uint64_t& due) {
 	KytyLink::Run what;
 	{
 		const std::lock_guard guard(mutex);
-		if (run.at != At::Coming && run.at != At::Gone) {
+		if (run.at != At::Coming && run.at != At::Gone && run.at != At::Alone) {
 			return false;
 		}
 		if (NowUs() < run.ask_at) {
@@ -1256,7 +1267,52 @@ bool LinkService::Inside::HasOneEnded(uint64_t& due) {
 	if (ended) {
 		Ended(run.at == At::Coming && !run.was_there ? RunEnd::NotStarted : ended->why, ended->text);
 	} else {
-		run.ask_at = NowUs() + (run.at == At::Gone ? GONE_US : COMING_US);
+		run.ask_at = NowUs() + (run.at == At::Gone ? GONE_US : run.at == At::Alone && !run.to_end ? SECOND_US : COMING_US);
+	}
+	return true;
+}
+
+// Those that never attach say nothing themselves. Without an app in the library nobody has to know of them, and nobody is asked; the next app hears of it anew.
+bool LinkService::Inside::LookWhoIsAlone(uint64_t& due) {
+	const uint64_t now    = NowUs();
+	uint32_t       number = 0;
+	At             at     = At::Nothing;
+	{
+		const std::lock_guard guard(mutex);
+		const bool            looks = std::any_of(slots.begin(), slots.end(), [](const Slot& s) { return s.library; });
+		if (run.at == At::Alone && !run.to_end && !looks) {
+			run = {};
+		}
+		if (!(run.at == At::Nothing && looks) && !(run.at == At::Coming && !run.was_there)) {
+			return false;
+		}
+		if (now < alone_at) {
+			due = std::min(due, alone_at);
+			return false;
+		}
+		number = runs;
+		at     = run.at;
+	}
+	alone_at         = now + SECOND_US;
+	const auto alone = settings.titles->Alone();
+
+	const std::lock_guard guard(mutex);
+	if (!alone || !IsTitleId(alone->title) || runs != number || run.at != at || (at == At::Coming && run.title != alone->title)) {
+		return true;
+	}
+	if (at == At::Nothing) {
+		const TitleFacts* const facts = list != nullptr ? list->Find(alone->title) : nullptr;
+		run = {.number = ++runs, .title = alone->title, .name = alone->name[0] != '\0' || facts == nullptr ? alone->name : facts->name, .said = true};
+		last.reset();
+	}
+	Log("%s runs without the apps", run.title.data());
+	run.at        = At::Alone;
+	run.was_there = true; // it may still be put away when the next one is started
+	run.no_answer = false;
+	run.until     = NEVER;
+	run.ask_at    = now + SECOND_US;
+	if (run.to_end) { // somebody wanted that while it started
+		AskToEnd(run.who);
 	}
 	return true;
 }

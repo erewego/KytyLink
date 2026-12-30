@@ -395,6 +395,7 @@ that draws little. It is only for the app's own display. A host may leave it out
 | 9 | text | its id |
 | 10 | text | a few words more |
 | 11 | 1 | whether this device can be player 2: Free, Taken, or InVr; not there, or another number: the title's host does not know Player |
+| 12 | 1 | 1: it runs without taking part. A Greeting gets Close with a few words, never a picture. It is closed as any other |
 
 ### Start
 

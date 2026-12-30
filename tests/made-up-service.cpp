@@ -39,7 +39,8 @@ constexpr char USAGE[] =
     "  --host PROGRAM      made_up_host; the one beside this program if not said\n"
     "  --host-word WORD    one more word for that, as often as there are: --host-word --hdr\n"
     "  --does WORD         what each title does: slow (10 s until its first picture), crash (after 5 s), memory (the same, for want of it), stop (hangs after 5 s), no-answer (does not\n"
-    "                      end when it is asked to), absent (never attaches), other (another title attaches), away (its files are not there), not-yet (the one before is put away for 8 s)\n"
+    "                      end when it is asked to), absent (never attaches), other (another title attaches), away (its files are not there), not-yet (the one before is put away for 8 s),\n"
+    "                      tv-only (runs without the apps)\n"
     "  --each              the first titles each do one of these, in this order, and are called so\n"
     "  --off-at-end        it was switched off when it ends; else it is back in a moment\n"
     "\n"
@@ -47,7 +48,7 @@ constexpr char USAGE[] =
     "\"stop\" ends the title from outside, \"now\", \"add\" one title more,\n"
     "\"allow\" new devices again after too many wrong codes, \"off\" ends it as when it is switched off, \"end\" as if it were back in a moment\n";
 
-constexpr std::array DOES = {"slow", "crash", "memory", "stop", "no-answer", "absent", "other", "away", "not-yet"};
+constexpr std::array DOES = {"slow", "crash", "memory", "stop", "no-answer", "absent", "other", "away", "not-yet", "", "", "tv-only"}; // (two that do nothing of the kind: one in VR, and one flat)
 
 std::atomic<int> g_end {0}; // 1: back in a moment, 2: switched off
 
@@ -89,7 +90,7 @@ public:
 	void Name() {
 		Change([&](std::vector<TitleFacts>& titles) {
 			for (size_t i = 0; i < titles.size(); i++) {
-				if (each && i < DOES.size()) {
+				if (each && i < DOES.size() && DOES[i][0] != '\0') {
 					SetText(titles[i].name, (std::string("Made-up: ") + DOES[i]).c_str());
 				}
 				titles[i].files = What(titles[i].id) == "away" ? TitleFiles::Away : TitleFiles::Here;
@@ -113,7 +114,7 @@ public:
 			all.insert(all.end(), {"--headset", "--eyes", "3200x1600"});
 		}
 		if (!what.empty()) {
-			all.insert(all.end(), {"--does", what});
+			all.insert(all.end(), {"--does", what == "tv-only" ? "absent" : what});
 		}
 		std::vector<char*> pointers;
 		for (auto& word: all) {
@@ -141,6 +142,10 @@ public:
 			return std::nullopt;
 		}
 		return title == m_title && m_how ? m_how : std::optional(Ended {.why = RunEnd::Crashed}); // (one that was there before this service, and is gone)
+	}
+	std::optional<Begun> Alone() override {
+		const std::lock_guard lock(m_mutex);
+		return m_process > 0 && !Look() && What(m_title) == "tv-only" ? std::optional(Begun {.title = m_title}) : std::nullopt;
 	}
 	void EndFromOutside(const TitleId& title, int process) override {
 		const std::lock_guard lock(m_mutex);
@@ -260,7 +265,7 @@ int main(int argc, char** argv) {
 			words.emplace_back(value);
 		} else if (word == "--does") {
 			does       = value;
-			understood = understood && std::find(DOES.begin(), DOES.end(), does) != DOES.end();
+			understood = understood && !does.empty() && std::find(DOES.begin(), DOES.end(), does) != DOES.end();
 		} else if (word == "--tells-at") {
 			understood = understood && ReadAddress(value, tells_at);
 		} else if (word == "--at") {

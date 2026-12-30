@@ -105,6 +105,7 @@ struct SystemNow {
 	bool        other_app = false; // another device sees it: a Greeting would be answered with Busy
 	bool        may_start = false; // this device may start and close titles
 	PlaceTwo    second    = PlaceTwo::NotOffered;
+	bool        alone     = false; // it runs at the system without taking part, and can never be seen from here. It is closed as any other
 
 	// How the last one ended. It stays until the next one is started, so an app has to know the run for one of its own before it says anything to its player.
 	struct Last {

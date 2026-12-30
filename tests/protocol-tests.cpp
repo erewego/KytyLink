@@ -1856,6 +1856,7 @@ void Libraries() {
 	Message("now", now, 6, WriteSystemNow, ReadSystemNow);
 	Message("now, nothing", SystemNow {.may_start = true}, 6, WriteSystemNow, ReadSystemNow);
 	Message("now, player 2", SystemNow {.step = RunStep::Running, .run = 1, .title = title.id, .second = PlaceTwo::Free}, 6, WriteSystemNow, ReadSystemNow);
+	Message("now, alone", SystemNow {.step = RunStep::Running, .run = 1, .title = title.id, .may_start = true, .alone = true}, 6, WriteSystemNow, ReadSystemNow);
 	Message("start", StartAsk {.number = 3, .title = title.id, .on = PlayOn::InHeadset, .ends = 5}, 6, WriteStartAsk, ReadStartAsk);
 	Message("close title", CloseAsk {.number = 4, .run = 5, .outside = true}, 6, WriteCloseAsk, ReadCloseAsk);
 	RunReply reply {.number = 4, .what = RunAnswer::NoFiles};
@@ -1942,7 +1943,7 @@ void Libraries() {
 		const auto other = WriteTitleNow({.second = static_cast<PlaceTwo>(4)}, buffer);
 		CHECK(other != 0 && ReadTitleNow(read(other), said) && said.second == PlaceTwo::NotOffered);
 	}
-	CHECK(WriteSystemNow({.second = PlaceTwo::Free}, buffer) == 0);
+	CHECK(WriteSystemNow({.second = PlaceTwo::Free}, buffer) == 0 && WriteSystemNow({.alone = true}, buffer) == 0);
 	CHECK(refused([](SystemNow& n) { n.run = 0; }) && refused([](SystemNow& n) { n.title = {}; }) && refused([](SystemNow& n) { n.step = RunStep::Nothing; }) && refused([](SystemNow& n) { n.last->run = 0; }));
 	CHECK(WriteSystemNow({.takes_app = true}, buffer) == 0 && WriteLibraryHead({.list = 1, .titles = MOST_TITLES + 1}, buffer) == 0 && WriteLibraryHead({}, buffer) == 0 && WriteEnter({}, buffer) == 0);
 	CHECK(WriteArtHead({.number = 1, .coding = ArtCoding::Png, .width = 1, .height = 1, .bytes = MOST_ART_BYTES + 1, .stamp = 1}, buffer) == 0 &&
