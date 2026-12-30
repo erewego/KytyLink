@@ -229,10 +229,17 @@ is player 2 by now, the host says Close, Busy. In a later greeting another numbe
 | 5 | text | its name |
 | 6 | text | of a headset's controller: its OpenXR interaction profile |
 | 7 | 2 | 0 not known, 1 directly, 2 through Steam Input |
+| 8 | 8 | of a headset's controllers: the buttons that the left one has (4) and the right one (4), a bit each, numbered as `SDL_GamepadButton` |
+| 9 | 8 | their parts that can feel a finger, left (4), right (4), a bit each, see below |
+| 10 | 2 | their grips, left (1), right (1): 0 none or not known, 1 pressed or not, 2 how far it is pulled, 3 that and a second stage beyond it |
 
 What it can, from the lowest bit on: 0 touchpad, 1 gyro and acceleration, 2 trigger effects, 3 strength and frequency for each side, 4 light bar, 5 battery,
 6 motors, 7 plays a sound with its actuators, 8 speaker, 9 headphones are plugged in, 10 lights for the player, 11 light of the mute button, 12 microphone that
 the player allows.
+
+Parts of a headset's controllers, from the lowest bit on: 0 trigger, 1 grip, 2 bumper, 3 stick, 4 A, 5 B, 6 X, 7 Y, 8 up, 9 down, 10 left, 11 right, 12 Menu, 13 View, 14 thumb rest,
+15 trackpad. An app that does not say 8 to 10 is an older one. Controllers without a bumper have their grips stand in for the shoulder buttons: these are then held in the state
+and not among the buttons of 8.
 
 ### PadGone
 
@@ -618,6 +625,9 @@ for a second lets go of all. A state of a pad that no message described is throw
 | 7 | 28 | clock (4), turning x, y, z in radians a second, acceleration x, y, z in m/s2 with gravity |
 | 8 | 2 | battery: percent (1), 1 charging (1) |
 | 9 | 4 | the app's clock when it heard of the last press or move that is in it, the lowest 32 bits; not 0. For how long that takes to the title |
+| 10 | 8 | parts of a headset's controllers with a finger on them, pressed or not: left (4), right (4), bits as in Pad. Not there: none. It is no press, and none while the app's pages have the controllers |
+| 11 | 4 | how near a finger is to the left and right trigger, the left and right grip: 0 far or not known, 255 on it. Not there: they do not tell |
+| 12 | 4 | the second stage of the grips, left, right, 0 to 32767; one that only clicks has nothing in between. Not there: 0 |
 
 ### Pad's effects
 
@@ -639,10 +649,12 @@ for a second lets go of all. A state of a pad that no message described is throw
 | 2 | 1 | 1: it is worn |
 | 3 | 28 | the head's pose when the picture will be seen, from the seat |
 | 4 | 28 | the seat in the room |
-| 5 | 28 | the left hand |
+| 5 | 28 | the left hand, as it holds the controller |
 | 6 | 28 | the right hand |
 | 7 | 12 | where the eyes look, as the head sees it: a direction x, y, z of length 1 |
 | 8 | 20 | the lenses |
+| 9 | 28 | where the left controller points: along -z. Not there: not known, and 5 is not it |
+| 10 | 28 | the right one |
 
 ## Reasons to close
 

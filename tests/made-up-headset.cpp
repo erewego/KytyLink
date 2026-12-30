@@ -30,8 +30,9 @@ constexpr uint32_t IMAGES = 3;
 
 struct Space {
 	enum class Kind : uint8_t { Head, Local, Room, Hand, Gaze } kind = Kind::Room;
-	size_t hand = 0;
-	Pose   offset;
+	size_t   hand   = 0;
+	XrAction action = XR_NULL_HANDLE; // that it is a hand's by
+	Pose     offset;
 };
 
 struct Action {
@@ -60,26 +61,30 @@ struct Shown {
 	bool                                            is_quad = false;
 };
 
-// What the profiles have (OpenXR's registry; the first one from SteamVR's own description of these controllers).
+constexpr const char* FRAME_CONTROLLERS = "XR_VALVE_frame_controller_interaction";
+
+// What the profiles have (OpenXR's registry; the first one from Valve's description of these controllers).
 const std::map<std::string, std::array<std::set<std::string>, 2>>& Profiles() {
-	static const std::set<std::string> COMMON = {"input/trigger/value", "input/trigger/click", "input/squeeze/value", "input/thumbstick", "input/thumbstick/click", "input/grip/pose",
-	                                             "input/aim/pose", "output/haptic"};
-	const auto with = [](std::set<std::string> more) {
+	static const std::set<std::string> COMMON = {"input/trigger/value", "input/trigger/touch", "input/squeeze/value", "input/thumbstick", "input/thumbstick/click", "input/thumbstick/touch",
+	                                             "input/grip/pose", "input/aim/pose", "output/haptic"};
+	// `parts` can be pressed and feel a finger; `more` is as it stands there.
+	const auto with = [](const std::set<std::string>& parts, std::set<std::string> more) {
 		more.insert(COMMON.begin(), COMMON.end());
+		for (const auto& part: parts) {
+			more.insert({"input/" + part + "/click", "input/" + part + "/touch"});
+		}
 		return more;
 	};
-	const auto less = [&](std::set<std::string> more) {
-		more = with(std::move(more));
-		more.erase("input/trigger/click");
-		return more;
+	const auto frame = [&](std::set<std::string> parts) {
+		parts.insert({"trigger", "squeeze", "bumper"});
+		return with(parts, {});
 	};
+	static const std::array<std::set<std::string>, 2> TOUCH = {with({"x", "y"}, {"input/menu/click", "input/thumbrest/touch"}), with({"a", "b"}, {"input/thumbrest/touch"})};
 	const std::set<std::string> simple = {"input/select/click", "input/menu/click", "input/grip/pose", "input/aim/pose", "output/haptic"};
 	static const std::map<std::string, std::array<std::set<std::string>, 2>> ALL = {
-	    {"/interaction_profiles/valve/frame_controller_valve",
-	     {with({"input/view/click", "input/bumper/click", "input/dpad_up/click", "input/dpad_down/click", "input/dpad_left/click", "input/dpad_right/click"}),
-	      with({"input/menu/click", "input/bumper/click", "input/a/click", "input/b/click", "input/x/click", "input/y/click"})}},
-	    {"/interaction_profiles/oculus/touch_controller", {less({"input/x/click", "input/y/click", "input/menu/click"}), less({"input/a/click", "input/b/click"})}},
-	    {"/interaction_profiles/meta/touch_controller_plus", {less({"input/x/click", "input/y/click", "input/menu/click"}), less({"input/a/click", "input/b/click"})}},
+	    {"/interaction_profiles/valve/frame_controller_valve", {frame({"view", "dpad_up", "dpad_down", "dpad_left", "dpad_right"}), frame({"menu", "a", "b", "x", "y"})}},
+	    {"/interaction_profiles/oculus/touch_controller", TOUCH},
+	    {"/interaction_profiles/meta/touch_controller_plus", TOUCH},
 	    {"/interaction_profiles/khr/simple_controller", {simple, simple}}};
 	return ALL;
 }
@@ -371,7 +376,10 @@ XrResult FillList(const std::vector<T>& all, uint32_t room, uint32_t* count, T* 
 }
 
 std::vector<const char*> Offered() {
-	std::vector<const char*> all = {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, "XR_VALVE_frame_controller_interaction", XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, "XR_EXT_of_no_use"};
+	std::vector<const char*> all = {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, "XR_EXT_of_no_use"};
+	if (g->wish.knows_frame) {
+		all.push_back(FRAME_CONTROLLERS);
+	}
 	if (g->wish.follows_eyes) {
 		all.push_back(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
 	}
@@ -581,6 +589,7 @@ XRAPI_ATTR XrResult XRAPI_CALL CreateActionSpace(XrSession, const XrActionSpaceC
 	if (space.kind == Space::Kind::Hand) {
 		RULE(info->subactionPath != XR_NULL_PATH, "a hand's space without a hand");
 		space.hand = g->paths[info->subactionPath] == "/user/hand/left" ? 0 : 1;
+		space.action = info->action;
 	}
 	*out = reinterpret_cast<XrSpace>(&g->spaces.emplace_back(space));
 	return XR_SUCCESS;
@@ -605,8 +614,9 @@ XRAPI_ATTR XrResult XRAPI_CALL LocateSpace(XrSpace what, XrSpace base, XrTime ti
 	const auto in_room = g->InRoom(*a);
 	const auto from    = g->InRoom(*b);
 	const bool ours    = (a->kind != Space::Kind::Hand && a->kind != Space::Kind::Gaze) || g->state == XR_SESSION_STATE_FOCUSED;
+	const bool bound   = a->kind != Space::Kind::Hand || !g->BoundTo(a->action, a->hand).empty();
 	const bool found   = g->wish.finds_room || (a->kind == Space::Kind::Room) == (b->kind == Space::Kind::Room);
-	if (in_room && from && ours && found) {
+	if (in_room && from && ours && bound && found) {
 		out->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT |
 		                     XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
 		out->pose = ToXr(Joined(Inverse(*from), *in_room));
@@ -669,13 +679,14 @@ XRAPI_ATTR XrResult XRAPI_CALL SuggestInteractionProfileBindings(XrInstance, con
 	if (known == Profiles().end()) {
 		return XR_ERROR_PATH_UNSUPPORTED;
 	}
+	RULE(profile.find("/valve/frame") == std::string::npos || std::ranges::find(g->extensions, FRAME_CONTROLLERS) != g->extensions.end(), "controllers without their extension");
 	for (const auto& b: all) {
 		const auto&  path = g->paths.at(b.binding);
 		const size_t hand = path.starts_with(SIDES[0]) ? 0 : 1;
 		const auto   place = path.starts_with(SIDES[hand]) ? path.substr(std::strlen(SIDES[hand])) : "";
 		g->Of(g->actions, b.action, "action");
-		if (!known->second[hand].contains(place) || (!g->wish.has_aim && place == "input/aim/pose")) {
-			RULE(!g->wish.has_aim, "a place that these controllers do not have: " + path);
+		RULE(known->second[hand].contains(place), "a place that these controllers do not have: " + path);
+		if (std::ranges::any_of(g->wish.knows_not, [&](const std::string& end) { return place.ends_with(end); })) {
 			return XR_ERROR_PATH_UNSUPPORTED;
 		}
 	}

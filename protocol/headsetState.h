@@ -23,7 +23,8 @@ struct HeadsetState {
 	bool                                worn         = false;
 	std::optional<Pose>                 head         = {}; // where it will be when the picture is shown
 	std::optional<Pose>                 seat_in_room = {}; // the room's middle and forward, or where the player recentred
-	std::array<std::optional<Pose>, 2>  hands        = {}; // left, right; none: not there or not seen
+	std::array<std::optional<Pose>, 2>  hands        = {}; // left, right, as they hold; none: not there or not seen
+	std::array<std::optional<Pose>, 2>  aims         = {}; // where they point, along -z; none also: the runtime does not tell. Never the one above in its place
 	std::optional<std::array<float, 3>> gaze         = {}; // a direction as the head sees it, of length 1
 	std::optional<Lenses>               lenses       = {}; // none: not measured yet
 

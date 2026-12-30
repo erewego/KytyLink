@@ -1473,6 +1473,66 @@ void Agreements() {
 	}
 }
 
+// Entries that came with a later build, against one that does not have them. `now` has them all, `before` is the same without them.
+template <typename T, typename Write, typename Read>
+void OldAndNew(const char* name, const T& now, const T& before, size_t size_at, const std::vector<uint16_t>& added, Write write, Read read) {
+	const auto written = [&](const T& what) {
+		std::vector<uint8_t> bytes(2000);
+		bytes.resize(write(what, std::span<uint8_t>(bytes)));
+		return bytes;
+	};
+	const auto reads = [&](const std::vector<uint8_t>& bytes, const T& as) {
+		T back {};
+		return read(std::span<const uint8_t>(bytes), back) && back == as;
+	};
+	// Each entry with its head, one after the other.
+	const auto entries = [&](const std::vector<uint8_t>& bytes) {
+		std::vector<std::vector<uint8_t>> all;
+		for (size_t at = size_at + 2; at + 4 <= bytes.size();) {
+			const size_t size = 4 + bytes[at + 2] + bytes[at + 3] * size_t {256};
+			all.emplace_back(bytes.begin() + static_cast<ptrdiff_t>(at), bytes.begin() + static_cast<ptrdiff_t>(at + size));
+			at += size;
+		}
+		return all;
+	};
+	const auto newer = written(now);
+	const auto older = written(before);
+	const auto put   = [&](const std::vector<std::vector<uint8_t>>& all) {
+		std::vector<uint8_t> bytes(newer.begin(), newer.begin() + static_cast<ptrdiff_t>(size_at) + 2);
+		for (const auto& e: all) {
+			bytes.insert(bytes.end(), e.begin(), e.end());
+		}
+		const size_t size   = bytes.size() - size_at - 2;
+		bytes[size_at]      = static_cast<uint8_t>(size);
+		bytes[size_at + 1]  = static_cast<uint8_t>(size >> 8u);
+		return bytes;
+	};
+	const auto is_added = [&](const std::vector<uint8_t>& e) { return std::ranges::find(added, e[0] + e[1] * 256) != added.end(); };
+	auto       all      = entries(newer);
+	CHECK(static_cast<size_t>(std::ranges::count_if(all, is_added)) == added.size() && put(all) == newer);
+	// What the older end sends says nothing of them, and what the newer one sends has all the old ones as they were: the rest is skipped there by its size.
+	CHECK(std::ranges::none_of(entries(older), is_added) && reads(older, before));
+	auto without = all;
+	std::erase_if(without, is_added);
+	CHECK(put(without) == older);
+	uint32_t wrong = 0;
+	for (size_t i = 0; i < all.size(); i++) {
+		if (!is_added(all[i])) {
+			continue;
+		}
+		for (const int off: {-1, 1, -static_cast<int>(all[i].size() - 4)}) { // a byte less, one more, none at all
+			auto  bad = all;
+			auto& e   = bad[i];
+			e.resize(e.size() + static_cast<size_t>(off));
+			e[2] = static_cast<uint8_t>(e.size() - 4);
+			T back {};
+			wrong += read(std::span<const uint8_t>(put(bad)), back) || !(back == T {}) ? 1 : 0;
+		}
+	}
+	CHECK(wrong == 0);
+	std::printf("  %s: old and new, %zu entries came later\n", name, added.size());
+}
+
 void Messages() {
 	constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
 	constexpr float ENDLESS      = std::numeric_limits<float>::infinity();
@@ -1486,6 +1546,15 @@ void Messages() {
 	pad.can |= PAD_WAVEFORM | PAD_SPEAKER | PAD_HEADPHONES | PAD_PLAYER_LIGHTS | PAD_MUTE_LIGHT | PAD_MICROPHONE;
 	pad.way = PadWay::SteamInput;
 	Message("pad description", pad, 6, WritePadDescription, ReadPadDescription);
+	{ // A headset's controllers.
+		PadDescription hands {.pad = 4, .can = PAD_HAPTICS, .way = PadWay::Direct, .hand_buttons = {1u << 9u, 1u << 10u | 1u}, .hand_feels = {PART_TRIGGER | PART_TRACKPAD, PART_A},
+		                      .hand_grips = {GripKind::TwoStages, static_cast<GripKind>(200)}}; // (one of a later build is handed on)
+		Message("pad description, hands", hands, 6, WritePadDescription, ReadPadDescription);
+		auto older = hands;
+		older.hand_buttons = older.hand_feels = {};
+		older.hand_grips                      = {};
+		OldAndNew("pad description", hands, older, 6, {8, 9, 10}, WritePadDescription, ReadPadDescription);
+	}
 	auto shown = pad;
 	SetText(shown.name, "a\nb\xe2\x80\xae");
 	const size_t shown_size = WritePadDescription(shown, buffer);
@@ -1614,6 +1683,23 @@ void Messages() {
 	state.motion   = PadState::Motion {.at_us = 99, .gyro = {0.1f, -2, 3}, .acceleration = {0, 9.81f, 0}};
 	state.battery  = PadState::Battery {.percent = 100, .charging = true};
 	Message("pad state", state, 0, [](const PadState& s, std::span<uint8_t> out) { return WritePadState(s, out); }, [](std::span<const uint8_t> in, PadState& s) { return ReadPadState(in, s); });
+	{ // A headset's controllers.
+		auto hands          = state;
+		hands.felt          = {PART_TRIGGER | PART_VIEW, 0x80000001u};
+		hands.nearness      = std::array<uint8_t, 4> {0, 1, 200, 255};
+		hands.second_stages = {32767, 1};
+		const auto write    = [](const PadState& s, std::span<uint8_t> out) { return WritePadState(s, out); };
+		const auto read     = [](std::span<const uint8_t> in, PadState& s) { return ReadPadState(in, s); };
+		Message("pad state, hands", hands, 0, write, read);
+		OldAndNew("pad state", hands, state, 0, {10, 11, 12}, write, read);
+		// A resting finger is nothing that the player did; pressing the grip on is.
+		auto rests     = state;
+		rests.felt     = hands.felt;
+		rests.nearness = hands.nearness;
+		CHECK(!IsMoved(state, rests) && IsMoved(rests, hands));
+		hands.second_stages[0] = 32768;
+		CHECK(WritePadState(hands, buffer) == 0);
+	}
 	Message("pad state, least", PadState {}, 0, [](const PadState& s, std::span<uint8_t> out) { return WritePadState(s, out); }, [](std::span<const uint8_t> in, PadState& s) { return ReadPadState(in, s); });
 	{
 		auto bad        = state;
@@ -1654,6 +1740,14 @@ void Messages() {
 	HeadsetState headset {.number = 5, .worn = true, .head = SomePose(0), .seat_in_room = SomePose(-3), .gaze = std::array<float, 3> {0, 0, -1}, .lenses = Lenses {1, 1, 1, 1, 0.03f}};
 	headset.hands[1] = SomePose(0.25f);
 	Message("headset state", headset, 0, WriteHeadsetState, ReadHeadsetState);
+	{
+		auto points = headset;
+		points.aims = {SomePose(0.5f), SomePose(1)};
+		Message("headset state, aims", points, 0, WriteHeadsetState, ReadHeadsetState);
+		OldAndNew("headset state", points, headset, 0, {9, 10}, WriteHeadsetState, ReadHeadsetState);
+		points.aims[0]->orientation = {0, 0, 0, 2};
+		CHECK(WriteHeadsetState(points, buffer) == 0);
+	}
 	headset.gaze = std::array<float, 3> {0, 0, 0};
 	CHECK(WriteHeadsetState(headset, buffer) == 0 && WriteHeadsetState({}, buffer) == 0);
 	headset.gaze.reset();

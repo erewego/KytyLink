@@ -352,6 +352,9 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 	if (const auto news = m_headset.TakeRateNews(); m_report != nullptr && !news.empty()) {
 		m_report->Line("the headset's rate: %s", news.c_str());
 	}
+	for (const auto& news: m_headset.Hands().TakeNews()) {
+		m_report != nullptr ? m_report->Line("controllers: %s", news.c_str()) : void();
+	}
 	look.over = state == Headset::State::Over;
 	m_due     = state == Headset::State::Runs;
 	if (state == Headset::State::Lost && !m_is_lost) {
