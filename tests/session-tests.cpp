@@ -2574,6 +2574,8 @@ public:
 	uint32_t                pictures = 0, in_full = 0, shown = 0, whole = 0; // since Forget
 	HostPictures::Figures   figures; // of the last second
 	std::vector<HalfColour> seconds; // of each since Forget
+	uint32_t                crowded = 0, left_out = 0; // since Forget, HostPictures::Figures'
+	uint64_t                bytes   = 0;               // of the pictures
 
 	// As the package for a Steam Frame starts: Bitrate is 400 Mbit/s, and full colour is on.
 	ByTheClock(uint32_t rate, double mbit)
@@ -2631,8 +2633,22 @@ public:
 		}
 	}
 	void Forget() {
-		pictures = in_full = shown = whole = 0;
+		pictures = in_full = shown = whole = crowded = left_out = 0;
+		bytes                              = 0;
 		seconds.clear();
+	}
+	// Both eyes of a VR title, for a headset.
+	void BothEyes() {
+		m_offer.eyes_width  = 4000;
+		m_offer.eyes_height = 2040;
+		m_can.two_eyes      = true;
+		SettleAnew();
+	}
+	// The title makes so many a second from now on, and nobody says so.
+	void Makes(uint32_t rate) {
+		m_title_from = m_title_at;
+		m_made       = 0;
+		m_makes      = rate;
 	}
 	[[nodiscard]] HalfColour Half() const { return m_half; }
 	[[nodiscard]] uint32_t   Seconds(HalfColour half) const { return static_cast<uint32_t>(std::count(seconds.begin(), seconds.end(), half)); }
@@ -2659,6 +2675,15 @@ private:
 		m_half = half;
 		return true;
 	}
+	void SettleAnew() {
+		Agreement next;
+		CHECK(SettleNow(next));
+		if (next != m_agreed) {
+			m_agreed = next;
+			m_pictures->Change(m_agreed, CeilingBytes(m_can));
+		}
+		TryFullColour();
+	}
 	void TryFullColour() { m_pictures->TryFullColour(m_may_be_full && !m_colour.Rests()); }
 	void Look() {
 		const auto f    = m_pictures->TakeFigures();
@@ -2669,20 +2694,16 @@ private:
 		const uint32_t pace = f.begun + f.left_out != 0 ? NextPace(m_pace, (f.begun + f.left_out + f.crowded) * 1000) : m_pace;
 		if (m_colour.May() != ran || m_colour.TooSlow() != slow || std::exchange(m_pace, pace) != pace) {
 			m_pace = pace;
-			Agreement next;
-			CHECK(SettleNow(next));
-			if (next != m_agreed) {
-				m_agreed = next;
-				m_pictures->Change(m_agreed, CeilingBytes(m_can));
-			}
-			TryFullColour();
+			SettleAnew();
 		}
 		figures = f;
+		crowded += f.crowded;
+		left_out += f.left_out;
 		seconds.push_back(m_half);
 	}
 
 	void Title() {
-		m_title_at        = BEGIN + ++m_made * 1000000000 / m_offer.rate;
+		m_title_at        = m_title_from + ++m_made * 1000000000 / (m_makes != 0 ? m_makes * 1000 : m_offer.rate);
 		const auto wanted = m_pictures->Next(m_now, false);
 		if (wanted.connection == 0) {
 			return;
@@ -2690,6 +2711,7 @@ private:
 		const auto coded = m_made_up.Next(wanted);
 		if (m_pictures->Send(m_now, wanted, m_made_up.facts, {}, coded) == PictureSent::Yes) {
 			pictures++;
+			bytes += wanted.bytes;
 			in_full += IsFullColour(wanted.codec) ? 1 : 0;
 		}
 	}
@@ -2796,6 +2818,8 @@ private:
 	uint64_t m_now          = BEGIN;
 	uint64_t m_made         = 0;
 	uint64_t m_title_at     = BEGIN;
+	uint64_t m_title_from   = BEGIN;
+	uint32_t m_makes        = 0; // Makes; 0: as was agreed on
 	uint64_t m_refresh_at   = BEGIN + 3137;
 	uint64_t m_look_at      = BEGIN + SECOND;
 	uint64_t m_host_due     = BEGIN;
@@ -2847,6 +2871,36 @@ void FullColourUnderTheCeiling(uint32_t rate) {
 	b.Run(5 * SECOND);
 	say("300 Mbit/s from the start", b);
 	CHECK(b.Half() == HalfColour::Network && b.in_full == 0);
+}
+
+// How the pictures go out when a ceiling gives those of a slow title more bytes: slowly enough for a network that carries the ceiling and not much more, and none waits behind the last large one
+// when the title is quick again from one picture to the next. 400 Mbit/s, both eyes, 120 a second agreed on.
+void SlowAndQuickAgain() {
+	ByTheClock b(120, 900);
+	b.BothEyes();
+	b.Run(2 * SECOND + 1);
+	for (const uint32_t slow: {30u, 40u, 60u}) {
+		b.Makes(slow);
+		b.Run(3 * SECOND);
+		b.Forget();
+		b.Run(2 * SECOND);
+		const auto large = static_cast<uint32_t>(b.bytes / b.pictures);
+		CHECK(b.pictures == slow * 2 && large > std::min(41666666 / slow / 100 * 97, 1000000u) && b.crowded + b.left_out == 0);
+		b.Makes(120);
+		b.Forget();
+		b.Run(2 * SECOND);
+		std::printf("  %u a second with %u KB each, then 120 with %llu KB: %u of 240 sent, %u crowded, %u left out\n", slow, large / 1000, static_cast<unsigned long long>(b.bytes / b.pictures / 1000), b.pictures, b.crowded, b.left_out);
+		CHECK(b.pictures == 240 && b.crowded + b.left_out == 0 && b.whole + 1 >= b.shown);
+	}
+	// A network that carries 650 Mbit/s: a picture of 1 MB in the 5 ms in which one of 120 goes out would wait in it.
+	ByTheClock narrow(120, 650);
+	narrow.BothEyes();
+	narrow.Makes(30);
+	narrow.Run(4 * SECOND + 1);
+	narrow.Forget();
+	narrow.Run(4 * SECOND);
+	std::printf("  30 a second over 650 Mbit/s: %llu KB each, %s\n", static_cast<unsigned long long>(narrow.bytes / narrow.pictures / 1000), narrow.figures.rate.data());
+	CHECK(narrow.bytes / narrow.pictures > 1000000 && narrow.left_out == 0);
 }
 
 // ---- Often
@@ -3016,6 +3070,7 @@ int main(int argc, char** argv) {
 	run("colour in clumps", ColourInClumps);
 	run("full colour under the ceiling, 90", [] { FullColourUnderTheCeiling(90); });
 	run("full colour under the ceiling, 120", [] { FullColourUnderTheCeiling(120); });
+	run("slow and quick again", SlowAndQuickAgain);
 	run("wishes", Wishes);
 	run("which player", WhichPlayer);
 	run("frame rate", FrameRates);
