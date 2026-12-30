@@ -151,7 +151,7 @@ With the service ([SERVICE.md](SERVICE.md)) a host is there all the time and not
 | Who | Can | Cannot |
 |---|---|---|
 | A stranger in the network | all that is said above of a stranger, but now whenever the machine is on | see that there is a library, a title or a picture; have anything started. He gets no byte of the messages of the library, for these come after the handshake |
-| A paired device | see the list of titles with names, pictures and when each was last played, see and hear the title that runs and play it, start and close titles | start anything that is not on the list, name a file, a program or an option, or learn where the files are; see the devices, change who may what, or have a code shown for another one |
+| A paired device | see the list of titles with names, pictures and when each was last played, see and hear the title that runs and play it, start and close titles | start anything that is not on the list (but for [the system's own screen](#when-the-systems-own-screen-is-on-the-list)), name a file, a program or an option, or learn where the files are; see the devices, change who may what, or have a code shown for another one |
 | A paired device that may not start | the same, but for starting and closing. **It can still play**: its pads reach the title and the emulator's menu, where the emulator is to do nothing for them that ends the title, starts it again, or lets in and unpairs devices | start or close over the library: the host decides that at each question, whatever the app shows. See the code of a new device, by which its owner would let in one that may: the emulator is to leave it out of the overlay that this device gets |
 | Another program of the same user | attach as a title, answer in the service's place, read keys and list | - (not protected against, as above) |
 
@@ -163,6 +163,23 @@ With the service ([SERVICE.md](SERVICE.md)) a host is there all the time and not
   purpose; he could keep new devices out before, too.
 - **A connection that is handed to the title** goes with its keys over a socket in a folder that only the user can open, once, and the service wipes its own. Until the title says that it has it, the service can end the connection, and nothing else. No key for datagrams ever goes that way.
 - **The log** has the name of a device that starts or closes something, the title's id, the answer and how a title ended; refused callers as before. It has no codes, keys, messages or pictures, and no list of titles.
+
+## When the system's own screen is on the list
+
+An emulator may offer the whole screen of its system as one entry of the list ([SERVICE.md](SERVICE.md), "The system's own screen"), Steam's big picture for instance. **Who gets in there sits at the machine.** All that the table above says a paired device cannot do, it can do there with a controller:
+
+- start what is not on the list, install and delete it;
+- reach whatever settings that screen has, those of KytyLink among them: say who may start games, let a new device in, and read its code;
+- buy, where the shop asks for no password, and write to people in the player's name;
+- power the machine off;
+- see and hear all that is done there meanwhile, also by somebody who sits at it: what is typed on the screen's keyboard as well, passwords included where they are shown.
+
+What stands between a paired device and this:
+
+- **The switch at the machine is the only barrier.** It is the emulator's, and is to be off until the player turns it on. Off counts at once, for who is in there as well. Whoever is in there can turn it on for later: it was on already.
+- **A device that may not start games does not get in**, whoever has started the entry, and is sent out when that right is taken from it: else it would have it all the same. The host looks at each caller and four times a second.
+- **There is no right of its own for it**, by device. Every device that may start games has all of it, and so has who finds one: such a device is to be unpaired at once.
+- **It is said at the machine that somebody is connected.** An emulator that cannot say so is not to show the screen.
 
 ## The keys for datagrams
 

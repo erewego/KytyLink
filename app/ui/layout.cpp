@@ -142,6 +142,7 @@ Text ProblemText(Problem problem) {
 		case Problem::TitleClosed: return Text::GameClosed;
 		case Problem::TitleStopped: return Text::GameStopped;
 		case Problem::NotClosed: return Text::NotClosed;
+		case Problem::OutsideSteam: return Text::OutsideSteam;
 	}
 	return Text::None;
 }
@@ -492,7 +493,7 @@ void Pages::BuildRunning(float& y) {
 	card.scrolls             = true;
 	card.enabled             = open || (s.may_start && !s.service_away && s.step != TitleStep::Closing);
 	card.start               = 255;
-	card.verb                = s.may_start ? Text::Select : SeeText();
+	card.verb                = s.may_start || HasChoice() ? Text::Select : SeeText();
 
 	auto& picture   = Add(Look::Picture, {r.x + PAD, r.y + PAD, PICTURE, PICTURE}, name);
 	picture.scrolls = true;
@@ -586,6 +587,9 @@ void Pages::BuildLibrary() {
 	std::sort(m_order.begin(), m_order.end(), [&](size_t a, size_t b) {
 		const auto& one   = s.titles[a];
 		const auto& other = s.titles[b];
+		if (one.screen != other.screen) {
+			return one.screen;
+		}
 		if (one.last_played != other.last_played) {
 			return one.last_played > other.last_played;
 		}
@@ -618,7 +622,7 @@ void Pages::BuildLibrary() {
 		auto&       e      = AddAct(Look::Tile, {column.x + across * tiles.across, y + down * m_row_step, tiles.width, m_row_height}, NameOf(title.name, title.id), Act::PickTitle, 0, title.id);
 		e.scrolls          = true;
 		e.enabled          = s.may_start && s.step != TitleStep::Closing && !s.service_away && !title.away;
-		e.note             = title.away ? Say(Text::FilesAway) : "";
+		e.note             = title.away ? Say(title.screen ? Text::DesktopMode : Text::FilesAway) : "";
 		e.marked           = title.vr;
 		e.start            = count == 0 ? 3 : 2;
 		e.verb             = Text::Start;
@@ -661,14 +665,14 @@ void Pages::AddPictureSettings(float& y, const Rect& column) {
 		           less ? std::string(Say(Text::Now)) + " " + Number((s.screen_rate + 500) / 1000, "/s") : std::string(), true);
 	}
 	AddSetting(y, column, SETTING_BITRATE, Text::Bitrate, s.settings.most_mbit == 0 ? std::string(Say(Text::Automatic)) : Number(s.settings.most_mbit, " Mbit/s"), "", false);
-	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), "", false, s.screen_hdr);
+	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), s.headset && !s.screen_hdr ? Say(s.figures.hdr_refused ? Text::HdrRefused : Text::SdrHeadset) : "", false, s.screen_hdr);
 	if (!s.headset) {
 		const bool other = s.settings.full_colour && s.link == LinkStep::Connected && s.figures.shown.width != 0 && !s.figures.full_colour;
 		AddSetting(y, column, SETTING_FULL_COLOUR, Text::FullColour, Say(s.settings.full_colour ? Text::On : Text::Off), other ? std::string(Say(Text::Now)) + " 4:2:0" : std::string(), true);
 	}
-	auto& brightness = AddSetting(y, column, SETTING_BRIGHTNESS, Text::Brightness, (s.settings.brightness > 0 ? "+" : "") + std::to_string(s.settings.brightness), "", false, s.makes_sdr);
+	auto& brightness = AddSetting(y, column, SETTING_BRIGHTNESS, Text::Brightness, (s.Brightness() > 0 ? "+" : "") + std::to_string(s.Brightness()), "", false, s.makes_sdr || s.brightens_here || s.whitens_here);
 	brightness.steps = static_cast<int8_t>(BRIGHTNESS_STEPS);
-	brightness.step  = static_cast<int8_t>(s.settings.brightness);
+	brightness.step  = static_cast<int8_t>(s.Brightness());
 	const Text tone  = s.settings.tone == ToneStyle::Highlights ? Text::Highlights : s.settings.tone == ToneStyle::Contrast ? Text::Contrast : Text::Natural;
 	AddSetting(y, column, SETTING_TONE, Text::ToneMapping, Say(tone), "", false, s.makes_sdr);
 }
@@ -678,7 +682,8 @@ void Pages::BuildSettings() {
 	float       y = Style::TOP + VIEW_TOP;
 	const Rect  column = Column(Style::COLUMN);
 	const bool  steam = s.settings.controllers == Controllers::SteamInput;
-	AddSetting(y, column, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), steam ? Say(Text::AsXboxPad) : "", true);
+	const Text  note  = s.pad_trouble == PadTrouble::NoRight ? Text::NoAccess : steam ? Text::AsXboxPad : s.pad_trouble == PadTrouble::SteamToo ? Text::SteamToo : Text::None;
+	AddSetting(y, column, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), Say(note), true);
 	const bool other = s.link == LinkStep::Connected && s.figures.shown.width != 0 && s.figures.shown != s.settings.picture;
 	AddSetting(y, column, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
 	if (!s.headset) {
@@ -686,7 +691,7 @@ void Pages::BuildSettings() {
 	}
 	AddPictureSettings(y, column);
 	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
-	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
+	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), s.plays_on && s.settings.sound == SoundAt::Here ? std::string(Say(Text::Now)) + " " + Say(Text::SoundBoth) : std::string(), false, s.sound_moves && !s.plays_on);
 	if (!s.headset) {
 		AddSetting(y, column, SETTING_MUTE_BEHIND, Text::MuteBehind, Say(s.settings.mute_behind ? Text::On : Text::Off), "", false);
 		AddSetting(y, column, SETTING_WARNS, Text::ConnectionWarning, Say(s.settings.warns ? Text::On : Text::Off), "", false);
@@ -748,7 +753,8 @@ void Pages::BuildPanel() {
 	char lost[32];
 	std::snprintf(lost, sizeof(lost), "%u.%u %%", f.lost_per_mille / 10, f.lost_per_mille % 10);
 	const char* const colour = f.full_colour ? " 4:4:4" : s.settings.full_colour && !s.headset && f.shown.width != 0 ? " 4:2:0" : "";
-	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()) + colour, other);
+	const Text range = f.hdr ? Text::Hdr : s.screen_hdr && s.settings.hdr && f.shown.width != 0 ? Text::Sdr : Text::None; // SDR is said to one who could have had HDR
+	figure(Text::Picture, SizeText(f.shown) + (range != Text::None ? std::string(" ") + Say(range) : std::string()) + colour, other);
 	if (other) {
 		figure(Text::Asked, SizeText(f.asked));
 	}
@@ -790,14 +796,21 @@ void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice
 	constexpr float LINE  = 38;
 
 	std::vector<float> widths;
-	float              all = -GAP;
+	float              all  = 0;
+	float              row  = -GAP;
+	int                rows = 1;
 	for (const auto& c: choices) {
 		widths.push_back(std::max(m_painter.Width(Say(c.text), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST));
-		all += widths.back() + GAP;
+		row += widths.back() + GAP + (c.why != Text::None ? m_painter.Width(Say(c.why), Style::TEXT_SMALL) + 1 + GAP : 0);
+		all = std::max(all, row);
+		if (c.ends) {
+			row = -GAP;
+			rows++;
+		}
 	}
 	const bool  turning = tone == Tone::Waits;
 	const float w       = std::min(std::max(all + 2 * PAD, LEAST), m_width);
-	const float h       = PAD + 44 + (note.empty() ? 0 : LINE) + (more.empty() ? 0 : LINE) + (advice == Text::None ? 0 : LINE) + 32 + BUTTON + PAD;
+	const float h       = PAD + 44 + (note.empty() ? 0 : LINE) + (more.empty() ? 0 : LINE) + (advice == Text::None ? 0 : LINE) + 32 + static_cast<float>(rows) * (BUTTON + GAP) - GAP + PAD;
 	const Rect  r       = {(m_width - w) / 2, (m_height - h) / 2, w, h};
 	Add(Look::Shade, {0, 0, m_width, m_height}).top = true;
 	Add(Look::Panel, r).top                         = true;
@@ -820,28 +833,35 @@ void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice
 		e.warns = true;
 	}
 	float x = r.x + PAD;
+	y       = r.Bottom() - PAD - static_cast<float>(rows) * (BUTTON + GAP) + GAP;
 	for (size_t i = 0; i < choices.size(); i++) {
 		const Text text = choices[i].text;
-		auto&      e    = AddAct(Look::Button, {x, r.Bottom() - PAD - BUTTON, widths[i], BUTTON}, text, Act::Answer, static_cast<int>(i));
+		if (choices[i].why != Text::None) {
+			Add(Look::Note, {x + widths[i] + GAP, y, r.Right() - PAD - x - widths[i] - GAP, BUTTON}, choices[i].why).top = true;
+		}
+		auto&      e    = AddAct(Look::Button, {x, y, widths[i], BUTTON}, text, Act::Answer, static_cast<int>(i));
 		e.key           = KeyOf(Act::Answer, static_cast<int>(text));
 		e.top           = true;
 		e.enabled       = choices[i].enabled;
 		// When the first cannot be pressed, one that changes nothing.
 		e.start = i == 0 ? 3 : text == Text::Cancel || text == Text::Back ? 2 : 1;
 		x += widths[i] + GAP;
+		if (choices[i].ends) {
+			x = r.x + PAD;
+			y += BUTTON + GAP;
+		}
 	}
 	m_choices = std::move(choices);
 }
 
-// Under the title's picture, which is shown whole.
+// Over the title's picture, which fills the page as it does behind the library; its lower edge is made dark for this (DrawDark).
 void Pages::BuildStarting() {
-	constexpr float HEIGHT = Style::START_BAR;
+	constexpr float HEIGHT = Style::START_ROOM;
 
 	const float w     = std::max(m_painter.Width(Say(Text::Back), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST);
 	const float y     = m_height - Style::BOTTOM - HEIGHT;
 	const float right = m_width - Style::MARGIN - w;
 	const float room  = right - 24 - Style::MARGIN;
-	Add(Look::Bar, {0, y, m_width, m_height - y}).top                                 = true;
 	Add(Look::Name, {Style::MARGIN, y + 10, room, 38}, TitleName(State().title)).top   = true;
 	Add(Look::Spinner, {Style::MARGIN, y + 48, room, 30}, StepText(State().step)).top = true;
 	auto& back = AddAct(Look::Button, {right, y + (HEIGHT - BUTTON) / 2, w, BUTTON}, Text::Back, Act::Answer);
@@ -888,6 +908,10 @@ void Pages::BuildQuestion() {
 				Ask(Text::NotFound, BoxName(about), std::move(choices), Tone::Fault, Text::None, s.problem_note.empty() ? std::string_view(Say(Text::OffPerhaps)) : std::string_view(s.problem_note));
 				break;
 			}
+			if (s.problem == Problem::OutsideSteam) {
+				Ask(Text::OutsideSteam, Say(Text::NoControllers), std::move(choices), Tone::Fault);
+				break;
+			}
 			Ask(paired ? ProblemText(s.problem) : Text::NotPaired, both || (of_title && s.problem_note.empty()) ? which : !s.problem_note.empty() ? s.problem_note : BoxName(about), std::move(choices), Tone::Fault,
 			    Text::None, both ? std::string_view(s.problem_note) : std::string_view());
 			break;
@@ -895,7 +919,21 @@ void Pages::BuildQuestion() {
 		case Question::NoAnswer: Ask(Text::NoAnswer, title, {{Text::Wait}, {Text::EndGame}}, Tone::Fault); break;
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
-		case Question::PlayOrClose: Ask(StepText(s.step), title, {{SeeText(), s.step == TitleStep::Running}, {Text::CloseGame, !s.service_away}, {Text::Cancel}}); break;
+		case Question::PlayOrClose: {
+			const auto          ways = Ways();
+			std::vector<Choice> choices;
+			for (const int player: ways) {
+				const Text text = choices.empty() ? SeeText() : player == 1 ? Text::PlayAsOne : player == 2 ? Text::PlayAsTwo : Text::Watch;
+				const Text why  = WhyNot(player);
+				choices.push_back({text, s.step == TitleStep::Running && why == Text::None, why, ways.size() > 1});
+			}
+			if (s.may_start) {
+				choices.push_back({RunsScreen() ? Text::Close : Text::CloseGame, !s.service_away});
+			}
+			choices.push_back({Text::Cancel});
+			Ask(StepText(s.step), title, std::move(choices));
+			break;
+		}
 		case Question::CloseGame: Ask(Text::CloseThis, title, {{Text::Cancel}, {Text::Close}}, Tone::Asks, Text::SaveFirst); break;
 		case Question::CloseFirst: Ask(Text::SwitchThis, title, {{Text::Cancel}, {Text::Switch}}, Tone::Asks, Text::SaveFirst); break;
 		case Question::HowToPlay: {

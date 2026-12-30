@@ -2,6 +2,7 @@
 #define KYTYLINK_TESTS_BY_FRAGMENT_H_
 
 #include "app/player/gpu.h"
+#include "own-name.h"
 
 #include <filesystem>
 #include <fstream>
@@ -13,7 +14,7 @@ inline std::filesystem::path FolderThatSays(const char* name, const char* how) {
 	if (!gpu.Begin(nullptr, error)) {
 		return {};
 	}
-	const auto folder = std::filesystem::absolute(name);
+	const auto folder = std::filesystem::absolute(OwnName(name));
 	std::filesystem::create_directories(folder);
 	std::ofstream(folder / "decoder.txt", std::ios::binary) << "2 " << gpu.Name() << ", " << gpu.Driver() << "\n" << how;
 	return folder;

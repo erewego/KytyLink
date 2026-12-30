@@ -641,6 +641,68 @@ void Datagrams(Family family) {
 	Check(app.Send(*batch, error) == 1 && collect(host, 1).size() == 1, "from then on it hears");
 }
 
+// A thread that comes late finds what came in the meantime, and the system says when that was.
+void WhenItCame(Family family) {
+	auto        batch = std::make_unique<DatagramBatch>();
+	UdpSocket   from, to;
+	Error       error;
+	UdpSettings settings;
+	settings.local = Address::Loopback(family, 0);
+	Check(from.Open(settings, error) && to.Open(settings, error) && from.Connect(to.Local(), error) && to.Connect(from.Local(), error), error.Text());
+	Sleeper    sleeper;
+	const auto send = [&] {
+		batch->Clear();
+		batch->Next()[0] = 1;
+		batch->Add(1);
+		from.Send(*batch, error);
+	};
+	bool all = false;
+	for (int round = 0; round < 5 && !all; round++) { // the first has no times, nor has one in which something else had the processor between two looks at the clocks
+		std::array<uint64_t, 3> before {}, after {};
+		for (size_t i = 0; i < before.size(); i++) {
+			before[i] = NowUs();
+			send();
+			after[i] = sleeper.Until(NowUs() + 10000);
+		}
+		sleeper.Until(NowUs() + 20000);
+		Check(to.Receive(*batch, error) == before.size(), "all are there");
+		all = batch->Count() == before.size();
+		for (size_t i = 0; i < batch->Count(); i++) {
+			const uint64_t came = batch->Came(i);
+			all                 = all && came != 0;
+			Check(came == 0 || (came + 100 >= before[i] && came <= after[i]), "when it came, and not when it was received");
+		}
+		if (!to.Got().stamped) {
+			break;
+		}
+	}
+	std::printf("  the system says when a datagram came: %s\n", all ? "yes" : "no");
+	Check(all == to.Got().stamped && !error.Any(), "as it was promised");
+	if (!to.Got().stamped) {
+		return;
+	}
+	// And when it comes much too late, some have been thrown away. The next one that is received says how many.
+	settings.receive_bytes = 20000;
+	Check(to.Open(settings, error) && from.Open(settings, error) && from.Connect(to.Local(), error) && to.Connect(from.Local(), error), error.Text());
+	const auto take = [&] {
+		size_t count = 0;
+		while (to.Receive(*batch, error) != 0) {
+			count += batch->Count();
+		}
+		return count;
+	};
+	for (int i = 0; i < 200; i++) {
+		send();
+	}
+	sleeper.Until(NowUs() + 20000);
+	const size_t some = take();
+	send();
+	sleeper.Until(NowUs() + 20000);
+	const size_t one = take();
+	std::printf("  of 200 that nobody took %zu were kept, and it says that %zu were thrown away\n", some, static_cast<size_t>(to.Counts().dropped));
+	Check(some < 200 && one == 1 && to.Counts().dropped == 200 - some && !error.Any(), "how many were thrown away");
+}
+
 void Connections(Family family) {
 	const auto secret = NewSecret();
 	Error      error;
@@ -967,6 +1029,7 @@ int main() {
 	}
 	for (const auto family: {Family::V4, Family::V6}) {
 		Datagrams(family);
+		WhenItCame(family);
 		Connections(family);
 	}
 	InBetween(Acquaintance::BySecret());

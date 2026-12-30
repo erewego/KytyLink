@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <utility>
 
 namespace KytyLink {
 
@@ -50,20 +51,26 @@ const PictureToShow* WindowFeed::TakePicture(uint64_t now_us, uint64_t next_us) 
 		now_us  = NowUs();
 		picture = m_feed.TakePicture(now_us, std::max(next_us, now_us));
 	}
-	if (picture != nullptr) {
-		m_counts.taken++;
-		m_counts.holes += picture->missing != 0 ? 1 : 0;
-		m_counts.passed += m_number != 0 && picture->number > m_number ? picture->number - m_number - 1 : 0;
-		m_picture = picture;
-		m_number  = picture->number;
-		m_frame   = picture->facts.frame;
-		m_taken   = now_us;
-		m_missing = picture->missing;
+	const bool again = std::exchange(m_again, false);
+	if (picture == nullptr) {
+		return again ? m_picture : nullptr; // (the feed keeps the last one)
 	}
+	m_counts.taken++;
+	m_counts.holes += picture->missing != 0 ? 1 : 0;
+	m_counts.passed += m_number != 0 && picture->number > m_number ? picture->number - m_number - 1 : 0;
+	m_picture = picture;
+	m_number  = picture->number;
+	m_frame   = picture->facts.frame;
+	m_taken   = now_us;
+	m_missing = picture->missing;
+	m_shown   = false;
 	return picture;
 }
 
 void WindowFeed::Shown(uint32_t number, uint64_t at_us) {
+	if (number == m_number && std::exchange(m_shown, true)) { // on the screen before this one
+		return;
+	}
 	m_feed.Shown(number, at_us);
 	if (m_fkat.Is() && m_picture != nullptr && number == m_number) {
 		m_fkat.Picture(*m_picture, m_taken, at_us);

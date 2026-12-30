@@ -1,11 +1,16 @@
 #include "app/system/thisSystem.h"
 #include "app/window/appWindow.h"
+#ifdef KYTYLINK_INSTALLS
+#include "app/system/throughSteam.h"
+#include "app/window/installWindow.h"
+#endif
 
 #include <SDL3/SDL_main.h>
 
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -41,11 +46,32 @@ int main(int argc, char** argv) {
 	WriteWhereItWasTyped();
 	Options options;
 	if (ThisSystem::ONLY_HEADSET) {
-		options.face = Face::Headset;
+		options.face         = Face::Headset; // (and there is no command line)
+		options.picture_test = ThisSystem::Switch("KYTYLINK_PICTURE_TEST") == "1";
 	} else if (!ReadOptions(argc - 1, argv + 1, options)) {
 		std::printf("%s", USAGE);
 		return 2;
 	}
+#ifdef KYTYLINK_INSTALLS
+	if (options.task != Task::Play) {
+		return RunInstall(options);
+	}
+	if (!options.hidden || !options.steam.empty()) { // (hidden, it has nothing to do with the player's Steam)
+		options.has_steam = std::make_shared<const SteamHere>(FindSteam(options.steam));
+		auto steam        = StartThroughSteam(*options.has_steam, options.plain);
+		if (steam.given) {
+			std::printf("%s\n", steam.why.c_str());
+			return 0;
+		}
+		options.not_by_steam   = std::move(steam.why);
+		options.no_controllers = steam.fails;
+	}
+#else
+	if (options.task != Task::Play) {
+		std::printf("%s", USAGE);
+		return 2;
+	}
+#endif
 	const auto window = std::make_unique<AppWindow>();
 	Error      error;
 	if (window->Begin(options, error)) {

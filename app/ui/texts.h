@@ -16,19 +16,21 @@ enum class Text : uint8_t {
 	// Code
 	CodeOnTv, Checking, WrongCode, WaitAMinute, TooManyTries, Ok, Erase,
 	// Library
-	NoTitles, WatchOnly, Vr, FilesAway, Running, Starting, Loading, Closing, Continue, Close,
+	NoTitles, WatchOnly, Vr, FilesAway, DesktopMode, Running, Starting, Loading, Closing, Continue, Close,
 	// Settings
-	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Hdr, FullColour, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
-	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, NotWritten,
+	Controllers, Direct, SteamInput, AsXboxPad, NoAccess, SteamToo, PictureSize, Automatic, Now, Hdr, Sdr, SdrHeadset, HdrRefused, FullColour, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
+	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, OutsideSteam, NoControllers, NotWritten,
 	FullScreen, MuteBehind, ConnectionWarning,
 	// Questions
-	CloseGame, CloseThis, QuitThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
+	CloseGame, CloseThis, QuitThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair, PlayAsOne, PlayAsTwo, Watch, Taken, VrGame,
 	// Problems
 	NotFound, SystemChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Crashed, GameCrashed, GameClosed, GameStopped, NotClosed, Again, PairAgain, SmallerPicture,
 	// Panel
 	Good, Weak, Lost, Picture, Asked, Frames, Delay, Network, LostData,
 	// Over the title
 	WeakNetwork,
+	// In the window meanwhile
+	InTheHeadset,
 	// Help
 	Select, Connect, Pair, Start, Change, Tabs,
 	// Keys

@@ -32,6 +32,7 @@ public:
 	[[nodiscard]] bool           IsThere() const { return SDL_GamepadConnected(m_pad); }
 	[[nodiscard]] PadSeen        Seen() const;
 	[[nodiscard]] PadIdentity    Identity() const;
+	[[nodiscard]] const char*    Path() const; // the system's, never null
 	// A DualSense that SDL talks to itself; its sound devices are looked for when it is on a cable.
 	[[nodiscard]] bool IsDualSense() const { return m_dualsense.has_value(); }
 	[[nodiscard]] bool IsWireless() const { return SDL_GetGamepadConnectionState(m_pad) == SDL_JOYSTICK_CONNECTION_WIRELESS; }

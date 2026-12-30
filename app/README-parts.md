@@ -13,7 +13,7 @@ Each part sees of the others only the headers named here.
 | System: what each operating system does in its own way. One file for each | `app/system/` | `ThisSystem::` | - |
 | Report: `report.txt`, crashes, hangs | `app/report/` | `ReportFile` | what the window and the screens write |
 | Headset: OpenXR, what hangs in the room, its controllers. In place of the player's `Screen` | `app/headset/` | `HeadsetScreen` (a `PlayerScreen`), `ControllerPad` | `PlayerFeed`, `PadsLink` |
-| Window: the loop (`AppWindow`) for both faces, joins all of them; `PagesData` is the pages' `AppData`, and joins library and session; `WindowFeed` between session and screen | `app/window/`, `app/main.cpp` | the program | `Session`, `TitleLibrary`, `Screen` or `HeadsetScreen`, `SoundOut`, `Pads`, `Pages` |
+| Window: the loop (`AppWindow`) for window and headset, joins all of them; `PagesData` is the pages' `AppData`, and joins library and session; `WindowFeed` between session and screen | `app/window/`, `app/main.cpp` | the program | `Session`, `TitleLibrary`, `Screen` or `HeadsetScreen`, `SoundOut`, `Pads`, `Pages` |
 
 | Thread | Whose | Calls |
 |---|---|---|
@@ -22,6 +22,7 @@ Each part sees of the others only the headers named here.
 | Pads, each 1 to 2 ms | `Pads` | all of `PadsLink`, nothing else |
 | Connection, datagrams | session | nobody outside |
 | Library's connection; its pictures: the disk, unpacking. Both only when there is something of it | `AppLibrary` | nobody outside |
+| Controllers' models (`HandModels`): reads the files that a headset gives. Only while there is one to read | headset | nobody outside |
 | Pairing, only meanwhile; finding, which sleeps between its questions | `SystemList` | nobody outside |
 
 No thread waits for another one but in `End`. The session locks for microseconds and copies nothing of a picture; the menu is unpacked by the connection's thread.
@@ -40,7 +41,17 @@ SteamVR. Pads: SDL's virtual ones, never a real one. Sound: SDL's dummy driver. 
 
 **In a headset** a refresh is `HeadsetScreen::Look` (waits for its turn; where the player is, the controllers), the pages, `Draw`. The headset's state goes to `AppSession` with each `Look`,
 also while nobody wears it. Its controllers are one pad with a number that `SdlPads::Reserve` keeps free, and the only one that the window's thread serves. Everything is placed
-from the seat: the room's forward at the head's height, or where the player recentred. `app/headset/` knows no SDL, no window and no maker's extension that it could not do without.
+from the seat: the room's forward at the head's height, or where the player recentred. `app/headset/` knows no window and no maker's extension that it could not do without, and of SDL only how a picture is unpacked.
+
+**The controllers beside the pages**: `HandModels` asks the headset's software for its models (`XR_EXT_interaction_render_model`, whose buttons move, or `XR_FB_render_model`) and says where each part is; `HandsLayer` draws them, one layer
+for each hand, into the part of the eyes' view that the hand covers. Nothing is drawn while nothing moves, and neither is called while a title is alone. The files are data from outside: `glbReader`, `json` and `modelPicture` have bounds for all of it, and what cannot be read is
+replaced by `PlainHand` with a line in the report. No model of any maker is in this repository or in a test (`tests/made-up-model.h` makes its own). Pictures in KTX2 are not read: such a model is grey. `KYTYLINK_HANDS=plain` shows the
+app's own shape, and `off` the beam alone.
+
+**A window that goes into the headset** (`Face::Automatic`): `PagesData::WantsHeadset` says when. With a service that is `SystemNow::headset` of the title that the player is on his way to, as soon as it takes apps and before
+the session is opened, so that there is one connection and the host hears of the headset at once; without one it is `Agreement::eyes`, and the session is opened anew, because what kind of app it is a host hears only
+in the greeting. `AppWindow::FollowTitle` then ends the window's screen, starts the headset's software and gives the feed to its screen, and the other way round. Of the two screens one is begun at a time. A headset
+that is lost is not waited for there: the library comes, and the session stays as it is, with a headset that nobody wears, until the player goes to the title again.
 
 **Another system** takes a file beside `app/system/thisSystem.h`: folders, names, how the network is kept awake, how a fault is shown. The clock (`NowUs`), the sockets and the threads are
 those of `transport/` and `session/`; window, sound, pads and what keeps the screen on are SDL's. On Android SDL's activity starts `main` (packages/quest), there is no window, and only
@@ -66,19 +77,28 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
   What a picture is, its facts say, each for itself. `Session::Wish` tells the host when the screen has become another; what comes in PQ all the same is turned into SDR here.
   How bright and dark the window's screen goes (`ThisSystem::LightOf`, on Windows) goes to the host, which gives it to the title in place of what was adjusted for the TV. What the title was told
   last comes back (`Agreement::title_light`) and is handed to the screen as HDR metadata; when it has not asked, nothing is.
+- HDR in a headset: `app/headset/hdrWay.h` says which way a runtime can offer it and what the registry has; only the title's picture goes that way, the menu and the pages stay SDR and the runtime mixes them. How bright
+  a picture becomes is in `app/headset/shownLight.h` alone. Offered and then refused, or gone after the headset's software came back: the same picture without it at once, PQ that still comes is made SDR, the row and
+  the report say so. **Not tried on a real HDR headset.**
 - What is pressed goes to one of two: to the title while `Pages::Alone()`, and then the pages do not even get the events; else to the pages. From them to the title it takes
   50 ms, because the pads' thread hears of a press later than the window.
 - PyroWave does not divide a block, and in nearly every picture a few packets of the coarse part are larger than a datagram. `HostPictures` cuts them, the facts say which
   pieces belong together (`joined`), and `Feed` puts them together: nobody else sees it.
+- Which player the one here wants to be (`AppData::Play`) goes the same way, `PlayerCan::player`. `PagesData` keeps it for the run, so a connection that comes back says it again.
 - What the player sets for the picture (frame rate, bitrate, HDR, brightness, tone mapping) goes to the host at once by `Session::Wish`, in a greeting that is said again; the host does it. The bitrate's
   ceiling is in `Agreement::picture_bytes` and `rate`: whoever says how good a picture is measures it against these, or a ceiling looks like a fault of the network. `UsualBytes` is what the size
-  asks for. Brightness and tone mapping count only where the host makes SDR of an HDR title (`AppState::makes_sdr`), and not for what this app turns into SDR itself while its window moves.
+  asks for. The ceiling is one for a second: a title that makes fewer pictures than were agreed on has more for each (`Settle`, by the pace that `HostPictures` has seen), and when it is suddenly quicker
+  `HostPictures` gives no more than what came together since the last picture. Brightness and tone mapping count only where the host makes SDR of an HDR title
+  (`AppState::makes_sdr`), and not for what this app turns into SDR itself while its window moves. For a VR title in a headset brightness is done here (`AppState::brightens_here`,
+  `app/headset/shownLight.h`), and tone mapping is grey; the row then shows and changes a value of its own, `Settings::vr_brightness`, which no flat picture goes by. So it is for the pictures in HDR that still come when a headset shows none any more: they are made SDR here, with the numbers that the host and the
+  window would give them (`shaders/shown.glsl`), read as such a screen reads them, by gamma 2.2 (`AppState::whitens_here`).
 - The frame rate is `PlayerCan::rate`, the lower of the screen's and the player's, and is said again when the window comes to another screen. The host sends no more than that, and Kyty has it as
   `HostStatus::app.rate` for the title's own limit. In a headset the row is not there.
 - Whether the network is the trouble is said in two places and reckoned in one: `Figures::quality`, once a second, for the panel. In it are what was lost and had holes, as the app sees it, and what the
-  host kept back (`NetworkFigures`), which the app cannot see: a slow network loses little, because the pictures become smaller and fewer. `NetworkSign` makes of these seconds, and of those that
-  `Evenness` finds uneven on the way, the sign over the title, and says in the report why (`Figures::weakness`). Pictures that were not sent because the title handed over several at once
+  host kept back (`NetworkFigures`), which the app cannot see: a slow network loses little, because the pictures become smaller and fewer. It goes by what is seen and not by what was wanted: fewer
+  bytes count from where on a picture looks coarse (`Coarseness`, measured with `full_colour coarse`), and holes when more than a piece in twenty is missing. `NetworkSign` makes of these seconds,
+  and of those that `Evenness` finds uneven on the way, the sign over the title, and says in the report why (`Figures::weakness`). Pictures that were not sent because the title handed over several at once
   (`HostStatus::crowded`) are not in it: that is no fault of the network's. It is drawn by the pages, which then have triangles though `Pages::Alone()` is true. In a headset there is none yet.
 - The settings are kept in the file `settings` beside the device's key (`SettingsFile`): without a folder, as with `--secret`, they are not.
-- Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect).
+- Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`; over the system's own screen it says "Now Both", for the system goes on playing, `AppState::plays_on`), another picture size while connected (`PlayerCan` counts at the next Connect).
 - Hidden (`--hidden`) the app calls into no network, but for `--asks-at ADDRESS`, the only one then that is asked which hosts there are. `--keys FOLDER` keeps a test off the user's own key and systems.

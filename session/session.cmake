@@ -49,7 +49,7 @@ foreach (target ${session_targets})
 endforeach()
 
 if (PROJECT_IS_TOP_LEVEL AND KYTYLINK_APP)
-	add_executable(session_tests tests/session-tests.cpp tests/made-up-title.h tests/relay.h tests/some-of-them.h)
+	add_executable(session_tests tests/session-tests.cpp tests/made-up-network.h tests/made-up-title.h tests/relay.h tests/some-of-them.h)
 	target_link_libraries(session_tests PRIVATE kytylink_app_session)
 	add_executable(evenness_tests tests/evenness-tests.cpp tests/pads-check.h)
 	target_link_libraries(evenness_tests PRIVATE kytylink_app_session)

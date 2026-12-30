@@ -5,14 +5,25 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 
 namespace KytyLink {
 
-enum class Face : uint8_t { Automatic, Window, Headset };
+struct SteamHere;
+
+enum class Face : uint8_t {
+	Automatic, // a window, and the headset for as long as a title is played that is for one
+	Window,
+	Headset
+};
+
+// What the program is started for.
+enum class Task : uint8_t { Play, Install, Remove };
 
 struct Options {
+	Task                  task = Task::Play;
 	std::string           connect; // empty: the player types it on the page
 	std::filesystem::path secret;  // empty: by pairing
 	std::filesystem::path keys;    // the folder for what is kept of that; empty: the user's own for this program
@@ -22,15 +33,23 @@ struct Options {
 	std::filesystem::path fkat;
 	std::filesystem::path report; // the folder for it; empty: the app's own, or none if hidden
 	std::filesystem::path steam;  // a folder in place of the player's Steam; empty: that one, or none if hidden
-	Face                  face           = Face::Automatic; // a headset when one is there, else the window
+	Face                  face           = Face::Automatic;
 	std::optional<bool>   fullscreen; // none: as the player has set it
 	bool                  hidden         = false;
+	bool                  picture_test   = false; // in a headset: ScreenWish::picture_test
 	uint32_t              width          = 1280; // of the window
 	uint32_t              height         = 720;
 	uint32_t              picture_width  = 0; // of the title; 0: automatic
 	uint32_t              picture_height = 0;
 	std::optional<bool>   full_colour; // none: as the player has set it
+	bool                  grip_haptics    = false; // PadSettings::grips
+	bool                  plain_vibration = false; // not that, whatever grip_haptics says
 	uint32_t              seconds        = 0; // 0: until it is closed
+	bool                  plain          = false; // as the menu's entry starts it: nothing, or only --fullscreen
+	// No option, but what was tried before (app/system/throughSteam.h).
+	std::shared_ptr<const SteamHere> has_steam;   // what is known of Steam since then; null: it was not asked
+	std::string           not_by_steam;           // why Steam was not asked to start it, or in vain; for the log
+	bool                  no_controllers = false; // and the player has to know, because the headset's controllers do nothing
 };
 
 extern const char USAGE[];

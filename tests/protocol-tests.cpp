@@ -1473,6 +1473,66 @@ void Agreements() {
 	}
 }
 
+// Entries that came with a later build, against one that does not have them. `now` has them all, `before` is the same without them.
+template <typename T, typename Write, typename Read>
+void OldAndNew(const char* name, const T& now, const T& before, size_t size_at, const std::vector<uint16_t>& added, Write write, Read read) {
+	const auto written = [&](const T& what) {
+		std::vector<uint8_t> bytes(2000);
+		bytes.resize(write(what, std::span<uint8_t>(bytes)));
+		return bytes;
+	};
+	const auto reads = [&](const std::vector<uint8_t>& bytes, const T& as) {
+		T back {};
+		return read(std::span<const uint8_t>(bytes), back) && back == as;
+	};
+	// Each entry with its head, one after the other.
+	const auto entries = [&](const std::vector<uint8_t>& bytes) {
+		std::vector<std::vector<uint8_t>> all;
+		for (size_t at = size_at + 2; at + 4 <= bytes.size();) {
+			const size_t size = 4 + bytes[at + 2] + bytes[at + 3] * size_t {256};
+			all.emplace_back(bytes.begin() + static_cast<ptrdiff_t>(at), bytes.begin() + static_cast<ptrdiff_t>(at + size));
+			at += size;
+		}
+		return all;
+	};
+	const auto newer = written(now);
+	const auto older = written(before);
+	const auto put   = [&](const std::vector<std::vector<uint8_t>>& all) {
+		std::vector<uint8_t> bytes(newer.begin(), newer.begin() + static_cast<ptrdiff_t>(size_at) + 2);
+		for (const auto& e: all) {
+			bytes.insert(bytes.end(), e.begin(), e.end());
+		}
+		const size_t size   = bytes.size() - size_at - 2;
+		bytes[size_at]      = static_cast<uint8_t>(size);
+		bytes[size_at + 1]  = static_cast<uint8_t>(size >> 8u);
+		return bytes;
+	};
+	const auto is_added = [&](const std::vector<uint8_t>& e) { return std::ranges::find(added, e[0] + e[1] * 256) != added.end(); };
+	auto       all      = entries(newer);
+	CHECK(static_cast<size_t>(std::ranges::count_if(all, is_added)) == added.size() && put(all) == newer);
+	// What the older end sends says nothing of them, and what the newer one sends has all the old ones as they were: the rest is skipped there by its size.
+	CHECK(std::ranges::none_of(entries(older), is_added) && reads(older, before));
+	auto without = all;
+	std::erase_if(without, is_added);
+	CHECK(put(without) == older);
+	uint32_t wrong = 0;
+	for (size_t i = 0; i < all.size(); i++) {
+		if (!is_added(all[i])) {
+			continue;
+		}
+		for (const int off: {-1, 1, -static_cast<int>(all[i].size() - 4)}) { // a byte less, one more, none at all
+			auto  bad = all;
+			auto& e   = bad[i];
+			e.resize(e.size() + static_cast<size_t>(off));
+			e[2] = static_cast<uint8_t>(e.size() - 4);
+			T back {};
+			wrong += read(std::span<const uint8_t>(put(bad)), back) || !(back == T {}) ? 1 : 0;
+		}
+	}
+	CHECK(wrong == 0);
+	std::printf("  %s: old and new, %zu entries came later\n", name, added.size());
+}
+
 void Messages() {
 	constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
 	constexpr float ENDLESS      = std::numeric_limits<float>::infinity();
@@ -1486,6 +1546,15 @@ void Messages() {
 	pad.can |= PAD_WAVEFORM | PAD_SPEAKER | PAD_HEADPHONES | PAD_PLAYER_LIGHTS | PAD_MUTE_LIGHT | PAD_MICROPHONE;
 	pad.way = PadWay::SteamInput;
 	Message("pad description", pad, 6, WritePadDescription, ReadPadDescription);
+	{ // A headset's controllers.
+		PadDescription hands {.pad = 4, .can = PAD_HAPTICS, .way = PadWay::Direct, .hand_buttons = {1u << 9u, 1u << 10u | 1u}, .hand_feels = {PART_TRIGGER | PART_TRACKPAD, PART_A},
+		                      .hand_grips = {GripKind::TwoStages, static_cast<GripKind>(200)}}; // (one of a later build is handed on)
+		Message("pad description, hands", hands, 6, WritePadDescription, ReadPadDescription);
+		auto older = hands;
+		older.hand_buttons = older.hand_feels = {};
+		older.hand_grips                      = {};
+		OldAndNew("pad description", hands, older, 6, {8, 9, 10}, WritePadDescription, ReadPadDescription);
+	}
 	auto shown = pad;
 	SetText(shown.name, "a\nb\xe2\x80\xae");
 	const size_t shown_size = WritePadDescription(shown, buffer);
@@ -1557,6 +1626,9 @@ void Messages() {
 	std::span<const uint8_t> places;
 	const auto               read_facts = [&](std::span<const uint8_t> in, PictureFacts& f) { return ReadPictureFacts(in, f, places); };
 	Message("facts, two eyes", eyes, 0, write_facts, read_facts);
+	auto fine = eyes; // with ten bits a colour
+	fine.bits = 10;
+	Message("facts, ten bits", fine, 0, write_facts, read_facts);
 	Message("facts, flat", PictureFacts {.frame = 1, .coded_width = 1280, .coded_height = 800, .flat_width = 1280, .flat_height = 800}, 0, write_facts, read_facts);
 	Message("facts, black", PictureFacts {.frame = 1}, 0, write_facts, read_facts);
 	{
@@ -1576,10 +1648,17 @@ void Messages() {
 		refused([](PictureFacts& f) { f.rows = 0; });
 		refused([](PictureFacts& f) { f.columns = MAX_TABLE + 1; });
 		refused([](PictureFacts& f) { f.codec = Codec {}; });
+		refused([](PictureFacts& f) { f.bits = 7; });
+		refused([](PictureFacts& f) { f.bits = MOST_BITS + 1; });
 		refused([](PictureFacts& f) { f.head->orientation = {}; });                        // turned nowhere
 		refused([](PictureFacts& f) { f.head->position[1] = NOT_A_NUMBER; });
 		refused([](PictureFacts& f) { f.lenses->top = ENDLESS; });
 		CHECK(WritePictureFacts(eyes, std::span<const uint16_t>(tables).first(100), out) == 0);
+
+		// The usual bits are not said, so such a picture has the bytes that it always had; others are one entry more, which one who does not know it skips.
+		const size_t longer = write_facts(fine, out);
+		CHECK(longer == size + 4 + 1 && read_facts(std::span<const uint8_t>(out).first(longer), back) && back.bits == 10);
+		CHECK(write_facts(eyes, out) == size && read_facts(std::span<const uint8_t>(out).first(size), back) && back.bits == USUAL_BITS);
 
 		// Packets that were cut.
 		const std::array<uint16_t, 3> pieces {1, 2, 700};
@@ -1614,6 +1693,31 @@ void Messages() {
 	state.motion   = PadState::Motion {.at_us = 99, .gyro = {0.1f, -2, 3}, .acceleration = {0, 9.81f, 0}};
 	state.battery  = PadState::Battery {.percent = 100, .charging = true};
 	Message("pad state", state, 0, [](const PadState& s, std::span<uint8_t> out) { return WritePadState(s, out); }, [](std::span<const uint8_t> in, PadState& s) { return ReadPadState(in, s); });
+	{ // A headset's controllers.
+		auto hands          = state;
+		hands.felt          = {PART_TRIGGER | PART_VIEW, 0x80000001u};
+		hands.nearness      = std::array<uint8_t, 4> {0, 1, 200, 255};
+		hands.second_stages = {32767, 1};
+		const auto write    = [](const PadState& s, std::span<uint8_t> out) { return WritePadState(s, out); };
+		const auto read     = [](std::span<const uint8_t> in, PadState& s) { return ReadPadState(in, s); };
+		Message("pad state, hands", hands, 0, write, read);
+		OldAndNew("pad state", hands, state, 0, {10, 11, 12}, write, read);
+		// A resting finger is nothing that the player did; pressing the grip on is.
+		auto rests     = state;
+		rests.felt     = hands.felt;
+		rests.nearness = hands.nearness;
+		CHECK(!IsMoved(state, rests) && IsMoved(rests, hands));
+		// Pressed further than there is: not written, and thrown away where it comes all the same. They are the last of the message.
+		const size_t size = WritePadState(hands, buffer);
+		PadState     back;
+		CHECK(size != 0 && ReadPadState(std::span<const uint8_t>(buffer).first(size), back) && back.second_stages[0] == 32767);
+		for (uint8_t& byte: std::span<uint8_t>(buffer).subspan(size - 4, 2)) { // 32767 becomes 32768
+			byte = static_cast<uint8_t>(byte + 1);
+		}
+		CHECK(!ReadPadState(std::span<const uint8_t>(buffer).first(size), back) && back == PadState {});
+		hands.second_stages[0] = 32768;
+		CHECK(WritePadState(hands, buffer) == 0);
+	}
 	Message("pad state, least", PadState {}, 0, [](const PadState& s, std::span<uint8_t> out) { return WritePadState(s, out); }, [](std::span<const uint8_t> in, PadState& s) { return ReadPadState(in, s); });
 	{
 		auto bad        = state;
@@ -1654,6 +1758,25 @@ void Messages() {
 	HeadsetState headset {.number = 5, .worn = true, .head = SomePose(0), .seat_in_room = SomePose(-3), .gaze = std::array<float, 3> {0, 0, -1}, .lenses = Lenses {1, 1, 1, 1, 0.03f}};
 	headset.hands[1] = SomePose(0.25f);
 	Message("headset state", headset, 0, WriteHeadsetState, ReadHeadsetState);
+	{
+		auto points = headset;
+		points.aims = {SomePose(0.5f), SomePose(1)};
+		Message("headset state, aims", points, 0, WriteHeadsetState, ReadHeadsetState);
+		OldAndNew("headset state", points, headset, 0, {9, 10}, WriteHeadsetState, ReadHeadsetState);
+		// One that is no direction, of the length 2: not written, and thrown away where it comes all the same.
+		points.aims[1]    = Pose {};
+		const size_t size = WriteHeadsetState(points, buffer);
+		HeadsetState back;
+		CHECK(size != 0 && ReadHeadsetState(std::span<const uint8_t>(buffer).first(size), back) && back.aims[1] == Pose {});
+		int changed = 0;
+		for (uint8_t& byte: std::span<uint8_t>(buffer).subspan(size - 28, 28)) { // the last of the message: seven numbers, and 1 is the only one that is not 0
+			changed += byte != 0 ? 1 : 0;
+			byte = byte == 0x3f ? 0x40 : 0; // 1 becomes 2
+		}
+		CHECK(changed == 2 && !ReadHeadsetState(std::span<const uint8_t>(buffer).first(size), back) && back == HeadsetState {});
+		points.aims[0]->orientation = {0, 0, 0, 2};
+		CHECK(WriteHeadsetState(points, buffer) == 0);
+	}
 	headset.gaze = std::array<float, 3> {0, 0, 0};
 	CHECK(WriteHeadsetState(headset, buffer) == 0 && WriteHeadsetState({}, buffer) == 0);
 	headset.gaze.reset();
@@ -1680,6 +1803,7 @@ void Figures() {
 	Message("network", NetworkFigures {.share = 43, .pictures = 47, .left_out = 13}, 6, WriteNetworkFigures, ReadNetworkFigures);
 	Message("network, least", NetworkFigures {.share = 0}, 6, WriteNetworkFigures, ReadNetworkFigures);
 	CHECK(WriteNetworkFigures({.share = 101}, buffer) == 0 && WriteNetworkFigures({.left_out = UINT32_MAX}, buffer) == 0);
+	Message("place", uint8_t {2}, 6, WritePlace, ReadPlace);
 
 	// A pad's state with the moment, and one without it, as an app says it that does not know of it.
 	PadState state, read;
@@ -1755,11 +1879,13 @@ void Libraries() {
 	SetText(title.name, "Made-up title \xc3\xa9");
 	Message("title", title, 6, WriteTitleFacts, ReadTitleFacts);
 	Message("title, least", TitleFacts {.list = 1, .id = IdOf("1")}, 6, WriteTitleFacts, ReadTitleFacts);
-	SystemNow now {.step = RunStep::Running, .run = 1790000001, .title = title.id, .name = title.name, .headset = true, .takes_app = true, .other_app = true, .may_start = true,
+	Message("title, the system's screen", TitleFacts {.list = 1, .id = IdOf("SCREEN"), .screen = true}, 6, WriteTitleFacts, ReadTitleFacts);
+	SystemNow now {.step = RunStep::Running, .run = 1790000001, .title = title.id, .name = title.name, .headset = true, .takes_app = true, .other_app = true, .may_start = true, .second = PlaceTwo::Taken,
 	               .last = SystemNow::Last {.run = 1790000000, .why = RunEnd::OutOfMemory, .title = IdOf("MADE00002")}};
 	SetText(now.last->text, "Memory ran out");
 	Message("now", now, 6, WriteSystemNow, ReadSystemNow);
 	Message("now, nothing", SystemNow {.may_start = true}, 6, WriteSystemNow, ReadSystemNow);
+	Message("now, player 2", SystemNow {.step = RunStep::Running, .run = 1, .title = title.id, .second = PlaceTwo::Free, .watch = true}, 6, WriteSystemNow, ReadSystemNow);
 	Message("start", StartAsk {.number = 3, .title = title.id, .on = PlayOn::InHeadset, .ends = 5}, 6, WriteStartAsk, ReadStartAsk);
 	Message("close title", CloseAsk {.number = 4, .run = 5, .outside = true}, 6, WriteCloseAsk, ReadCloseAsk);
 	RunReply reply {.number = 4, .what = RunAnswer::NoFiles};
@@ -1838,6 +1964,15 @@ void Libraries() {
 		spoil(bad);
 		return WriteSystemNow(bad, buffer) == 0;
 	};
+	{ // Why not, in a word of a later build: as if it was not offered.
+		SystemNow  back;
+		const auto size = WriteSystemNow({.step = RunStep::Running, .run = 1, .title = title.id, .second = static_cast<PlaceTwo>(4)}, buffer);
+		CHECK(size != 0 && ReadSystemNow(read(size), back) && back.second == PlaceTwo::NotOffered && back.run == 1);
+		TitleNow   said;
+		const auto other = WriteTitleNow({.second = static_cast<PlaceTwo>(4)}, buffer);
+		CHECK(other != 0 && ReadTitleNow(read(other), said) && said.second == PlaceTwo::NotOffered);
+	}
+	CHECK(WriteSystemNow({.second = PlaceTwo::Free}, buffer) == 0 && WriteSystemNow({.watch = true}, buffer) == 0);
 	CHECK(refused([](SystemNow& n) { n.run = 0; }) && refused([](SystemNow& n) { n.title = {}; }) && refused([](SystemNow& n) { n.step = RunStep::Nothing; }) && refused([](SystemNow& n) { n.last->run = 0; }));
 	CHECK(WriteSystemNow({.takes_app = true}, buffer) == 0 && WriteLibraryHead({.list = 1, .titles = MOST_TITLES + 1}, buffer) == 0 && WriteLibraryHead({}, buffer) == 0 && WriteEnter({}, buffer) == 0);
 	CHECK(WriteArtHead({.number = 1, .coding = ArtCoding::Png, .width = 1, .height = 1, .bytes = MOST_ART_BYTES + 1, .stamp = 1}, buffer) == 0 &&
@@ -1861,10 +1996,11 @@ void OnOneMachine() {
 	Attach attach {.handed = 1, .title = IdOf("MADE00001"), .goes_on = true};
 	SetText(attach.name, "Made-up");
 	Message("attach", attach, 6, WriteAttach, ReadAttach);
+	Message("attach, the system's screen", Attach {.handed = 1, .title = IdOf("SCREEN"), .yields = true}, 6, WriteAttach, ReadAttach);
 	Message("welcome", Welcome {.run = 5}, 6, WriteWelcome, ReadWelcome);
 	Message("welcome, with the door", Welcome {.run = 5, .door = true}, 6, WriteWelcome, ReadWelcome);
 	Message("taken", Taken {.number = 7}, 6, WriteTaken, ReadTaken);
-	Message("title now", TitleNow {.step = RunStep::Running, .takes_app = true, .headset = true, .app = true, .device = LocalKey {1, 2}}, 6, WriteTitleNow, ReadTitleNow);
+	Message("title now", TitleNow {.step = RunStep::Running, .takes_app = true, .headset = true, .app = true, .device = LocalKey {1, 2}, .second = PlaceTwo::InVr, .watch = true}, 6, WriteTitleNow, ReadTitleNow);
 	Message("title now, least", TitleNow {}, 6, WriteTitleNow, ReadTitleNow);
 	EndTitle end;
 	SetText(end.who, "Sofa");
@@ -2867,6 +3003,91 @@ void SmallRooms() {
 	CHECK(agreed.RoomNow().bytes < room.bytes / 2 + 2000 && agreed.RoomNow().bytes > room.bytes / 3);
 }
 
+// Two apps get the same datagrams. The thread of one takes them as they come, that of the other is away for half of the time, up to 9 ms at once. When its system says when each one came, both say the same
+// of the network to the last number, whatever that is like. When it does not, the late one takes itself for the network.
+void LateReceivers() {
+	constexpr uint32_t PERIOD = 11111, PICTURES = 120;
+	struct Kept {
+		uint64_t             came;
+		Header               header;
+		std::vector<uint8_t> body;
+	};
+	struct Way {
+		const char*     name;
+		NetworkSettings down;
+	};
+	const auto say = [&](const Way& way, bool stamps) {
+		Joined                                           j;
+		PictureReceiver                                  late({});
+		MadeUpNetwork                                    down(way.down, 5);
+		Dice                                             dice(7);
+		std::array<std::map<uint32_t, PictureReport>, 2> said;
+		std::vector<Kept>                                waiting;
+		Buffer                                           buffer;
+		uint64_t                                         away_from = 0, away_to = 0;
+		const auto                                       says = [&](size_t who, PictureReceiver& receiver, uint64_t now) {
+			while (const size_t size = receiver.Next(now, j.app_end, buffer)) {
+				Opened  opened;
+				Reports reports;
+				CHECK(j.host_end.Open(std::span<uint8_t>(buffer).first(size), opened));
+				if (opened.header.kind == static_cast<uint8_t>(PictureKind::Report)) {
+					CHECK(ReadReports(opened.body, reports));
+					for (size_t i = 0; i < reports.count; i++) {
+						said[who].emplace(reports.list[i].picture, reports.list[i]);
+					}
+				}
+				if (who == 0) {
+					j.sender.Receive(now, opened);
+				}
+			}
+		};
+		for (uint64_t now = 1; now < uint64_t {PERIOD} * PICTURES; now += 50) {
+			if (now / PERIOD >= j.sender.Number()) {
+				CHECK(Begins(j.sender, Pictures().Make(j.sender.Number() + 1, 250000, 5000), now, PERIOD));
+			}
+			while (const size_t size = j.sender.Next(now, j.host_end, buffer)) {
+				down.Send(now, std::span<const uint8_t>(buffer).first(size));
+			}
+			for (uint64_t came = down.NextAt(); came <= now; came = down.NextAt()) {
+				Opened opened;
+				CHECK(j.app_end.Open(down.Arrive(now, buffer), opened));
+				opened.came_us = came;
+				j.receiver.Receive(now, opened);
+				waiting.push_back({came, opened.header, {opened.body.begin(), opened.body.end()}});
+			}
+			says(0, j.receiver, now);
+			if (now >= away_to) {
+				away_from = now + 1000 + dice.Below(8000);
+				away_to   = away_from + 1000 + dice.Below(8000);
+			}
+			if (now < away_from) {
+				for (const auto& one: waiting) {
+					late.Receive(now, {one.header, one.body, stamps ? one.came : 0});
+				}
+				waiting.clear();
+				says(1, late, now);
+			}
+		}
+		uint32_t both = 0, same = 0, waited = 0;
+		for (const auto& [number, a]: said[0]) {
+			const auto found = said[1].find(number);
+			if (found == said[1].end()) { // the last ones
+				continue;
+			}
+			const auto& b = found->second;
+			both++;
+			same += a.whole == b.whole && a.lost == b.lost && a.waited_us == b.waited_us && a.behind_us == b.behind_us && a.arrived_us == b.arrived_us && a.arrived_bytes == b.arrived_bytes && a.on_way_us == b.on_way_us ? 1 : 0;
+			waited += b.waited_us > b.behind_us + 800 ? 1 : 0;
+		}
+		std::printf("  %-12s %s: %u of %u pictures the same, %u waited as the late one says\n", way.name, stamps ? "with times   " : "without times", same, both, waited);
+		CHECK(both > PICTURES - 5 && (stamps ? same == both : same < both / 2));
+	};
+	for (const Way& way: {Way {"1000 Mbit/s", {.mbit = 1000, .unrest_us = 300}}, {"300 Mbit/s", {.mbit = 300, .unrest_us = 300}}, {"in clumps", {.mbit = 1000, .unrest_us = 300, .clump_us = 4000}}}) {
+		say(way, true);
+		say(way, false);
+	}
+}
+
 // Whatever is due at the same moment, what goes out at once is little enough for a small queue on the way.
 void AtOnce() {
 	struct One {
@@ -3119,6 +3340,7 @@ int main(int argc, char** argv) {
 		{"spells", Spells},
 		{"small rooms", SmallRooms},
 		{"at once", AtOnce},
+		{"late receivers", LateReceivers},
 		{"late callers", LateCallers},
 		{"busy host", BusyHost},
 		{"how long it took", HowLongItTook},

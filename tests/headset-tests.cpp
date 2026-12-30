@@ -1,13 +1,21 @@
 // The headset's face with a headset that is not there (made-up-headset.h): what each eye sees, what the controllers do, and all that goes wrong with such
 // things. Then the whole app in it, hidden, against a host in the same program.
 //
-// "headset_tests pictures FOLDER" writes what the left eye sees, to be looked at. "headset_tests against ADDRESS SECRETFILE FOLDER" plays with a host in another
-// program (made_up_host) and writes that. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
+// "headset_tests pictures FOLDER [plain]" writes what the left eye sees, to be looked at: with controllers of the test's own making (made-up-model.h), or with the app's plain ones. "headset_tests against ADDRESS SECRETFILE FOLDER" plays with a host in another
+// program (made_up_host) and writes that. "headset_tests sharp FOLDER" writes small letters as each of the filters shows them, at the sizes of a real headset. "headset_tests runtime" is short: what the report says of
+// the headset's software. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
 #include "app/headset/controllerPad.h"
+#include "app/headset/eyeSize.h"
+#include "app/headset/gripNotes.h"
+#include "app/headset/handControls.h"
 #include "app/headset/handDrive.h"
+#include "app/headset/headsetFacts.h"
 #include "app/headset/headsetScreen.h"
 #include "app/headset/mayBeThere.h"
 #include "app/headset/roomPipes.h"
+#include "app/headset/speedCheck.h"
+#include "app/headset/trueRate.h"
+#include "app/report/reportFile.h"
 #include "app/ui/pages.h"
 #include "app/ui/sizes.h"
 #include "app/window/appWindow.h"
@@ -21,12 +29,14 @@
 #include "made-up-parts.h"
 #include "made-up-title.h"
 #include "made-up-video.h"
+#include "own-name.h"
 #include "pads-check.h"
 
 #include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -36,16 +46,18 @@
 #include <iterator>
 #include <mutex>
 #include <random>
+#include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace KytyLink;
 
 namespace {
 
-constexpr const char* SECRET_FILE = "headset-tests.secret";
-constexpr uint64_t    SECOND_US   = 1000000;
-constexpr size_t      MUCH        = size_t {32} << 20u;
+const std::string  SECRET_FILE = OwnName("headset-tests.secret");
+constexpr uint64_t SECOND_US   = 1000000;
+constexpr size_t   MUCH        = size_t {32} << 20u;
 
 using Seen = MadeUpHeadset::Seen;
 
@@ -103,13 +115,12 @@ void Drives() {
 	CHECK(engine.Next(0, 3 * SECOND_US).strength == 0);
 }
 
-// Whether a headset's software may be started once more, and what this machine says it is.
+// What this machine says a headset's software is.
 void Software() {
-	static_assert(AsksAgain(false, false) && !AsksAgain(true, false) && !AsksAgain(false, true) && !AsksAgain(true, true));
 #ifdef __linux__
 	const char* const was    = std::getenv("XR_RUNTIME_JSON");
 	const std::string before = was != nullptr ? was : "";
-	const auto        folder = std::filesystem::absolute("headset-tests-config");
+	const auto        folder = std::filesystem::absolute(OwnName("headset-tests-config"));
 	const auto        at     = folder / "openxr/1";
 	std::filesystem::create_directories(at);
 	unsetenv("XR_RUNTIME_JSON");
@@ -140,6 +151,274 @@ void Small() {
 	CHECK(!IsSteamVr("/usr/share/openxr/1/openxr_monado.json") && !IsSteamVr(""));
 }
 
+// What is measured of a runtime that says `said` while its display runs at `runs`, both in Hz. Each picture is let through up to a millisecond early or late,
+// each `misses`th one comes a refresh later, and for so many ms of each refresh we work.
+uint32_t Measured(uint32_t said, double runs, uint32_t misses = 0, double works_ms = 2, uint32_t seconds = 3) {
+	TrueRate         rate;
+	std::minstd_rand random(7);
+	double           at   = 0;
+	double           last = 0;
+	for (uint32_t i = 1; at < seconds * 1e6; i++) {
+		at += 1e6 / runs * (misses != 0 && i % misses == 0 ? 2 : 1);
+		const double let = at + static_cast<double>(random() % 2000) - 1000;
+		rate.Let(static_cast<uint64_t>(let - last), static_cast<uint64_t>(works_ms * 1000), said * 1000);
+		last = let;
+	}
+	return rate.Rate();
+}
+
+void Rates() {
+	const auto about = [](uint32_t rate, double hz) { return std::abs(rate / 1000.0 - hz) < hz * 0.01; };
+	CHECK(Measured(120, 120) == 120000 && Measured(120, 119.88) == 120000 && Measured(90, 90, 3) == 90000); // as it was said, to the last bit
+	CHECK(about(Measured(120, 72), 72) && about(Measured(120, 72, 5), 72) && about(Measured(120, 72, 2), 72) && about(Measured(90, 80), 80) && about(Measured(120, 72, 0, 7), 72));
+	CHECK(Measured(120, 60) == 120000 && Measured(120, 40) == 120000); // only each second or third one is ours
+	CHECK(Measured(120, 72, 0, 8) == 0 && Measured(120, 72, 0, 2, 0) == 0); // we were too slow ourselves; nothing came yet
+	TrueRate rate; // two rounds have to say the same, a pause does not count, and with another word all begins anew
+	const auto let = [&](uint32_t count, uint64_t apart_us, uint32_t said) {
+		for (uint32_t i = 0; i < count; i++) {
+			rate.Let(apart_us, 1000, said);
+		}
+	};
+	let(40, 13889, 120000);
+	CHECK(rate.Rate() == 0);
+	let(1, 5000000, 120000);
+	let(40, 13889, 120000);
+	CHECK(about(rate.Rate(), 72));
+	let(40, 8333, 120000);
+	CHECK(about(rate.Rate(), 72));
+	let(200, 8333, 120000);
+	CHECK(rate.Rate() == 120000);
+	let(1, 13889, 72000);
+	CHECK(rate.Rate() == 0);
+}
+
+// The size of the eyes' images goes by the time that the card has for them.
+void Sizes() {
+	constexpr uint32_t AT_72 = 13889, AT_120 = 8333;
+	EyeSize            size;
+	uint64_t           now    = SECOND_US;
+	uint32_t           others = 0; // changes
+	const auto         play   = [&](uint32_t pictures, uint32_t unpack_us, double draw_us, uint32_t refresh_us) { // `draw_us`: at the headset's own size
+		others = 0;
+		for (uint32_t i = 0; i < pictures; i++) {
+			const double area = size.Eighths() * size.Eighths() / 64.0;
+			others += size.Took(unpack_us, static_cast<uint32_t>(draw_us * area), refresh_us, now += 16667) ? 1 : 0;
+		}
+		return size.Eighths();
+	};
+	size.Begin(12);
+	CHECK(size.Eighths() == 8 && play(31, 3200, 2000, AT_72) == 8 && play(1, 3200, 2000, AT_72) == 12); // one round, and there is time
+	CHECK(play(2000, 3200, 2000, AT_72) == 12 && others == 0);
+	CHECK(play(64, 3200, 2000, AT_120) == 8 && others == 1); // less time: back at once, and it stays there
+	CHECK(play(2000, 3200, 2000, AT_120) <= 9 && others <= 1);
+	size.Begin(12);
+	CHECK(play(64, 3200, 1500, AT_120) == 9 && play(64, 1000, 1500, AT_120) == 12); // in between
+	size.Begin(12);
+	CHECK(play(2000, 6000, 3000, AT_120) == 8 && others == 0); // too much even so: never less than the headset's own
+	size.Begin(EyeSize::OWN);
+	CHECK(play(100, 100, 100, AT_72) == 8);
+	size.Begin(12);
+	CHECK(play(100, 100, 0, AT_72) == 8); // a card that does not tell
+	for (int i = 0; i < 200; i++) { // one slow picture of ten is no reason
+		size.Took(1000, i % 10 == 0 ? 30000 : 1500, AT_72, now += 16667);
+	}
+	CHECK(size.Eighths() == 12);
+	// A card that is slower the more it has to do than it has seemed: it is tried again ever more rarely.
+	size.Begin(12);
+	others = 0;
+	for (uint32_t i = 0; i < 60 * 3600; i++) { // an hour
+		others += size.Took(3000, size.Eighths() > 8 ? 12000 : 2000, AT_72, now += 16667) ? 1 : 0;
+	}
+	CHECK(others >= 4 && others <= 20);
+}
+
+// What the grips tell, for the report.
+void Grips() {
+	const auto rest = [](GripNotes& notes, GripNotes::Grip now, int count) {
+		bool enough = false;
+		for (int i = 0; i < count; i++) {
+			enough = notes.See(now);
+		}
+		return enough;
+	};
+	const auto says = [](const GripNotes& notes, const char* what) {
+		const bool is = notes.Line().find(what) != std::string::npos;
+		is ? void() : static_cast<void>(std::printf("%s\n", notes.Line().c_str()));
+		return is;
+	};
+	{ // One with two stages, on which a hand rests all the time.
+		GripNotes       notes;
+		GripNotes::Grip grip {.feels = true, .stages = true};
+		CHECK(!rest(notes, grip, 1000)); // nobody holds it
+		grip.touched = true;
+		grip.value   = 0.03f;
+		CHECK(!rest(notes, grip, 1));
+		grip.value = 0.25f;
+		CHECK(!rest(notes, grip, 299));
+		grip.value = 0.7f;
+		CHECK(!rest(notes, grip, 100));
+		grip.value  = 0.8f;
+		grip.second = true;
+		CHECK(!rest(notes, grip, 1));
+		grip.value = 1;
+		CHECK(!rest(notes, grip, 500)); // pressed on it does not count as held
+		grip.value  = 0.75f;
+		grip.second = false;
+		CHECK(rest(notes, grip, 1));
+		CHECK(says(notes, "felt from 0.03 on;") && says(notes, " 0.2: 75 %,") && says(notes, "the most was 1.00;") && says(notes, "pressed at 0.80 and let go at 0.75"));
+	}
+	{ // The second stage never comes. And one that has none, and feels nothing.
+		GripNotes notes;
+		bool      enough = false;
+		int       pulls  = 0;
+		for (; pulls < 20 && !enough; pulls++) {
+			rest(notes, {.feels = true, .touched = true, .value = 0.9f, .stages = true}, 100);
+			enough = rest(notes, {.feels = true, .touched = true, .value = 0.1f, .stages = true}, 1);
+		}
+		CHECK(pulls == 10 && says(notes, "10 pulls did not press the second stage"));
+		GripNotes plain;
+		CHECK(!rest(plain, {.value = 1}, 400) && rest(plain, {}, 1) && says(plain, "it feels no finger;") && says(plain, "it has no second stage"));
+	}
+}
+
+// ---- What the runtime does, for the report
+
+// Something that moves and turns about all axes, and its speeds as they are.
+MadeUpHeadset::Moved Waved(double at) {
+	const auto  turned = [](double t) {
+		const auto about = [](size_t axis, double angle) {
+			Pose p;
+			p.orientation       = {0, 0, 0, static_cast<float>(std::cos(angle / 2))};
+			p.orientation[axis] = static_cast<float>(std::sin(angle / 2));
+			return p;
+		};
+		return Joined(Joined(about(1, 1 + 0.4 * std::sin(5 * t)), about(0, 0.8 + 0.4 * std::sin(4 * t + 1))), about(2, 0.4 * std::sin(6 * t + 2)));
+	};
+	const auto            f = [](double x) { return static_cast<float>(x); };
+	MadeUpHeadset::Moved  now;
+	now.pose          = turned(at);
+	now.pose.position = {f(0.2 * std::sin(5 * at)), f(1.3 + 0.2 * std::sin(4 * at + 1)), f(-0.3 + 0.2 * std::sin(6 * at + 2))};
+	now.speed         = {f(std::cos(5 * at)), f(0.8 * std::cos(4 * at + 1)), f(1.2 * std::cos(6 * at + 2))};
+	const auto step   = Joined(turned(at + 0.005), Inverse(turned(at - 0.005))).orientation;
+	const float side  = step[3] < 0 ? -200.0f : 200.0f; // twice the sine of half the angle, in 0.01 s
+	now.turning       = {step[0] * side, step[1] * side, step[2] * side};
+	return now;
+}
+
+void Speeds() {
+	using Change = std::function<Vector3(const Vector3&, const Pose&)>;
+	const auto says = [](const Change& change, double begins = 1) {
+		SpeedCheck  check;
+		std::string all;
+		for (double at = begins; at < begins + 20 && !check.IsDone(); at += 1.0 / 90) {
+			const auto now   = Waved(at);
+			const bool leaps = at > begins + 0.3 && at < begins + 0.31; // it was seen somewhere else for a moment
+			const Pose pose  = leaps ? Pose {now.pose.orientation, {40, 0, 0}} : now.pose;
+			for (const auto& line: check.See({.at_s = at, .pose = pose, .speed = change(now.speed, now.pose), .turning = change(now.turning, now.pose), .placed = true, .turned = true})) {
+				all += line.empty() ? "" : line + "\n";
+			}
+		}
+		begins == 1 ? static_cast<void>(std::printf("%s", all.c_str())) : void();
+		return all;
+	};
+	const auto both = [](const std::string& said, const std::string& what) {
+		return said.find("the speed " + what) != std::string::npos && said.find("the turning speed " + what) != std::string::npos;
+	};
+	CHECK(both(says([](const Vector3& v, const Pose&) { return v; }), "agrees with the change of place, "));
+	CHECK(both(says([](const Vector3& v, const Pose&) { return Vector3 {2 * v[0], 2 * v[1], 2 * v[2]}; }), "has the right way, and is "));
+	CHECK(both(says([](const Vector3&, const Pose&) { return Vector3 {}; }), "is valid but zero"));
+	CHECK(both(says([](const Vector3& v, const Pose&) { return Vector3 {-v[0], -v[1], -v[2]}; }), "has the wrong sign"));
+	CHECK(both(says([](const Vector3& v, const Pose& p) { return Turned(Inverse(p).orientation, v); }), "is in its own axes"));
+	CHECK(both(says([](const Vector3& v, const Pose&) { return Vector3 {v[0], v[2], -v[1]}; }), "has wrong axes: x is given as x, y is given as -z, z is given as y"));
+	CHECK(says([](const Vector3&, const Pose&) { return Vector3 {NAN, 0, 0}; }).empty()); // no number at all
+	for (int i = 2; i < 40; i++) { // wherever in its way it is seen first
+		const double begins = i * 1.37;
+		CHECK(both(says([](const Vector3& v, const Pose&) { return v; }, begins), "agrees with the change of place, "));
+		CHECK(both(says([](const Vector3& v, const Pose& p) { return Turned(Inverse(p).orientation, v); }, begins), "is in its own axes"));
+	}
+	SpeedCheck rests; // whatever is given for it
+	for (int i = 0; i < 9000; i++) {
+		const auto lines = rests.See({.at_s = i / 90.0, .pose = {}, .speed = {1, 1, 1}, .turning = {1, 1, 1}, .placed = true, .turned = true});
+		CHECK(lines[0].empty() && lines[1].empty());
+	}
+}
+
+// Whatever flickers, the report has room for the rest; and how it is in the end stands in it, with the number of changes that do not.
+void Bounds() {
+	constexpr uint64_t MS   = 1000;
+	const auto         seen = [](XrSpaceLocationFlags flags) { return Sight {.flags = flags}; };
+	const auto         left = [](const std::string& line) {
+		const auto at = line.find(" changes before this");
+		return at == std::string::npos ? 0ul : std::strtoul(line.c_str() + line.find_last_of(" (", at - 1) + 1, nullptr, 10);
+	};
+	auto* const nowhere = XrSpace {};
+	{
+		HeadsetFacts  facts;
+		uint64_t      now     = SECOND_US;
+		size_t        lines   = 0;
+		unsigned long counted = 0;
+		std::string   last;
+		const auto    take = [&] {
+			for (const auto& line: facts.Take()) {
+				lines++;
+				counted += 1 + left(line);
+				last = line;
+			}
+		};
+		unsigned long changes = 0;
+		for (; now < 601 * SECOND_US; now += 11 * MS) { // ten minutes
+			facts.At(now);
+			facts.See(HeadsetFacts::Device::Left, HeadsetFacts::Grip::There, seen(changes % 2 == 0 ? PLACED : TURNED), nowhere, 1);
+			changes++;
+			take();
+		}
+		std::printf("%lu changes in ten minutes, %zu lines, the last: %s\n", changes, lines, last.c_str());
+		CHECK(changes > 50000 && lines > 20 && lines < 60);
+		facts.See(HeadsetFacts::Device::Left, HeadsetFacts::Grip::Missing, seen(0), nowhere, 1); // and then it rests
+		changes++;
+		const size_t before = lines;
+		for (const uint64_t end = now + 300 * SECOND_US; now < end; now += 11 * MS) {
+			facts.At(now);
+			facts.See(HeadsetFacts::Device::Left, HeadsetFacts::Grip::Missing, seen(0), nowhere, 1);
+			take();
+		}
+		CHECK(lines == before + 1 && last.starts_with("left hand: grip not active; orientation not valid") && last.find("(so for ") != std::string::npos && counted == changes);
+		facts.Finish();
+		CHECK(facts.Take().empty());
+	}
+	{ // At the end nothing waits any more.
+		HeadsetFacts facts;
+		facts.At(SECOND_US);
+		for (int i = 0; i < 100; i++) {
+			facts.Room("ROOM " + std::to_string(i), {});
+		}
+		CHECK(facts.Take().size() == 10);
+		facts.Finish();
+		const auto rest = facts.Take();
+		CHECK(rest.size() == 1 && rest[0] == "room: ROOM 99 (so for 0.0 s; 89 changes before this were left out)");
+	}
+	{ // All at once, for days.
+		HeadsetFacts facts;
+		size_t       bytes = 0;
+		std::string  last;
+		for (uint64_t i = 0; i < 400000; i++) {
+			facts.At((i + 1) * SECOND_US);
+			facts.State(i % 2 == 0 ? XR_SESSION_STATE_VISIBLE : XR_SESSION_STATE_FOCUSED);
+			facts.Worn(i % 2 == 0, true);
+			for (const auto device: {HeadsetFacts::Device::Left, HeadsetFacts::Device::Right, HeadsetFacts::Device::Head}) {
+				facts.See(device, HeadsetFacts::Grip::There, seen(i % 2 == 0 ? PLACED : TURNED), nowhere, 1);
+			}
+			facts.Room(i % 2 == 0 ? "A" : "B", {});
+			facts.Moves({XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING}, 0);
+			for (const auto& line: facts.Take()) {
+				bytes += line.size();
+				last = line;
+			}
+		}
+		CHECK(bytes > HeadsetFacts::MOST_BYTES / 2 && bytes < HeadsetFacts::MOST_BYTES + 200 && last.starts_with("no more of this is written down"));
+	}
+}
+
 // The controllers as a pad and as a pointer.
 void Buttons() {
 	const Plane            pages {.centre = {{0, 0, 0, 1}, {0, 0, -2.4f}}, .width = 3, .height = 1.7f};
@@ -162,12 +441,22 @@ void Buttons() {
 	CHECK(!pad.IsThere() && !known());
 
 	// Touch: one menu button.
-	now.has     = bit(PadButton::South) | bit(PadButton::Start) | bit(PadButton::LeftShoulder) | bit(PadButton::RightShoulder);
 	now.profile = "/interaction_profiles/oculus/touch_controller";
 	for (auto& hand: now.hands) {
-		hand = {.there = true, .grip = Pose {}, .aim = Pose {}};
+		hand = {.there = true, .grip = Pose {}, .aim = Pose {}, .grip_is = GripKind::Value};
 	}
+	now.hands[LEFT].has    = bit(PadButton::Start);
+	now.hands[RIGHT].has   = bit(PadButton::South);
+	now.hands[LEFT].feels  = PART_STICK;
+	now.hands[RIGHT].feels = PART_A | PART_THUMB_REST;
 	take();
+	const auto about = [&] { return link.Of(3).description.value_or(PadDescription {}); };
+	CHECK((about().hand_buttons == std::array {bit(PadButton::Start), bit(PadButton::South)}) && (about().hand_feels == std::array<uint32_t, 2> {PART_STICK, PART_A | PART_THUMB_REST}));
+	CHECK((about().hand_grips == std::array {GripKind::Value, GripKind::Value}));
+	// A finger that rests there does nothing on the pages, and the title does not hear of it.
+	now.hands[RIGHT].felt = PART_THUMB_REST;
+	take();
+	CHECK((state().felt == std::array<uint32_t, 2> {}) && std::ranges::all_of(events, [](const PageEvent& e) { return e.kind == PageEvent::Kind::Point; }));
 	CHECK(pad.IsThere() && known() && link.Of(3).description->profile.data() == now.profile && link.Of(3).description->can == (PAD_HAPTICS | PAD_MOTORS));
 	CHECK(pad.Pointing() && Near(pad.Pointing()->to, {0, 0, -2.4f}) && has(PageEvent::Kind::Point));
 	// While the pages have them nothing of it is the title's.
@@ -181,9 +470,23 @@ void Buttons() {
 	pad.ToTitle(true);
 	take();
 	CHECK(state().held == 0 && state().triggers[1] == 0 && state().grips[0] == 0); // what was held then has to be pressed anew
+	CHECK((state().felt == std::array<uint32_t, 2> {0, PART_THUMB_REST}) && state().presses == PadState {}.presses); // but a finger is where it is, and no press
 	now.held                 = 0;
-	now.hands[RIGHT].trigger = now.hands[LEFT].squeeze = 0;
+	now.hands[RIGHT].trigger = 0;
+	now.hands[LEFT].squeeze  = 0.45f;
 	take();
+	CHECK(state().grips[0] == 0); // it is not let go yet
+	now.hands[LEFT].squeeze = 0.35f; // a hand goes on resting on it
+	now.hands[LEFT].second  = 1;
+	take();
+	CHECK(state().grips[0] == 0 && state().second_stages[0] == 0);
+	now.hands[LEFT].second = 0;
+	take();
+	CHECK(state().grips[0] == 11468 && state().second_stages[0] == 0);
+	now.hands[LEFT].second = 1;
+	take();
+	CHECK(state().second_stages[0] == 32767);
+	now.hands[LEFT].second = 0;
 	now.held                 = bit(PadButton::South) | bit(PadButton::LeftShoulder);
 	now.hands[RIGHT].trigger = now.hands[LEFT].squeeze = 1;
 	now.hands[LEFT].stick_x                            = -1;
@@ -205,31 +508,50 @@ void Buttons() {
 		take();
 		return is;
 	};
-	CHECK(menu(0) == bit(PadButton::Start) && menu(bit(PadButton::LeftStick)) == bit(PadButton::Guide) && menu(bit(PadButton::RightStick)) == bit(PadButton::Back));
+	CHECK(menu(0) == bit(PadButton::Start) && menu(bit(PadButton::LeftStick)) == bit(PadButton::Start) && menu(bit(PadButton::RightStick)) == bit(PadButton::Back));
 	CHECK(!pad.TakeChord() && menu(bit(PadButton::LeftShoulder) | bit(PadButton::RightShoulder)) == 0 && pad.TakeChord() && !pad.TakeChord());
+	// With the left stick it opens the emulator's menu, which hears of both, whichever comes first.
+	for (const PadButton first: {PadButton::LeftStick, PadButton::Start}) {
+		now.held = bit(first);
+		take();
+		CHECK(state().held == now.held);
+		now.held = bit(PadButton::LeftStick) | bit(PadButton::Start);
+		take();
+		CHECK(state().held == now.held);
+		now.held = 0;
+		take();
+	}
 	// The Steam Frame's have both, and a cross.
-	now.has |= bit(PadButton::Back) | bit(PadButton::Up);
+	now.hands[LEFT].has |= bit(PadButton::Back) | bit(PadButton::Up);
 	CHECK(menu(bit(PadButton::LeftStick)) == bit(PadButton::Start));
 	now.held = bit(PadButton::Up);
 	take();
 	CHECK(std::ranges::any_of(events, [](const PageEvent& e) { return e.kind == PageEvent::Kind::Move && e.direction == Direction::Up && e.down && e.pad == PadLook::Steam; }));
 
-	// The headset's own menu is open: all is let go, and the pad stays. Then the controllers are switched off.
+	// The headset's own menu is open: all is let go, and the pad stays, with all that it has. Then the controllers are switched off.
+	const auto is = about();
+	CHECK(state().felt[RIGHT] == PART_THUMB_REST);
 	now = {};
 	for (int i = 0; i < 200; i++) {
 		take(false);
 	}
-	CHECK(state().held == 0 && state().sticks[0] == 0 && known() && !pad.Pointing());
+	CHECK(state().held == 0 && state().sticks[0] == 0 && known() && !pad.Pointing() && (state().felt == std::array<uint32_t, 2> {}) && about() == is);
 	for (int i = 0; i < 200; i++) {
 		take();
 	}
 	CHECK(!known() && !pad.IsThere());
-	now.hands[LEFT] = {.there = true}; // one, and it is not seen
+	now.hands[LEFT] = {.there = true, .grip = Pose {}}; // one, and where it points is not known: as it is held, then
+	take();
+	CHECK(known() && pad.Pointing());
+	now.hands[LEFT] = {.there = true}; // it is not seen
 	take();
 	CHECK(known() && !pad.Pointing());
 	link.Connect();
 	take();
 	CHECK(known() && state().presses[0] == 0); // counted anew
+	now.profile = "/interaction_profiles/khr/simple_controller"; // another kind, and only one of them is on
+	take();
+	CHECK((about().hand_buttons == std::array<uint32_t, 2> {}) && (about().hand_feels == std::array<uint32_t, 2> {}));
 }
 
 // ---- What the eyes see
@@ -245,8 +567,9 @@ struct Stage {
 	Error                          error;
 	bool                           begun = false;
 
-	explicit Stage(MadeUpCoder& c, const MadeUpHeadset::Wish& wish = {}): coder(c), headset(wish) {
-		screen->Use(nullptr, g_folder);
+	explicit Stage(MadeUpCoder& c, const MadeUpHeadset::Wish& wish = {}, ReportFile* report = nullptr): coder(c), headset(wish) {
+		screen->Use(report, g_folder);
+		screen->PretendTook(40000, 60000); // a processor that draws, and has other work as well, takes now less and now more: time for the largest eyes at 2 Hz, and for none at 20
 		begun = screen->Begin(nullptr, feed, error);
 		if (!begun) {
 			std::printf("the headset does not begin: %s\n", error.Text());
@@ -310,6 +633,18 @@ double Near(const Seen& seen, const std::function<std::optional<Colour3>(float, 
 		}
 	}
 	return all == 0 ? 0 : Decibels(sum, all);
+}
+
+// sRGB's numbers of what the PS VR2's panel shows for these: gamma 2.2, and P3's colours as far as BT.709 has them.
+Colour3 ByThePanel(const Colour3& c) {
+	const auto  light = [&](size_t k) { return std::pow(std::clamp(c[k], 0.0f, 1.0f), 2.2f); };
+	const float r = light(0), g = light(1), b = light(2);
+	Colour3     is = {1.224940f * r - 0.224940f * g, 1.042057f * g - 0.042057f * r, 1.098274f * b - 0.078636f * g - 0.019638f * r};
+	for (float& one: is) {
+		one = std::clamp(one, 0.0f, 1.0f);
+		one = one <= 0.0031308f ? one * 12.92f : 1.055f * std::pow(one, 1 / 2.4f) - 0.055f;
+	}
+	return is;
 }
 
 double Alike(const Seen& a, const Seen& b) {
@@ -575,6 +910,838 @@ void BothEyes(MadeUpCoder& coder) {
 	CHECK(s.screen->Figures().refused == 1 && s.headset.See(0, 200, 200).rgba == good.rgba);
 }
 
+// ---- What the report says of colours
+
+std::string ReportOf(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish, int* colours = nullptr, const ScreenWish& shows = {}) {
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-colours"));
+	std::filesystem::remove_all(folder);
+	std::filesystem::create_directories(folder);
+	{
+		ReportFile report;
+		CHECK(report.Open(folder));
+		Stage s(coder, wish, &report);
+		s.screen->Set(shows);
+		s.Steps(3);
+		if (colours != nullptr) {
+			*colours = s.headset.Colours();
+		}
+		CHECK(s.headset.Broken().empty());
+		report.Close();
+	}
+	std::ifstream     in(folder / "report.txt", std::ios::binary);
+	const std::string text((std::istreambuf_iterator<char>(in)), {});
+	std::filesystem::remove_all(folder);
+	return text;
+}
+
+void Colours(MadeUpCoder& coder) {
+	int  named = 0;
+	auto text  = ReportOf(coder, {}, &named);
+	const auto says = [&](const char* what) { return text.find(what) != std::string::npos; };
+	CHECK(says("HDR: none: the headset's software has no XR_SONY_swapchain_color_space"));
+	CHECK(says("the headset's software offers ") && says(" XR_EXT_of_no_use") && says("kinds of images: 37 43 126; used: 43") && !says("colour spaces") && !says("own colours") && named == -1);
+	text = ReportOf(coder, {.names_colours = true, .spaces = {0, 2}}, &named);
+	CHECK(says("HDR: none: the headset takes no image in BT.2020 with PQ"));
+	CHECK(says("kinds of images: 37 43 126 64; used: 43") && says("images of kind 43: 0") && says("images of kind 64: 0 2") && says("the display's own colours: 5") && named == -1);
+	// It is told which colours the pictures have only when that is asked for, and only one that asks.
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_COLOURS", "709", true);
+	text = ReportOf(coder, {.names_colours = true}, &named);
+	CHECK(says("KYTYLINK_COLOURS=709: the pictures are said to have BT.709's colours: taken") && named == XR_COLOR_SPACE_REC709_FB);
+	text = ReportOf(coder, {}, &named);
+	CHECK(!says("KYTYLINK_COLOURS") && named == -1);
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_COLOURS");
+}
+
+// The picture test: before all else for its time, and then no more. This headset cuts light off at white and shows 8 bits, so its fields are alike and both ramps have steps.
+void PictureTest(MadeUpCoder& coder) {
+	for (const bool takes: {true, false}) {
+		Stage s(coder, {.takes_half = takes});
+		s.screen->Set({.picture_test = true});
+		s.Steps(4);
+		CHECK((s.headset.Layers().size() == 1) == takes && s.headset.Broken().empty());
+		if (!takes) {
+			continue;
+		}
+		const auto seen = s.headset.See(0, 400, 400);
+		const auto at   = [&](float across, float down) { // of the picture
+			const auto place = s.headset.Find(0, {across - 0.5f, 1.65f + (0.5f - down) * 9 / 16, -1});
+			return static_cast<int>(seen.At(place[0], place[1])[1]);
+		};
+		CHECK(at(0.125f, 0.25f) == 255 && at(0.375f, 0.25f) == 255 && at(0.875f, 0.25f) == 255 && at(0.25f, 0.25f) < 60);
+		CHECK(at(0.1f, 0.6f) < at(0.9f, 0.6f) && at(0.1f, 0.9f) < at(0.9f, 0.9f) && at(0.9f, 0.9f) < 40);
+	}
+	// Why there is none, each time the right reason.
+	const auto says = [&](const MadeUpHeadset::Wish& wish, const char* what) { return ReportOf(coder, wish, nullptr, {.picture_test = true}).find(what) != std::string::npos; };
+	CHECK(says({}, "no picture test: the headset takes no images of kind 97"));
+	CHECK(says({.takes_half = true, .draws_no_fine = true}, "no picture test: the graphics card does not draw into images of kind 97"));
+	CHECK(says({.most_room = 1100, .takes_half = true}, "no picture test: the headset gave no image for it (XR_RESULT_-3)"));
+}
+
+// ---- How fine it is
+
+// A dark ramp of 32 greys that are one of 1023 apart, in upright stripes, in each eye. What the eye sees of each stripe on average, against what the title drew: in steps of 8 bits.
+struct Ramp {
+	double middle = 0, most = 0; // how far off
+	int    apart  = 0;           // greys that differ from the one before
+};
+constexpr int RAMP = 32, RAMP_FROM = 40, EYE = 1024;
+void ShowRamp(Stage& s, uint32_t bits) {
+	std::vector<uint16_t> rgb(size_t {2 * EYE} * EYE * 3);
+	for (size_t i = 0; i < rgb.size(); i++) {
+		rgb[i] = static_cast<uint16_t>(RAMP_FROM + i / 3 % EYE * RAMP / EYE);
+	}
+	const PictureFacts facts {.coded_width = 2 * EYE, .coded_height = EYE, .eye_width = EYE, .eye_height = EYE, .lenses = LENSES, .bits = bits};
+	MadeUpPicture      picture;
+	if (bits > USUAL_BITS) {
+		CHECK(s.coder.CodeTen(rgb, facts, size_t {2 * EYE} * EYE / 8, picture));
+	} else { // as an old host makes it, whose image has 8
+		std::vector<uint8_t> rgba(rgb.size() / 3 * 4);
+		for (size_t i = 0; i < rgba.size(); i++) {
+			rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>(std::lround(rgb[i / 4 * 3 + i % 4] / 1023.0 * 255));
+		}
+		CHECK(s.coder.Code(rgba, facts, {}, size_t {2 * EYE} * EYE / 8, picture));
+	}
+	picture.facts.head = s.look.state.head;
+	s.feed.Put(picture);
+	s.Step();
+}
+Ramp LookAtRamp(Stage& s) {
+	const auto seen = s.headset.See(0, EYE, EYE);
+	Ramp       ramp;
+	double     before = -1;
+	for (int k = 0; k < RAMP; k++) {
+		double sum = 0, count = 0;
+		for (int y = 100; y < EYE - 100; y++) {
+			for (int x = k * EYE / RAMP + 6; x < (k + 1) * EYE / RAMP - 6; x++, count += 3) {
+				const auto* p = &seen.rgba[(static_cast<size_t>(y) * EYE + static_cast<size_t>(x)) * 4];
+				sum += p[0] + p[1] + p[2];
+			}
+		}
+		const double is = sum / count, off = std::abs(is - (RAMP_FROM + k) / 1023.0 * 255);
+		ramp.middle += off / RAMP;
+		ramp.most = std::max(ramp.most, off);
+		ramp.apart += k > 0 && is > before + 0.1 ? 1 : 0;
+		before = is;
+	}
+	return ramp;
+}
+
+void Fine(MadeUpCoder& coder) {
+	const auto say = [](const char* what, const Ramp& r) { std::printf("a dark ramp, %s: %.3f of an 8-bit step off in the middle, %.3f at most; %d of %d greys apart\n", what, r.middle, r.most, r.apart, RAMP - 1); };
+	Ramp before, fine, switched;
+	{
+		Stage s(coder);
+		s.Steps(3);
+		ShowRamp(s, 8);
+		before = LookAtRamp(s);
+		ShowRamp(s, 10);
+		fine = LookAtRamp(s);
+	}
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_BITS", "8", true); // the way back; and as an older app shows such a picture
+	{
+		Stage s(coder);
+		s.Steps(3);
+		ShowRamp(s, 10);
+		switched = LookAtRamp(s);
+	}
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_BITS");
+	say("8 bits as before", before);
+	say("10 bits, dithered", fine);
+	say("10 bits, unpacked with 8", switched);
+	CHECK(fine.most < 0.25 && fine.middle < 0.15 && fine.apart >= RAMP - 3); // (the coder has its part in it)
+	CHECK(before.most > 0.4 && before.apart < 13 && switched.most > 0.4 && switched.most < 1.5 && switched.apart < 20);
+}
+
+constexpr std::array<uint8_t, 12> FIELDS = {255, 255, 255, 128, 128, 128, 255, 0, 0, 0, 0, 0}; // white, grey, red, black, beside each other
+void ShowFields(Stage& s, bool eyes) {
+	const uint32_t       across = eyes ? 2 * EYE : EYE;
+	std::vector<uint8_t> rgba(size_t {across} * EYE * 4);
+	for (size_t i = 0; i < rgba.size(); i++) {
+		rgba[i] = i % 4 == 3 ? 255 : FIELDS[i / 4 % EYE * 4 / EYE * 3 + i % 4];
+	}
+	PictureFacts facts {.coded_width = across, .coded_height = EYE};
+	(eyes ? facts.eye_width : facts.flat_width)   = EYE;
+	(eyes ? facts.eye_height : facts.flat_height) = EYE;
+	facts.lenses                                  = eyes ? std::optional(LENSES) : std::nullopt;
+	MadeUpPicture picture;
+	CHECK(s.coder.Code(rgba, facts, {}, size_t {across} * EYE / 8, picture));
+	picture.facts.head = s.look.state.head;
+	s.feed.Put(picture);
+	s.Steps(2);
+}
+
+// Brightness, of a picture that stands still: what is dark gains most, black and white stay, and 0 is the picture as it came, to the bit.
+void Brighter(MadeUpCoder& coder) {
+	Stage s(coder);
+	s.Steps(3);
+	const auto show = [&] {
+		std::vector<uint8_t> rgba(size_t {2 * EYE} * EYE * 4);
+		for (size_t i = 0; i < rgba.size(); i++) { // four greys, 0, 26, 128 and 255
+			rgba[i] = i % 4 == 3 ? 255 : std::array<uint8_t, 4> {0, 26, 128, 255}[i / 4 % EYE * 4 / EYE];
+		}
+		MadeUpPicture picture;
+		CHECK(s.coder.Code(rgba, {.coded_width = 2 * EYE, .coded_height = EYE, .eye_width = EYE, .eye_height = EYE, .lenses = LENSES}, {}, size_t {2 * EYE} * EYE / 8, picture));
+		picture.facts.head = s.look.state.head;
+		s.feed.Put(picture);
+		s.Step();
+	};
+	const auto seen = [&](int steps) {
+		s.screen->Set({.brightness = steps});
+		s.Steps(2);
+		const auto            all = s.headset.See(0, EYE, EYE);
+		std::array<double, 4> grey {};
+		for (size_t k = 0; k < 4; k++) {
+			for (size_t i = 0; i < 100 * 100; i++) {
+				grey[k] += all.rgba[((400 + i / 100) * EYE + k * EYE / 4 + 70 + i % 100) * 4 + 1] / 10000.0;
+			}
+		}
+		std::printf("Brightness %+d: 0, 26, 128 and 255 are seen as %.1f, %.1f, %.1f and %.1f\n", steps, grey[0], grey[1], grey[2], grey[3]);
+		return grey;
+	};
+	show();
+	const auto as_it_is = s.headset.See(0, 300, 300).rgba;
+	const auto none = seen(0), more = seen(5), less = seen(-5);
+	CHECK(std::abs(none[1] - 26) < 1 && std::abs(none[2] - 128) < 1);
+	CHECK(more[0] < 0.6 && more[3] > 254.4 && std::abs(more[1] - 255 * std::pow(26 / 255.0, std::exp2(-0.5))) < 1 && std::abs(more[2] - 255 * std::pow(128 / 255.0, std::exp2(-0.5))) < 1);
+	CHECK(less[0] < 0.6 && less[3] > 254.4 && less[1] < 12 && less[2] < 98);
+	(void)seen(0);
+	CHECK(s.headset.See(0, 300, 300).rgba == as_it_is);
+	ShowFields(s, false); // a flat picture is not touched by it
+	const auto flat = s.headset.See(0, 300, 300).rgba;
+	s.screen->Set({.brightness = 5});
+	s.Steps(2);
+	CHECK(s.headset.See(0, 300, 300).rgba == flat);
+}
+
+// ---- HDR, by a headset's software that has it. (None that has it is known: this one is made up.)
+
+void ShowPq(Stage& s) { // flat, of 0, 100, 1000 and 4000 nits
+	std::vector<uint16_t> rgb(size_t {EYE} * EYE * 3);
+	for (size_t i = 0; i < rgb.size(); i++) {
+		rgb[i] = std::array<uint16_t, 4> {0, 520, 769, 923}[i / 3 % EYE * 4 / EYE];
+	}
+	MadeUpPicture picture;
+	CHECK(s.coder.CodeTen(rgb, {.colour = Colour::Hdr10, .coded_width = EYE, .coded_height = EYE, .flat_width = EYE, .flat_height = EYE}, size_t {EYE} * EYE / 4, picture));
+	s.feed.Put(picture);
+	s.Steps(2);
+}
+
+void Hdr(MadeUpCoder& coder) {
+	const std::vector<int> PQ    = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY};
+	const auto             about = [](float is, float want, float off = 0.02f) { return std::abs(is - want) <= want * off + 0.02f; };
+	const auto             seen  = [](Stage& s) { return s.headset.See(0, 400, 400); };
+	Seen                   plain;
+	{
+		Stage s(coder);
+		s.Steps(3);
+		ShowFields(s, true);
+		plain = seen(s);
+		CHECK(!s.headset.Nits(0, 0.1f, 0.5f) && !s.screen->Can().hdr && !s.screen->Figures().hdr && !s.screen->Figures().hdr_refused);
+	}
+	{ // It offers it: what the title drew is seen the same, now with its nits; brighter by the player's steps, and never above what they say.
+		Stage s(coder, {.spaces = PQ});
+		s.Steps(3);
+		CHECK(s.screen->Can().hdr && !s.screen->Can().light);
+		ShowFields(s, true);
+		const auto white = s.headset.Nits(0, 0.125f, 0.5f), grey = s.headset.Nits(1, 0.375f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f), black = s.headset.Nits(0, 0.875f, 0.5f);
+		CHECK(white && about((*white)[0], 265) && about((*white)[2], 265) && about((*grey)[1], 265 * 0.2158f) && (*black)[1] < 0.1f);
+		CHECK(about((*red)[0], 265 * 0.6274f) && about((*red)[1], 265 * 0.0691f, 0.05f) && about(s.headset.ToldNits(), 265) && !s.screen->Figures().hdr); // (its picture is no HDR)
+		std::printf("a VR title in HDR: white %.1f nits, grey %.1f; as without HDR by %.1f dB\n", (*white)[0], (*grey)[1], Alike(seen(s), plain));
+		CHECK(Alike(seen(s), plain) > 45);
+		s.screen->Set({.brightness = 5});
+		s.Steps(2);
+		CHECK(about((*s.headset.Nits(0, 0.125f, 0.5f))[0], 530) && about(s.headset.ToldNits(), 530));
+		s.screen->Set({.brightness = 0});
+		ShowFields(s, false);
+		CHECK(about((*s.headset.Nits(0, 0.125f, 0.5f))[0], 203)); // an SDR picture on its plane
+		CHECK(about(s.headset.ToldNits(), 203) && !s.screen->Figures().hdr);
+		ShowPq(s);
+		CHECK(s.headset.ToldNits() == 0 && s.screen->Figures().hdr); // how bright this one goes nobody has said, and not what was said of the one before
+		s.screen->Set({.title_light = ScreenLight {1500 * 10000, 400 * 10000, 50}});
+		ShowPq(s);
+		CHECK(about(s.headset.ToldNits(), 1500));
+		s.screen->Set({});
+		ShowPq(s);
+		CHECK(s.headset.ToldNits() == 0);
+		CHECK(about((*s.headset.Nits(0, 0.375f, 0.5f))[1], 100) && about((*s.headset.Nits(0, 0.625f, 0.5f))[1], 1000) && about((*s.headset.Nits(0, 0.875f, 0.5f))[1], 4000)); // as it came
+		// The player does not want it, then does.
+		ShowFields(s, true);
+		s.screen->Set({.hdr = false});
+		s.Steps(3);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Figures().hdr);
+		s.screen->Set({});
+		s.Steps(3);
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Figures().hdr_refused && s.headset.Broken().empty());
+	}
+	{ // One that has it for images of half floats alone. They are fine enough: nothing is dithered, so a picture drawn anew is the same to the bit.
+		Stage s(coder, {.spaces = PQ, .spaces_of_half = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		const auto white = s.headset.Nits(0, 0.125f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f);
+		CHECK(s.screen->Can().hdr && white && red && about((*white)[0], 265) && about((*red)[0], 265 * 0.6274f) && Alike(seen(s), plain) > 45);
+		const auto once = s.headset.Nits(0, 0.4f, 0.5f);
+		s.screen->Set({.brightness = 5});
+		s.Steps(2);
+		s.screen->Set({});
+		s.Steps(2);
+		CHECK(once && s.headset.Nits(0, 0.4f, 0.5f) == once);
+		ShowPq(s);
+		CHECK(about((*s.headset.Nits(0, 0.625f, 0.5f))[1], 1000) && s.screen->Figures().hdr);
+	}
+	{ // An error that may pass: without for a second, and then again.
+		Stage s(coder, {.spaces = PQ});
+		s.Steps(3);
+		s.headset.FailSpaces(1);
+		const uint64_t failed = NowUs();
+		ShowFields(s, true);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && s.screen->Can().hdr && !s.screen->Figures().hdr_refused);
+		uint32_t     tries = 0;
+		const auto   again = [&] { // a picture each tenth of a second
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			ShowFields(s, true);
+			tries++;
+			return s.headset.Nits(0, 0.125f, 0.5f).has_value();
+		};
+		const bool late = NowUs() - failed > SECOND_US * 8 / 10; // where a picture takes a second itself, the first try may be the one that has it again
+		while (!again() && tries < 50) {
+		}
+		CHECK((tries > 1 || late) && s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Figures().hdr_refused);
+		// It does not pass: three times, and no more in this session.
+		s.screen->Set({.hdr = false});
+		ShowFields(s, true);
+		s.headset.FailSpaces(1000);
+		s.screen->Set({});
+		tries                = 0;
+		const uint64_t since = NowUs();
+		while (!s.screen->Figures().hdr_refused && tries < 100) {
+			CHECK(!again());
+		}
+		CHECK(s.screen->Figures().hdr_refused && !s.screen->Can().hdr && NowUs() - since > 3 * SECOND_US / 2);
+		s.headset.FailSpaces(0);
+		for (int i = 0; i < 12; i++) {
+			CHECK(!again());
+		}
+	}
+	{ // The graphics card does not draw into such images: that is not the headset's doing.
+		Stage s(coder, {.spaces = PQ, .draws_no_fine = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Can().hdr && !s.screen->Figures().hdr_refused && s.screen->Figures().refused == 0);
+	}
+	{ // It has no planes for a picture in HDR: none is asked for. A VR title's eyes need none.
+		Stage s(coder, {.spaces = PQ, .no_fine_planes = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Can().hdr && !s.screen->Can().fine && !s.screen->Figures().hdr_refused);
+	}
+	{ // It refuses halfway: the same picture as without, at once, and it is said.
+		Stage s(coder, {.spaces = PQ, .refuses_spaces = true});
+		s.Steps(3);
+		CHECK(s.screen->Can().hdr);
+		ShowFields(s, true);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Can().hdr && s.screen->Figures().hdr_refused && !s.screen->Figures().hdr && s.screen->Figures().refused == 0);
+		s.Steps(5);
+		CHECK(s.headset.Broken().empty());
+	}
+	{ // It loses it in the middle: its software ends, and comes back without. A flat title's PQ that still comes is made SDR here. Then it has it again.
+		Stage s(coder, {.spaces = PQ});
+		s.Steps(3);
+		ShowFields(s, true);
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value());
+		for (const auto& spaces: {std::vector<int> {}, PQ}) {
+			const uint32_t sessions = s.headset.Sessions();
+			s.headset.Offers(spaces);
+			s.headset.Lose();
+			s.Step();
+			CHECK(s.Until([&] { return s.headset.Sessions() == sessions + 1 && s.headset.Layers().size() == 1; }, 4 * SECOND_US));
+			s.Steps(2);
+			CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() == !spaces.empty() && s.screen->Can().hdr == !spaces.empty() && !s.screen->Figures().hdr && !s.screen->Figures().hdr_refused);
+			CHECK(Alike(seen(s), plain) > 45);
+			if (spaces.empty()) {
+				ShowPq(s);
+				const auto flat = s.headset.See(0, 400, 400);
+				const auto        at   = [&](float across) { return s.headset.Find(0, {(across - 0.5f) * 3.2f, 1.65f, -2.5f})[0]; }; // (it hangs there, 3.2 m wide)
+				const auto* const dark = flat.At(at(0.375f), 0.5f);
+				const auto* const top  = flat.At(at(0.625f), 0.5f);
+				std::printf("PQ that still comes when HDR is lost: 100 and 1000 nits are seen as %d and %d\n", dark[1], top[1]);
+				CHECK(!s.headset.Nits(0, 0.375f, 0.5f) && dark[1] > 150 && dark[1] < 220 && top[1] > 240);
+				ShowFields(s, true);
+			}
+		}
+		CHECK(s.headset.Broken().empty());
+	}
+	const auto says = [&](const MadeUpHeadset::Wish& wish, const char* what) { return ReportOf(coder, wish).find(what) != std::string::npos; };
+	CHECK(says({.spaces = PQ, .refuses_spaces = true}, "HDR: the headset takes images of kind 64 in BT.2020 with PQ"));
+	CHECK(says({.spaces = PQ, .spaces_of_half = true}, "HDR: the headset takes images of kind 97 in BT.2020 with PQ"));
+	CHECK(says({.spaces = PQ, .draws_no_fine = true}, "HDR: the headset offers it, but the graphics card does not draw into such images"));
+	CHECK(says({.spaces = PQ, .no_fine_planes = true}, "HDR: the graphics card cannot unpack pictures in HDR"));
+}
+
+// ---- A flat picture has the light that the window gives it
+
+double SrgbOf(double light) {
+	return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * std::pow(light, 1 / 2.4) - 0.055);
+}
+double PqNumber(double nits) {
+	const double p = std::pow(nits / 10000, 0.1593017578125);
+	return std::pow((0.8359375 + 18.8515625 * p) / (1 + 18.6875 * p), 78.84375);
+}
+
+// Eight fields beside each other. With `ten` they are numbers of 10 bits, in PQ.
+constexpr size_t FLAT_FIELDS = 8;
+using Fields                 = std::array<std::array<uint16_t, 3>, FLAT_FIELDS>;
+MadeUpPicture CodedFields(MadeUpCoder& coder, const Fields& fields, bool ten) {
+	const PictureFacts    facts {.colour = ten ? Colour::Hdr10 : Colour::Sdr709, .coded_width = EYE, .coded_height = EYE, .flat_width = EYE, .flat_height = EYE};
+	std::vector<uint16_t> rgb(size_t {EYE} * EYE * 3);
+	std::vector<uint8_t>  rgba(size_t {EYE} * EYE * 4, 255);
+	for (size_t i = 0; i < size_t {EYE} * EYE; i++) {
+		for (size_t k = 0; k < 3; k++) {
+			const uint16_t number = fields[i % EYE * FLAT_FIELDS / EYE][k];
+			rgb[i * 3 + k]        = number;
+			rgba[i * 4 + k]       = static_cast<uint8_t>(number);
+		}
+	}
+	MadeUpPicture picture;
+	CHECK(ten ? coder.CodeTen(rgb, facts, size_t {EYE} * EYE / 4, picture) : coder.Code(rgba, facts, {}, size_t {EYE} * EYE / 4, picture));
+	return picture;
+}
+using Shares = std::array<std::array<double, 3>, FLAT_FIELDS>; // of each field's middle, 0 to 255
+Shares InTheWindow(const MadeUpPicture& picture) {
+	MadeUpFeed   feed;
+	Error        error;
+	const auto   screen = MakeScreen({.memory_width = EYE, .memory_height = EYE, .memory_rate = 0, .copies = true});
+	Shares       is {};
+	CHECK(screen->Begin(nullptr, feed, error));
+	feed.Put(picture);
+	std::vector<uint8_t> rgba;
+	uint32_t             width = 0, height = 0;
+	CHECK(screen->Draw(true, nullptr, error) && screen->Draw(true, nullptr, error) && screen->Pixels(rgba, width, height) && width == EYE && height == EYE);
+	for (size_t i = 0; i < FLAT_FIELDS * 60 * 100 * 3 && rgba.size() == size_t {EYE} * EYE * 4; i++) {
+		const size_t field = i / (60 * 100 * 3), x = field * EYE / FLAT_FIELDS + 34 + i / 3 % 60, y = 460 + i / 180 % 100;
+		is[field][i % 3] += rgba[(y * EYE + x) * 4 + i % 3] / 6000.0;
+	}
+	screen->End();
+	return is;
+}
+Shares InTheRoom(Stage& s) {
+	const auto seen = s.headset.See(0, EYE, EYE);
+	Shares     is {};
+	for (size_t field = 0; field < FLAT_FIELDS; field++) { // (it hangs there, 3.2 m wide)
+		const float at = s.headset.Find(0, {((static_cast<float>(field) + 0.5f) / FLAT_FIELDS - 0.5f) * 3.2f, 1.65f, -2.5f})[0] * EYE;
+		for (size_t i = 0; i < 20 * 100 * 3; i++) {
+			is[field][i % 3] += seen.rgba[((EYE / 2 - 50 + i / 60) * EYE + static_cast<size_t>(at) - 10 + i / 3 % 20) * 4 + i % 3] / 2000.0;
+		}
+	}
+	return is;
+}
+// The farthest that the eye in the headset is from the window on a screen of gamma 2.2, in steps of sRGB's 8 bits.
+double AsTheWindow(Stage& s, const MadeUpPicture& picture, const Shares& window, const char* what) {
+	s.feed.Put(picture);
+	s.Steps(2);
+	const Shares room = InTheRoom(s);
+	double       most = 0;
+	for (size_t i = 0; i < FLAT_FIELDS; i++) {
+		std::array<double, 3> want {};
+		for (size_t k = 0; k < 3; k++) {
+			want[k] = SrgbOf(std::pow(window[i][k] / 255, 2.2));
+			most    = std::max(most, std::abs(want[k] - room[i][k]));
+		}
+		std::printf("%s, field %zu: the window has (%.0f %.0f %.0f), on a screen of gamma 2.2 as light as (%.1f %.1f %.1f); in the headset (%.1f %.1f %.1f)\n", what, i, window[i][0], window[i][1], window[i][2], want[0],
+		            want[1], want[2], room[i][0], room[i][1], room[i][2]);
+	}
+	return most;
+}
+
+Fields PqFields() { // 1, 5, 20, 100, 203, 1000 and 4000 nits, and an orange of 300
+	Fields fields {};
+	size_t i = 0;
+	for (const double nits: {1.0, 5.0, 20.0, 100.0, 203.0, 1000.0, 4000.0}) {
+		fields[i++].fill(static_cast<uint16_t>(std::lround(PqNumber(nits) * 1023)));
+	}
+	fields[i] = {static_cast<uint16_t>(std::lround(PqNumber(300) * 1023)), static_cast<uint16_t>(std::lround(PqNumber(120) * 1023)), static_cast<uint16_t>(std::lround(PqNumber(30) * 1023))};
+	return fields;
+}
+
+// The number that the emulator makes of so many nits of grey for an app without HDR, by its formulas (gpu_video_out_hdr10_to_sdr.inc) with white at 203.
+double SdrNumber(double nits, ToneMapping tone) {
+	constexpr double WHITE    = 203;
+	const auto       shoulder = [](double x, double knee, double most) {
+        const double span = 1 - knee, over = (x - knee) / span, white = (most - knee) / span;
+        return x <= knee ? x : knee + span * over * (1 + over / (white * white)) / (1 + over);
+	};
+	const auto back = [](double pq) {
+		const double p = std::pow(pq, 1 / 78.84375);
+		return 10000 * std::pow(std::max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125);
+	};
+	double x = nits / WHITE;
+	if (tone == ToneMapping::Natural) {
+		x = shoulder(x, 0.75, 10000 / WHITE);
+	} else if (tone == ToneMapping::Contrast) {
+		x = shoulder(0.18 * std::pow(x / 0.18, 1.1), 0.9, 0.18 * std::pow(10000 / WHITE / 0.18, 1.1));
+	} else {
+		const double top = PqNumber(4000), most = PqNumber(WHITE) / top, knee = 1.5 * most - 0.5, e = std::min(PqNumber(nits) / top, 1.0);
+		if (e > knee) {
+			const double t = (e - knee) / (1 - knee), t2 = t * t, t3 = t2 * t;
+			x = back(((2 * t3 - 3 * t2 + 1) * knee + (t3 - 2 * t2 + t) * (1 - knee) + (-2 * t3 + 3 * t2) * most) * top) / WHITE;
+		}
+	}
+	return 255 * std::pow(std::clamp(x, 0.0, 1.0), 1 / 2.2);
+}
+
+void FlatLight(MadeUpCoder& coder) {
+	{ // The host has made SDR of an HDR title's picture, in each of its ways.
+		constexpr std::array<std::pair<ToneMapping, const char*>, 3> TONES = {{{ToneMapping::Natural, "Natural"}, {ToneMapping::Highlights, "Highlights"}, {ToneMapping::Contrast, "Contrast"}}};
+		std::array<MadeUpPicture, 3> pictures;
+		std::array<Shares, 3>        windows {};
+		for (size_t i = 0; i < TONES.size(); i++) {
+			Fields fields {};
+			size_t field = 0;
+			for (const double nits: {1.0, 3.0, 10.0, 40.0, 100.0, 203.0, 800.0, 4000.0}) {
+				fields[field++].fill(static_cast<uint16_t>(std::lround(SdrNumber(nits, TONES[i].first))));
+			}
+			pictures[i] = CodedFields(coder, fields, false);
+			windows[i]  = InTheWindow(pictures[i]);
+		}
+		Stage s(coder);
+		s.headset.Head({{0, 0, 0, 1}, {0, 1.65f, 0}});
+		s.Steps(3);
+		CHECK(AsTheWindow(s, pictures[0], windows[0], "Natural, read as sRGB") > 5); // (as it was)
+		s.screen->Set({.panel = true});
+		for (size_t i = 0; i < TONES.size(); i++) {
+			CHECK(AsTheWindow(s, pictures[i], windows[i], TONES[i].second) < 1.5);
+		}
+	}
+	const auto pq     = CodedFields(coder, PqFields(), true);
+	const auto window = InTheWindow(pq); // (before there is a headset: each of them has its own Vulkan)
+	Stage      s(coder);
+	s.headset.Head({{0, 0, 0, 1}, {0, 1.65f, 0}});
+	s.Steps(3);
+	const double most = AsTheWindow(s, pq, window, "HDR made SDR here");
+	CHECK(most < 2);
+	// Brightness: another white, for this picture as it stands.
+	const auto usual = InTheRoom(s);
+	s.screen->Set({.sdr_white = 100});
+	s.Steps(2);
+	const auto brighter = InTheRoom(s);
+	CHECK(brighter[2][1] > usual[2][1] + 20 && brighter[3][1] > usual[3][1] + 20 && brighter[6][1] >= usual[6][1] - 1);
+	s.screen->Set({.brightness = 5}); // (that is the eyes')
+	s.Steps(2);
+	CHECK(std::abs(InTheRoom(s)[2][1] - usual[2][1]) < 0.5);
+}
+
+// The eyes by the PS VR2's panel. Beside each other: a dark grey, a middle one, BT.709's red and skin as a title writes them for that panel, by the standard matrix from BT.709 to P3 (D65).
+void Panel(MadeUpCoder& coder) {
+	using Three               = std::array<double, 3>;
+	const auto     of_panel   = [](Three light) { // as the title does it: light of BT.709 into P3, and gamma 2.2
+        const Three p3 {0.822462 * light[0] + 0.177538 * light[1], 0.033194 * light[0] + 0.966806 * light[1], 0.017083 * light[0] + 0.072398 * light[1] + 0.910519 * light[2]};
+        return Three {std::pow(p3[0], 1 / 2.2), std::pow(p3[1], 1 / 2.2), std::pow(p3[2], 1 / 2.2)};
+	};
+	const auto     srgb  = [](double light) { return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * std::pow(light, 1 / 2.4) - 0.055); };
+	constexpr auto LIGHT = std::array {Three {0.004, 0.004, 0.004}, Three {0.2, 0.2, 0.2}, Three {0.6, 0, 0}, Three {0.5, 0.25, 0.15}};
+	const auto     show  = [&](Stage& s, bool eyes) {
+		const uint32_t       across = eyes ? 2 * EYE : EYE;
+		std::vector<uint8_t> rgba(size_t {across} * EYE * 4);
+		for (size_t i = 0; i < rgba.size(); i++) {
+			rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>(std::lround(255 * of_panel(LIGHT[i / 4 % EYE * 4 / EYE])[i % 4]));
+		}
+		PictureFacts facts {.coded_width = across, .coded_height = EYE};
+		(eyes ? facts.eye_width : facts.flat_width)   = EYE;
+		(eyes ? facts.eye_height : facts.flat_height) = EYE;
+		facts.lenses                                  = eyes ? std::optional(LENSES) : std::nullopt;
+		MadeUpPicture picture;
+		CHECK(s.coder.Code(rgba, facts, {}, size_t {across} * EYE / 8, picture));
+		picture.facts.head = s.look.state.head;
+		s.feed.Put(picture);
+		s.Steps(2);
+	};
+	const auto off = [&](Stage& s, const char* what) { // the farthest from what the title meant, in steps of 8 bits
+		const auto all  = s.headset.See(0, EYE, EYE);
+		double     most = 0;
+		for (size_t k = 0; k < LIGHT.size(); k++) {
+			Three mean {};
+			for (size_t i = 0; i < 100 * 100 * 3; i++) {
+				mean[i % 3] += all.rgba[((400 + i / 300) * EYE + k * EYE / 4 + 70 + i / 3 % 100) * 4 + i % 3] / 10000.0;
+			}
+			std::printf("%s: meant (%.0f %.0f %.0f), seen (%.1f %.1f %.1f)\n", what, srgb(LIGHT[k][0]), srgb(LIGHT[k][1]), srgb(LIGHT[k][2]), mean[0], mean[1], mean[2]);
+			for (size_t c = 0; c < 3; c++) {
+				most = std::max(most, std::abs(mean[c] - srgb(LIGHT[k][c])));
+			}
+		}
+		return most;
+	};
+	{
+		Stage s(coder);
+		s.Steps(3);
+		show(s, true);
+		CHECK(off(s, "as sRGB") > 10);
+		const auto before = s.headset.See(0, 400, 400).rgba;
+		for (const bool is: {true, false}) { // while the title's picture stands still
+			s.screen->Set({.panel = is});
+			s.Steps(2);
+			CHECK(is ? off(s, "as the panel's") < 3 : s.headset.See(0, 400, 400).rgba == before);
+		}
+	}
+	{ // In HDR no colour is lost: P3's own red has no place in BT.709.
+		Stage s(coder, {.spaces = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY}});
+		s.screen->Set({.panel = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		const auto white = s.headset.Nits(0, 0.125f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f);
+		CHECK(white && red && std::abs((*white)[0] - 265) < 6 && std::abs((*red)[0] - 265 * 0.7538f) < 5 && std::abs((*red)[1] - 265 * 0.0457f) < 2);
+		ShowFields(s, false); // a flat one has a TV's colours, and the same gamma
+		const auto flat_white = s.headset.Nits(0, 0.125f, 0.5f), flat_red = s.headset.Nits(0, 0.625f, 0.5f), flat_grey = s.headset.Nits(0, 0.375f, 0.5f);
+		CHECK(flat_white && flat_red && flat_grey && std::abs((*flat_white)[0] - 203) < 5 && std::abs((*flat_red)[0] - 203 * 0.6274f) < 4 && std::abs((*flat_grey)[1] - 203 * 0.2195f) < 2);
+	}
+}
+
+// ---- How sharp it is
+
+// Small letters all over an eye, by the place in it from 0 to 1: light. `size`: the display's pixels across, and a letter is ten of them high.
+float Letters(float x, float y, float size) {
+	static constexpr std::array<std::array<uint8_t, 7>, 8> SHAPES = {{{17, 18, 20, 24, 20, 18, 17}, {17, 17, 10, 4, 4, 4, 4}, {31, 4, 4, 4, 4, 4, 4}, {16, 16, 16, 16, 16, 16, 31},
+	                                                                   {14, 4, 4, 4, 4, 4, 14}, {17, 25, 25, 21, 19, 19, 17}, {14, 17, 1, 6, 8, 16, 31}, {14, 17, 17, 14, 17, 17, 14}}};
+	const float unit   = 10.0f / 7 / size;
+	const auto  column = static_cast<uint32_t>(x / unit), row = static_cast<uint32_t>(y / unit);
+	const auto  letter = column / 6 * 31 + row / 10 * 17;
+	const auto  across = column % 6, down = row % 10;
+	const bool  ink    = across < 5 && down < 7 && letter % 7 != 0 && (SHAPES[letter % 8][down] >> (4 - across) & 1u) != 0;
+	return ink ? (row / 10 % 3 == 0 ? 0.35f : 0.8f) : 0.01f;
+}
+
+float ToNumber(float light) {
+	return light <= 0.0031308f ? light * 12.92f : 1.055f * std::pow(light, 1 / 2.4f) - 0.055f;
+}
+
+// The mean of the light in a pixel, as the screen's number.
+template <typename Place>
+float Pixel(uint32_t x, uint32_t y, uint32_t width, uint32_t height, float size, const Place& place) {
+	constexpr int TIMES = 6;
+	float         sum   = 0;
+	for (int i = 0; i < TIMES * TIMES; i++) {
+		sum += Letters(place((static_cast<float>(x) + (static_cast<float>(i % TIMES) + 0.5f) / TIMES) / static_cast<float>(width)),
+		               place((static_cast<float>(y) + (static_cast<float>(i / TIMES) + 0.5f) / TIMES) / static_cast<float>(height)), size);
+	}
+	return ToNumber(sum / (TIMES * TIMES));
+}
+
+// An eye that is squeezed like the one that was measured of a real title: 2.1 of its pixels for each even one in the middle and 0.4 at the edges.
+float TitleSqueezes(float at) {
+	constexpr float TURN = 6.2831853f;
+	return at - 0.845f * std::sin(TURN * at) / TURN + 0.255f * std::sin(2 * TURN * at) / (2 * TURN);
+}
+
+struct Sharpness {
+	double   middle = 0; // dB, of a third of the view each way
+	double   bands  = 0; // above and below that, and beside it: the title drew these fine one way and coarse the other
+	double   all    = 0;
+	uint32_t width  = 0; // of the eye's image
+	Seen     seen;
+};
+
+struct FinePicture {
+	uint32_t           eye, headset, display; // pixels across: of the title's eye, what the headset asks for, what it has
+	MadeUpPicture      coded;
+	std::vector<float> ideal; // of the display's pixels
+
+	FinePicture(MadeUpCoder& coder, uint32_t eye_pixels, uint32_t headset_pixels, uint32_t display_pixels): eye(eye_pixels), headset(headset_pixels), display(display_pixels) {
+		const auto         size = static_cast<float>(display);
+		std::vector<float> even(size_t {eye} * 16 + 1); // the other way round, of which there is no formula
+		size_t             low = 0;
+		for (size_t i = 0; i < even.size(); i++) {
+			constexpr size_t FINE = 200000;
+			const float      at   = static_cast<float>(i) / static_cast<float>(even.size() - 1);
+			while (low < FINE && TitleSqueezes(static_cast<float>(low) / FINE) < at) {
+				low++;
+			}
+			even[i] = static_cast<float>(low) / FINE;
+		}
+		const auto           title = [&](float at) { return even[static_cast<size_t>(at * static_cast<float>(even.size() - 1) + 0.5f)]; };
+		std::vector<uint8_t> rgba(size_t {eye} * 2 * eye * 4, 255);
+		for (uint32_t y = 0; y < eye; y++) {
+			for (uint32_t x = 0; x < eye; x++) {
+				const auto number = static_cast<uint8_t>(std::lround(255 * Pixel(x, y, eye, eye, size, title)));
+				for (const uint32_t at: {x, x + eye}) {
+					std::fill_n(&rgba[(size_t {y} * eye * 2 + at) * 4], 3, number);
+				}
+			}
+		}
+		std::vector<uint16_t> tables;
+		for (int i = 0; i < 4; i++) {
+			for (uint32_t k = 0; k < eye; k++) {
+				tables.push_back(static_cast<uint16_t>(std::lround(TitleSqueezes((static_cast<float>(k) + 0.5f) / static_cast<float>(eye)) * 65535)));
+			}
+		}
+		PictureFacts facts;
+		facts.eye_width = facts.eye_height = facts.coded_height = facts.columns = facts.rows = eye;
+		facts.coded_width                                                                      = eye * 2;
+		facts.lenses                                                                           = LENSES;
+		CHECK(coder.Code(rgba, facts, tables, MUCH, coded));
+		ideal.reserve(size_t {display} * display);
+		for (uint32_t y = 0; y < display; y++) {
+			for (uint32_t x = 0; x < display; x++) {
+				ideal.push_back(Pixel(x, y, display, display, size, [](float at) { return at; }));
+			}
+		}
+	}
+
+	// As the player sees it with this wish for the eyes, the headset having `says` Hz to draw it.
+	Sharpness See(MadeUpCoder& coder, const char* wish, uint32_t says, int pictures) const {
+		SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_EYES", wish, true);
+		Stage s(coder, {.eye_width = headset, .eye_height = headset, .says = says});
+		SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_EYES");
+		s.Steps(3);
+		for (int i = 0; i < pictures; i++) {
+			auto next       = coded;
+			next.facts.head = s.look.state.head;
+			next.facts.headset_state = s.look.state.number;
+			s.feed.Put(next);
+			s.Step();
+		}
+		Sharpness out;
+		const auto layers = s.headset.Layers();
+		CHECK(layers.size() == 1 && layers[0].around);
+		out.width = layers.empty() ? 0 : layers[0].width;
+		out.seen  = s.headset.See(0, display, display);
+		double sum = 0, sum_middle = 0, count_middle = 0, sum_bands = 0, count_bands = 0, sum_corners = 0, count_corners = 0;
+		for (uint32_t y = 0; y < display; y++) {
+			for (uint32_t x = 0; x < display; x++) {
+				const size_t at  = size_t {y} * display + x;
+				const double off = out.seen.rgba[at * 4 + 1] - 255.0 * static_cast<double>(ideal[at]);
+				sum += off * off;
+				const bool across = x > display / 3 && x < display * 2 / 3, down = y > display / 3 && y < display * 2 / 3;
+				(across && down ? sum_middle : across || down ? sum_bands : sum_corners) += off * off;
+				(across && down ? count_middle : across || down ? count_bands : count_corners)++;
+			}
+		}
+		out.all    = Decibels(sum, static_cast<double>(ideal.size()));
+		out.middle = Decibels(sum_middle, count_middle);
+		out.bands  = Decibels(sum_bands, count_bands);
+		std::printf("small letters, eyes \"%s\", drawn at %u: %.2f dB in the middle, %.2f in the bands around it, %.2f in the corners, %.2f all over; drawn in %u us\n", wish, out.width, out.middle, out.bands,
+		            Decibels(sum_corners, count_corners), out.all, s.screen->Figures().draw_us);
+		return out;
+	}
+};
+
+// Lines as thin as the title can draw them, where its eye is fine across them and coarse along them: each has to come through with the light that it has, wherever it falls between two pixels here. Else it
+// flickers when the head moves.
+void ThinLines(MadeUpCoder& coder) {
+	constexpr uint32_t EYE = 816, HEADSET = 688, APART = 13;
+	constexpr uint8_t  GROUND = 64, LINE = 128; // (nothing is cut off at black or white)
+	const auto finer = [](float at) { return (TitleSqueezes(at + 0.001f) - TitleSqueezes(at - 0.001f)) / 0.002f; };
+	for (const bool upright: {true, false}) {
+		std::vector<uint8_t> rgba(size_t {EYE} * 2 * EYE * 4, 255);
+		for (uint32_t y = 0; y < EYE; y++) {
+			for (uint32_t x = 0; x < EYE * 2; x++) {
+				std::fill_n(&rgba[(size_t {y} * EYE * 2 + x) * 4], 3, (upright ? x % EYE : y) % APART == 0 ? LINE : GROUND);
+			}
+		}
+		std::vector<uint16_t> tables;
+		for (int i = 0; i < 4; i++) {
+			for (uint32_t k = 0; k < EYE; k++) {
+				tables.push_back(static_cast<uint16_t>(std::lround(TitleSqueezes((static_cast<float>(k) + 0.5f) / EYE) * 65535)));
+			}
+		}
+		PictureFacts facts;
+		facts.eye_width = facts.eye_height = facts.coded_height = facts.columns = facts.rows = EYE;
+		facts.coded_width                                                                      = EYE * 2;
+		facts.lenses                                                                           = LENSES;
+		MadeUpPicture coded;
+		CHECK(coder.Code(rgba, facts, tables, MUCH, coded));
+		SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_EYES", "100", true);
+		Stage s(coder, {.eye_width = HEADSET, .eye_height = HEADSET, .says = 2});
+		SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_EYES");
+		s.Steps(3);
+		for (int i = 0; i < 3; i++) {
+			coded.facts.head          = s.look.state.head;
+			coded.facts.headset_state = s.look.state.number;
+			s.feed.Put(coded);
+			s.Step();
+		}
+		const auto seen  = s.headset.See(0, HEADSET, HEADSET);
+		float      least = 100, most = -100;
+		float      at    = 0.4f;
+		for (uint32_t line = APART; line < EYE; line += APART) {
+			const float there = (static_cast<float>(line) + 0.5f) / EYE;
+			if (there < TitleSqueezes(0.4f) || there > TitleSqueezes(0.6f)) {
+				continue;
+			}
+			while (TitleSqueezes(at) < there) { // where it is to be seen
+				at += 0.00001f;
+			}
+			const float each   = finer(at) * EYE / HEADSET;
+			const int   middle = static_cast<int>(at * HEADSET), wide = static_cast<int>(APART / each / 2);
+			int         light  = 0;
+			for (int i = middle - wide; i <= middle + wide; i++) {
+				const int along = HEADSET / 8;
+				light += seen.rgba[static_cast<size_t>(upright ? along * static_cast<int>(HEADSET) + i : i * static_cast<int>(HEADSET) + along) * 4 + 1] - GROUND;
+			}
+			const float share = static_cast<float>(light) * each / (LINE - GROUND);
+			least             = std::min(least, share);
+			most              = std::max(most, share);
+		}
+		std::printf("thin %s lines come through with %.2f to %.2f of their light\n", upright ? "upright" : "level", least, most);
+		CHECK(least > 0.7f && most < 1.4f);
+	}
+}
+
+// The way it was before, the better filter in the same size, and larger images where there is time. A headset of the size of a real one, made smaller by 2.5.
+void Sharp(MadeUpCoder& coder) {
+	const FinePicture letters(coder, 816, 688, 864);
+	const auto        plain = letters.See(coder, "plain", 2, 40);
+	const auto        same  = letters.See(coder, "100", 2, 40);
+	const auto        usual = letters.See(coder, "", 2, 40);
+	const auto        most  = letters.See(coder, "200", 2, 40);
+	CHECK(plain.width == 688 && same.width == 688 && usual.width == 1024 && most.width == 1376);
+	CHECK(same.middle > plain.middle && same.all > plain.all);
+	CHECK(usual.middle > plain.middle + 3 && usual.all > plain.all + 1);
+	CHECK(most.middle > usual.middle + 1);
+
+	// The time is up: back to the headset's own size, and the report says it.
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-sharp"));
+	std::filesystem::create_directories(folder);
+	{
+		ReportFile report;
+		CHECK(report.Open(folder));
+		Stage s(coder, {.eye_width = 688, .eye_height = 688, .says = 2});
+		s.screen->Use(&report, g_folder);
+		const auto play = [&] {
+			for (int i = 0; i < 40; i++) {
+				s.feed.Put(letters.coded);
+				s.Step();
+			}
+			return s.headset.Layers().empty() ? 0 : s.headset.Layers()[0].width;
+		};
+		CHECK(play() == 1024 && s.screen->Figures().eyes_width == 1024);
+		const uint32_t chains = s.headset.Chains();
+		s.headset.Says(20000);
+		CHECK(play() == 688 && s.screen->Figures().eyes_width == 688 && s.headset.Chains() == chains); // in the same images
+		report.Close();
+	}
+	std::ifstream     in(folder / "report.txt", std::ios::binary);
+	const std::string text {std::istreambuf_iterator<char>(in), {}};
+	CHECK(text.find("drawn at 150 % of the headset's size and not at 100") != std::string::npos && text.find("drawn at 100 % of the headset's size and not at 150") != std::string::npos);
+	in.close();
+	std::filesystem::remove_all(folder);
+	const MadeUpVideo even {.width = 800, .height = 600, .eyes = true, .marks = false};
+	const auto        shows = [&](Stage& of) {
+		const auto coded = of.Coded(even, 1);
+		for (int i = 0; i < 40; i++) {
+			of.feed.Put(coded);
+			of.Step();
+		}
+		const auto layers = of.headset.Layers();
+		return layers.size() == 1 ? std::pair(layers[0].width, layers[0].height) : std::pair(0u, 0u);
+	};
+	{ // A picture that is no finer anywhere than it is asked for: no larger images than it has pixels.
+		Stage s(coder, {.eye_width = 688, .eye_height = 688, .says = 2});
+		CHECK(shows(s) == std::pair(800u, 688u));
+	}
+	{ // No memory for the larger ones: then as large as the headset wants them, and next to no picture is lost by that.
+		Stage s(coder, {.eye_width = 688, .eye_height = 688, .says = 2, .most_room = 700});
+		CHECK(shows(s) == std::pair(688u, 688u) && s.feed.AllShown().size() >= 38);
+	}
+}
+
 std::vector<uint8_t> MenuPixels(uint32_t width, uint32_t height) { // clear, with a half dark box and a red one that is whole
 	std::vector<uint8_t> rgba(size_t {width} * height * 4);
 	for (uint32_t y = 0; y < height; y++) {
@@ -704,15 +1871,14 @@ void Troubles(MadeUpCoder& coder) {
 		CHECK(s.Until([&] { return s.screen->Figures().lost == 2 && s.headset.Layers().size() == 2; }));
 		CHECK(Alike(s.headset.See(0, 300, 300), before) > 45);
 	}
-	{ // The player has closed its software: it is not started again for that.
+	{ // Its software ends: that is said, and it is started again.
 		Stage s(coder);
-		s.screen->AskBefore([] { return false; });
 		s.Steps(3);
+		CHECK(!s.look.lost);
 		s.headset.Lose();
-		s.Until([] { return false; }, 2500000);
-		CHECK(s.headset.Sessions() == 1 && !s.headset.IsRunning());
-		s.screen->AskBefore([] { return true; });
-		CHECK(s.Until([&] { return s.headset.Sessions() == 2; }, 3 * SECOND_US));
+		s.Steps(1);
+		CHECK(s.look.lost && s.headset.Sessions() == 1 && !s.headset.IsRunning());
+		CHECK(s.Until([&] { return s.headset.Sessions() == 2; }, 3 * SECOND_US) && !s.look.lost);
 	}
 	{ // Pictures that are refused: some are nothing, many are a loss.
 		Stage s(coder);
@@ -785,19 +1951,85 @@ void Lacks(MadeUpCoder& coder) {
 	const MadeUpVideo video {.width = 640, .height = 360, .marks = false};
 	std::optional<Seen> first;
 	for (const VkFormat format: {VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R16G16B16A16_SFLOAT}) {
-		Stage s(coder, {.follows_eyes = false, .knows_worn = false, .knows_room = false, .has_aim = false, .format = format});
+		Stage s(coder, {.follows_eyes = false, .knows_worn = false, .knows_room = false, .knows_not = {"/aim/pose"}, .format = format});
 		s.headset.Head(Upright(0.2f, {0, 1.6f, 0}));
 		s.feed.Put(s.Coded(video, 9));
 		s.headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}});
 		s.Steps(4);
 		CHECK(!s.screen->FollowsEyes() && s.look.state.worn && !s.look.state.gaze && !s.look.state.seat_in_room && s.look.state.hands[1] && !s.look.state.hands[0]);
-		CHECK(s.look.controllers.hands[1].aim == s.look.controllers.hands[1].grip);
+		CHECK(s.look.controllers.hands[1].grip && !s.look.controllers.hands[1].aim && !s.look.state.aims[1]); // nothing is put in its place
 		const auto seen = s.headset.See(0, 300, 300);
 		first           = first ? first : std::optional(seen);
 		CHECK(!IsBlack(seen.At(0.5f, 0.5f)) && Alike(seen, *first) > 45);
 	}
 	Stage s(coder, {.format = VK_FORMAT_R5G6B5_UNORM_PACK16});
 	CHECK(!s.begun && s.error.Any());
+}
+
+// A runtime that says 120 Hz and has put its display at 72, as the first real one that was tried; and what the wish for 120 does there.
+void SlowDisplay(MadeUpCoder& coder) {
+	const auto about = [](uint32_t rate, uint32_t hz) { return rate > hz * 990 && rate < hz * 1010; };
+	const auto asked = [](const Stage& s) { return static_cast<size_t>(std::ranges::count_if(s.headset.Asked(), [](float r) { return r != 0; })); };
+	{ // It is asked once and once more, and then no more. What it really has counts for the pictures and for the host.
+		Stage s(coder, {.rate = 120, .rates = {120}, .stuck_at = 72});
+		CHECK(s.screen->Can().rate == 120000);
+		CHECK(s.Until([&] { return about(s.screen->Can().rate, 72); }));
+		s.screen->Pace(72000);
+		s.Until([] { return false; }, 3 * SECOND_US);
+		const auto figures = s.screen->Figures();
+		CHECK(asked(s) == 2 && about(s.screen->Can().rate, 72) && about(figures.rate, 72) && about(figures.said_rate, 120));
+		CHECK(about(static_cast<uint32_t>(1000000000 / std::max<uint64_t>(s.feed.Every(), 1)), 72));
+		const auto missed = figures.missed;
+		s.Until([] { return false; }, SECOND_US);
+		CHECK(s.screen->Figures().missed < missed + 10);
+		// The same after it was taken off and put on.
+		s.headset.TakeOff();
+		s.Steps(3);
+		s.headset.PutOn();
+		s.Until([] { return false; }, SECOND_US);
+		CHECK(about(s.screen->Can().rate, 72) && asked(s) == 2);
+	}
+	for (const uint32_t obeys_from: {1u, 2u}) { // It does as it is asked, or only when it is asked again.
+		Stage s(coder, {.rate = 120, .rates = {120}, .stuck_at = 72, .obeys_from = obeys_from});
+		s.Until([] { return false; }, 4 * SECOND_US);
+		CHECK(asked(s) == obeys_from && about(s.screen->Can().rate, 120) && about(s.screen->Figures().rate, 120));
+	}
+	{ // One that cannot be asked.
+		Stage s(coder, {.rate = 90, .stuck_at = 60.5f});
+		CHECK(s.screen->Can().rate > 89000 && s.Until([&] { return about(s.screen->Can().rate, 60) || about(s.screen->Can().rate, 61); }) && s.headset.Asked().empty());
+	}
+	{ // Of four rates it gives only the lowest. The highest is tried twice, and those between them not at all; and at the next title nothing any more, and the host hears the right one at once.
+		Stage s(coder, {.rate = 120, .rates = {72, 80, 90, 120}, .stuck_at = 72});
+		const auto run = [&](uint64_t us) {
+			bool above = false; // once it was measured
+			for (const uint64_t end = NowUs() + us; NowUs() < end;) {
+				s.screen->Pace(s.screen->Can().rate); // as the host agrees to it
+				s.Step();
+				above = above || s.screen->Figures().rate > 73000;
+			}
+			return above;
+		};
+		run(5 * SECOND_US);
+		const auto     all  = s.headset.Asked();
+		const auto     runs = [&](float rate) { return std::ranges::count(all, rate); };
+		CHECK(about(s.screen->Can().rate, 72) && runs(120) == 2 && runs(90) == 0 && runs(80) == 0);
+		CHECK(!run(SECOND_US));
+		s.screen->End();
+		CHECK(s.screen->Begin(nullptr, s.feed, s.error) && about(s.screen->Can().rate, 72));
+		const size_t before = s.headset.Asked().size();
+		s.Steps(3);
+		CHECK(!run(3 * SECOND_US) && about(s.screen->Can().rate, 72));
+		const auto then = s.headset.Asked();
+		CHECK(std::all_of(then.begin() + static_cast<std::ptrdiff_t>(std::min(before, then.size())), then.end(), [](float rate) { return rate < 73; }));
+	}
+	{ // Of three rates it gives only the lowest: each is tried twice at most, whatever the title does.
+		Stage s(coder, {.rate = 72, .rates = {72, 90, 120}, .stuck_at = 72});
+		for (const uint64_t end = NowUs() + 9 * SECOND_US; NowUs() < end;) {
+			s.screen->Pace(s.screen->Can().rate); // as the host agrees to it
+			s.Step();
+		}
+		CHECK(about(s.screen->Can().rate, 72) && asked(s) <= 6);
+	}
 }
 
 void Hands(MadeUpCoder& coder) {
@@ -821,7 +2053,7 @@ void Hands(MadeUpCoder& coder) {
 		s.headset.Stick(1, 0.5f, -1);
 		s.Step();
 		CHECK(now.held == (bit(PadButton::South) | bit(PadButton::Up) | bit(PadButton::LeftShoulder) | bit(PadButton::RightStick)));
-		CHECK((now.has & bit(PadButton::Back)) != 0 && (now.has & bit(PadButton::Start)) != 0 && (now.has & bit(PadButton::Guide)) == 0);
+		CHECK(now.Has(PadButton::Back) && now.Has(PadButton::Start) && !now.Has(PadButton::Guide));
 		CHECK(Near(now.hands[1].trigger, 0.5f) && now.hands[0].squeeze == 1 && now.hands[1].stick_x == 0.5f && now.hands[1].stick_y == -1);
 		s.headset.TakeShakes();
 		for (const float strength: {1.0f, 0.0f}) {
@@ -846,6 +2078,318 @@ void Hands(MadeUpCoder& coder) {
 	CHECK(t.look.controllers.held == (bit(PadButton::West) | bit(PadButton::LeftShoulder) | bit(PadButton::Start)));
 }
 
+// Every place of each kind, one at a time: it is what it is taken for, on the hand that has it, and nothing else.
+void EachPlace(MadeUpCoder& coder) {
+	const auto bit = [](PadButton b) { return 1u << static_cast<uint32_t>(b); };
+	struct Part {
+		const char* place;
+		uint32_t    press; // 0: it is none
+		uint32_t    part;
+	};
+	const std::vector<Part> frame = {
+	    {"left/input/trigger", 0, PART_TRIGGER}, {"left/input/squeeze", 0, PART_GRIP}, {"left/input/bumper", bit(PadButton::LeftShoulder), PART_BUMPER},
+	    {"left/input/thumbstick", bit(PadButton::LeftStick), PART_STICK}, {"left/input/dpad_up", bit(PadButton::Up), PART_UP}, {"left/input/dpad_down", bit(PadButton::Down), PART_DOWN},
+	    {"left/input/dpad_left", bit(PadButton::Left), PART_LEFT}, {"left/input/dpad_right", bit(PadButton::Right), PART_RIGHT}, {"left/input/view", bit(PadButton::Back), PART_VIEW},
+	    {"right/input/trigger", 0, PART_TRIGGER}, {"right/input/squeeze", 0, PART_GRIP}, {"right/input/bumper", bit(PadButton::RightShoulder), PART_BUMPER},
+	    {"right/input/thumbstick", bit(PadButton::RightStick), PART_STICK}, {"right/input/a", bit(PadButton::South), PART_A}, {"right/input/b", bit(PadButton::East), PART_B},
+	    {"right/input/x", bit(PadButton::West), PART_X}, {"right/input/y", bit(PadButton::North), PART_Y}, {"right/input/menu", bit(PadButton::Start), PART_MENU}};
+	const std::vector<Part> touch = {
+	    {"left/input/trigger", 0, PART_TRIGGER}, {"left/input/thumbstick", bit(PadButton::LeftStick), PART_STICK}, {"left/input/x", bit(PadButton::West), PART_X},
+	    {"left/input/y", bit(PadButton::North), PART_Y}, {"left/input/thumbrest", 0, PART_THUMB_REST}, {"left/input/menu", bit(PadButton::Start), 0},
+	    {"right/input/trigger", 0, PART_TRIGGER}, {"right/input/thumbstick", bit(PadButton::RightStick), PART_STICK}, {"right/input/a", bit(PadButton::South), PART_A},
+	    {"right/input/b", bit(PadButton::East), PART_B}, {"right/input/thumbrest", 0, PART_THUMB_REST}};
+	for (const char* const kind: {"/interaction_profiles/valve/frame_controller_valve", "/interaction_profiles/oculus/touch_controller", "/interaction_profiles/meta/touch_controller_plus"}) {
+		const bool  is_frame = std::string(kind).find("frame") != std::string::npos;
+		const auto& parts    = is_frame ? frame : touch;
+		Stage       s(coder, {.controllers = kind});
+		const auto& hands = s.look.controllers.hands;
+		s.headset.Hold(0, Pose {{0, 0, 0, 1}, {-0.2f, 1.3f, -0.3f}});
+		s.headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}});
+		s.Steps(3);
+		std::array<uint32_t, 2> has {}, feels {};
+		for (const auto& p: parts) {
+			const size_t hand = std::string(p.place).starts_with("left") ? 0 : 1;
+			has[hand] |= p.press;
+			feels[hand] |= p.part;
+		}
+		const auto grip_is = is_frame ? GripKind::TwoStages : GripKind::Value;
+		CHECK(hands[0].has == has[0] && hands[1].has == has[1] && hands[0].feels == feels[0] && hands[1].feels == feels[1] && hands[0].grip_is == grip_is && hands[1].grip_is == grip_is);
+		CHECK(s.look.state.aims[0] && s.look.state.aims[1] && s.look.state.aims[1] == hands[1].aim);
+		uint32_t   wrong = 0;
+		const auto only  = [&](uint32_t held, size_t hand, uint32_t felt) {
+			s.Step();
+			wrong += s.look.controllers.held != held || hands[hand].felt != felt || hands[1 - hand].felt != 0 ? 1 : 0;
+		};
+		for (const auto& p: parts) {
+			const std::string place = p.place;
+			const size_t      hand  = place.starts_with("left") ? 0 : 1;
+			if (p.part != 0) {
+				s.headset.Set(place + "/touch", 1);
+				only(0, hand, p.part);
+				s.headset.Set(place + "/touch", 0);
+			}
+			if (p.press != 0) {
+				s.headset.Set(place + "/click", 1);
+				only(p.press, hand, 0);
+				s.headset.Set(place + "/click", 0);
+			}
+		}
+		CHECK(wrong == 0);
+		// The grip: how far, and beyond that.
+		s.headset.Set("right/input/squeeze/value", 0.3f);
+		s.Step();
+		CHECK(Near(hands[1].squeeze, 0.3f) && hands[1].second == 0 && s.look.controllers.held == 0);
+		s.headset.Set("right/input/squeeze/value", 0.9f);
+		s.headset.Set("right/input/squeeze/click", 1);
+		s.Step();
+		CHECK(Near(hands[1].squeeze, 0.9f) && hands[1].second == (is_frame ? 1.0f : 0.0f) && hands[0].squeeze == 0 && s.look.controllers.held == (is_frame ? 0 : bit(PadButton::RightShoulder)));
+	}
+	Stage simple(coder, {.controllers = "/interaction_profiles/khr/simple_controller"});
+	simple.headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}});
+	simple.headset.Set("right/input/select/click", 1);
+	simple.Steps(3);
+	const auto& hand = simple.look.controllers.hands[1];
+	CHECK(hand.trigger == 1 && hand.has == bit(PadButton::Start) && hand.feels == 0 && hand.grip_is == GripKind::Unknown && hand.aim);
+}
+
+// The lines of the report that begin with `what`, after a time with this headset.
+std::string Told(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish, const std::string& what, const std::function<void(Stage&)>& play) {
+	const std::filesystem::path folder = OwnName("headset-tests-told");
+	std::filesystem::create_directories(folder);
+	ReportFile report;
+	CHECK(report.Open(folder));
+	{
+		Stage s(coder, wish, &report);
+		play(s);
+	}
+	const auto file = report.File();
+	report.Close();
+	std::ifstream in(file);
+	std::string   said;
+	for (std::string line; std::getline(in, line);) {
+		if (const auto at = line.find(what); at != std::string::npos) {
+			said += line.substr(at) + "\n";
+		}
+	}
+	in.close();
+	std::filesystem::remove_all(folder);
+	return said;
+}
+
+size_t Count(const std::string& in, const std::string& what) {
+	size_t n = 0;
+	for (size_t at = 0; (at = in.find(what, at)) != std::string::npos; at++) {
+		n++;
+	}
+	return n;
+}
+
+// The player goes to the window and comes back, and it is one session all the time: it is asked once what it can show, HDR comes back with the pictures, in the light and the colours that were
+// chosen, and what the headset has refused in it stays refused.
+void HdrAndTheWindow(MadeUpCoder& coder) {
+	const std::vector<int> PQ   = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY};
+	const auto             away = [](Stage& s) {
+		bool worn = false;
+		for (int i = 0; i < 3; i++) {
+			CHECK(s.screen->Rest(worn) && worn);
+		}
+		CHECK(s.screen->Begin(nullptr, s.feed, s.error) && s.headset.Sessions() == 1);
+		s.Steps(3);
+	};
+	const auto red = [](Stage& s) {
+		ShowFields(s, true);
+		return s.headset.Nits(0, 0.625f, 0.5f);
+	};
+	auto said = Told(coder, {.spaces = PQ}, "HDR: ", [&](Stage& s) {
+		s.Steps(3);
+		const auto plain = red(s);
+		s.screen->Set({.panel = true, .brightness = 5});
+		s.Steps(2);
+		const auto before = red(s);
+		away(s);
+		const auto after = red(s);
+		CHECK(plain && before && after && s.screen->Can().hdr);
+		if (plain && before && after) {
+			const auto same = [&](size_t i) { return std::abs((*after)[i] - (*before)[i]) <= (*before)[i] * 0.02f + 0.1f; }; // (it is dithered)
+			CHECK(same(0) && same(1) && same(2) && (*before)[0] > (*plain)[0] * 2);
+			std::printf("red in HDR: %.1f nits; in the panel's colours and brighter %.1f, and after a while at the window %.1f\n", (*plain)[0], (*before)[0], (*after)[0]);
+		}
+	});
+	CHECK(Count(said, "the headset takes images of kind") == 1 && Count(said, "the title is shown") == 1);
+	said = Told(coder, {.spaces = PQ, .refuses_spaces = true}, "HDR: ", [&](Stage& s) {
+		s.Steps(3);
+		CHECK(!red(s) && s.screen->Figures().hdr_refused);
+		away(s);
+		CHECK(!red(s) && s.screen->Figures().hdr_refused && !s.screen->Can().hdr);
+	});
+	CHECK(Count(said, "refused it") == 1);
+}
+
+// What the runtime does stands in the report: each step that a player is asked for.
+void RuntimeTold(MadeUpCoder& coder) {
+	const Pose                     left    = {{0, 0, 0, 1}, {-0.2f, 1.3f, -0.3f}};
+	const Pose                     right   = {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}};
+	const auto                     began   = NowUs();
+	const auto                     rest    = [](uint64_t us) {
+		Sleeper sleeper;
+		sleeper.Until(NowUs() + us);
+	};
+	auto said = Told(coder, {.stops = true}, "runtime: ", [&](Stage& s) {
+		s.headset.Hold(0, left);
+		s.headset.Hold(1, right);
+		s.Steps(20, false);
+		CHECK(s.headset.RoomAsked() == 1 && s.look.state.hands[1]);
+		// A controller is covered: guessed for a while, then only how it is turned is known, then nothing, and it is there all the time.
+		s.headset.Flags(1, PLACED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
+		s.Steps(2, false);
+		CHECK(s.look.state.hands[1] && s.look.controllers.hands[1].there);
+		rest(60000);
+		s.headset.Flags(1, TURNED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
+		s.Steps(2, false);
+		s.headset.Flags(1, 0);
+		s.Steps(2, false);
+		CHECK(!s.look.state.hands[1] && s.look.controllers.hands[1].there); // as it was before there was a log
+		s.headset.Flags(1, std::nullopt);
+		s.Steps(2, false);
+		s.headset.Flags(1, PLACED);
+		s.Steps(2, false);
+		s.headset.Flags(1, PLACED | TRACKED);
+		s.Steps(2, false);
+		s.headset.Hold(1, std::nullopt); // it is switched off
+		s.Steps(2, false);
+		s.headset.OwnMenu(true);
+		s.Steps(2, false);
+		CHECK(s.headset.RoomAsked() == 1);
+		s.headset.OwnMenu(false);
+		s.Steps(20, false);
+		CHECK(s.headset.RoomAsked() == 2);
+		s.headset.RoomIs(2, 1.5f); // another room, from a time on
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, Upright(1.5707963f, {1, 0, 0.5f}), 5 * SECOND_US);
+		s.Steps(2, false);
+		CHECK(s.headset.RoomAsked() == 2);
+		s.headset.PassOver(1000); // it is that time
+		s.Steps(20, false);
+		CHECK(s.headset.RoomAsked() == 3);
+		s.headset.RoomIs(0, 0);
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_LOCAL, std::nullopt, 0);
+		s.Steps(2, false);
+		s.headset.TakeOff();
+		s.Steps(2, false);
+	});
+	std::printf("%s", said.c_str());
+	const auto has = [&](const char* line) { return Count(said, std::string("runtime: ") + line) == 1; };
+	CHECK(has("session: IDLE, READY, SYNCHRONIZED, VISIBLE, FOCUSED\n") && has("presence: yes; pictures: shown; the app takes it for: worn\n"));
+	CHECK(has("head: orientation valid and tracked; position valid and tracked; no speeds\n"));
+	CHECK(has("left hand: profile /interaction_profiles/valve/frame_controller_valve\n") && has("right hand: profile /interaction_profiles/valve/frame_controller_valve\n"));
+	CHECK(has("right hand: grip active; orientation valid and tracked; position valid; no speeds\n"));
+	CHECK(has("right hand: grip active; orientation valid and tracked; position not valid (it was for 0.") && !has("right hand: grip active; orientation valid and tracked; position not valid (it was for 0.00"));
+	CHECK(has("right hand: grip active; orientation not valid (both went at once); position not valid; no speeds\n"));
+	CHECK(has("right hand: grip active; orientation valid and tracked (again after 0."));
+	CHECK(has("right hand: grip not active; orientation not valid (both went at once); position not valid (both went at once); no speeds\n") && has("right hand: no profile\n"));
+	CHECK(has("session: VISIBLE\n") && has("left hand: grip not asked, without focus; ") && has("session: FOCUSED\n"));
+	CHECK(has("room: XR_RESULT_0, 3.00 x 2.50 m\n") && has("STAGE changes in ") && Count(said, ", with a pose: 1.00 0.00 0.50 m from before, turned by 90 degrees\n") == 1);
+	CHECK(has("room: XR_RESULT_0, 2.00 x 1.50 m\n") && has("LOCAL changes at once, without a pose\n") && has("room: XR_RESULT_7, 0.00 x 0.00 m\n"));
+	CHECK(has("session: VISIBLE, SYNCHRONIZED, STOPPING, IDLE\n") && has("presence: no; pictures: not shown; the app takes it for: not worn\n") && has("session: ended by this app\n"));
+
+	// One flag that flickers.
+	said = Told(coder, {}, "runtime: right hand: grip", [&](Stage& s) {
+		s.headset.Hold(1, right);
+		for (int i = 0; i < 301; i++) {
+			s.headset.Flags(1, i % 2 == 0 ? PLACED : TURNED);
+			s.Step(false);
+		}
+	});
+	CHECK(Count(said, "\n") == 11 && said.ends_with(" 290 changes before this were left out)\n"));
+
+	// The speeds, in time that goes by faster than ours: right for the head, not said for one hand, in the wrong axes for the other. They are told once.
+	said = Told(coder, {}, "runtime: ", [&](Stage& s) {
+		double     began_at = 0;
+		const auto waved    = [&](double at) {
+			began_at = began_at == 0 ? at : began_at;
+			return Waved(1 + at - began_at);
+		};
+		s.headset.Moves(MadeUpHeadset::HEAD, waved);
+		s.headset.Moves(0, [&](double at) {
+			auto now  = waved(at);
+			now.gives = XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
+			return now;
+		});
+		s.headset.Moves(1, [&](double at) {
+			auto now    = waved(at);
+			now.speed   = Turned(Inverse(now.pose).orientation, now.speed);
+			now.turning = {};
+			now.as_is   = true;
+			return now;
+		});
+		for (uint32_t i = 0; i < 400; i++) {
+			s.headset.PassOver(3 * i);
+			s.Step(false);
+		}
+		s.screen->End(); // before what moves is gone
+	});
+	std::printf("%s", said.c_str());
+	CHECK(has("head: orientation valid and tracked; position valid and tracked; both speeds\n") && has("left hand: grip active; orientation valid and tracked; position valid and tracked; turning speed, no speed\n"));
+	CHECK(Count(said, "head: the speed agrees with the change of place") == 1 && Count(said, "the turning speed agrees with the change of place") == 2);
+	CHECK(has("right hand: the speed is in its own axes") && has("right hand: the turning speed is valid but zero") && has("left hand: the turning speed agrees ") && has("left hand: the ")); // and none of the speed that is not given
+
+	// One that has none of all that: it plays as ever.
+	said = Told(coder, {.knows_worn = false, .knows_room = false, .knows_bounds = false, .knows_speeds = false}, "runtime: ", [&](Stage& s) {
+		s.headset.Hold(1, right);
+		s.Steps(5, false);
+		CHECK(s.look.state.worn && s.look.state.head && s.look.state.hands[1] && s.look.focused);
+	});
+	std::printf("%s", said.c_str());
+	CHECK(has("room: this runtime has no call for its size\n") && has("speeds: not to be had, the call fails with -1 when it is asked for them\n") && has("presence: not told by this runtime; pictures: shown; the app takes it for: worn\n"));
+	std::printf("what the runtime does: %.2f s\n", static_cast<double>(NowUs() - began) / 1e6);
+}
+
+// A runtime that does not know all of the places: what it can be without goes, the rest stays, and the report says so.
+void Refusals(MadeUpCoder& coder) {
+	const auto run = [&](const MadeUpHeadset::Wish& wish, const std::function<void(Stage&, const ControllersNow::Hand&)>& look) {
+		return Told(coder, wish, "controllers: ", [&](Stage& s) {
+			s.headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}});
+			s.headset.Set("right/input/a/click", 1);
+			s.headset.Set("right/input/a/touch", 1);
+			s.Steps(3);
+			look(s, s.look.controllers.hands[1]);
+		});
+	};
+	const auto south  = 1u << static_cast<uint32_t>(PadButton::South);
+	const auto right  = [&](const Stage& s, const ControllersNow::Hand& hand) { return hand.there && s.look.controllers.held == south && (hand.has & south) != 0; };
+	const auto nobody = run({}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && hand.aim && hand.grip_is == GripKind::TwoStages); });
+	CHECK(nobody.empty()); // nothing was refused, nothing is said
+	for (const char* const place: {"/touch", "/squeeze/click", "/menu/touch"}) {
+		const auto said = run({.knows_not = {place}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.feels == 0 && hand.felt == 0 && hand.aim && hand.grip_is == GripKind::Value); });
+		CHECK(said.find("frame_controller_valve: all places: XR_RESULT_-22; without touch and the grip's second stage: taken\n") != std::string::npos);
+		CHECK(Count(said, "\n") == (std::string(place) == "/touch" ? 3 : 1)); // both kinds of Touch have none of the others
+	}
+	auto said = run({.knows_not = {"/aim/pose"}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && !hand.aim && hand.grip && hand.grip_is == GripKind::TwoStages); });
+	CHECK(Count(said, "without aim: taken\n") == 4 && Count(said, "simple_controller: all places: XR_RESULT_-22; without aim: taken\n") == 1);
+	said = run({.knows_not = {"/aim/pose", "/touch"}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.feels == 0 && !hand.aim && hand.grip_is == GripKind::Value); });
+	CHECK(Count(said, "without all of these: taken\n") == 3);
+	said = run({.knows_not = {"/a/click"}}, [&](Stage& s, const auto&) { CHECK(s.look.controllers.held == 0); }); // nothing helps there
+	CHECK(Count(said, "it is not used\n") == 3);
+	// One that has never heard of the Steam Frame's is not asked for them.
+	said = run({.knows_frame = false, .controllers = "/interaction_profiles/oculus/touch_controller"}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && hand.aim); });
+	CHECK(said.empty());
+	// What the grip tells, once for a kind.
+	said = run({}, [&](Stage& s, const auto&) {
+		for (int again = 0; again < 2; again++) {
+			s.headset.Set("right/input/squeeze/touch", 1);
+			s.headset.Set("right/input/squeeze/value", 0.25f);
+			s.Steps(310, false);
+			s.headset.Set("right/input/squeeze/value", 0.75f);
+			s.headset.Set("right/input/squeeze/click", 1);
+			s.Steps(2, false);
+			s.headset.Set("right/input/squeeze/value", 0.5f);
+			s.headset.Set("right/input/squeeze/click", 0);
+			s.Steps(2, false);
+		}
+	});
+	std::printf("%s", said.c_str());
+	CHECK(Count(said, "\n") == 1 && Count(said, "frame_controller_valve, the right grip: a finger was felt from 0.25 on;") == 1 && Count(said, "pressed at 0.75 and let go at 0.50\n") == 1);
+}
+
 // ---- The whole app in it
 
 void MakeSecret(SessionSecret& secret) {
@@ -858,13 +2402,17 @@ void MakeSecret(SessionSecret& secret) {
 		text += two.data();
 	}
 	std::filesystem::remove(SECRET_FILE);
-	CHECK(SDL_SaveFile(SECRET_FILE, text.data(), text.size()));
+	CHECK(SDL_SaveFile(SECRET_FILE.c_str(), text.data(), text.size()));
 	std::filesystem::permissions(SECRET_FILE, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
 	Error error;
 	CHECK(secret.Set(bytes, error));
 }
 
-Options Hidden(const std::string& address, const char* secret, Face face) {
+bool ReadOptions(std::span<const char* const> words, Options& options) {
+	return KytyLink::ReadOptions(static_cast<int>(words.size()), words.data(), options);
+}
+
+Options Hidden(const std::string& address, const std::string& secret, Face face) {
 	Options o;
 	o.connect = address;
 	o.secret  = secret;
@@ -915,7 +2463,7 @@ public:
 		}
 		return offer;
 	}
-	bool Begin(Face face = Face::Automatic) {
+	bool Begin(Face face = Face::Headset) {
 		const bool begun = app.Begin(Hidden(AddressText(host.Door(0)).data(), SECRET_FILE, face), error);
 		CHECK(begun);
 		return begun;
@@ -980,7 +2528,8 @@ public:
 	// The right hand points at a place of the pages, 0 to 1.
 	void PointAt(float x, float y) {
 		const auto    layers = headset.Layers();
-		const auto&   page   = layers.at(layers.size() > 1 && layers.back().width == 16 ? layers.size() - 2 : layers.size() - 1);
+		const auto    last   = std::find_if(layers.rbegin(), layers.rend(), [](const auto& l) { return !l.around && l.width != 16; }); // (the beam and the controllers are before it)
+		const auto&   page   = last != layers.rend() ? *last : layers.at(0);
 		const Vector3 to     = Joined(page.pose, {{0, 0, 0, 1}, {(x - 0.5f) * page.size[0], (0.5f - y) * page.size[1], 0}}).position;
 		const Vector3 from   = {0.2f, 1.3f, -0.3f};
 		const Vector3 way    = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
@@ -1029,7 +2578,7 @@ void Save(const Seen& seen, const std::string& file) {
 }
 
 void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
-	Whole w(coder, secret, {.rate = 90});
+	Whole w(coder, secret, {.rate = 90, .models = MadeUpHeadset::Wish::Models::Moving});
 	if (!w.Begin()) {
 		return;
 	}
@@ -1040,8 +2589,15 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::Connected && w.app.ThePages().Where() == Page::Library; }));
 	CHECK(w.headset.Layers().size() >= 1 && Near(w.headset.Layers()[0].pose.position, {0, 1.6f, -2.4f}));
 	w.PointAt(0.5f, 0.5f);
-	CHECK(w.headset.Layers().size() == 2 && w.headset.Layers()[1].width == 16); // the ray
+	const auto hands = [&] { return std::ranges::count_if(w.headset.Layers(), [](const auto& l) { return l.around && l.width <= 640; }); };
+	CHECK(w.Until([&] { return hands() == 2; }, 3 * SECOND_US) && w.headset.Layers().size() == 4 && w.headset.Layers()[1].width == 16 && w.headset.ModelsRead() == 2); // the ray, and both controllers
 	CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
+	{ // With a page, the beam and both controllers before the player nothing is drawn while nothing changes. (In the library a ring turns for as long as the title has sent no picture.)
+		w.For(500000);
+		const uint32_t drawn = w.headset.Drawn(), shown = w.headset.Pictures();
+		w.For(500000);
+		CHECK(w.headset.Drawn() == drawn && w.headset.Pictures() > shown + 10 && w.headset.Layers().size() == 4 && hands() == 2);
+	}
 	CHECK(w.Until([&] { return w.told.state.gaze.has_value(); }, SECOND_US));
 	CHECK(w.Press(Act::Change, SETTING_EYES) && !w.app.Data().State().settings.eyes);
 	CHECK(w.Until([&] { return w.told.state.number != 0 && !w.told.state.gaze; }, SECOND_US));
@@ -1053,9 +2609,11 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.sends = true;
 	CHECK(w.Until([&] { return w.app.ThePages().Alone() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around; }));
 	w.headset.Head(Upright(0.2f, {0.1f, 1.55f, 0}));
+	const auto asked = w.headset.ModelCalls();
 	w.For(200000);
+	CHECK(hands() == 0 && w.headset.ModelCalls() == asked); // The title has its own. (AppWindow says so, and HeadsetScreen is the net: this fails only without both. hand_tests has the screen by itself)
 	CHECK(w.told.state.worn && w.told.state.head && Near(Heading(w.told.state.head->orientation), 0.2f) && w.told.state.lenses && w.told.state.gaze && w.told.state.hands[0]);
-	const double likeness = Near(w.headset.See(0, 500, 500), [&](float x, float y) { return std::optional(MadeUpColour(EYES, 30, 0, x, y)); });
+	const double likeness = Near(w.headset.See(0, 500, 500), [&](float x, float y) { return std::optional(ByThePanel(MadeUpColour(EYES, 30, 0, x, y))); });
 	std::printf("the left eye, by way of the host: %.1f dB\n", likeness);
 	CHECK(likeness > 34);
 	CHECK(w.host.Status().app.head && w.host.Status().app.eyes && w.host.Status().agreed.eyes && w.host.Status().agreed.width == 1024);
@@ -1069,6 +2627,13 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.Until([&] { return w.pad.state.triggers[0] == 32767 && w.pad.state.grips[1] == 32767; }, SECOND_US));
 	w.headset.Set("left/input/trigger/value", 0);
 	w.headset.Set("right/input/squeeze/value", 0);
+	const auto has = [](uint32_t bits, PadButton b) { return (bits >> static_cast<uint32_t>(b) & 1u) != 0; };
+	CHECK(has(w.pad.about.hand_buttons[0], PadButton::Back) && has(w.pad.about.hand_buttons[1], PadButton::West) && (w.pad.about.hand_feels[1] & PART_MENU) != 0);
+	CHECK(w.pad.about.hand_grips[0] == GripKind::TwoStages && w.told.state.aims[0] && w.told.state.aims[1]);
+	w.headset.Set("left/input/thumbstick/touch", 1);
+	w.headset.Set("right/input/squeeze/click", 1);
+	CHECK(w.Until([&] { return w.pad.state.felt[0] == PART_STICK && w.pad.state.second_stages[1] == 32767; }, SECOND_US) && w.pad.state.held == 0 && w.pad.state.felt[1] == 0);
+	w.headset.Set("right/input/squeeze/click", 0);
 	w.headset.TakeShakes();
 	w.effects.haptics[0] = {1, 60};
 	w.Step();
@@ -1092,11 +2657,12 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.For(80000);
 	w.headset.Set("left/input/view/click", 1);
 	CHECK(w.Until([&] { return w.IsAt(Page::Panel); }, SECOND_US) && !w.app.TitleHasPads());
+	CHECK(w.Until([&] { return w.pad.state.felt[0] == 0; }, SECOND_US)); // the finger is on the stick all the time
 	for (const char* input: {"left/input/bumper/click", "right/input/bumper/click", "left/input/view/click"}) {
 		w.headset.Set(input, 0);
 	}
 	w.For(200000);
-	CHECK(w.headset.Layers().size() >= 2 && w.headset.Layers()[0].around && Near(w.headset.Layers()[1].size[0], 1.92f));
+	CHECK(w.headset.Layers().size() >= 2 && w.headset.Layers()[0].around && Near(w.headset.Layers()[1].size[0], 1.92f) && hands() == 2);
 	CHECK(w.pad.state.presses[static_cast<size_t>(PadButton::Back)] == 0);
 	w.headset.TakeShakes();
 	w.effects.low_motor = 65535; // the title goes on behind it, and nothing of it is felt
@@ -1105,7 +2671,8 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.effects = {};
 	w.For(400000);
 	w.Tap("right/input/b/click");
-	CHECK(w.app.ThePages().Alone());
+	CHECK(w.app.ThePages().Alone() && hands() == 0);
+	CHECK(w.Until([&] { return w.pad.state.felt[0] == PART_STICK; }, SECOND_US));
 
 	// It is taken off and put on, and the player looks straight ahead anew.
 	const uint32_t recentred = w.told.recentred;
@@ -1129,6 +2696,259 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(!w.headset.Layers().empty() && w.app.TheScreen().Figures().refused == 0 && w.app.Sound().pieces > 100);
 	w.headset.Quit();
 	CHECK(!w.Until([] { return false; }, SECOND_US) && !w.goes_on && !w.error.Any());
+}
+
+// A window that goes into the headset for a title that is for one, and comes back each time: at the title's end, by the player's wish, and because the headset is gone. The host is the same all the
+// time, and nobody is there to tell of its titles.
+void ForATitle(MadeUpCoder& coder, const SessionSecret& secret) {
+	Whole w(coder, secret, {.rate = 90});
+	w.flat  = true;
+	w.sends = true;
+	w.host.Offer(w.Gives());
+	if (!w.Begin(Face::Automatic)) {
+		return;
+	}
+	auto&             data      = w.app.Data();
+	const std::string system    = data.State().systems.at(0).id;
+	const auto        in_window = [&] { return !w.app.InHeadset() && w.app.ThePages().Alone() && w.app.TitleHasPads(); };
+	const auto        in_there  = [&] { return w.app.InHeadset() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around && w.told.state.worn; };
+	const auto        library   = [&] { return !w.app.InHeadset() && !w.headset.IsRunning() && !w.app.ThePages().Alone() && !w.app.Data().State().headset; };
+	const auto        becomes   = [&](bool flat) {
+		w.flat = flat;
+		w.host.Offer(w.Gives());
+	};
+	const auto draws = [&] { // the window's screen does
+		const uint64_t frames = w.app.TheScreen().Figures().frames;
+		return w.Until([&] { return w.app.TheScreen().Figures().frames > frames + 3; }, 2 * SECOND_US);
+	};
+	// A flat one stays in the window, and nobody asks the headset for anything.
+	CHECK(w.Until(in_window) && w.headset.Sessions() == 0 && !w.host.Status().app.head && w.app.Data().State().headset == false);
+	uint32_t sessions = 0;
+	for (int round = 0; round < 3; round++) {
+		becomes(false);
+		CHECK(w.Until(in_there) && w.headset.Sessions() == ++sessions && data.State().follows_eyes);
+		CHECK(w.host.Status().app.head && w.host.Status().app.eyes && w.host.Status().app.eyes_width == 3072 && w.host.Status().agreed.eyes);
+		CHECK(w.Until([&] { return w.pad.plugged != 0; }, SECOND_US) && w.pad.about.profile.data() == std::string("/interaction_profiles/valve/frame_controller_valve"));
+		const uint32_t connection = w.app.Status().connection;
+		const uint64_t pictures   = w.app.TheScreen().Figures().pictures;
+		CHECK(w.Until([&] { return w.app.TheScreen().Figures().pictures > pictures + 3; }, 5 * SECOND_US)); // (a processor in place of a graphics card)
+		// Flat for a while: it stays in there.
+		becomes(true);
+		CHECK(w.Until([&] { return w.headset.Layers().size() == 1 && !w.headset.Layers()[0].around; }) && w.app.InHeadset());
+		becomes(false);
+		CHECK(w.Until(in_there));
+		// To the library and back: the same connection, and the sound goes on.
+		data.ShowPages();
+		CHECK(w.Until(library, 2 * SECOND_US) && draws() && w.IsAt(Page::Library));
+		CHECK(w.Until([&] { return !w.told.state.worn && w.pad.plugged == 0; }, SECOND_US) && w.app.Status().connection == connection);
+		const auto sound = w.app.Sound();
+		w.For(300000);
+		CHECK(w.app.Sound().pieces > sound.pieces + 50);
+		w.sends = false; // the title stands still: its last picture is what is seen
+		w.For(100000);
+		data.Continue();
+		CHECK(w.Until(in_there) && w.app.Status().connection == connection && w.headset.Sessions() == ++sessions);
+		w.sends = true;
+		// The title ends.
+		w.host.SendAway({.reason = CloseReason::TitleEnded});
+		CHECK(w.Until(library, 3 * SECOND_US) && draws() && w.app.ThePages().Asked() == Question::Problem && data.State().problem == Problem::Ended);
+		becomes(true);
+		data.DismissProblem();
+		data.Connect(system);
+		CHECK(w.Until(in_window) && !w.host.Status().app.head && !w.app.Status().agreed.eyes);
+	}
+
+	// It is lost in the middle: the library, and the title goes on behind it. There is no other one, so the window shows it then.
+	becomes(false);
+	CHECK(w.Until(in_there));
+	const uint32_t connection = w.app.Status().connection;
+	sessions                  = w.headset.Sessions();
+	w.headset.Plug(false);
+	w.headset.Lose();
+	CHECK(w.Until(library, 2 * SECOND_US) && draws() && w.IsAt(Page::Library) && data.State().problem == Problem::None);
+	w.For(500000);
+	CHECK(w.app.Status().connection == connection && w.app.Status().link == LinkStep::Connected && !w.app.InHeadset() && w.headset.Sessions() == sessions);
+	data.Continue();
+	CHECK(w.Until([&] { return in_window() && w.app.Status().connection == connection + 1; }) && !w.host.Status().app.head && w.host.Status().agreed.eyes);
+	const uint64_t pictures = w.app.TheScreen().Figures().pictures;
+	CHECK(w.Until([&] { return w.app.TheScreen().Figures().pictures > pictures + 3; }, 2 * SECOND_US)); // the left eye
+	// It is there again.
+	w.headset.Plug(true);
+	w.For(300000);
+	CHECK(in_window());
+	data.ShowPages();
+	w.For(100000);
+	data.Continue();
+	CHECK(w.Until(in_there) && w.host.Status().app.head);
+	// The player ends the app from within the headset: that ends its part in there.
+	w.headset.Quit();
+	CHECK(w.Until(library, 2 * SECOND_US) && draws() && w.goes_on && w.IsAt(Page::Library));
+	// The graphics card is lost in there.
+	data.Continue();
+	CHECK(w.Until(in_there));
+	w.app.TheScreen().PretendLost();
+	CHECK(w.Until(library, 2 * SECOND_US) && draws() && w.goes_on);
+	data.Continue();
+	CHECK(w.Until(in_there));
+	w.app.End();
+	CHECK(!w.headset.IsRunning() && !w.error.Any());
+
+	// Nobody has one, and one that does not work: the window shows it.
+	for (const MadeUpHeadset::Wish& wish: {MadeUpHeadset::Wish {.runtime = false}, MadeUpHeadset::Wish {.plugged = false}, MadeUpHeadset::Wish {.format = VK_FORMAT_R5G6B5_UNORM_PACK16}}) {
+		Whole n(coder, secret, wish);
+		n.sends = true;
+		CHECK(n.Begin(Face::Automatic) && n.Until([&] { return n.app.ThePages().Alone() && n.app.TitleHasPads() && n.app.TheScreen().Figures().pictures > 3; }) && !n.app.InHeadset());
+		CHECK(!n.host.Status().app.head && n.app.Status().connection == 1);
+	}
+	Whole n(coder, secret); // the window alone
+	n.sends = true;
+	CHECK(n.Begin(Face::Window) && n.Until([&] { return n.app.TitleHasPads() && n.app.TheScreen().Figures().pictures > 3; }) && !n.app.InHeadset() && n.headset.Sessions() == 0);
+}
+
+// The headset is taken off in the middle of a title, and the player sits down at the window. Escape or a click there brings the app back, but nothing else does, and not while somebody wears the headset.
+// Put on again, it goes on in there as long as the title plays.
+void AtTheWindow(MadeUpCoder& coder, const SessionSecret& secret, const MadeUpHeadset::Wish& wish) {
+	Whole w(coder, secret, wish);
+	w.sends = true;
+	if (!w.Begin(Face::Automatic)) {
+		return;
+	}
+	auto&             data      = w.app.Data();
+	const std::string system    = data.State().systems.at(0).id;
+	const auto        in_there  = [&] { return w.app.InHeadset() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around && w.told.state.worn; };
+	const auto        at_window = [&] { return !w.app.InHeadset() && w.IsAt(Page::Library) && !data.State().headset && !w.told.state.worn && !w.app.TitleHasPads(); };
+	const auto        press     = [](bool escape) {
+		SDL_Event e = {};
+		e.type      = escape ? SDL_EVENT_KEY_DOWN : SDL_EVENT_MOUSE_BUTTON_DOWN;
+		if (escape) {
+			e.key.scancode = SDL_SCANCODE_ESCAPE;
+			e.key.key      = SDLK_ESCAPE;
+			e.key.down     = true;
+		} else {
+			e.button.button = SDL_BUTTON_LEFT;
+			e.button.down   = true;
+			e.button.clicks = 1;
+		}
+		SDL_PushEvent(&e);
+		e.type = escape ? SDL_EVENT_KEY_UP : SDL_EVENT_MOUSE_BUTTON_UP;
+		escape ? void(e.key.down = false) : void(e.button.down = false);
+		SDL_PushEvent(&e);
+	};
+	const auto lies = [&] { // it was taken off, and that alone changes nothing
+		w.headset.TakeOff();
+		return w.Until([&] { return !w.told.state.worn; }, 3 * SECOND_US) && (w.For(1500000), w.app.InHeadset());
+	};
+	const auto draws = [&] { // the window's screen does, and is not held up by the headset
+		const uint64_t frames = w.app.TheScreen().Figures().frames;
+		return w.Until([&] { return w.app.TheScreen().Figures().frames > frames + 10; }, 2 * SECOND_US);
+	};
+	CHECK(w.Until(in_there));
+	const uint32_t connection = w.app.Status().connection;
+	for (const bool escape: {true, false}) {
+		press(escape); // it is worn: Escape is the panel's key in there, and a click is the title's
+		w.For(300000);
+		CHECK(w.app.InHeadset() && w.told.state.worn && (escape ? w.IsAt(Page::Panel) : w.app.ThePages().Alone()));
+		data.Continue();
+		CHECK(w.Until(in_there, 2 * SECOND_US));
+		CHECK(lies());
+		press(escape);
+		CHECK(w.Until(at_window, 3 * SECOND_US) && draws());
+		const uint32_t sessions = w.headset.Sessions();
+		w.For(SECOND_US);
+		CHECK(at_window() && w.headset.Sessions() == sessions && w.app.Status().connection == connection);
+		w.headset.PutOn();
+		CHECK(w.Until(in_there) && w.app.Status().connection == connection);
+	}
+	// By hand from the window: that goes in too, and it waits there to be put on.
+	CHECK(lies());
+	press(true);
+	CHECK(w.Until(at_window, 3 * SECOND_US));
+	data.Continue();
+	CHECK(w.Until([&] { return w.app.InHeadset(); }));
+	w.headset.PutOn();
+	CHECK(w.Until(in_there));
+	// The title ends while the player is at the window: nobody waits for the headset any more.
+	CHECK(lies());
+	press(true);
+	CHECK(w.Until(at_window, 3 * SECOND_US));
+	w.host.SendAway({.reason = CloseReason::TitleEnded});
+	CHECK(w.Until([&] { return data.State().problem == Problem::Ended; }, 3 * SECOND_US));
+	w.For(300000);
+	w.headset.PutOn();
+	w.For(500000);
+	CHECK(!w.app.InHeadset() && !w.headset.IsRunning());
+	data.DismissProblem();
+	data.Connect(system);
+	CHECK(w.Until(in_there));
+	// Its software ends meanwhile.
+	CHECK(lies());
+	press(false);
+	CHECK(w.Until(at_window, 3 * SECOND_US));
+	w.headset.Lose();
+	w.For(500000);
+	w.headset.PutOn();
+	w.For(300000);
+	CHECK(w.goes_on && !w.app.InHeadset() && w.IsAt(Page::Library) && w.app.Status().link == LinkStep::Connected);
+	data.Continue();
+	CHECK(w.Until(in_there));
+	// And the app ends while it waits.
+	CHECK(lies());
+	press(true);
+	CHECK(w.Until(at_window, 3 * SECOND_US));
+	w.app.End();
+	CHECK(!w.headset.IsRunning() && !w.error.Any());
+}
+
+// The same at any time.
+void ComingAndGoing(MadeUpCoder& coder, const SessionSecret& secret, uint64_t seconds) {
+	Whole            w(coder, secret);
+	std::minstd_rand random(static_cast<uint32_t>(seconds));
+	w.sends = true;
+	if (!w.Begin(Face::Automatic)) {
+		return;
+	}
+	auto&             data   = w.app.Data();
+	const std::string system = data.State().systems.at(0).id;
+	const auto        again  = [&] {
+		if (w.app.Status().link == LinkStep::None) {
+			data.DismissProblem();
+			data.Connect(system);
+		}
+	};
+	uint32_t entered = 0;
+	bool     was     = false;
+	for (const uint64_t end = NowUs() + seconds * SECOND_US; NowUs() < end && w.goes_on;) {
+		w.For(random() % 6 * 20000);
+		entered += w.app.InHeadset() && !was ? 1 : 0;
+		was = w.app.InHeadset();
+		switch (random() % 12) {
+			case 0:
+				w.flat = random() % 2 == 0;
+				w.host.Offer(w.Gives());
+				break;
+			case 1: data.ShowPages(); break;
+			case 2:
+			case 3:
+			case 4: data.Continue(); break;
+			case 5: w.headset.Plug(random() % 4 != 0); break;
+			case 6: random() % 3 == 0 ? w.headset.Lose() : void(); break;
+			case 7: random() % 3 == 0 && w.headset.IsRunning() ? w.headset.Quit() : void(); break;
+			case 8: random() % 3 == 0 ? w.host.SendAway({.reason = CloseReason::TitleEnded}) : void(); break;
+			case 9: data.OpenPanel(); break;
+			default: again(); break;
+		}
+	}
+	CHECK(w.goes_on && !w.error.Any());
+	w.headset.Plug(true);
+	w.flat = false;
+	w.host.Offer(w.Gives());
+	data.ShowPages();
+	w.For(200000);
+	again();
+	w.Until([&] { return w.app.Status().link == LinkStep::Connected; });
+	data.Continue();
+	CHECK(w.Until([&] { return w.app.InHeadset() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around && w.host.Status().app.head; }));
+	std::printf("%llu s of coming and going: %u times into the headset, %u sessions\n", static_cast<unsigned long long>(seconds), entered, w.headset.Sessions());
 }
 
 // All of it at any time. In the end everything is well again.
@@ -1233,7 +3053,9 @@ void Faces(const SessionSecret& secret) {
 		AppWindow     app(MadeUpHeadset::Way());
 		CHECK(app.Begin(Hidden("", SECRET_FILE, Face::Window), error) && !app.InHeadset());
 		app.End();
-		CHECK(app.Begin(Hidden("", SECRET_FILE, Face::Automatic), error) && app.InHeadset() && app.Step(error));
+		CHECK(app.Begin(Hidden("", SECRET_FILE, Face::Automatic), error) && !app.InHeadset() && app.Step(error) && headset.Sessions() == 0); // until there is a title for it
+		app.End();
+		CHECK(app.Begin(Hidden("", SECRET_FILE, Face::Headset), error) && app.InHeadset() && app.Step(error));
 		app.End();
 		CHECK(headset.Broken().empty());
 	}
@@ -1275,18 +3097,40 @@ void SystemSays(Uint32 what) {
 	SDL_PushEvent(&event);
 }
 
+// --picture-test, from the command line on: in a headset that is there from the start, and in a window, which only says where it would be.
+void PictureTestByOption(MadeUpCoder& coder, const SessionSecret& secret) {
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-option"));
+	const auto says   = [&](const char* what) { return Read(folder / "report.txt").find(what) != std::string::npos; };
+	for (const char* const face: {"--headset", "--window"}) {
+		std::filesystem::remove_all(folder);
+		std::filesystem::create_directory(folder);
+		const bool        there = std::strcmp(face, "--headset") == 0;
+		const std::string to    = folder.string();
+		Options           options;
+		CHECK(ReadOptions(std::to_array({face, "--hidden", "--picture-test", "--secret", SECRET_FILE.c_str(), "--report", to.c_str()}), options) && options.picture_test);
+		{
+			Whole w(coder, secret, {.rate = 90, .takes_half = true});
+			CHECK(w.app.Begin(options, w.error) && w.app.InHeadset() == there);
+			CHECK(w.Until([&] { return says(there ? "the picture test is seen" : "the picture test is seen in a headset only"); }) && says("in images of kind 97") == there);
+		}
+		std::filesystem::remove_all(folder);
+	}
+}
+
 // A headset that is alone, without a PC: it is put away and comes back, has rates to choose from, and its battery is to last. And the report of all that.
 void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
-	constexpr uint64_t PATIENT_US = 60 * SECOND_US; // a processor in place of a graphics card takes its time
-	const auto folder = std::filesystem::absolute("headset-tests-report");
+	constexpr uint64_t HANG_US = 900 * SECOND_US; // the results are waited for: how long a processor needs in place of a graphics card depends on what else it does
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-report"));
 	const auto file   = folder / "report.txt";
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directory(folder);
 	std::ofstream(file, std::ios::binary) << "    0.000  step: the graphics card\ncrashed: signal 11\n"; // the last start
-	Whole w(coder, secret, {.stops = true, .follows_eyes = false, .rate = 90, .controllers = "/interaction_profiles/meta/touch_controller_plus", .rates = {72, 80, 90, 120, 144, 60}, .has_levels = true});
+	Whole w(coder, secret, {.stops = true, .follows_eyes = false, .rate = 72, .controllers = "/interaction_profiles/meta/touch_controller_plus", .rates = {72, 80, 90, 120, 144, 60}, .has_levels = true});
 	Options options = Hidden("", SECRET_FILE, Face::Headset);
 	options.report  = folder;
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", "file", true);
 	CHECK(w.app.Begin(options, w.error));
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
 	const auto report = [&] { return Read(file); };
 	const auto says   = [&](const char* what) { return report().find(what) != std::string::npos; };
 	CHECK(says("rates to choose from: 72 80 90 120\n") && says("  started\n") && says("Made-up headset by Made-up runtime"));
@@ -1297,10 +3141,18 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.app.Data().State().problem_note.ends_with("report-before.txt") && Read(folder / "report-before.txt").ends_with("signal 11\n"));
 	CHECK(w.Press(Act::Answer) && w.app.ThePages().Asked() == Question::None);
 
+	// By what the title's numbers are read, by a file that somebody puts beside the report while the app runs, and which was asked for at the start.
+	const char* const USUAL = "a title's pictures are read by gamma 2.2, and the eyes of a VR title in the PS VR2's colours";
+	const char* const OTHER = "a title's pictures are read as sRGB";
+	CHECK(says(USUAL) && !says(OTHER) && says("KYTYLINK_PANEL=file: a file"));
+	std::ofstream(folder / "panel") << "0\n";
+	CHECK(w.Until([&] { return says(OTHER); }));
+	std::filesystem::remove(folder / "panel");
+
 	// While it is found out how the card unpacks best the pages go on, and then nothing is drawn as long as nothing changes. It is measured as fast as it is
 	// when a title plays.
 	CHECK(w.app.TheScreen().Figures().looks && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT && w.headset.Rate() == 72);
-	CHECK(w.Until([&] { return says("pictures are unpacked by "); }, PATIENT_US) && says("unpacking by compute: right") && says("unpacking by fragment: right"));
+	CHECK(w.Until([&] { return says("pictures are unpacked by "); }, HANG_US) && says("unpacking by compute: right") && says("unpacking by fragment: right"));
 	w.For(300000);
 	uint32_t drawn = w.headset.Drawn();
 	uint32_t shown = w.headset.Pictures();
@@ -1317,7 +3169,7 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	const std::string host  = w.app.Data().AddSystem(AddressText(w.host.Door(0)).data());
 	const auto        plays = [&] { return w.app.ThePages().Alone() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around; };
 	w.app.Data().Connect(host);
-	CHECK(w.Until(plays, PATIENT_US));
+	CHECK(w.Until(plays, HANG_US));
 	const uint32_t rate = w.app.Status().agreed.rate;
 	std::printf("agreed: %u pictures in 1000 s; the headset has %.0f\n", rate, static_cast<double>(w.headset.Rate()));
 	CHECK(w.headset.Rate() == 120 && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
@@ -1325,15 +3177,15 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	// It is taken off and the system puts the app away: the host is told goodbye. Both come back.
 	w.headset.TakeOff();
 	SystemSays(SDL_EVENT_DID_ENTER_BACKGROUND);
-	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::None && !w.headset.IsRunning(); }, PATIENT_US) && w.app.Data().State().problem == Problem::None);
+	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::None && !w.headset.IsRunning(); }, HANG_US) && w.app.Data().State().problem == Problem::None);
 	w.For(300000);
 	w.headset.PutOn();
 	SystemSays(SDL_EVENT_WILL_ENTER_FOREGROUND);
-	CHECK(w.Until(plays, PATIENT_US) && w.headset.Rate() == 120);
+	CHECK(w.Until(plays, HANG_US) && w.headset.Rate() == 120);
 
 	// The player asks for a report, from the settings.
 	w.app.Data().ShowPages();
-	CHECK(w.Until([&] { return w.IsAt(Page::Library); }, PATIENT_US) && w.headset.Rate() == 72 && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT);
+	CHECK(w.Until([&] { return w.IsAt(Page::Library); }, HANG_US) && w.headset.Rate() == 72 && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT);
 	w.For(500000);
 	CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
 	w.headset.Stick(1, 0, -1); // to the end of the page
@@ -1342,10 +3194,10 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.Press(Act::MakeReport));
 	w.For(50000);
 	CHECK(w.app.Data().State().reporting && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
-	CHECK(w.Until([&] { return !w.app.Data().State().reporting; }, PATIENT_US) && says("step: a new report\n") && says("  made\n"));
+	CHECK(w.Until([&] { return !w.app.Data().State().reporting; }, HANG_US) && says("step: a new report\n") && says("  made\n"));
 	CHECK(w.app.Data().State().report.ends_with("report.txt"));
 	w.app.Data().Continue();
-	CHECK(w.Until(plays, PATIENT_US)); // also when the way of unpacking was looked at meanwhile
+	CHECK(w.Until(plays, HANG_US)); // also when the way of unpacking was looked at meanwhile
 	CHECK(w.headset.Rate() == 120);
 	w.app.End();
 	CHECK(w.headset.Rate() == 72); // as it was before us
@@ -1390,7 +3242,7 @@ private:
 // The first start in a headset that is alone, without any file from elsewhere: the system is found, and its code typed by the ray, by the buttons and by a
 // keyboard. To see the code the player takes the headset off.
 void Pairs(MadeUpCoder& coder) {
-	const auto folder = std::filesystem::absolute("headset-tests-pairing");
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-pairing"));
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directories(folder / "app");
 	{
@@ -1499,15 +3351,16 @@ void Pairs(MadeUpCoder& coder) {
 }
 
 // What the left eye sees, as files to look at.
-void Photographs(MadeUpCoder& coder, const std::string& folder) {
-	const auto kept = std::filesystem::absolute("headset-tests-pictures");
+void Photographs(MadeUpCoder& coder, const std::string& folder, bool plain) {
+	const auto kept = std::filesystem::absolute(OwnName("headset-tests-pictures"));
 	std::filesystem::create_directories(kept / "app");
 	{
 		Error       error;
 		CodeScreen  screen;
 		HostPairing pairing;
 		CHECK(pairing.Begin({kept / "key", kept / "devices"}, "Living room", screen, error));
-		Whole      w(coder, {}, {.eye_width = 1600, .eye_height = 1600, .rate = 90}, &pairing);
+		using Models = MadeUpHeadset::Wish::Models;
+		Whole      w(coder, {}, {.eye_width = 1600, .eye_height = 1600, .rate = 90, .models = plain ? Models::None : Models::Moving, .aim = {{0, 0, 0, 1}, {0, 0, -0.06f}}}, &pairing);
 		Announcer  announcer;
 		const auto save = [&](const char* name) {
 			w.For(300000);
@@ -1516,7 +3369,7 @@ void Photographs(MadeUpCoder& coder, const std::string& folder) {
 		AnnouncerSettings settings {.key = pairing.Shown(), .port = w.host.Door(0).port, .only = Address::Loopback(Family::V4, 0)};
 		std::snprintf(settings.name.data(), settings.name.size(), "Living room");
 		CHECK(announcer.Begin(settings, error));
-		Options options = Hidden("", "", Face::Automatic);
+		Options options = Hidden("", "", Face::Headset);
 		options.keys    = kept / "app";
 		options.asks_at = AddressText(announcer.Local()).data();
 		options.report  = kept;
@@ -1539,6 +3392,9 @@ void Photographs(MadeUpCoder& coder, const std::string& folder) {
 		CHECK(w.Until([&] { return w.app.Status().link == LinkStep::Connected && w.app.ThePages().Where() == Page::Library; }));
 		w.PointAt(0.4f, 0.4f);
 		save("4-library");
+		w.headset.Head({{-0.1736482f, 0, 0, 0.9848078f}, {0, 1.6f, 0}}); // the head bends down to them
+		save("4-looking-down");
+		w.headset.Head(Upright(0, {0, 1.6f, 0}));
 		w.Press(Act::GoTo, static_cast<int>(Page::Settings));
 		w.PointAt(0.7f, 0.55f);
 		save("5-settings");
@@ -1573,7 +3429,7 @@ int Against(const char* address, const char* secret, const std::string& folder) 
 	headset.Head(Upright(0, {0, 1.6f, 0}));
 	headset.Hold(0, Pose {{0, 0, 0, 1}, {-0.2f, 1.3f, -0.3f}});
 	headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}});
-	if (!app.Begin(Hidden(address, secret, Face::Automatic), error)) {
+	if (!app.Begin(Hidden(address, secret, Face::Headset), error)) {
 		std::printf("%s\n", error.Text());
 		return 1;
 	}
@@ -1619,7 +3475,12 @@ int main(int argc, char** argv) {
 	Places();
 	Drives();
 	Small();
+	Rates();
+	Sizes();
 	Software();
+	Grips();
+	Speeds();
+	Bounds();
 	Buttons();
 	MadeUpCoder coder;
 	{
@@ -1635,29 +3496,71 @@ int main(int argc, char** argv) {
 	}
 	SessionSecret secret;
 	MakeSecret(secret);
-	if (argc == 3 && std::strcmp(argv[1], "pictures") == 0) {
-		Photographs(coder, argv[2]);
+	if (argc >= 3 && std::strcmp(argv[1], "pictures") == 0) {
+		Photographs(coder, argv[2], argc > 3 && std::strcmp(argv[3], "plain") == 0);
+	} else if (argc == 3 && std::strcmp(argv[1], "sharp") == 0) {
+		const FinePicture letters(coder, 2000, 1728, 2160);
+		for (const char* const wish: {"plain", "100", "125", "150", "200"}) {
+			Save(letters.See(coder, wish, 1, 40).seen, std::string(argv[2]) + "/sharp-" + wish + ".png");
+		}
+	} else if (argc == 2 && std::strcmp(argv[1], "runtime") == 0) {
+		Refusals(coder);
+		RuntimeTold(coder);
+	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
+		Colours(coder);
+		PictureTest(coder);
+		PictureTestByOption(coder, secret);
+		Fine(coder);
+		Brighter(coder);
+		Hdr(coder);
+		HdrAndTheWindow(coder);
+		FlatLight(coder);
+		Panel(coder);
 	} else {
 		FlatPicture(coder);
 		BothEyes(coder);
+		Colours(coder);
+		PictureTest(coder);
+		Fine(coder);
+		Brighter(coder);
+		Hdr(coder);
+		HdrAndTheWindow(coder);
+		FlatLight(coder);
+		Panel(coder);
 		Menu(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);
 		BothEyes(coder);
+		Colours(coder);
+		Fine(coder);
+		Brighter(coder);
+		Hdr(coder);
+		Panel(coder);
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();
 		Seats(coder);
 		TurnedOut(coder);
 		Troubles(coder);
 		Lacks(coder);
+		SlowDisplay(coder);
+		Sharp(coder);
+		ThinLines(coder);
 		Hands(coder);
+		EachPlace(coder);
+		Refusals(coder);
+		RuntimeTold(coder);
 		Faces(secret);
+		PictureTestByOption(coder, secret);
 		Standalone(coder, secret);
 		Pairs(coder);
 		InTheHeadset(coder, secret);
+		ForATitle(coder, secret);
+		AtTheWindow(coder, secret, {.rate = 90});
+		AtTheWindow(coder, secret, {.stops = true, .rate = 90});
 		const uint64_t seconds = argc == 3 && std::strcmp(argv[1], "storm") == 0 ? std::strtoull(argv[2], nullptr, 10) : 4;
 		Storm(coder, secret, seconds, false);
 		Storm(coder, secret, seconds, true);
+		ComingAndGoing(coder, secret, seconds * 2);
 	}
 	std::filesystem::remove(SECRET_FILE);
 	return Result();

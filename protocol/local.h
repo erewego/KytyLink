@@ -35,6 +35,7 @@ struct Attach {
 	TitleId     title  = {};
 	LibraryText name   = {};
 	bool        goes_on = false; // it was there a moment ago, and starts again or goes on with its next program: the run stays the same
+	bool        yields  = false; // it is the system's own screen (TitleFacts::screen) and no title: it is asked to go as soon as a title comes
 
 	bool operator==(const Attach&) const = default;
 };
@@ -52,6 +53,8 @@ struct TitleNow {
 	bool                    headset   = false;
 	bool                    app       = false; // one sees it
 	std::optional<LocalKey> device    = {};    // which: then `app` is true as well. Not there: it came in by a secret
+	PlaceTwo                second    = PlaceTwo::NotOffered;
+	bool                    watch     = false; // as in SystemNow
 
 	bool operator==(const TitleNow&) const = default;
 };

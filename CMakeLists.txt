@@ -90,11 +90,14 @@ else()
 endif()
 
 option(KYTYLINK_APP "Build the app" ${PROJECT_IS_TOP_LEVEL})
+# 400 in the packages for headsets, which are on Wi-Fi: there more than that brings no more, and pictures that come late.
+set(KYTYLINK_USUAL_MBIT 0 CACHE STRING "What Bitrate in the settings is until the player changes it, in Mbit/s: one of BITRATES in app/ui/sizes.h; 0: Automatic")
 option(KYTYLINK_PLAYER "With the player, which takes PyroWave. Without it there is no program, only the other parts and their tests" ON)
 if (KYTYLINK_APP)
 	# Where the parts of the app meet: headers only (app/README-parts.md).
 	add_library(kytylink_app_parts INTERFACE)
 	target_link_libraries(kytylink_app_parts INTERFACE kytylink_protocol kytylink_transport)
+	target_compile_definitions(kytylink_app_parts INTERFACE KYTYLINK_USUAL_MBIT=${KYTYLINK_USUAL_MBIT})
 endif()
 
 # The emulator takes this repository in as a part of its own build and has no use for the tests.

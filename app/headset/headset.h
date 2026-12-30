@@ -2,14 +2,17 @@
 #define KYTYLINK_APP_HEADSET_HEADSET_H_
 
 #include "app/headset/handControls.h"
+#include "app/headset/headsetFacts.h"
 #include "app/headset/poses.h"
 #include "app/headset/runtime.h"
+#include "app/headset/trueRate.h"
 #include "protocol/headsetState.h"
 
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -49,14 +52,17 @@ public:
 	// Of the picture that was waited for:
 	[[nodiscard]] bool     Shows() const { return m_shows; } // somebody will see it
 	[[nodiscard]] XrTime   Time() const { return m_time; }
-	[[nodiscard]] uint32_t Rate() const { return m_rate; }   // pictures in 1000 s; 0: not known yet
+	// Pictures in 1000 s, 0: not known yet. As the display runs, once that was measured, and what the runtime says about it.
+	[[nodiscard]] uint32_t Rate() const;
+	[[nodiscard]] uint32_t SaidRate() const { return m_said; }
 	[[nodiscard]] uint64_t Missed() const { return m_missed; } // refreshes that were passed over since the program began
 
 	// So many pictures the title gives in 1000 s; 0: no title is shown. The headset is asked for a rate of which that is a whole part, so that each picture
 	// is seen equally long, and to spend no more than it takes. `works`: it has to be quick all the same. To be called with every picture: only a change is told.
 	void                                 Pace(uint32_t title, bool works);
-	[[nodiscard]] uint32_t               MostRate() const; // of those that can be asked for; 0: it is not to be chosen
+	[[nodiscard]] uint32_t               MostRate() const; // of those that can be asked for and are given; 0: it is not to be chosen
 	[[nodiscard]] std::span<const float> Rates() const { return m_rates; }
+	std::string                          TakeRateNews() { return std::exchange(m_rate_news, {}); } // for the report; empty: none
 
 	// Where the player is and looks, and what the controllers do. Also while it rests: then it is not worn.
 	HeadsetState Read(ControllersNow& controllers);
@@ -64,7 +70,10 @@ public:
 	[[nodiscard]] bool Focused() const { return m_focused; }
 	// The player has looked straight ahead anew. Once each time.
 	bool          TakeRecentred() { return std::exchange(m_recentred, false); }
+	// Other controllers may be there, or look otherwise. Once each time.
+	bool          TakeOtherHands() { return std::exchange(m_other_hands, false); }
 	HandControls& Hands() { return m_controllers; }
+	HeadsetFacts& Facts() { return m_facts; } // for the report
 
 	// While no title counts on the seat it goes after the player who sits down somewhere else, or who cannot see the pages any more. False at the beginning.
 	void MayFollow(bool may) { m_may_follow = may; }
@@ -74,16 +83,23 @@ public:
 	// What the title drew the eyes for, as layers: the pose from the seat that counted when it was told where the head is.
 	XrSpace PlaceEyes(uint64_t state, const std::optional<Pose>& head, const Lenses& drawn_for, std::array<XrPosef, 2>& poses, std::array<XrFovf, 2>& views) const;
 	[[nodiscard]] const Lenses& Glasses() const { return m_lenses; } // all 0: not known yet
+	// Where the eyes are, from the seat, and what each sees. False: that is not known now.
+	bool EyesFromSeat(std::array<XrView, 2>& eyes) const { return Eyes(eyes, Seat()); }
 
 private:
 	bool MakeSpace(XrReferenceSpaceType type, XrSpace& space) const;
-	bool Eyes(std::array<XrView, 2>& eyes) const;
+	bool Eyes(std::array<XrView, 2>& eyes, XrSpace from) const;
 	void Sit(uint64_t now_us);
 	bool HasMoved(const Pose& head, const Pose& seat, uint64_t now_us);
 	void Changed(XrSessionState state);
 	void AskRates();
 	void AskRate(float rate);
+	void AskAgain();
+	void FollowRate();
+	void LeaveOutTooHigh();
+	void Tell(const std::string& news);
 	void MeasureLenses();
+	void AskRoom();
 
 	static constexpr uint64_t LINGERS_US   = 1000000; // a short moment without pictures is not taking it off
 	static constexpr uint64_t SETTLES_US   = 2000000; // some runtimes say at the start that the player has recentred
@@ -103,12 +119,16 @@ private:
 	bool           m_move        = false; // to where the player wants it, from
 	XrTime         m_move_from   = 0;     // this time on
 	bool           m_recentred   = false;
+	bool           m_other_hands = false;
 	bool           m_may_follow  = false;
 	Vector3        m_still       = {};     // where the head is, but for a little, since
 	uint64_t       m_still_at    = 0;      // 0: it was not seen yet
 	uint64_t       m_unseen_at   = 0;      // since then the pages are out of sight; 0: they are not
 
 	HandControls m_controllers;
+	HeadsetFacts m_facts;
+	bool         m_ask_room      = false; // how large it is, now, and
+	XrTime       m_ask_room_from = 0;     // once more from this time on; 0: no
 	State        m_state       = State::Rests;
 	bool         m_focused     = false;
 	bool         m_begun       = false; // a picture was
@@ -118,11 +138,21 @@ private:
 	uint64_t     m_number      = 0; // of the last state
 	XrTime       m_time        = 0;
 	bool         m_shows       = false;
-	uint32_t     m_rate        = 0;
+	uint32_t     m_said        = 0;
+	uint64_t     m_let_at      = 0; // when the last picture was let through; 0: there is none that counts
+	TrueRate     m_true;
+	uint32_t     m_told        = 0; // the rate that the news were about
+	std::string  m_rate_news;
 	uint64_t     m_missed      = 0;
 	std::vector<float>      m_rates;     // that can be asked for, from the lowest
 	float                   m_usual = 0; // what it had before anything was
 	bool                    m_asked = false; // it has another one now
+	float                   m_wanted = 0;    // what it was asked for last; 0: nothing yet
+	bool                    m_twice  = false; // and once more, because it did not give it
+	// These stay from one session to the next, as long as the runtime is the same.
+	std::string             m_found_with;     // Runtime::Name
+	uint32_t                m_held       = 0; // so fast ran the display when it was measured last; 0: as is said
+	uint32_t                m_gives_most = 0; // and more it has not given though it was asked for it; 0: nothing is known
 	std::optional<std::pair<uint32_t, bool>> m_paced; // for what it was asked the last time
 	Lenses       m_lenses;
 };

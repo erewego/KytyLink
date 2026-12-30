@@ -14,9 +14,11 @@
 #include "session/hostSession.h"
 #include "transport/sleeper.h"
 
+#include "made-up-headset.h"
 #include "made-up-parts.h"
 #include "made-up-title.h"
 #include "made-up-video.h"
+#include "own-name.h"
 #include "pads-check.h"
 #include "relay.h"
 
@@ -31,12 +33,14 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef __linux__
 #include <csignal>
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -47,8 +51,8 @@ using namespace KytyLink;
 
 namespace {
 
-constexpr const char* SECRET_FILE = "window-tests.secret";
-constexpr uint64_t    SECOND_US   = 1000000;
+const std::string  SECRET_FILE = OwnName("window-tests.secret");
+constexpr uint64_t SECOND_US   = 1000000;
 
 void MakeSecret(SessionSecret& secret) {
 	std::string text;
@@ -58,7 +62,7 @@ void MakeSecret(SessionSecret& secret) {
 		text += two.data();
 	}
 	std::filesystem::remove(SECRET_FILE);
-	CHECK(SDL_SaveFile(SECRET_FILE, text.data(), text.size()));
+	CHECK(SDL_SaveFile(SECRET_FILE.c_str(), text.data(), text.size()));
 	std::filesystem::permissions(SECRET_FILE, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
 	Error                   error;
 	std::array<uint8_t, 32> bytes {};
@@ -76,9 +80,18 @@ void TheOptions() {
 	Options o;
 	CHECK(Reads({"--secret", "a b", "--connect", "192.0.2.7", "--fullscreen", "--log", "l", "--size", "1920x1080", "--picture", "2560x1440", "--hidden", "--seconds", "5"}, o));
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen == true && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
-	CHECK(o.face == Face::Window && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
-	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
-	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
+	CHECK(o.face == Face::Automatic && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
+	CHECK(Reads({"--window", "--fullscreen"}, o) && o.face == Face::Window && o.fullscreen == true && Reads({"--fullscreen", "--headset"}, o) && o.face == Face::Headset);
+	CHECK(Reads({"--window"}, o) && o.face == Face::Window && o.fullscreen == false);
+	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && o.task == Task::Play && !Reads({"--steam"}, o));
+	CHECK(Reads({"--install", "--hidden"}, o) && o.task == Task::Install && o.hidden && Reads({"--fullscreen", "--remove"}, o) && o.task == Task::Remove && Reads({}, o) && o.task == Task::Play);
+	CHECK(Reads({}, o) && o.plain && Reads({"--fullscreen"}, o) && o.plain); // what may be handed over to Steam: nothing that was said by hand
+	for (const auto& words: std::initializer_list<std::vector<const char*>> {{"--window"}, {"--headset"}, {"--hidden"}, {"--fullscreen", "--headset"}, {"--fullscreen", "--hidden"}, {"--connect", "192.0.2.7"}, {"--log", "l"}, {"--install"}, {"--fullscreen", "--remove"}, {"--seconds", "1"}}) {
+		CHECK(ReadOptions(static_cast<int>(words.size()), words.data(), o) && !o.plain);
+	}
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == true && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
+	CHECK(Reads({"--window"}, o) && !o.plain_vibration && !o.grip_haptics && Reads({"--plain-vibration"}, o) && o.plain_vibration && !o.grip_haptics);
+	CHECK(Reads({"--grip-haptics"}, o) && o.grip_haptics && !o.plain_vibration);
 	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
 	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
@@ -314,7 +327,24 @@ void TheData() {
 	CHECK(makes(true, Colour::Sdr709) && !makes(false, Colour::Sdr709) && !makes(true, Colour::Hdr10) && !makes({}, Colour::Sdr709) && makes(false, Colour::Sdr709, false));
 	session.status = {};
 	CHECK(look(can).makes_sdr);
-	// In a headset its own rate counts, as it was when the connection began.
+	// A VR title is SDR itself; in a headset the app makes it brighter, in a window nobody does.
+	const auto here = [&](bool eyes) {
+		session.status = {.connection = 7, .link = LinkStep::Connected, .picture = true, .agreed = {.eyes = eyes, .title_hdr = false}};
+		return look(can).brightens_here;
+	};
+	CHECK(!here(true));
+	data.InHeadset(false);
+	CHECK(here(true) && !here(false));
+	// A flat one in HDR that the headset does not show so is made SDR here, by the same steps.
+	for (const bool shown: {true, false}) {
+		session.status         = {.connection = 7, .link = LinkStep::Connected, .picture = true, .agreed = {.colour = Colour::Hdr10, .title_hdr = true}};
+		session.status.figures = {.hdr = shown};
+		const auto& state      = look(can);
+		CHECK(state.whitens_here == !shown && !state.brightens_here && !state.makes_sdr);
+	}
+	session.status = {};
+	look(can);
+	// In a headset its own rate counts, but for a hair; that it is another one after all is told.
 	data.InHeadset(false);
 	settings.frame_rate = 30;
 	data.Set(settings);
@@ -326,6 +356,11 @@ void TheData() {
 	quick.rate = 90100;
 	look(quick);
 	CHECK(session.can.rate == 90000 && session.wishes == in_headset);
+	quick.rate = 72050;
+	look(quick);
+	quick.rate = 71950;
+	look(quick);
+	CHECK(session.can.rate == 72050 && session.wishes == in_headset + 1);
 	// The sign for a weak network: as the player wants it, and not in a headset.
 	{
 		PagesData  flat(session, library, secret);
@@ -376,8 +411,8 @@ public:
 		library.status.reply = RunReply {1, what, MadeUpLibrary::Words(text)};
 		return Follow();
 	}
-	const AppState& Picture() { // of the title is here
-		session.status = {.connection = ++m_connections, .link = LinkStep::Connected, .picture = true};
+	const AppState& Picture(bool headset = false) { // of the title is here, by a connection that was told of a headset or not
+		session.status = {.connection = ++m_connections, .link = LinkStep::Connected, .picture = true, .headset = headset};
 		return Follow();
 	}
 	// The player goes to the title that runs.
@@ -411,6 +446,320 @@ private:
 	uint64_t m_now         = 10 * SECOND_US;
 	uint32_t m_connections = 0;
 };
+
+// The system's own screen as an entry of the library: a title that is started there takes its place at the app as well, and the screen comes back after it.
+void TheScreen() {
+	using Ask       = MadeUpLibrary::Ask;
+	const auto runs = [](RunStep step, uint32_t run, const char* title, bool takes = false) { return Served::Runs(step, run, title, takes); };
+	const auto over = [](uint32_t run, RunEnd why, const char* title, const char* text = "") { return Served::Over(run, why, title, text); };
+	const auto id   = Served::Id;
+	// Started from the pages, and its picture is here, as run 5.
+	const auto begin = [&](Served& s) {
+		s.library.titles.push_back({.list = 1, .id = id("SCREEN"), .name = MadeUpLibrary::Words("Steam"), .screen = true});
+		s.library.status.titles++;
+		CHECK(s.Follow().titles.size() == 4 && s.data.State().titles[3].screen && !s.data.State().titles[0].screen);
+		s.data.Start("SCREEN", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(RunStep::Running, 5, "SCREEN", true));
+		CHECK(s.Goes());
+		s.Picture();
+		CHECK(s.Shows() && s.library.asks.size() == 1 && s.data.State().plays_on); // it is heard there as well
+	};
+	const Ask back {.start = true, .title = id("SCREEN")};
+	{ // over to the title, by a connection of its own and as player 1, and back without a word when the player has left it
+		Served s;
+		begin(s);
+		s.data.Play(2);
+		s.Follow();
+		const auto& state = s.Now(runs(RunStep::Starting, 6, "MADE2"));
+		CHECK(s.session.status.link == LinkStep::None && !s.data.ShowsTitle() && state.show == Show::Pages && state.step == TitleStep::Starting && state.title == "MADE2" && s.Says(Problem::None));
+		s.Now(runs(RunStep::Loading, 6, "MADE2", true));
+		CHECK(s.Goes() && s.session.can.player == 1);
+		s.Picture();
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		CHECK(s.Shows() && s.library.asks.size() == 1 && !state.plays_on);
+
+		s.Now(over(6, RunEnd::Quit, "MADE2"));
+		CHECK(s.Says(Problem::None) && s.library.asks.size() == 2 && s.library.asks.back() == back && state.step == TitleStep::Starting && state.title == "SCREEN");
+		s.Answer(RunAnswer::NotYet); // it is only just being put away: once a second, and nothing is said of it
+		s.Follow(500000);
+		CHECK(s.library.asks.size() == 2 && s.Says(Problem::None) && state.step == TitleStep::Starting);
+		s.Follow(600000);
+		CHECK(s.library.asks.size() == 3 && s.library.asks.back() == back);
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(RunStep::Running, 7, "SCREEN", true));
+		CHECK(s.Goes());
+		s.Picture();
+		CHECK(s.Shows());
+		// And once more, from there.
+		s.Now(runs(RunStep::Starting, 8, "MADE1"));
+		s.Now(runs(RunStep::Running, 8, "MADE1", true));
+		CHECK(s.Goes());
+		// Closed from here: nothing is said either.
+		s.Picture();
+		s.data.CloseTitle("MADE1");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(over(8, RunEnd::Asked, "MADE1"));
+		CHECK(s.Says(Problem::None) && s.library.asks.back() == back && s.library.asks.size() == 5);
+	}
+	{ // the session hears of its end before the library says why: nothing is said of that
+		Served s;
+		begin(s);
+		s.session.status = {.problem = Problem::Ended};
+		CHECK(s.Follow().problem == Problem::None);
+		s.Now(runs(RunStep::Starting, 6, "MADE2"));
+		CHECK(s.Says(Problem::None));
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		CHECK(s.Goes());
+	}
+	for (const auto& [why, problem]: {std::pair {RunEnd::Crashed, Problem::TitleCrashed}, {RunEnd::NotStarted, Problem::NotStarted}, {RunEnd::Asked, Problem::TitleClosed}}) { // what has to be said is read first
+		Served s;
+		begin(s);
+		s.Now(runs(RunStep::Starting, 6, "MADE2"));
+		s.Now(over(6, why, "MADE2", "Why"));
+		CHECK(s.Says(problem, "Name MADE2", "Why") && s.library.asks.size() == 1);
+		s.Follow(20 * SECOND_US);
+		CHECK(s.library.asks.size() == 1);
+		s.data.DismissProblem();
+		s.Follow();
+		CHECK(s.Says(Problem::None) && s.library.asks.size() == 2 && s.library.asks.back() == back);
+		s.Answer(RunAnswer::Failed, "Steam is not running");
+		CHECK(s.Says(Problem::NotStarted, "Name SCREEN", "Steam is not running") || s.Says(Problem::NotStarted, "Steam", "Steam is not running"));
+		s.data.DismissProblem();
+		CHECK(s.Follow(20 * SECOND_US).step == TitleStep::None && s.library.asks.size() == 2); // it is not asked for again and again
+	}
+	{ // it does not come back for a long time: that is said in the end
+		Served s;
+		begin(s);
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		s.Picture();
+		s.Now(over(6, RunEnd::Quit, "MADE2"));
+		for (int second = 0; second < 110 && s.Says(Problem::None); second++) {
+			s.Answer(RunAnswer::NotYet);
+			s.Follow(SECOND_US);
+		}
+		CHECK(s.data.State().problem == Problem::NotStarted && s.library.asks.size() > 90 && s.library.asks.size() < 105);
+	}
+	{ // who looks at the pages is not taken anywhere, and nothing comes back by itself
+		Served s;
+		begin(s);
+		s.data.ShowPages();
+		s.Follow();
+		s.Now(runs(RunStep::Starting, 6, "MADE2"));
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		CHECK(!s.Goes() && s.session.status.link == LinkStep::None && s.data.State().show == Show::Pages && s.data.State().title == "MADE2");
+		s.See();
+		CHECK(s.Shows());
+		s.Now(over(6, RunEnd::Quit, "MADE2"));
+		CHECK(s.library.asks.size() == 1);
+	}
+	{ // a player who picks another title on the way back gets that one
+		Served s;
+		begin(s);
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		s.Picture();
+		s.Now(over(6, RunEnd::Quit, "MADE2"));
+		s.data.Start("MADE1", false, "");
+		CHECK(s.library.asks.size() == 3 && s.library.asks.back().title == id("MADE1"));
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(RunStep::Running, 7, "MADE1", true));
+		CHECK(s.Goes());
+		s.Picture();
+		s.Now(over(7, RunEnd::Quit, "MADE1"));
+		CHECK(s.library.asks.size() == 3);
+	}
+	{ // a title for a headset: into it, and out of it again when the screen is back
+		Served s;
+		s.data.MayGoIntoHeadset();
+		begin(s);
+		CHECK(!s.data.WantsHeadset());
+		auto vr    = runs(RunStep::Loading, 6, "MADE3", true);
+		vr.headset = true;
+		s.Now(vr);
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.data.InHeadset(true);
+		s.Follow();
+		CHECK(s.Goes() && s.data.State().headset);
+		s.Picture(true);
+		s.Now(over(6, RunEnd::Quit, "MADE3"));
+		CHECK(!s.data.WantsHeadset() && s.Says(Problem::None) && s.library.asks.back() == back);
+		s.data.OutOfHeadset();
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(RunStep::Running, 7, "SCREEN", true));
+		CHECK(s.Goes() && !s.data.WantsHeadset() && !s.data.State().headset);
+	}
+	{ // a title in place of another one, without the screen: nobody goes over by himself, as before
+		Served s;
+		begin(s);
+		s.Now(over(5, RunEnd::Quit, "SCREEN"));
+		s.data.DismissProblem();
+		s.Now(runs(RunStep::Running, 6, "MADE1", true));
+		s.See();
+		s.Now(runs(RunStep::Running, 7, "MADE2", true));
+		CHECK(!s.Goes() && s.session.status.link == LinkStep::None);
+	}
+}
+
+// A window that may go into a headset: which titles want it, and when the session is opened.
+void TheHeadset() {
+	using Runs    = RunStep;
+	const auto vr = [](RunStep step, bool takes) {
+		SystemNow now = Served::Runs(step, 6, "MADE3", takes);
+		now.headset   = true;
+		return now;
+	};
+	const auto start = [&](Served& s) { // up to where the headset is looked for
+		s.data.Start("MADE3", true, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(vr(Runs::Loading, false));
+		CHECK(!s.data.WantsHeadset() && !s.Goes()); // a start that fails puts nobody into it
+		s.Now(vr(Runs::Loading, true));
+	};
+	{ // from the start to the end of the title
+		Served s;
+		s.data.MayGoIntoHeadset();
+		start(s);
+		CHECK(s.data.WantsHeadset() && !s.Goes() && s.Follow(SECOND_US).problem == Problem::None && !s.Goes()); // the session waits for the answer
+		s.data.InHeadset(true);
+		s.Follow();
+		CHECK(s.Goes() && !s.session.again && s.data.WantsHeadset() && s.data.State().headset);
+		s.Picture(true);
+		CHECK(s.Shows() && s.data.WantsHeadset() && !s.Goes());
+		// It starts itself again, and is flat for a while.
+		s.session.status = {.problem = Problem::Ended};
+		s.Follow();
+		CHECK(s.data.WantsHeadset());
+		s.Now(vr(Runs::Starting, false));
+		s.Follow(5 * SECOND_US);
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.Now(vr(Runs::Loading, true));
+		CHECK(s.Goes() && s.session.again && s.data.WantsHeadset());
+		s.Picture(true);
+		CHECK(s.data.WantsHeadset());
+		// The player looks at the pages: out, and the host is told nothing new.
+		const int wishes = s.session.wishes;
+		s.data.ShowPages();
+		s.Follow();
+		CHECK(!s.data.WantsHeadset());
+		s.data.OutOfHeadset();
+		s.data.Follow(s.session.status, {.width = 1280, .height = 720, .rate = 30000}, 100 * SECOND_US);
+		CHECK(!s.data.State().headset && s.data.State().follows_eyes && s.session.wishes == wishes && s.session.status.link == LinkStep::Connected);
+		// And goes back: the same connection.
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.data.InHeadset(true);
+		s.Follow();
+		CHECK(s.Shows() && s.data.WantsHeadset() && !s.Goes());
+		// The panel over the title leaves it where it is.
+		s.data.OpenPanel();
+		s.Follow();
+		CHECK(s.data.WantsHeadset());
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.Now(Served::Over(6, RunEnd::Quit, "MADE3"));
+		CHECK(!s.data.WantsHeadset() && s.Says(Problem::None) && s.data.State().show == Show::Pages);
+	}
+	{ // there is none: the window shows it, and it is looked for again when the player comes from the pages, not from the panel
+		Served s;
+		s.data.MayGoIntoHeadset();
+		start(s);
+		s.data.NoHeadset();
+		s.Follow();
+		CHECK(s.Goes() && !s.data.WantsHeadset());
+		s.Picture();
+		s.session.status.agreed.eyes = true;
+		s.Follow();
+		CHECK(s.Shows() && !s.data.WantsHeadset() && !s.Goes());
+		s.data.OpenPanel();
+		s.Follow();
+		s.data.Continue();
+		s.Follow();
+		CHECK(!s.data.WantsHeadset());
+		s.data.ShowPages();
+		s.Follow();
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.data.InHeadset(false); // there is one now, and the host has to hear of it
+		s.Follow();
+		CHECK(s.Goes() && s.session.again);
+		s.Picture(true);
+		CHECK(s.Shows() && !s.Goes());
+		// It is lost: the pages, and the title goes on. Then the window shows it, by a connection that says that there is none.
+		s.data.HeadsetGone();
+		s.data.OutOfHeadset();
+		CHECK(!s.data.WantsHeadset() && s.Follow().show == Show::Pages && !s.data.WantsHeadset() && s.session.status.link == LinkStep::Connected && s.Says(Problem::None));
+		s.data.Continue();
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.data.NoHeadset();
+		s.Follow();
+		CHECK(s.Goes() && s.session.again && !s.data.WantsHeadset());
+		s.Picture();
+		CHECK(s.Shows() && !s.Goes());
+	}
+	{ // a title that runs already, by the player's wish; and one that another app has goes the usual way
+		Served s(vr(Runs::Running, true));
+		s.data.MayGoIntoHeadset();
+		s.Follow();
+		CHECK(!s.data.WantsHeadset() && !s.Goes());
+		s.data.Continue();
+		CHECK(!s.Goes() && s.Follow().problem == Problem::None && s.data.WantsHeadset() && !s.Goes());
+		s.data.InHeadset(false);
+		s.Follow();
+		CHECK(s.Goes());
+		SystemNow other = vr(Runs::Running, true);
+		other.other_app = true;
+		Served t(other);
+		t.data.MayGoIntoHeadset();
+		t.data.Continue();
+		CHECK(t.Goes()); // the host says that it is busy
+	}
+	{ // flat ones, and an app that is no such window
+		Served s;
+		s.data.MayGoIntoHeadset();
+		s.data.Start("MADE3", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(Served::Runs(Runs::Loading, 6, "MADE3", true));
+		CHECK(s.Goes() && !s.data.WantsHeadset());
+		s.Picture();
+		CHECK(s.Shows() && !s.data.WantsHeadset());
+		s.session.status.agreed.eyes = true; // the service did not know it
+		s.Follow();
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		Served t;
+		start(t);
+		CHECK(t.Goes() && !t.data.WantsHeadset());
+	}
+	{ // without a service both eyes in the pictures say it
+		MadeUpSession session;
+		MadeUpLibrary library;
+		SessionSecret secret;
+		PagesData     data(session, library, secret);
+		uint64_t      now    = SECOND_US;
+		const auto    follow = [&] { data.Follow(session.status, {.width = 1280, .height = 720}, now += 16000); };
+		data.MayGoIntoHeadset();
+		data.Connect(data.AddSystem("192.0.2.7"));
+		follow();
+		session.status = {.connection = 1, .link = LinkStep::Connected, .picture = true};
+		follow();
+		CHECK(!data.WantsHeadset() && data.ShowsTitle());
+		session.status.agreed.eyes = true;
+		follow();
+		CHECK(data.WantsHeadset() && session.status.link == LinkStep::Connected);
+		data.InHeadset(true);
+		follow();
+		CHECK(session.status.link == LinkStep::Connecting && session.again && data.WantsHeadset());
+		session.status = {.connection = 2, .link = LinkStep::Connected, .picture = true, .headset = true};
+		follow();
+		CHECK(data.WantsHeadset() && session.status.link == LinkStep::Connected);
+		session.status = {.problem = Problem::Ended};
+		follow();
+		CHECK(!data.WantsHeadset() && data.State().problem == Problem::Ended);
+	}
+}
 
 void TheLibrary() {
 	using Runs       = RunStep;
@@ -449,8 +798,116 @@ void TheLibrary() {
 		CHECK(s.Follow().title_seen);
 		// The same title once more is another run.
 		s.Now(over(5, RunEnd::Quit, "MADE1"));
-		s.data.DismissProblem();
 		CHECK(!s.Now(runs(Runs::Running, 6, "MADE1", true)).title_seen && !s.Goes());
+	}
+	{ // as player 2: the session is told, and it stays so in this run until the player chooses again
+		SystemNow now = runs(Runs::Running, 5, "MADE1", true);
+		Served      s(now);
+		const auto& state = s.data.State();
+		CHECK(state.second == SecondPlace::None && state.player == 1);
+		now.second = PlaceTwo::InVr;
+		CHECK(s.Now(now).second == SecondPlace::VrGame);
+		now.second = PlaceTwo::Taken;
+		CHECK(s.Now(now).second == SecondPlace::Taken);
+		now.second = PlaceTwo::Free;
+		CHECK(s.Now(now).second == SecondPlace::Free);
+		s.data.Play(2);
+		CHECK(s.Goes() && s.session.can.player == 2);
+		s.Picture();
+		CHECK(s.Shows() && state.player == 2 && s.data.State().title_seen && state.second_is_ours);
+		s.data.ShowPages();
+		s.Follow();
+		s.data.Continue();
+		CHECK(s.Follow().player == 2 && s.session.can.player == 2);
+		// The other one, while it is seen: no new connection.
+		const uint32_t connection = s.session.status.connection;
+		s.data.ShowPages();
+		s.Follow();
+		s.data.Play(1);
+		s.Follow();
+		CHECK(!state.second_is_ours && s.session.can.player == 1 && state.player == 1 && s.session.status.connection == connection && s.Shows());
+		s.data.Play(2);
+		s.Follow();
+		CHECK(s.session.can.player == 2);
+		// Put away by the system, and back.
+		s.data.Rest();
+		s.Follow();
+		s.data.WakeUp();
+		s.Arrives(now);
+		CHECK(s.Goes() && s.session.can.player == 2);
+		s.Picture();
+		// Somebody else is player 2 by now: it is said, and the next try can be the other one.
+		s.session.status = {.problem = Problem::Busy, .note = {"Player 2 taken"}};
+		s.Follow();
+		CHECK(s.Says(Problem::Busy, state.problem_title, "Player 2 taken"));
+		s.data.DismissProblem();
+		s.Follow();
+		CHECK(!s.Goes() && state.problem == Problem::None && state.player == 2 && !state.second_is_ours);
+		s.data.Play(1);
+		CHECK(s.Goes() && s.session.can.player == 1);
+		s.Picture();
+		// Only to watch: the same connection, and what comes back goes on watching.
+		now.watch = true;
+		now.second = PlaceTwo::NotOffered; // (nobody has said whether it is one for the headset)
+		CHECK(!s.Now(now).watch);
+		now.second = PlaceTwo::Free;
+		CHECK(s.Now(now).watch && !s.Now(runs(Runs::Running, 5, "MADE1", true)).watch && s.Now(now).watch);
+		s.data.Play(0);
+		s.Follow();
+		CHECK(!s.Goes() && s.session.can.player == 0 && state.player == 0);
+		s.data.Rest();
+		s.Follow();
+		s.data.WakeUp();
+		s.Arrives(now);
+		CHECK(s.Goes() && s.session.can.player == 0);
+		s.Picture();
+		// The system says what he has become since: one of his pads has joined. It is his own place, and to go on as that is no new choice.
+		s.data.ShowPages();
+		s.Follow();
+		const uint32_t choice    = s.session.can.choice;
+		now.second               = PlaceTwo::Taken;
+		s.session.status.player  = 2;
+		CHECK(s.Now(now).player == 2 && state.second_is_ours && s.session.can.player == 0);
+		s.data.Continue();
+		CHECK(s.Follow().player == 2 && s.session.can.player == 0 && s.session.can.choice == choice);
+		// To watch again is one, though it was the last one too.
+		s.data.ShowPages();
+		s.Follow();
+		s.data.Play(0);
+		s.Follow();
+		CHECK(!s.Goes() && s.session.can.player == 0 && s.session.can.choice == choice + 1);
+		s.session.status.player = 0;
+		now.second              = PlaceTwo::Free;
+		CHECK(s.Now(now).player == 0 && !state.second_is_ours);
+		// Made to leave as player 2: the place is nobody's, or somebody else's by now.
+		s.data.Play(2);
+		s.session.status.player = 2;
+		CHECK(s.Follow().second_is_ours);
+		s.session.status.player = 0;
+		now.second              = PlaceTwo::Taken;
+		CHECK(s.Now(now).player == 0 && !state.second_is_ours && s.session.can.player == 2);
+		// A system that does not say it: what he has chosen. Without a session it is what he would be again.
+		s.session.status.player.reset();
+		CHECK(s.Follow().player == 2 && state.second_is_ours);
+		s.session.status = {.problem = Problem::Lost, .player = 0};
+		CHECK(s.Follow().player == 2 && !state.second_is_ours);
+		s.data.DismissProblem();
+		s.data.Continue();
+		s.Follow();
+		s.Picture();
+		// What is started here is started for player 1.
+		s.data.Play(2);
+		s.Follow();
+		s.data.Start("MADE2", false, "MADE1");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Loading, 6, "MADE2", true));
+		CHECK(s.Goes() && s.session.can.player == 1 && state.player == 1);
+		s.Picture();
+		// So is one of a system that is picked anew.
+		s.data.Play(2);
+		s.Follow();
+		s.PickAnew(now);
+		CHECK(!s.Goes() && state.player == 1);
 	}
 	{ // disconnected: at once, and it stays so
 		Served s(runs(Runs::Running, 5, "MADE1", true));
@@ -599,8 +1056,8 @@ void TheLibrary() {
 			CHECK(arrived ? t.Goes() && t.Says(Problem::None) : t.Says(Problem::NotStarted, "Name MADE2", "Connection lost"));
 		}
 	}
-	// How a title ends that was seen, and what is said. When this player has closed it he knows.
-	for (const auto& [why, problem, note]: {std::tuple {RunEnd::Unknown, Problem::Ended, ""}, {RunEnd::Quit, Problem::Ended, ""}, {RunEnd::Asked, Problem::TitleClosed, ""}, {RunEnd::Crashed, Problem::TitleCrashed, ""},
+	// How a title ends that was seen, and what is said. When the player has ended it, here or there, he knows.
+	for (const auto& [why, problem, note]: {std::tuple {RunEnd::Unknown, Problem::Ended, ""}, {RunEnd::Quit, Problem::None, ""}, {RunEnd::Asked, Problem::TitleClosed, ""}, {RunEnd::Crashed, Problem::TitleCrashed, ""},
 	                                        {RunEnd::OutOfMemory, Problem::Ended, "Out of memory"}, {RunEnd::NotStarted, Problem::NotStarted, ""}, {RunEnd::Stopped, Problem::TitleStopped, ""}}) {
 		for (const bool session_first: {false, true}) {
 			Served s(runs(Runs::Running, 5, "OTHER", true));
@@ -610,7 +1067,7 @@ void TheLibrary() {
 				CHECK(s.Follow().problem == Problem::None);
 			}
 			s.Now(over(5, why, "OTHER"));
-			CHECK(s.Says(problem, "There", note) && s.session.status.link == LinkStep::None && s.data.State().link == LinkStep::Connected && s.data.State().step == TitleStep::None);
+			CHECK(s.Says(problem, problem != Problem::None ? "There" : "", note) && s.data.State().show == Show::Pages && !s.data.ShowsTitle() && s.session.status.link == LinkStep::None && s.data.State().link == LinkStep::Connected && s.data.State().step == TitleStep::None);
 			s.data.DismissProblem();
 			CHECK(s.Follow(5 * SECOND_US).problem == Problem::None && s.data.State().link == LinkStep::Connected);
 			CHECK(s.Now(over(5, why, "OTHER", "x")).problem == Problem::None); // once
@@ -628,6 +1085,22 @@ void TheLibrary() {
 		Served stranger; // one that was neither started nor seen here
 		stranger.Now(runs(Runs::Running, 5, "MADE1", true));
 		CHECK(stranger.Now(over(5, why, "MADE1")).problem == Problem::None);
+	}
+	{ // the player quits it, and the host takes its time to say so: what was said meanwhile was wrong
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.See();
+		s.session.status = {.problem = Problem::Ended};
+		s.Follow();
+		CHECK(s.Follow(4 * SECOND_US).problem == Problem::Lost);
+		CHECK(s.Now(over(5, RunEnd::Quit, "MADE1")).problem == Problem::None && s.data.State().show == Show::Pages && s.data.State().link == LinkStep::Connected);
+	}
+	{ // it is never said, for the next one runs already: that is not known to be the player's
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.See();
+		s.session.status = {.problem = Problem::Ended};
+		s.Now(runs(Runs::Running, 6, "MADE2", true));
+		s.Follow(4 * SECOND_US);
+		CHECK(s.Says(Problem::Ended, "Name MADE1"));
 	}
 	{ // this app was sent away, and the title goes on
 		Served s(runs(Runs::Running, 5, "MADE1", true));
@@ -795,6 +1268,76 @@ void TheLibrary() {
 	}
 }
 
+// The PS VR2's panel, to be compared while a title plays: by a file that comes and goes, for whoever has asked for that.
+void ThePanel() {
+	constexpr bool USUAL  = true; // without a word
+	const auto     folder = std::filesystem::temp_directory_path() / ("kytylink-panel-" + std::to_string(NowUs()));
+	const auto     file   = folder / "panel";
+	std::filesystem::create_directories(folder);
+	const auto  put    = [&](const char* text) { std::ofstream(file, std::ios::binary) << text; };
+	const auto  sets   = [](const char* to) { SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", to, true); };
+	PanelSwitch panel;
+	uint64_t    second = 0;
+	const auto  is     = [&] { return panel.Is(second += SECOND_US); };
+	for (const char* const text: {"0", "1", "5"}) { // nobody has asked for it
+		put(text);
+		panel.Begin(folder);
+		CHECK(!panel.ByFile() && is() == USUAL);
+	}
+	sets("1");
+	panel.Begin(folder);
+	CHECK(!panel.ByFile() && is());
+	sets("0");
+	panel.Begin(folder);
+	CHECK(!panel.ByFile() && !is());
+
+	sets("file");
+	panel.Begin({});
+	CHECK(!panel.ByFile() && is() == USUAL);
+	std::filesystem::remove(file);
+	panel.Begin(folder);
+	CHECK(panel.ByFile() && is() == USUAL);
+	put("1\n");
+	CHECK(panel.Is(second + SECOND_US - 1) == USUAL && is()); // (looked at once a second)
+	put("0");
+	CHECK(!is());
+	put("5\r\n");
+	CHECK(panel.Is(20 * SECOND_US) && panel.Is(24 * SECOND_US) && !panel.Is(25 * SECOND_US) && !panel.Is(29 * SECOND_US) && panel.Is(30 * SECOND_US));
+	second = 40 * SECOND_US;
+	// What says nothing, whatever was there before it.
+	for (const char* const odd: {"", "\n", "yes", "-1", "61", "1 2", "99999999999999999"}) {
+		CHECK(!PanelSwitch::Read(odd));
+		for (const char* const before: {"0", "1"}) {
+			put(before);
+			CHECK(is() == (*before == '1'));
+			put(odd);
+			CHECK(is() == USUAL);
+		}
+	}
+	const auto says_nothing = [&](const char* what) {
+		const uint64_t from  = NowUs();
+		const bool     usual = is() == USUAL;
+		usual ? void() : static_cast<void>(std::printf("%s says something\n", what));
+		return usual && NowUs() - from < SECOND_US / 2; // and nobody waits for it
+	};
+	std::filesystem::remove(file);
+	CHECK(says_nothing("no file"));
+	std::filesystem::create_directory(file);
+	CHECK(says_nothing("a folder"));
+	std::filesystem::remove(file);
+#ifndef _WIN32
+	for (const char* const other: {"0", "1"}) { // where it leads to there is a word
+		std::ofstream(folder / "other", std::ios::binary) << other;
+		std::filesystem::create_symlink(folder / "other", file);
+		CHECK(says_nothing("a link"));
+		std::filesystem::remove(file);
+	}
+	CHECK(mkfifo(file.c_str(), 0600) == 0 && says_nothing("a pipe that nobody writes into"));
+#endif
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
+	std::filesystem::remove_all(folder);
+}
+
 // What was set is there again at the next start.
 void TheSettings() {
 	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-settings-" + std::to_string(NowUs()));
@@ -805,12 +1348,12 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
+	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
+	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
 	again.brightness = 3;
 	CHECK(next.Keep(again, 5 * SECOND_US));
 	next.Close(); // before its time was up
@@ -818,10 +1361,13 @@ void TheSettings() {
 	kept.Open(file, last);
 	CHECK(last.brightness == 3);
 	kept.Close();
+	CHECK(SettingsFile::Read("brightness 5\n").vr_brightness == 0); // (a file of before)
 	// What cannot be is as if it were not there.
-	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
+	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\nvr-brightness -6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
+	// (Where the package begins with a bitrate of its own: bitrate-tests.cpp.)
+	CHECK(SettingsFile::Read(SettingsFile::Text({.most_mbit = 0})).most_mbit == 0 && SettingsFile::Read("hdr 1\n").most_mbit == KYTYLINK_USUAL_MBIT);
 	// What is not there in a headset: how the window opens, the sound behind others, and the sign.
 	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true, .mute_behind = true, .warns = false}));
 	const Settings wrong  = SettingsFile::Read("full-screen 2\nmute-in-background 2\nconnection-warning 2\n");
@@ -909,7 +1455,7 @@ private:
 	SDL_Joystick*  m_joy = nullptr;
 };
 
-Options Hidden(const std::string& address, const char* secret) {
+Options Hidden(const std::string& address, const std::string& secret) {
 	Options o;
 	o.connect = address;
 	o.secret  = secret;
@@ -972,13 +1518,21 @@ public:
 			CHECK(between->Listen(error));
 			settings.datagram_port = between->DatagramPort();
 		}
-		settings.doors[0] = Address::Loopback(Family::V4, 0);
+		settings.doors[0] = between != nullptr ? Relay::Host() : Address::Loopback(Family::V4, 0);
 		settings.secret   = secret;
 		CHECK(host.Begin(settings, {.width = 1920, .height = 1080, .picture_bytes = BYTES, .sound = SoundFormat {.frames = 120}}, error));
 		if (between != nullptr) {
 			between->Begin(host.Door(0));
 		}
 	}
+	~Stage() {
+		m_ends = true;
+		if (m_plays.joinable()) {
+			m_plays.join();
+		}
+	}
+	Stage(const Stage&)            = delete;
+	Stage& operator=(const Stage&) = delete;
 	// False: there is no graphics card to test with.
 	bool Begin() {
 		if (!m_coder.Begin()) {
@@ -994,6 +1548,15 @@ public:
 			std::printf("the window: %s\n", error.Text());
 			return false;
 		}
+		// A title's sound goes on evenly while the app here draws, which takes a tenth of a second when a processor does it.
+		m_plays = std::thread([this] {
+			static constexpr std::array<uint8_t, 480> PIECE = {};
+			Sleeper                                   sleeper;
+			for (uint64_t at = NowUs(); !m_ends; at += 2500) {
+				sleeper.Until(at);
+				host.SendSound(PIECE);
+			}
+		});
 		int             n    = 0;
 		SDL_JoystickID* pads = SDL_GetJoysticks(&n);
 		SDL_free(pads);
@@ -1015,10 +1578,6 @@ public:
 			auto facts  = made.facts;
 			facts.frame = ++m_frame;
 			sent += host.SendPicture(now, wanted, facts, {}, {bytes, places, made.coarse}) == PictureSent::Yes ? 1 : 0;
-		}
-		m_sound_at = m_sound_at != 0 ? m_sound_at : now;
-		for (static constexpr std::array<uint8_t, 480> PIECE = {}; m_sound_at <= now; m_sound_at += 2500) {
-			host.SendSound(PIECE);
 		}
 		pad = {};
 		for (uint8_t i = 0; i < MAX_PADS && pad.plugged == 0; i++) {
@@ -1053,7 +1612,8 @@ private:
 	MadeUpCoder                m_coder;
 	std::vector<MadeUpPicture> m_pictures;
 	uint32_t                   m_frame    = 0;
-	uint64_t                   m_sound_at = 0;
+	std::atomic<bool>          m_ends     = false;
+	std::thread                m_plays;
 };
 
 // What is said of full colour at the start counts for that start alone.
@@ -1073,6 +1633,25 @@ void SaidOfFullColour() {
 			file.Open(folder.path / "settings", kept);
 			CHECK(kept.full_colour == set);
 		}
+	}
+}
+
+// Steam was to start it, and has not (app/system/throughSteam.h): the report says why, and the page says it where the player has to know.
+void OutsideSteam() {
+	for (const bool matters: {false, true}) {
+		const OwnFolder folder({});
+		Error           error;
+		Options         o = Hidden("", "");
+		o.keys            = folder.path;
+		o.report          = folder.path;
+		o.not_by_steam    = "a reason";
+		o.no_controllers  = matters;
+		AppWindow window;
+		CHECK(window.Begin(o, error) && window.Step(error) && window.Data().State().problem == (matters ? Problem::OutsideSteam : Problem::None));
+		window.End();
+		std::ifstream     file(folder.path / "report.txt");
+		const std::string report {std::istreambuf_iterator<char>(file), {}};
+		CHECK(report.find("not started through Steam: a reason") != std::string::npos);
 	}
 }
 
@@ -1201,7 +1780,7 @@ bool Whole(const SessionSecret& secret) {
 		s.For(300000); // held for so long
 		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
 		s.For(100000);
-		CHECK(s.window.TitleHasPads() && s.Presses(PadButton::South) == 1 && s.window.Pictures().taken > shown + 10);
+		CHECK(s.window.TitleHasPads() && s.Presses(PadButton::South) == 1 && s.Until([&] { return s.window.Pictures().taken > shown + 10; })); // (as fast as it draws)
 		tap(SDL_GAMEPAD_BUTTON_SOUTH);
 		CHECK(s.Presses(PadButton::South) == 2);
 
@@ -1272,7 +1851,7 @@ bool Whole(const SessionSecret& secret) {
 		mutes(false);
 		CHECK(s.Until([&] { return loud() == 1; }, SECOND_US / 5));
 		s.window.PretendFront(true);
-		s.For(100000);
+		CHECK(s.Until([&] { return s.window.TitleHasPads(); }, SECOND_US)); // the second picture after it, at the soonest
 		const auto after = s.window.Sound();
 		CHECK(after.waiting_ms < 150 && s.host.Status().connection == status.connection && s.host.Status().app == status.app && s.window.TitleHasPads());
 	}
@@ -1845,6 +2424,16 @@ void WhatCanHappen(AppWindow& window, std::unique_ptr<TheirService>& service, co
 	ended(Problem::TitleCrashed, "Made-up: crash");
 	data.Start("MADE00003", false, "");
 	ended(Problem::Ended, "Made-up: memory", "Out of memory");
+	data.Start("MADE00011", false, "");
+	CHECK(seen());
+	service->Tell("stop"); // by somebody at the system
+	ended(Problem::TitleStopped, std::string(state.titles[10].name).c_str());
+	data.Start("MADE00011", false, "");
+	CHECK(seen());
+	service->Tell("quit"); // by its player: the library, and not a word
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }));
+	CHECK(!hand.Until([&] { return state.problem != Problem::None || window.ThePages().Asked() != Question::None; }, 5 * SECOND_US));
+	CHECK(state.link == LinkStep::Connected && window.Status().link == LinkStep::None && window.ThePages().Where() == Page::Library && !window.ThePages().Alone());
 	data.Start("MADE00007", false, "");
 	CHECK(hand.Until([&] { return state.problem == Problem::NotStarted; }) && state.problem_title == "Made-up: other" && state.title == "OTHER00001" && window.Status().link == LinkStep::None);
 	data.DismissProblem();
@@ -1884,6 +2473,41 @@ void WhatCanHappen(AppWindow& window, std::unique_ptr<TheirService>& service, co
 	data.ShowPages();
 	data.CloseTitle("MADE00011");
 	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None && state.link == LinkStep::Connected);
+}
+
+// A window goes into the headset for a title that is for one, as a service says it, and comes back. Its session with the host is opened once, and has the headset from the start.
+void IntoAHeadset(const Options& options) {
+	constexpr uint64_t PATIENT_US = 120 * SECOND_US; // the title makes its pictures at its start, and those for both eyes take a processor 15 s
+	std::printf("a title for a headset\n");
+	std::fflush(stdout);
+	MadeUpHeadset headset({.rate = 90});
+	AppWindow     window(MadeUpHeadset::Way());
+	Error         error;
+	CHECK(window.Begin(options, error));
+	Hand        hand(window, By::Keys);
+	auto&       data  = window.Data();
+	const auto& state = data.State();
+	CHECK(hand.Until([&] { return state.systems.size() == 1 && state.systems[0].here; }));
+	data.Connect(state.systems[0].id);
+	CHECK(hand.Until([&] { return state.link == LinkStep::Connected && state.titles.size() == 300; }));
+	hand.For(3200000); // (a title has just been closed)
+	const auto closes = [&](const char* title) {
+		data.CloseTitle(title);
+		CHECK(hand.Until([&] { return state.step == TitleStep::None && !window.InHeadset(); }) && state.problem == Problem::None && !headset.IsRunning());
+		hand.For(3200000);
+		CHECK(window.ThePages().Where() == Page::Library && window.Status().link == LinkStep::None);
+	};
+	for (uint32_t round = 1; round <= 2; round++) {
+		data.Start("MADE00010", true, "");
+		CHECK(hand.Until([&] { return window.TitleHasPads() && window.InHeadset() && headset.Layers().size() == 1 && headset.Layers()[0].around; }, PATIENT_US));
+		CHECK(state.problem == Problem::None && headset.Sessions() == round && window.Status().headset && window.Status().agreed.eyes && window.Status().connection == round * 2 - 1);
+		closes("MADE00010");
+		data.Start("MADE00011", false, ""); // a flat one
+		CHECK(hand.Until([&] { return window.TitleHasPads(); }, PATIENT_US) && !window.InHeadset() && !window.Status().headset && headset.Sessions() == round && window.Status().connection == round * 2);
+		closes("MADE00011");
+	}
+	window.End();
+	CHECK(headset.Broken().empty());
 }
 
 int WithTheirService(const std::string& program) {
@@ -1933,6 +2557,7 @@ int WithTheirService(const std::string& program) {
 		}
 		WhatCanHappen(window, service, start);
 		window.End();
+		IntoAHeadset(o);
 
 		// The next start, and the system is somewhere else: the pictures are here already.
 		service->End(SIGTERM);
@@ -2025,7 +2650,10 @@ int main(int argc, char** argv) {
 	TheOptions();
 	TheData();
 	TheLibrary();
+	TheScreen();
+	TheHeadset();
 	TheSettings();
+	ThePanel();
 	TheFeed();
 	SessionSecret secret;
 	MakeSecret(secret);
@@ -2042,6 +2670,7 @@ int main(int argc, char** argv) {
 	InSteam();
 	FullScreen();
 	SaidOfFullColour();
+	OutsideSteam();
 	WeakNetwork(secret);
 	std::filesystem::remove(SECRET_FILE);
 	Paired();

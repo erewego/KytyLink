@@ -60,6 +60,7 @@ struct TitleFacts {
 	uint64_t    last_played_s = 0;  // seconds since 1970; 0: never, or not known
 	bool        vr            = false; // it can be played in a headset
 	TitleFiles  files         = TitleFiles::Here;
+	bool        screen        = false; // it is no title but the whole screen of the system, with whatever is started there. It gives way to a title that takes part (docs/SERVICE.md, "The system's own screen")
 	std::array<uint64_t, ART_KINDS> art = {}; // of each picture, ArtKind less 1, a number that is another one when the picture is; 0: it has none. So an app knows
 	                                          // without asking whether what it has kept is still right
 
@@ -77,12 +78,20 @@ enum class RunStep : uint8_t {
 
 enum class RunEnd : uint8_t {
 	Unknown     = 0,
-	Quit        = 1, // the player, at the system
+	Quit        = 1, // the player, at the system: in the title or in the emulator's menu. Only when that is known, for an app says nothing about it
 	Asked       = 2, // CloseTitle
 	Crashed     = 3,
 	OutOfMemory = 4,
 	NotStarted  = 5, // it did not get so far as to run
 	Stopped     = 6  // from outside: by CloseTitle::outside, or by somebody at the system
+};
+
+// Whether an app can ask to be player 2 of the title that runs (Capability::Player).
+enum class PlaceTwo : uint8_t {
+	NotOffered = 0, // the emulator does not know it. Also one that is not known
+	Free       = 1,
+	Taken      = 2, // somebody plays there now
+	InVr       = 3  // who wears the headset is player 1
 };
 
 // How the system stands, as this app sees it. All of it each time.
@@ -95,6 +104,8 @@ struct SystemNow {
 	bool        takes_app = false; // a Greeting is answered now, and the title can be seen; it may still load
 	bool        other_app = false; // another device sees it: a Greeting would be answered with Busy
 	bool        may_start = false; // this device may start and close titles
+	PlaceTwo    second    = PlaceTwo::NotOffered;
+	bool        watch     = false; // an app can only watch it (Capability::Watch), but for InVr
 
 	// How the last one ended. It stays until the next one is started, so an app has to know the run for one of its own before it says anything to its player.
 	struct Last {

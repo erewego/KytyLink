@@ -10,6 +10,7 @@
 #include "app/window/log.h"
 #include "app/window/options.h"
 #include "app/window/pagesData.h"
+#include "app/window/panelSwitch.h"
 #include "app/window/settingsFile.h"
 #include "app/window/windowFeed.h"
 #include "session/appLibrary.h"
@@ -32,8 +33,11 @@ class Pages;
 class SdlEvents;
 struct PageEvent;
 
-// The app with its face, a window or a headset: makes all its parts, and with each refresh of the screen brings them together. All of it in the program's
-// first thread. With a headset there is a small window as well, if the system has any: a keyboard needs one, and it can be closed.
+// The app with its face: makes all its parts, and with each refresh of the screen brings them together. All of it in the program's first thread.
+//
+// It is a window, and goes into the headset for as long as a title is played that is for one (Face::Automatic): the window's screen ends meanwhile, so that it costs nothing, and the session with the
+// headset ends when the title does. The connections, the sound and the pads go on. Or all of it is in the headset (Face::Headset): then there is a small window as well, if the system has any, because a
+// keyboard needs one, and it can be closed.
 class AppWindow {
 public:
 	// `way`: in place of the headsets of this machine, for a test.
@@ -60,7 +64,7 @@ public:
 	[[nodiscard]] SoundFigures       Sound() const { return m_sound->Figures(); }
 	[[nodiscard]] bool               TitleHasPads() const { return m_to_title; }
 	[[nodiscard]] bool               OnlyVirtualPads() const { return m_pads->IsOnlyVirtual(); }
-	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; }
+	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; } // now
 	[[nodiscard]] SDL_Window*        TheWindow() const { return m_window; } // null: drawn into memory
 	HeadsetScreen&                   TheHeadset() { return *m_headset; }
 	void                             PretendFront(bool is) { m_front = is; } // the hidden window
@@ -68,8 +72,10 @@ public:
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
 	static constexpr uint64_t HANDS_US  = 50000; // from the pages to the title
+	static constexpr uint64_t ASK_WORN_US = 200000; // (more than SpeedCheck takes for one movement: from so few looks it would say wrong things of the headset)
 
 	static constexpr uint64_t MINUTE_US = 60 * SECOND_US;
+	static constexpr uint64_t STEAM_US  = 5 * SECOND_US; // it is looked for so often, while that is said on a page
 
 	bool      BeginFace(const Options& options, Error& error);
 	void      Leave(); // End without the report's
@@ -78,11 +84,21 @@ private:
 	void      ReportPlaying(uint64_t now_us);
 	void      Follow(uint64_t now_us);
 	void      FollowSteam(uint64_t now_us);
+	void      FollowPadTrouble(uint64_t now_us);
 	void      FollowFullscreen();
 	template <typename... T>
 	void Say(const char* format, T... values); // into the log and the report
 	static bool Watch(void* self, SDL_Event* event);
+	[[nodiscard]] PFN_xrGetInstanceProcAddr Way() const; // to a headset's software; null: none may be asked
 	bool      FindHeadset(Error& error);
+	bool      FollowTitle(Error& error);
+	void      GoIntoHeadset(Error& error);
+	void      ComeOutOfHeadset(const char* why, Error& error);
+	[[nodiscard]] bool WantsWindow(const SDL_Event& e) const;
+	void      FollowTakenOff(const SessionStatus& status, uint64_t now_us);
+	void      ShowOn(PlayerScreen& screen);
+	void      TellNotWorn(const SessionStatus& status, uint64_t now_us);
+	[[nodiscard]] ScreenFigures AllFigures() const;
 	bool      BeginSdl(Error& error);
 	bool      FindOwnFolder(Error& error);
 	bool      MakeWindow(Error& error);
@@ -115,9 +131,19 @@ private:
 	std::unique_ptr<Pages>        m_pages;
 	std::unique_ptr<SdlEvents>    m_events;
 	std::unique_ptr<SteamLibrary> m_steam; // null: none on this system, or nothing real may be touched
-	std::unique_ptr<PlayerScreen> m_screen;
-	HeadsetScreen*                m_headset = nullptr; // the same, if it is one
+	std::unique_ptr<PlayerScreen>  m_window_screen;    // null: all is in the headset
+	std::unique_ptr<HeadsetScreen> m_headset_screen;   // null: none was looked for yet
+	PlayerScreen*                  m_screen  = nullptr; // the one of the two that shows; the other one has ended
+	HeadsetScreen*                 m_headset = nullptr; // the same, if it is that one
 	std::unique_ptr<ControllerPad> m_controllers;      // its
+	uint8_t                        m_controllers_number = 0;
+	bool                           m_goes_there         = false; // into the headset, for a title
+	uint64_t                       m_headset_state      = 0;     // HeadsetState::number, of the last one
+	uint64_t                       m_not_worn_at        = 0;     // when the host is to hear that once more
+	uint64_t                       m_entered_ns         = 0;     // SDL's time: what was pressed before was not meant for a window that is dark
+	bool                           m_taken_off          = false; // the player has come to the window without it: it is asked whether it is worn again,
+	uint32_t                       m_taken_off_in       = 0;     // as long as this connection is there,
+	uint64_t                       m_ask_worn_at        = 0;     // the next time then
 	std::unique_ptr<PlayerSound>  m_sound;
 	std::unique_ptr<SdlPads>      m_pads;
 	FullscreenKeys                m_fullscreen;
@@ -134,10 +160,12 @@ private:
 	bool     m_reports  = false; // the report is being made anew
 	bool     m_focused  = false; // the headset is worn, and its own menu closed
 	bool     m_front    = true;  // for a window that is hidden or none: as if it were in front
+	bool     m_front_said = true; // while the title was seen
 	bool     m_silent   = false; // the sound is
 	uint64_t m_alone_at = 0;     // since when; 0: not
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
+	PadSettings m_pad_settings;  // the pads'
 	bool     m_whole    = false; // Settings::fullscreen, as the window has followed it,
 	uint32_t m_presses  = 0;     // and fullscreen_presses
 	uint32_t              m_connection = 0;     // SessionStatus's, and
@@ -169,11 +197,15 @@ private:
 	uint32_t    m_light_of          = 0; // display; 0: none
 	float       m_light_room        = 0;
 	ScreenWish  m_screen_wish;
+	PanelSwitch m_panel;
 	uint32_t    m_lost              = 0;
 	uint32_t    m_made              = 0;
 	uint64_t    m_frames            = 0;
 	uint64_t    m_report_at         = 0;
 	uint64_t    m_minute_at         = 0;
+	bool (*m_steam_runs)()          = nullptr; // null: it does not matter, for it has started this app, or there is none that may be asked about
+	uint64_t    m_steam_look_at     = 0;
+	bool        m_steam_too         = false;
 	FewLines    m_uneven_lines;
 	NetworkSign m_network;
 	FewLines    m_network_lines;

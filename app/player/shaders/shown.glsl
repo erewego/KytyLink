@@ -17,21 +17,23 @@ vec3 SdrOnHdr(vec3 c, float white_nits) {
 	const mat3 TO_2020 = mat3(0.627404, 0.069097, 0.016391, 0.329283, 0.919540, 0.088013, 0.043313, 0.011362, 0.895595);
 	return PqOf(TO_2020 * light * (white_nits / 10000.0));
 }
-// For a screen that is not in HDR (any more): white is 203 nits (ITU-R BT.2408) and the curve gamma 2.2, as Kyty does it for such a screen. From three quarters
+// For a screen that is not in HDR (any more): white is so many nits, 203 (ITU-R BT.2408) unless the player wants another, and the curve gamma 2.2, as Kyty does it for such a screen. From three quarters
 // of white on brightness rolls off, so that 10,000 nits are just white.
-vec3 HdrOnSdr(vec3 pq) {
+const float USUAL_WHITE = 203.0;
+vec3 HdrOnSdr(vec3 pq, float white_nits) {
 	const mat3 TO_709 = mat3(1.660491, -0.124550, -0.018151, -0.587641, 1.132900, -0.100579, -0.072850, -0.008349, 1.118730);
-	const float WHITE = 203.0, KNEE = 0.75, SPAN = 1.0 - KNEE, MOST = (10000.0 / WHITE - KNEE) / SPAN;
-	vec3  light = max(TO_709 * LightOf(pq) * (10000.0 / WHITE), 0.0);
+	const float KNEE = 0.75, SPAN = 1.0 - KNEE;
+	float most  = (10000.0 / white_nits - KNEE) / SPAN;
+	vec3  light = max(TO_709 * LightOf(pq) * (10000.0 / white_nits), 0.0);
 	float all   = dot(light, vec3(0.2126, 0.7152, 0.0722));
 	if (all > KNEE) {
 		float x = (all - KNEE) / SPAN;
-		light *= (KNEE + SPAN * x * (1.0 + x / (MOST * MOST)) / (1.0 + x)) / all;
+		light *= (KNEE + SPAN * x * (1.0 + x / (most * most)) / (1.0 + x)) / all;
 	}
 	return pow(clamp(light, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 vec4 Shown(vec4 c, int convert, float white_nits) {
 	if (convert == AS_IT_IS || c.a <= 0.0) return c;
 	vec3 own = c.rgb / c.a;
-	return vec4((convert == SDR_ON_HDR ? SdrOnHdr(own, white_nits) : HdrOnSdr(own)) * c.a, c.a);
+	return vec4((convert == SDR_ON_HDR ? SdrOnHdr(own, white_nits) : HdrOnSdr(own, USUAL_WHITE)) * c.a, c.a);
 }

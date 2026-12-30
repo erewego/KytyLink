@@ -7,8 +7,8 @@ namespace KytyLink {
 namespace {
 
 // 10 bits need more than 8.
-VkFormat PlaneFormat(Colour colour) {
-	return colour == Colour::Hdr10 ? VK_FORMAT_R16_UNORM : VK_FORMAT_R8_UNORM;
+VkFormat PlaneFormat(bool wide) {
+	return wide ? VK_FORMAT_R16_UNORM : VK_FORMAT_R8_UNORM;
 }
 
 } // namespace
@@ -30,7 +30,7 @@ bool PictureDecoder::CanHdr(const Gpu& gpu, DecoderWay way) {
 	const VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
 	                                  (way == DecoderWay::Fragment ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT);
 	VkFormatProperties format;
-	vkGetPhysicalDeviceFormatProperties(gpu.Physical(), PlaneFormat(Colour::Hdr10), &format);
+	vkGetPhysicalDeviceFormatProperties(gpu.Physical(), PlaneFormat(true), &format);
 	return (format.optimalTilingFeatures & need) == need;
 }
 
@@ -50,7 +50,7 @@ PictureDecoder::Got PictureDecoder::Fit(const PictureFacts& f, VkResult& result)
 		return Got::Refused;
 	}
 	const uint64_t pixels = uint64_t {f.coded_width} * f.coded_height;
-	const VkFormat format = PlaneFormat(f.colour);
+	const VkFormat format = PlaneFormat(f.colour == Colour::Hdr10 || (m_fine && f.bits > USUAL_BITS));
 	m_no_room_full        = pixels < m_no_room_full ? 0 : m_no_room_full;
 	if (m_decoder != nullptr && m_width == f.coded_width && m_height == f.coded_height && m_full == full && m_planes[0].Format() == format) {
 		return Got::Picture;

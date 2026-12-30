@@ -3,6 +3,7 @@
 #endif
 #include "made-up-headset.h"
 
+#include "made-up-model.h"
 #include "transport/sleeper.h"
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <set>
 #include <utility>
 
@@ -29,9 +31,11 @@ XrPosef ToXr(const Pose& p) {
 constexpr uint32_t IMAGES = 3;
 
 struct Space {
-	enum class Kind : uint8_t { Head, Local, Room, Hand, Gaze } kind = Kind::Room;
-	size_t hand = 0;
-	Pose   offset;
+	enum class Kind : uint8_t { Head, Local, Room, Hand, Gaze, Model } kind = Kind::Room;
+	size_t   hand   = 0;
+	uint64_t model  = 0; // XrRenderModelIdEXT
+	XrAction action = XR_NULL_HANDLE; // that it is a hand's by
+	Pose     offset;
 };
 
 struct Action {
@@ -40,11 +44,22 @@ struct Action {
 	bool         hands = false;
 };
 
+// XrRenderModelEXT or XrRenderModelAssetEXT.
+struct ModelInUse {
+	uint64_t             id   = 0;
+	size_t               hand = 0;
+	bool                 file = false;
+	std::vector<uint8_t> bytes;
+	bool                 ended = false;
+};
+
 struct Chain {
 	uint32_t                    width  = 0;
 	uint32_t                    height = 0;
 	uint32_t                    layers = 0;
 	VkFormat                    format = VK_FORMAT_UNDEFINED;
+	bool                        pq     = false;
+	float                       told   = 0; // nits
 	std::vector<VkImage>        images;
 	std::vector<VkDeviceMemory> memory;
 	uint32_t                    next  = 0;
@@ -60,26 +75,30 @@ struct Shown {
 	bool                                            is_quad = false;
 };
 
-// What the profiles have (OpenXR's registry; the first one from SteamVR's own description of these controllers).
+constexpr const char* FRAME_CONTROLLERS = "XR_VALVE_frame_controller_interaction";
+
+// What the profiles have (OpenXR's registry; the first one from Valve's description of these controllers).
 const std::map<std::string, std::array<std::set<std::string>, 2>>& Profiles() {
-	static const std::set<std::string> COMMON = {"input/trigger/value", "input/trigger/click", "input/squeeze/value", "input/thumbstick", "input/thumbstick/click", "input/grip/pose",
-	                                             "input/aim/pose", "output/haptic"};
-	const auto with = [](std::set<std::string> more) {
+	static const std::set<std::string> COMMON = {"input/trigger/value", "input/trigger/touch", "input/squeeze/value", "input/thumbstick", "input/thumbstick/click", "input/thumbstick/touch",
+	                                             "input/grip/pose", "input/aim/pose", "output/haptic"};
+	// `parts` can be pressed and feel a finger; `more` is as it stands there.
+	const auto with = [](const std::set<std::string>& parts, std::set<std::string> more) {
 		more.insert(COMMON.begin(), COMMON.end());
+		for (const auto& part: parts) {
+			more.insert({"input/" + part + "/click", "input/" + part + "/touch"});
+		}
 		return more;
 	};
-	const auto less = [&](std::set<std::string> more) {
-		more = with(std::move(more));
-		more.erase("input/trigger/click");
-		return more;
+	const auto frame = [&](std::set<std::string> parts) {
+		parts.insert({"trigger", "squeeze", "bumper"});
+		return with(parts, {});
 	};
+	static const std::array<std::set<std::string>, 2> TOUCH = {with({"x", "y"}, {"input/menu/click", "input/thumbrest/touch"}), with({"a", "b"}, {"input/thumbrest/touch"})};
 	const std::set<std::string> simple = {"input/select/click", "input/menu/click", "input/grip/pose", "input/aim/pose", "output/haptic"};
 	static const std::map<std::string, std::array<std::set<std::string>, 2>> ALL = {
-	    {"/interaction_profiles/valve/frame_controller_valve",
-	     {with({"input/view/click", "input/bumper/click", "input/dpad_up/click", "input/dpad_down/click", "input/dpad_left/click", "input/dpad_right/click"}),
-	      with({"input/menu/click", "input/bumper/click", "input/a/click", "input/b/click", "input/x/click", "input/y/click"})}},
-	    {"/interaction_profiles/oculus/touch_controller", {less({"input/x/click", "input/y/click", "input/menu/click"}), less({"input/a/click", "input/b/click"})}},
-	    {"/interaction_profiles/meta/touch_controller_plus", {less({"input/x/click", "input/y/click", "input/menu/click"}), less({"input/a/click", "input/b/click"})}},
+	    {"/interaction_profiles/valve/frame_controller_valve", {frame({"view", "dpad_up", "dpad_down", "dpad_left", "dpad_right"}), frame({"menu", "a", "b", "x", "y"})}},
+	    {"/interaction_profiles/oculus/touch_controller", TOUCH},
+	    {"/interaction_profiles/meta/touch_controller_plus", TOUCH},
 	    {"/interaction_profiles/khr/simple_controller", {simple, simple}}};
 	return ALL;
 }
@@ -91,6 +110,11 @@ float ToLight(float c) {
 uint8_t ToByte(float light) {
 	const float c = std::clamp(light, 0.0f, 1.0f);
 	return static_cast<uint8_t>(std::lround(255 * (c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1 / 2.4f) - 0.055f)));
+}
+
+float FromPq(float pq) { // nits
+	const float p = std::pow(std::clamp(pq, 0.0f, 1.0f), 1 / 78.84375f);
+	return 10000 * std::pow(std::max(p - 0.8359375f, 0.0f) / (18.8515625f - 18.6875f * p), 1 / 0.1593017578125f);
 }
 
 float FromHalf(uint16_t half) {
@@ -146,6 +170,29 @@ struct MadeUpHeadset::Parts {
 	Pose                             local = head;
 	std::array<std::optional<Pose>, 2> hands;
 	std::optional<Vector3>           gaze;
+	std::array<std::optional<XrSpaceLocationFlags>, 2> flags;
+	std::array<std::function<Moved(double)>, 3>        moves;
+
+	// The app may ask for models in a thread of its own.
+	struct HandModel {
+		std::vector<uint8_t> file;
+		uint64_t             key = 0; // another file, another key
+		uint64_t             id  = 0; // another one each time that the controller comes back
+		Pose                 at;
+		std::array<XrRenderModelNodeStateEXT, 2> parts {};
+	};
+	mutable std::recursive_mutex     models_lock;
+	std::array<HandModel, 2>         models;
+	std::deque<ModelInUse>           models_in_use;
+	uint64_t                         last_model  = 100;
+	bool                             models_late = false;
+	bool                             paths_asked = false;
+	size_t                           model_calls = 0;
+	size_t                           models_read = 0;
+
+	std::array<Moved, 3>             moved;
+	XrExtent2Df                      room       = {3, 2.5f};
+	uint32_t                         room_asked = 0;
 
 	bool                             instance = false;
 	bool                             session  = false;
@@ -158,12 +205,16 @@ struct MadeUpHeadset::Parts {
 	uint32_t                         pictures = 0;
 	uint32_t                         sessions = 0;
 	uint32_t                         refuse   = 0;
+	uint32_t                         fail_spaces = 0;
 	uint32_t                         hold     = 0;
 	uint64_t                         next_us  = 0;
-	uint64_t                         period_us = 11111;
+	uint64_t                         period_us = 11111; // as it says
+	uint64_t                         shows_us  = 11111; // and as it is
+	std::vector<float>               asked;
 	uint32_t                         drawn     = 0;
 	uint32_t                         late      = 0;
 	float                            rate      = 0;
+	int                              colours = -1; // XrColorSpaceFB
 	int                              level     = -1;
 	std::vector<std::string>         extensions;
 	VkPhysicalDevice                 card   = VK_NULL_HANDLE;
@@ -171,8 +222,14 @@ struct MadeUpHeadset::Parts {
 	uint32_t                         family = 0;
 	Sleeper                          sleeper;
 
+	void Runs(float hz) {
+		period_us      = static_cast<uint64_t>(1000000 / hz);
+		const auto all = static_cast<size_t>(std::ranges::count_if(asked, [](float r) { return r != 0; }));
+		shows_us       = wish.stuck_at != 0 && (wish.obeys_from == 0 || all < wish.obeys_from) ? static_cast<uint64_t>(1000000 / wish.stuck_at) : period_us;
+	}
 	void Rule(bool kept, const std::string& what) {
 		if (!kept) {
+			const std::scoped_lock lock(models_lock);
 			std::printf("against the rules: %s\n", what.c_str());
 			std::fflush(stdout);
 			broken.push_back(what);
@@ -184,6 +241,11 @@ struct MadeUpHeadset::Parts {
 		static_assert(sizeof(T) <= sizeof(XrEventDataBuffer));
 		std::memcpy(&to, &event, sizeof(T));
 		return to;
+	}
+	void TellModels() { // that its list of them is another one
+		if (session && wish.models == Wish::Models::Moving) {
+			Tell(XrEventDataInteractionRenderModelsChangedEXT {XR_TYPE_EVENT_DATA_INTERACTION_RENDER_MODELS_CHANGED_EXT, nullptr});
+		}
 	}
 	void Become(std::initializer_list<XrSessionState> states) {
 		for (const auto s: states) {
@@ -210,6 +272,8 @@ struct MadeUpHeadset::Parts {
 			case Space::Kind::Local: return Joined(local, space.offset);
 			case Space::Kind::Room: return space.offset;
 			case Space::Kind::Hand: return hands[space.hand] ? std::optional(Joined(*hands[space.hand], space.offset)) : std::nullopt;
+			case Space::Kind::Model:
+				return hands[space.hand] && models[space.hand].id == space.model ? std::optional(Joined(*hands[space.hand], models[space.hand].at)) : std::nullopt;
 			case Space::Kind::Gaze: break;
 		}
 		if (!gaze) {
@@ -232,7 +296,7 @@ struct MadeUpHeadset::Parts {
 		return there ? p : nullptr;
 	}
 	std::string BoundTo(XrAction action, size_t hand);
-	Pixels      Read(const Chain& chain, uint32_t image, uint32_t layer) const;
+	Pixels      Read(const Chain& chain, uint32_t image, uint32_t layer, bool nits = false) const;
 	void        Forget(Chain& chain);
 };
 
@@ -279,7 +343,7 @@ void MadeUpHeadset::Parts::Forget(Chain& chain) {
 }
 
 // In the queue's own time: the test is in the same thread as the app.
-Pixels MadeUpHeadset::Parts::Read(const Chain& chain, uint32_t image, uint32_t layer) const {
+Pixels MadeUpHeadset::Parts::Read(const Chain& chain, uint32_t image, uint32_t layer, bool nits) const {
 	VkQueue queue = VK_NULL_HANDLE;
 	vkGetDeviceQueue(device, family, 0, &queue);
 	vkQueueWaitIdle(queue);
@@ -334,7 +398,15 @@ Pixels MadeUpHeadset::Parts::Read(const Chain& chain, uint32_t image, uint32_t l
 		light[i] = ToLight(static_cast<float>(i) / 255);
 	}
 	const bool blue_first = chain.format == VK_FORMAT_B8G8R8A8_SRGB;
-	for (size_t i = 0; i < out.light.size(); i++) {
+	const auto* const ten = static_cast<const uint32_t*>(mapped);
+	const auto        number = [&](size_t i, size_t k) { return large ? FromHalf(half[i * 4 + k]) : static_cast<float>(ten[i] >> (10 * k) & 1023u) / 1023; };
+	for (size_t i = 0; chain.pq && i < out.light.size(); i++) {
+		const Colour4 n = {FromPq(number(i, 0)), FromPq(number(i, 1)), FromPq(number(i, 2)), 1};
+		// As light of BT.709, of which 1 is the brightest that a VR title has: so the eye sees the same as without HDR.
+		out.light[i] = nits ? n : Colour4 {(1.660491f * n[0] - 0.587641f * n[1] - 0.072850f * n[2]) / 265, (-0.124550f * n[0] + 1.132900f * n[1] - 0.008349f * n[2]) / 265,
+		                                   (-0.018151f * n[0] - 0.100579f * n[1] + 1.118730f * n[2]) / 265, 1};
+	}
+	for (size_t i = 0; !chain.pq && i < out.light.size(); i++) {
 		for (size_t k = 0; k < 4; k++) {
 			const size_t from = i * 4 + (blue_first && k < 3 ? 2 - k : k);
 			out.light[i][k]   = large ? FromHalf(half[from]) : k == 3 ? static_cast<float>(small[from]) / 255 : light[small[from]];
@@ -364,7 +436,10 @@ XrResult FillList(const std::vector<T>& all, uint32_t room, uint32_t* count, T* 
 }
 
 std::vector<const char*> Offered() {
-	std::vector<const char*> all = {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, "XR_VALVE_frame_controller_interaction", XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, "XR_EXT_of_no_use"};
+	std::vector<const char*> all = {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, "XR_EXT_of_no_use"};
+	if (g->wish.knows_frame) {
+		all.push_back(FRAME_CONTROLLERS);
+	}
 	if (g->wish.follows_eyes) {
 		all.push_back(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
 	}
@@ -374,8 +449,20 @@ std::vector<const char*> Offered() {
 	if (!g->wish.rates.empty()) {
 		all.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
 	}
+	if (g->wish.names_colours) {
+		all.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
+	}
+	if (!g->wish.spaces.empty()) {
+		all.push_back(XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+		all.push_back(XR_SONY_HDR_METADATA_EXTENSION_NAME);
+	}
 	if (g->wish.has_levels) {
 		all.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+	}
+	if (g->wish.models == MadeUpHeadset::Wish::Models::Moving) {
+		all.insert(all.end(), {XR_EXT_UUID_EXTENSION_NAME, XR_EXT_RENDER_MODEL_EXTENSION_NAME, XR_EXT_INTERACTION_RENDER_MODEL_EXTENSION_NAME});
+	} else if (g->wish.models == MadeUpHeadset::Wish::Models::Whole) {
+		all.push_back(XR_FB_RENDER_MODEL_EXTENSION_NAME);
 	}
 	return all;
 }
@@ -405,6 +492,12 @@ XRAPI_ATTR XrResult XRAPI_CALL CreateInstance(const XrInstanceCreateInfo* info, 
 		}
 		g->extensions.emplace_back(info->enabledExtensionNames[i]);
 	}
+	const auto wants = [](const char* name) { return std::ranges::find(g->extensions, name) != g->extensions.end(); };
+	RULE(!wants(XR_EXT_INTERACTION_RENDER_MODEL_EXTENSION_NAME) || wants(XR_EXT_RENDER_MODEL_EXTENSION_NAME), "an extension without the one that it needs");
+	RULE(!wants(XR_EXT_RENDER_MODEL_EXTENSION_NAME) || wants(XR_EXT_UUID_EXTENSION_NAME), "an extension without the one that it needs");
+	if (!g->wish.starts_with_models && (wants(XR_EXT_RENDER_MODEL_EXTENSION_NAME) || wants(XR_FB_RENDER_MODEL_EXTENSION_NAME))) {
+		return XR_ERROR_INITIALIZATION_FAILED;
+	}
 	RULE(info->applicationInfo.applicationName[0] != '\0', "no name");
 	g->instance = true;
 	g->lost     = false;
@@ -424,6 +517,13 @@ XRAPI_ATTR XrResult XRAPI_CALL DestroySession(XrSession) {
 	for (const auto& space: g->spaces) {
 		g->gone.insert(&space);
 	}
+	for (const auto& model: g->models_in_use) {
+		RULE(model.ended, "a model outlives its session");
+	}
+	for (auto& model: g->models_in_use) {
+		model.ended = true;
+	}
+	g->paths_asked = false;
 	g->shown.clear();
 	g->session = g->running = g->attached = g->waited = g->begun = false;
 	g->state                                                     = XR_SESSION_STATE_UNKNOWN;
@@ -467,6 +567,10 @@ XRAPI_ATTR XrResult XRAPI_CALL GetSystemProperties(XrInstance, XrSystemId, XrSys
 			reinterpret_cast<XrSystemEyeGazeInteractionPropertiesEXT*>(next)->supportsEyeGazeInteraction = XR_TRUE;
 		} else if (next->type == XR_TYPE_SYSTEM_USER_PRESENCE_PROPERTIES_EXT) {
 			reinterpret_cast<XrSystemUserPresencePropertiesEXT*>(next)->supportsUserPresence = XR_TRUE;
+		} else if (next->type == XR_TYPE_SYSTEM_COLOR_SPACE_PROPERTIES_FB) {
+			reinterpret_cast<XrSystemColorSpacePropertiesFB*>(next)->colorSpace = XR_COLOR_SPACE_QUEST_FB;
+		} else if (next->type == XR_TYPE_SYSTEM_RENDER_MODEL_PROPERTIES_FB) {
+			reinterpret_cast<XrSystemRenderModelPropertiesFB*>(next)->supportsRenderModelLoading = g->wish.gives_models ? XR_TRUE : XR_FALSE;
 		} else {
 			RULE(false, "an unknown part of XrSystemProperties");
 		}
@@ -511,6 +615,27 @@ XRAPI_ATTR XrResult XRAPI_CALL GetVulkanGraphicsRequirementsKHR(XrInstance, XrSy
 	return XR_SUCCESS;
 }
 
+// Vulkan's functions are the whole program's, and the app loads them anew before it asks for the card.
+PFN_vkCreateGraphicsPipelines           g_pipelines = nullptr;
+PFN_vkGetPhysicalDeviceFormatProperties g_formats   = nullptr;
+VKAPI_ATTR VkResult VKAPI_CALL PipelinesNotFine(VkDevice device, VkPipelineCache cache, uint32_t count, const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* by, VkPipeline* out) {
+	for (uint32_t i = 0; i < count; i++) {
+		const auto* const onto = static_cast<const VkPipelineRenderingCreateInfo*>(infos[i].pNext);
+		if (onto != nullptr && onto->sType == VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO && onto->colorAttachmentCount == 1 &&
+		    (onto->pColorAttachmentFormats[0] == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || onto->pColorAttachmentFormats[0] == VK_FORMAT_R16G16B16A16_SFLOAT)) {
+			std::fill_n(out, count, static_cast<VkPipeline>(VK_NULL_HANDLE));
+			return VK_ERROR_UNKNOWN;
+		}
+	}
+	return g_pipelines(device, cache, count, infos, by, out);
+}
+VKAPI_ATTR void VKAPI_CALL FormatsNotFine(VkPhysicalDevice card, VkFormat format, VkFormatProperties* out) {
+	g_formats(card, format, out);
+	if (format == VK_FORMAT_R16_UNORM) {
+		*out = {};
+	}
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL GetVulkanGraphicsDeviceKHR(XrInstance, XrSystemId, VkInstance instance, VkPhysicalDevice* out) {
 	uint32_t count = 0;
 	vkEnumeratePhysicalDevices(instance, &count, nullptr);
@@ -525,6 +650,12 @@ XRAPI_ATTR XrResult XRAPI_CALL GetVulkanGraphicsDeviceKHR(XrInstance, XrSystemId
 			best = rank;
 			*out = card;
 		}
+	}
+	if (g->wish.draws_no_fine && vkCreateGraphicsPipelines != PipelinesNotFine) {
+		g_pipelines = std::exchange(vkCreateGraphicsPipelines, PipelinesNotFine);
+	}
+	if (g->wish.no_fine_planes && vkGetPhysicalDeviceFormatProperties != FormatsNotFine) {
+		g_formats = std::exchange(vkGetPhysicalDeviceFormatProperties, FormatsNotFine);
 	}
 	return best >= 0 ? XR_SUCCESS : XR_ERROR_RUNTIME_FAILURE;
 }
@@ -574,6 +705,7 @@ XRAPI_ATTR XrResult XRAPI_CALL CreateActionSpace(XrSession, const XrActionSpaceC
 	if (space.kind == Space::Kind::Hand) {
 		RULE(info->subactionPath != XR_NULL_PATH, "a hand's space without a hand");
 		space.hand = g->paths[info->subactionPath] == "/user/hand/left" ? 0 : 1;
+		space.action = info->action;
 	}
 	*out = reinterpret_cast<XrSpace>(&g->spaces.emplace_back(space));
 	return XR_SUCCESS;
@@ -590,21 +722,62 @@ XRAPI_ATTR XrResult XRAPI_CALL LocateSpace(XrSpace what, XrSpace base, XrTime ti
 	}
 	const Space* a = g->Of(g->spaces, what, "space");
 	const Space* b = g->Of(g->spaces, base, "space");
+	auto* const  speeds = static_cast<XrSpaceVelocity*>(out->next);
+	RULE(speeds == nullptr || (speeds->type == XR_TYPE_SPACE_VELOCITY && speeds->next == nullptr), "an unknown part of XrSpaceLocation");
+	if (speeds != nullptr && !g->wish.knows_speeds) {
+		return XR_ERROR_VALIDATION_FAILURE;
+	}
+	for (size_t i = 0; i < g->moves.size(); i++) {
+		if (g->moves[i]) {
+			g->moved[i] = g->moves[i](static_cast<double>(time) / 1e9);
+			i == MadeUpHeadset::HEAD ? static_cast<void>(g->head = g->moved[i].pose) : static_cast<void>(g->hands[i] = g->moved[i].pose);
+		}
+	}
 	RULE(time > 0 && out->type == XR_TYPE_SPACE_LOCATION, "xrLocateSpace");
 	out->locationFlags = 0;
 	if (a == nullptr || b == nullptr) {
 		return XR_ERROR_HANDLE_INVALID;
 	}
-	const auto in_room = g->InRoom(*a);
+	auto       in_room = g->InRoom(*a);
 	const auto from    = g->InRoom(*b);
 	const bool ours    = (a->kind != Space::Kind::Hand && a->kind != Space::Kind::Gaze) || g->state == XR_SESSION_STATE_FOCUSED;
+	const bool bound   = a->kind != Space::Kind::Hand || !g->BoundTo(a->action, a->hand).empty();
 	const bool found   = g->wish.finds_room || (a->kind == Space::Kind::Room) == (b->kind == Space::Kind::Room);
-	if (in_room && from && ours && found) {
+	if (in_room && a->kind == Space::Kind::Hand && g->BoundTo(a->action, a->hand).ends_with("aim/pose")) {
+		in_room = Joined(*in_room, g->wish.aim);
+	}
+	if (in_room && from && ours && bound && found) {
 		out->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT |
 		                     XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
 		out->pose = ToXr(Joined(Inverse(*from), *in_room));
+		if (a->kind == Space::Kind::Hand || a->kind == Space::Kind::Model) {
+			out->locationFlags = g->flags[a->hand].value_or(out->locationFlags);
+		}
+	}
+	if (speeds != nullptr) {
+		const size_t i        = a->kind == Space::Kind::Head ? MadeUpHeadset::HEAD : a->hand;
+		const bool   moves    = (a->kind == Space::Kind::Head || a->kind == Space::Kind::Hand) && g->moves[i] && out->locationFlags != 0;
+		speeds->velocityFlags = moves ? g->moved[i].gives : 0;
+		if (moves) {
+			const auto    back    = g->moved[i].as_is ? Pose {}.orientation : Inverse(*from).orientation;
+			const Vector3 speed   = Turned(back, g->moved[i].speed);
+			const Vector3 turning = Turned(back, g->moved[i].turning);
+			speeds->linearVelocity  = {speed[0], speed[1], speed[2]};
+			speeds->angularVelocity = {turning[0], turning[1], turning[2]};
+		}
 	}
 	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL GetReferenceSpaceBoundsRect(XrSession, XrReferenceSpaceType type, XrExtent2Df* out) {
+	RULE(g->session && type == XR_REFERENCE_SPACE_TYPE_STAGE, "xrGetReferenceSpaceBoundsRect");
+	g->room_asked++;
+	*out = {};
+	if (!g->wish.knows_room) {
+		return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+	}
+	*out = g->room;
+	return g->room.width > 0 ? XR_SUCCESS : XR_SPACE_BOUNDS_UNAVAILABLE;
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL LocateViews(XrSession, const XrViewLocateInfo* info, XrViewState* state, uint32_t room, uint32_t* count, XrView* out) {
@@ -622,7 +795,8 @@ XRAPI_ATTR XrResult XRAPI_CALL LocateViews(XrSession, const XrViewLocateInfo* in
 // ---- Controllers
 
 XRAPI_ATTR XrResult XRAPI_CALL StringToPath(XrInstance, const char* text, XrPath* out) {
-	auto at = std::ranges::find(g->paths, std::string(text));
+	const std::scoped_lock lock(g->models_lock);
+	auto                   at = std::ranges::find(g->paths, std::string(text));
 	if (at == g->paths.end()) {
 		g->paths.emplace_back(text);
 		at = g->paths.end() - 1;
@@ -662,13 +836,14 @@ XRAPI_ATTR XrResult XRAPI_CALL SuggestInteractionProfileBindings(XrInstance, con
 	if (known == Profiles().end()) {
 		return XR_ERROR_PATH_UNSUPPORTED;
 	}
+	RULE(profile.find("/valve/frame") == std::string::npos || std::ranges::find(g->extensions, FRAME_CONTROLLERS) != g->extensions.end(), "controllers without their extension");
 	for (const auto& b: all) {
 		const auto&  path = g->paths.at(b.binding);
 		const size_t hand = path.starts_with(SIDES[0]) ? 0 : 1;
 		const auto   place = path.starts_with(SIDES[hand]) ? path.substr(std::strlen(SIDES[hand])) : "";
 		g->Of(g->actions, b.action, "action");
-		if (!known->second[hand].contains(place) || (!g->wish.has_aim && place == "input/aim/pose")) {
-			RULE(!g->wish.has_aim, "a place that these controllers do not have: " + path);
+		RULE(known->second[hand].contains(place), "a place that these controllers do not have: " + path);
+		if (std::ranges::any_of(g->wish.knows_not, [&](const std::string& end) { return place.ends_with(end); })) {
 			return XR_ERROR_PATH_UNSUPPORTED;
 		}
 	}
@@ -753,19 +928,71 @@ XRAPI_ATTR XrResult XRAPI_CALL StopHapticFeedback(XrSession, const XrHapticActio
 
 // ---- Images
 
+VkFormat SpacesFormat() {
+	return g->wish.spaces_of_half ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL EnumerateSwapchainFormats(XrSession, uint32_t room, uint32_t* count, int64_t* out) {
-	return FillList<int64_t>({VK_FORMAT_R8G8B8A8_UNORM, g->wish.format, VK_FORMAT_D32_SFLOAT}, room, count, out);
+	std::vector<int64_t> all = {VK_FORMAT_R8G8B8A8_UNORM, g->wish.format, VK_FORMAT_D32_SFLOAT};
+	if (!g->wish.spaces.empty() && !g->wish.spaces_of_half) {
+		all.push_back(VK_FORMAT_A2B10G10R10_UNORM_PACK32);
+	}
+	if (g->wish.takes_half || g->wish.spaces_of_half) {
+		all.push_back(VK_FORMAT_R16G16B16A16_SFLOAT);
+	}
+	return FillList(all, room, count, out);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL EnumerateColorSpacesSONY(XrSession, const XrColorSpacesEnumerateInfoSONY* info, uint32_t room, uint32_t* count, XrColorSpaceSONY* out) {
+	RULE(info->type == XR_TYPE_COLOR_SPACES_ENUMERATE_INFO_SONY, "a question about colour spaces of another type");
+	std::vector<XrColorSpaceSONY> all;
+	if (info->format == SpacesFormat()) {
+		for (const int space: g->wish.spaces) {
+			all.push_back(static_cast<XrColorSpaceSONY>(space));
+		}
+	} else if (info->format == g->wish.format) {
+		all.push_back(XR_COLOR_SPACE_SRGB_NONLINEAR_SONY);
+	}
+	return FillList(all, room, count, out);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL SetHdrMetadataSONY(XrSwapchain handle, const XrHdrMetadataSONY* about) {
+	Chain* const chain = g->Of(g->chains, handle, "swapchain");
+	RULE(chain != nullptr && chain->pq && about->type == XR_TYPE_HDR_METADATA_SONY && about->maxLuminance >= 0 && about->maxLuminance <= 10000 && about->minLuminance >= 0, "HDR metadata that cannot be");
+	chain->told = about->maxContentLightLevel;
+	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL SetColorSpaceFB(XrSession, const XrColorSpaceFB space) {
+	g->colours = space;
+	return XR_SUCCESS;
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL CreateSwapchain(XrSession, const XrSwapchainCreateInfo* info, XrSwapchain* out) {
-	RULE(info->format == g->wish.format && info->sampleCount == 1 && info->faceCount == 1 && info->mipCount == 1 && info->arraySize >= 1 && info->width >= 1 && info->height >= 1 &&
+	const auto* const as    = static_cast<const XrSwapchainCreateInfoColorSpaceSONY*>(info->next);
+	const bool        known = as != nullptr && as->type == XR_TYPE_SWAPCHAIN_CREATE_INFO_COLOR_SPACE_SONY && info->format == SpacesFormat() &&
+	                   std::ranges::find(g->wish.spaces, static_cast<int>(as->colorSpace)) != g->wish.spaces.end() &&
+	                   std::ranges::find(g->extensions, XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) != g->extensions.end();
+	RULE(as == nullptr || known, "a colour space that was not offered");
+	if (known && g->wish.refuses_spaces) {
+		return XR_ERROR_VALIDATION_FAILURE;
+	}
+	if (known && g->fail_spaces != 0) {
+		g->fail_spaces--;
+		return XR_ERROR_RUNTIME_FAILURE;
+	}
+	RULE((known || info->format == g->wish.format || (g->wish.takes_half && info->format == VK_FORMAT_R16G16B16A16_SFLOAT)) && info->sampleCount == 1 && info->faceCount == 1 && info->mipCount == 1 && info->arraySize >= 1 && info->width >= 1 && info->height >= 1 &&
 	         info->width <= 8192 && info->height <= 8192,
 	     "a swapchain that cannot be");
+	if (info->width > g->wish.most_room) {
+		return XR_ERROR_OUT_OF_MEMORY;
+	}
 	auto& chain  = g->chains.emplace_back();
 	chain.width  = info->width;
 	chain.height = info->height;
 	chain.layers = info->arraySize;
 	chain.format = static_cast<VkFormat>(info->format);
+	chain.pq     = known && as->colorSpace == XR_COLOR_SPACE_BT2020_PQ_SONY;
 	for (uint32_t i = 0; i < IMAGES; i++) {
 		VkImageCreateInfo image {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 		image.imageType   = VK_IMAGE_TYPE_2D;
@@ -882,7 +1109,7 @@ XRAPI_ATTR XrResult XRAPI_CALL WaitFrame(XrSession, const XrFrameWaitInfo*, XrFr
 	RULE(g->running && !g->waited && out->type == XR_TYPE_FRAME_STATE, "xrWaitFrame");
 	if (g->wish.rate != 0) {
 		const uint64_t now = NowUs();
-		g->next_us += g->period_us;
+		g->next_us += g->shows_us;
 		g->next_us = g->next_us < now ? now : g->next_us;
 		g->sleeper.Until(g->next_us);
 	}
@@ -975,8 +1202,12 @@ XRAPI_ATTR XrResult XRAPI_CALL GetDisplayRefreshRateFB(XrSession, float* out) {
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL RequestDisplayRefreshRateFB(XrSession, float rate) {
-	RULE(g->session && Enabled(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME) && std::ranges::find(g->wish.rates, rate) != g->wish.rates.end(), "xrRequestDisplayRefreshRateFB");
-	g->rate = rate;
+	RULE(g->session && Enabled(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME) && (rate == 0 || std::ranges::find(g->wish.rates, rate) != g->wish.rates.end()), "xrRequestDisplayRefreshRateFB");
+	g->asked.push_back(rate);
+	if (rate != 0) {
+		g->rate = rate;
+		g->wish.rate != 0 ? g->Runs(rate) : void();
+	}
 	return XR_SUCCESS;
 }
 
@@ -986,13 +1217,176 @@ XRAPI_ATTR XrResult XRAPI_CALL PerfSettingsSetPerformanceLevelEXT(XrSession, XrP
 	return XR_SUCCESS;
 }
 
+// ---- What its controllers look like
+
+using ModelsLock = std::scoped_lock<std::recursive_mutex>;
+
+void SaysModels(const char* extension, const char* call) {
+	g->model_calls++;
+	RULE(g->session && Enabled(extension), call);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL EnumerateInteractionRenderModelIdsEXT(XrSession, const XrInteractionRenderModelIdsEnumerateInfoEXT* info, uint32_t room, uint32_t* count, XrRenderModelIdEXT* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_EXT_INTERACTION_RENDER_MODEL_EXTENSION_NAME, "xrEnumerateInteractionRenderModelIdsEXT");
+	RULE(info->type == XR_TYPE_INTERACTION_RENDER_MODEL_IDS_ENUMERATE_INFO_EXT, "xrEnumerateInteractionRenderModelIdsEXT");
+	std::vector<XrRenderModelIdEXT> all;
+	for (size_t i = 0; i < 2; i++) {
+		if (g->hands[i] && !g->models[i].file.empty()) {
+			all.push_back(g->models[i].id);
+		}
+	}
+	return FillList(all, room, count, out);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL CreateRenderModelEXT(XrSession, const XrRenderModelCreateInfoEXT* info, XrRenderModelEXT* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_EXT_RENDER_MODEL_EXTENSION_NAME, "xrCreateRenderModelEXT");
+	RULE(info->type == XR_TYPE_RENDER_MODEL_CREATE_INFO_EXT, "xrCreateRenderModelEXT");
+	for (size_t i = 0; i < 2; i++) {
+		if (g->models[i].id == info->renderModelId) {
+			*out = reinterpret_cast<XrRenderModelEXT>(&g->models_in_use.emplace_back(ModelInUse {info->renderModelId, i, false, {}}));
+			return XR_SUCCESS;
+		}
+	}
+	return XR_ERROR_RENDER_MODEL_ID_INVALID_EXT; // (it was there when the app asked, and the controller has gone since)
+}
+
+template <typename Handle>
+ModelInUse* InUse(Handle handle, bool file) {
+	auto* const of = reinterpret_cast<ModelInUse*>(handle);
+	RULE(std::ranges::any_of(g->models_in_use, [&](const ModelInUse& m) { return &m == of && !m.ended && m.file == file; }), "no such model");
+	return of;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL DestroyRenderModelEXT(XrRenderModelEXT model) {
+	const ModelsLock lock(g->models_lock);
+	InUse(model, false)->ended = true;
+	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL GetRenderModelPropertiesEXT(XrRenderModelEXT model, const XrRenderModelPropertiesGetInfoEXT* info, XrRenderModelPropertiesEXT* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_EXT_RENDER_MODEL_EXTENSION_NAME, "xrGetRenderModelPropertiesEXT");
+	RULE(info->type == XR_TYPE_RENDER_MODEL_PROPERTIES_GET_INFO_EXT && out->type == XR_TYPE_RENDER_MODEL_PROPERTIES_EXT, "xrGetRenderModelPropertiesEXT");
+	const auto* of = InUse(model, false);
+	out->cacheId   = {};
+	std::memcpy(out->cacheId.data, &g->models[of->hand].key, sizeof(uint64_t));
+	out->animatableNodeCount = static_cast<uint32_t>(MadeUpModel::MOVED.size());
+	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL CreateRenderModelSpaceEXT(XrSession, const XrRenderModelSpaceCreateInfoEXT* info, XrSpace* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_EXT_RENDER_MODEL_EXTENSION_NAME, "xrCreateRenderModelSpaceEXT");
+	RULE(info->type == XR_TYPE_RENDER_MODEL_SPACE_CREATE_INFO_EXT, "xrCreateRenderModelSpaceEXT");
+	const auto* of = InUse(info->renderModel, false);
+	*out           = reinterpret_cast<XrSpace>(&g->spaces.emplace_back(Space {.kind = Space::Kind::Model, .hand = of->hand, .model = of->id}));
+	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL CreateRenderModelAssetEXT(XrSession, const XrRenderModelAssetCreateInfoEXT* info, XrRenderModelAssetEXT* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_EXT_RENDER_MODEL_EXTENSION_NAME, "xrCreateRenderModelAssetEXT");
+	RULE(info->type == XR_TYPE_RENDER_MODEL_ASSET_CREATE_INFO_EXT, "xrCreateRenderModelAssetEXT");
+	uint64_t key = 0;
+	std::memcpy(&key, info->cacheId.data, sizeof(key));
+	for (size_t i = 0; i < 2 && !g->models_late; i++) {
+		if (g->models[i].key == key) {
+			*out = reinterpret_cast<XrRenderModelAssetEXT>(&g->models_in_use.emplace_back(ModelInUse {g->models[i].id, i, true, g->models[i].file}));
+			return XR_SUCCESS;
+		}
+	}
+	return XR_ERROR_RENDER_MODEL_ASSET_UNAVAILABLE_EXT;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL DestroyRenderModelAssetEXT(XrRenderModelAssetEXT asset) {
+	const ModelsLock lock(g->models_lock);
+	InUse(asset, true)->ended = true;
+	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL GetRenderModelAssetDataEXT(XrRenderModelAssetEXT asset, const XrRenderModelAssetDataGetInfoEXT* info, XrRenderModelAssetDataEXT* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_EXT_RENDER_MODEL_EXTENSION_NAME, "xrGetRenderModelAssetDataEXT");
+	RULE(info->type == XR_TYPE_RENDER_MODEL_ASSET_DATA_GET_INFO_EXT && out->type == XR_TYPE_RENDER_MODEL_ASSET_DATA_EXT, "xrGetRenderModelAssetDataEXT");
+	g->models_read += out->bufferCapacityInput != 0 ? 1 : 0;
+	return FillList(InUse(asset, true)->bytes, out->bufferCapacityInput, &out->bufferCountOutput, out->buffer);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL GetRenderModelAssetPropertiesEXT(XrRenderModelAssetEXT asset, const XrRenderModelAssetPropertiesGetInfoEXT* info, XrRenderModelAssetPropertiesEXT* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_EXT_RENDER_MODEL_EXTENSION_NAME, "xrGetRenderModelAssetPropertiesEXT");
+	InUse(asset, true);
+	RULE(info->type == XR_TYPE_RENDER_MODEL_ASSET_PROPERTIES_GET_INFO_EXT && out->type == XR_TYPE_RENDER_MODEL_ASSET_PROPERTIES_EXT && out->nodePropertyCount == MadeUpModel::MOVED.size(),
+	     "xrGetRenderModelAssetPropertiesEXT");
+	for (uint32_t i = 0; i < out->nodePropertyCount; i++) {
+		std::snprintf(out->nodeProperties[i].uniqueName, sizeof(out->nodeProperties[i].uniqueName), "%s", MadeUpModel::MOVED[i].c_str());
+	}
+	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL GetRenderModelStateEXT(XrRenderModelEXT model, const XrRenderModelStateGetInfoEXT* info, XrRenderModelStateEXT* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_EXT_RENDER_MODEL_EXTENSION_NAME, "xrGetRenderModelStateEXT");
+	RULE(info->type == XR_TYPE_RENDER_MODEL_STATE_GET_INFO_EXT && out->type == XR_TYPE_RENDER_MODEL_STATE_EXT && info->displayTime > 0 && out->nodeStateCount == MadeUpModel::MOVED.size(),
+	     "xrGetRenderModelStateEXT");
+	const auto* of = InUse(model, false);
+	std::copy_n(g->models[of->hand].parts.begin(), std::min<size_t>(out->nodeStateCount, 2), out->nodeStates);
+	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL GetRenderModelPoseTopLevelUserPathEXT(XrRenderModelEXT model, const XrInteractionRenderModelTopLevelUserPathGetInfoEXT* info, XrPath* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_EXT_INTERACTION_RENDER_MODEL_EXTENSION_NAME, "xrGetRenderModelPoseTopLevelUserPathEXT");
+	const auto* of = InUse(model, false);
+	*out           = XR_NULL_PATH;
+	for (uint32_t i = 0; i < info->topLevelUserPathCount; i++) {
+		*out = g->paths.at(info->topLevelUserPaths[i]) == (of->hand == 0 ? "/user/hand/left" : "/user/hand/right") ? info->topLevelUserPaths[i] : *out;
+	}
+	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL EnumerateRenderModelPathsFB(XrSession, uint32_t room, uint32_t* count, XrRenderModelPathInfoFB* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_FB_RENDER_MODEL_EXTENSION_NAME, "xrEnumerateRenderModelPathsFB");
+	g->paths_asked = true;
+	return FillList(std::vector<XrRenderModelPathInfoFB>(2, {XR_TYPE_RENDER_MODEL_PATH_INFO_FB}), room, count, out);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL GetRenderModelPropertiesFB(XrSession, XrPath path, XrRenderModelPropertiesFB* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_FB_RENDER_MODEL_EXTENSION_NAME, "xrGetRenderModelPropertiesFB");
+	const auto* can = static_cast<const XrRenderModelCapabilitiesRequestFB*>(out->next);
+	RULE(g->paths_asked && out->type == XR_TYPE_RENDER_MODEL_PROPERTIES_FB && can != nullptr && can->type == XR_TYPE_RENDER_MODEL_CAPABILITIES_REQUEST_FB && can->flags != 0, "xrGetRenderModelPropertiesFB");
+	const auto&  text = g->paths.at(path);
+	const size_t hand = text == "/model_fb/controller/left" ? 0 : 1;
+	RULE(hand == 0 || text == "/model_fb/controller/right", "a model of something else");
+	const bool there = g->hands[hand] && !g->models_late && !g->models[hand].file.empty();
+	out->modelKey    = there ? g->models[hand].key : XR_NULL_RENDER_MODEL_KEY_FB;
+	return there ? XR_SUCCESS : XR_RENDER_MODEL_UNAVAILABLE_FB;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL LoadRenderModelFB(XrSession, const XrRenderModelLoadInfoFB* info, XrRenderModelBufferFB* out) {
+	const ModelsLock lock(g->models_lock);
+	SaysModels(XR_FB_RENDER_MODEL_EXTENSION_NAME, "xrLoadRenderModelFB");
+	RULE(info->type == XR_TYPE_RENDER_MODEL_LOAD_INFO_FB && out->type == XR_TYPE_RENDER_MODEL_BUFFER_FB, "xrLoadRenderModelFB");
+	for (const auto& model: g->models) {
+		if (model.key == info->modelKey) {
+			g->models_read += out->bufferCapacityInput != 0 ? 1 : 0;
+			return FillList(model.file, out->bufferCapacityInput, &out->bufferCountOutput, out->buffer);
+		}
+	}
+	return XR_ERROR_RENDER_MODEL_KEY_INVALID_FB;
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL GetInstanceProcAddr(XrInstance, const char* name, PFN_xrVoidFunction* out) {
 	static const std::map<std::string, PFN_xrVoidFunction> ALL = {
 #define CALL(name) {"xr" #name, reinterpret_cast<PFN_xrVoidFunction>(name)},
 	    CALL(EnumerateInstanceExtensionProperties) CALL(CreateInstance) KYTYLINK_XR_CALLS(CALL) KYTYLINK_XR_MAY_CALL(CALL)
 #undef CALL
 	};
-	const auto at = ALL.find(name);
+	const auto at = g != nullptr && !g->wish.knows_bounds && std::strcmp(name, "xrGetReferenceSpaceBoundsRect") == 0 ? ALL.end() : ALL.find(name);
 	*out          = at != ALL.end() ? at->second : nullptr;
 	return at != ALL.end() ? XR_SUCCESS : XR_ERROR_FUNCTION_UNSUPPORTED;
 }
@@ -1003,9 +1397,17 @@ XRAPI_ATTR XrResult XRAPI_CALL GetInstanceProcAddr(XrInstance, const char* name,
 
 MadeUpHeadset::MadeUpHeadset(const Wish& wish): m(std::make_unique<Parts>()) {
 	m->wish      = wish;
-	m->period_us = 1000000 / (wish.rate != 0 ? wish.rate : 90);
 	m->rate      = wish.rates.empty() ? 0 : wish.rates[0];
+	m->Runs(wish.rate == 0 ? static_cast<float>(wish.says) : wish.rates.empty() ? static_cast<float>(wish.rate) : m->rate);
 	g            = m.get();
+	for (size_t i = 0; i < 2 && wish.models != Wish::Models::None; i++) {
+		auto& model = m->models[i];
+		model.file  = MadeUpModel::Controller({.left = i == 0});
+		model.key   = ++m->last_model;
+		model.id    = ++m->last_model;
+		model.parts = {{{{{0, 0, 0, 1}, {MadeUpModel::BUTTON_AT[0], MadeUpModel::BUTTON_AT[1], MadeUpModel::BUTTON_AT[2]}}, XR_TRUE},
+		                {{{0, 0, 0, 1}, {MadeUpModel::TRIGGER_AT[0], MadeUpModel::TRIGGER_AT[1], MadeUpModel::TRIGGER_AT[2]}}, XR_TRUE}}};
+	}
 }
 
 MadeUpHeadset::~MadeUpHeadset() {
@@ -1070,8 +1472,13 @@ void MadeUpHeadset::Recentre() {
 }
 
 void MadeUpHeadset::Hold(size_t hand, const std::optional<Pose>& pose) {
-	const bool other = pose.has_value() != m->hands[hand].has_value();
-	m->hands[hand]   = pose;
+	const std::scoped_lock lock(m->models_lock);
+	const bool             other = pose.has_value() != m->hands[hand].has_value();
+	m->hands[hand]               = pose;
+	if (other) {
+		m->models[hand].id = pose ? ++m->last_model : 0;
+		m->TellModels();
+	}
 	if (other && m->session) {
 		m->Tell(XrEventDataInteractionProfileChanged {XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED, nullptr, reinterpret_cast<XrSession>(&m->session)});
 	}
@@ -1090,6 +1497,65 @@ void MadeUpHeadset::Gaze(const std::optional<Vector3>& direction) {
 	m->gaze = direction;
 }
 
+void MadeUpHeadset::Model(size_t hand, std::vector<uint8_t> file, const Pose& at) {
+	const std::scoped_lock lock(m->models_lock);
+	auto&                  model = m->models[hand];
+	model.file                   = std::move(file);
+	model.at                     = at;
+	model.key                    = ++m->last_model;
+	model.id                     = ++m->last_model;
+	m->TellModels();
+	if (m->session && m->wish.models == Wish::Models::Whole) { // (there is no event for this alone)
+		m->Tell(XrEventDataInteractionProfileChanged {XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED, nullptr, reinterpret_cast<XrSession>(&m->session)});
+	}
+}
+
+void MadeUpHeadset::ModelsLate(bool late) {
+	const std::scoped_lock lock(m->models_lock);
+	m->models_late = late;
+}
+
+void MadeUpHeadset::MovePart(size_t hand, size_t part, const Pose& pose, bool visible) {
+	const std::scoped_lock lock(m->models_lock);
+	m->models[hand].parts.at(part) = {ToXr(pose), static_cast<XrBool32>(visible ? XR_TRUE : XR_FALSE)};
+}
+
+size_t MadeUpHeadset::ModelCalls() const {
+	const std::scoped_lock lock(m->models_lock);
+	return m->model_calls;
+}
+
+size_t MadeUpHeadset::ModelsRead() const {
+	const std::scoped_lock lock(m->models_lock);
+	return m->models_read;
+}
+
+void MadeUpHeadset::Flags(size_t hand, const std::optional<XrSpaceLocationFlags>& flags) {
+	m->flags[hand] = flags;
+}
+
+void MadeUpHeadset::Moves(size_t what, const std::function<Moved(double)>& how) {
+	m->moves[what] = how;
+}
+
+void MadeUpHeadset::RoomIs(float width, float depth) {
+	m->room = {width, depth};
+}
+
+void MadeUpHeadset::SpaceMoves(XrReferenceSpaceType type, const std::optional<Pose>& pose, uint64_t in_us) {
+	XrEventDataReferenceSpaceChangePending event {XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING};
+	event.session             = reinterpret_cast<XrSession>(&m->session);
+	event.referenceSpaceType  = type;
+	event.changeTime          = static_cast<XrTime>(NowUs() + in_us) * 1000;
+	event.poseValid           = pose ? XR_TRUE : XR_FALSE;
+	event.poseInPreviousSpace = ToXr(pose.value_or(Pose {}));
+	m->Tell(event);
+}
+
+void MadeUpHeadset::FailSpaces(uint32_t count) {
+	m->fail_spaces = count;
+}
+
 void MadeUpHeadset::RefusePictures(uint32_t count) {
 	m->refuse = count;
 }
@@ -1104,11 +1570,26 @@ const uint8_t* MadeUpHeadset::Seen::At(float across, float down) const {
 	return &rgba[(size_t {y} * width + x) * 4];
 }
 
+namespace {
+
+Pixels Part(const Pixels& all, const XrRect2Di& rect) {
+	const auto at_x = static_cast<uint32_t>(rect.offset.x), at_y = static_cast<uint32_t>(rect.offset.y);
+	Pixels     part {static_cast<uint32_t>(rect.extent.width), static_cast<uint32_t>(rect.extent.height), {}};
+	part.light.reserve(size_t {part.width} * part.height);
+	for (uint32_t y = 0; y < part.height; y++) {
+		const auto from = all.light.begin() + static_cast<std::ptrdiff_t>(size_t {at_y + y} * all.width + at_x);
+		part.light.insert(part.light.end(), from, from + part.width);
+	}
+	return part;
+}
+
+} // namespace
+
 MadeUpHeadset::Seen MadeUpHeadset::See(size_t eye, uint32_t width, uint32_t height) {
 	Seen seen {width, height, std::vector<uint8_t>(size_t {width} * height * 4)};
 	struct Ready {
 		const Shown* shown = nullptr;
-		Pixels       pixels;
+		Pixels       pixels; // the part of the image that the layer has
 		Pose         pose; // of the plane, or of the eye that the layer was drawn for: in the room
 	};
 	std::vector<Ready> layers;
@@ -1116,7 +1597,7 @@ MadeUpHeadset::Seen MadeUpHeadset::See(size_t eye, uint32_t width, uint32_t heig
 		const auto&  part  = one.is_quad ? one.quad.subImage : one.views[eye].subImage;
 		const auto&  chain = *reinterpret_cast<const Chain*>(part.swapchain);
 		const auto&  space = *reinterpret_cast<const Space*>(one.is_quad ? one.quad.space : one.around.space);
-		layers.push_back({&one, m->Read(chain, static_cast<uint32_t>(chain.given), part.imageArrayIndex),
+		layers.push_back({&one, Part(m->Read(chain, static_cast<uint32_t>(chain.given), part.imageArrayIndex), part.imageRect),
 		                  Joined(*m->InRoom(space), FromXr(one.is_quad ? one.quad.pose : one.views[eye].pose))});
 	}
 	const Pose   from = m->EyeInRoom(eye);
@@ -1178,8 +1659,8 @@ Vector3 MadeUpHeadset::InFront(float away) const {
 std::vector<MadeUpHeadset::Layer> MadeUpHeadset::Layers() const {
 	std::vector<Layer> all;
 	for (const auto& one: m->shown) {
-		const auto& chain = *reinterpret_cast<const Chain*>(one.is_quad ? one.quad.subImage.swapchain : one.views[0].subImage.swapchain);
-		auto&       layer = all.emplace_back(Layer {.around = !one.is_quad, .width = chain.width, .height = chain.height});
+		const auto& part  = (one.is_quad ? one.quad.subImage : one.views[0].subImage).imageRect.extent;
+		auto&       layer = all.emplace_back(Layer {.around = !one.is_quad, .width = static_cast<uint32_t>(part.width), .height = static_cast<uint32_t>(part.height)});
 		if (one.is_quad) {
 			layer.pose = Joined(*m->InRoom(*reinterpret_cast<const Space*>(one.quad.space)), FromXr(one.quad.pose));
 			layer.size = {one.quad.size.width, one.quad.size.height};
@@ -1192,8 +1673,16 @@ uint32_t MadeUpHeadset::Pictures() const {
 	return m->pictures;
 }
 
+uint32_t MadeUpHeadset::RoomAsked() const {
+	return m->room_asked;
+}
+
 uint32_t MadeUpHeadset::Sessions() const {
 	return m->sessions;
+}
+
+uint32_t MadeUpHeadset::Chains() const {
+	return static_cast<uint32_t>(m->chains.size());
 }
 
 uint32_t MadeUpHeadset::Drawn() const {
@@ -1204,8 +1693,42 @@ float MadeUpHeadset::Rate() const {
 	return m->rate;
 }
 
+const std::vector<float>& MadeUpHeadset::Asked() const {
+	return m->asked;
+}
+
+void MadeUpHeadset::Offers(const std::vector<int>& spaces) {
+	m->wish.spaces = spaces;
+}
+
+std::optional<std::array<float, 3>> MadeUpHeadset::Nits(size_t eye, float across, float down) {
+	if (m->shown.empty()) {
+		return std::nullopt;
+	}
+	const auto& one   = m->shown.front();
+	const auto& part  = one.is_quad ? one.quad.subImage : one.views[eye].subImage;
+	const auto& chain = *reinterpret_cast<const Chain*>(part.swapchain);
+	if (!chain.pq) {
+		return std::nullopt;
+	}
+	const auto c = Part(m->Read(chain, static_cast<uint32_t>(chain.given), part.imageArrayIndex, true), part.imageRect).At(across, down);
+	return std::array {c[0], c[1], c[2]};
+}
+
+float MadeUpHeadset::ToldNits() const {
+	return m->shown.empty() ? 0 : reinterpret_cast<const Chain*>((m->shown.front().is_quad ? m->shown.front().quad.subImage : m->shown.front().views[0].subImage).swapchain)->told;
+}
+
+int MadeUpHeadset::Colours() const {
+	return m->colours;
+}
+
 int MadeUpHeadset::Level() const {
 	return m->level;
+}
+
+void MadeUpHeadset::Says(uint32_t hz) {
+	m->Runs(static_cast<float>(hz));
 }
 
 void MadeUpHeadset::PassOver(uint32_t refreshes) {

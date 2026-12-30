@@ -6,6 +6,7 @@
 #include "session/line.h"
 #include "session/mediaEnd.h"
 #include "session/meeting.h"
+#include "session/networkSign.h"
 #include "session/padsEnd.h"
 #include "session/thread.h"
 
@@ -38,6 +39,7 @@ public:
 	// For a headset, any thread: where it is, with each picture it shows, and that the player wants to look straight ahead from here on. That it
 	// has one and follows the eyes has to be said before Connect.
 	void HasHeadset(bool eyes);
+	void HasNoHeadset(); // any more. What a connection was told it was told: this is for the next one
 	void Headset(const HeadsetState& state);
 	void Recentre() { m_pads.Recentre(); }
 	// As PadsEnd::Strongest.
@@ -77,6 +79,7 @@ private:
 	void               Datagrams();
 	void               Look(uint64_t now_us);
 	Outcome            Said(const Close& word);
+	static Outcome     HasNoPlayer(uint8_t player);
 	[[nodiscard]] bool Is(const Target& target) const { return m_number == target.number; } // still wanted
 	void               TakeWish(AppCan& can);
 	void               Note(const Error& error);
@@ -94,7 +97,7 @@ private:
 	bool                    m_running = false;
 	bool                    m_wanted  = false;
 	Target                  m_target;
-	PlayerCan               m_wish; // as it is now: hdr, full_colour, rate, ceiling_kbit, look and light
+	PlayerCan               m_wish; // as it is now: hdr, full_colour, rate, ceiling_kbit, look, light and player
 	SessionStatus           m_status;
 	Error                   m_error;
 	std::optional<AppFigures> m_says; // for the host, from the datagrams' thread to the connection's
@@ -110,12 +113,11 @@ private:
 	uint32_t                   m_connections = 0;
 	uint32_t                   m_now         = 0; // number of the target that is connected
 	AppCan                     m_said; // our last greeting
+	HostPlayers                m_host; // whom its host lets an app be
 	PictureSize                m_asked;
 	std::atomic<uint64_t>      m_heard_at {0}; // a datagram
 	// The datagrams' thread:
-	bool                       m_coarse      = false; // are the pictures, because the network does not carry more,
-	uint32_t                   m_share       = 100;   // but so many per cent of their bytes
-	uint32_t                   m_untold      = 0;     // so many seconds the host has not said how it is
+	Coarseness                 m_coarse;
 	std::atomic<bool>          m_media_over {false};
 };
 

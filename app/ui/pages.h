@@ -47,6 +47,8 @@ public:
 
 	// Width and height in pixels. What it returns is good until the next call; its background is clear while a title is shown.
 	ImDrawData* Frame(int width, int height, uint64_t now_us);
+	// In place of it: nothing but this, for a window that will show nothing new for a while.
+	ImDrawData* Only(Text text, int width, int height, uint64_t now_us);
 
 	// Only the title's picture is there, and the events are the title's. False while Show::Nothing is asked for, but no title runs or something must be
 	// said: a problem, a title that does not answer, a connection that is gone.
@@ -79,6 +81,8 @@ private:
 	struct Choice {
 		Text text;
 		bool enabled = true;
+		Text why     = Text::None; // beside it: why it is grey
+		bool ends    = false;      // its row: the next one is under it
 	};
 	enum class Tone : uint8_t { Asks, Waits, Fault };
 	struct Place {
@@ -90,6 +94,8 @@ private:
 		float width   = 0;
 		float across  = 0; // from one to the next
 	};
+
+	float NewFrame(int width, int height, uint64_t now_us); // seconds since the last one
 
 	// Layout: what is where.
 	void     Build(); // and brings the page, the question and the focus up to what the data says
@@ -148,6 +154,7 @@ private:
 	void Disconnect();
 	void PickTitle(const std::string& id);
 	void PickRunning();
+	void GoToTitle(Text way); // by one of the answers of Question::PlayOrClose
 	void StartPicked();
 	void Start(bool in_vr); // the picked one
 	void Change(int setting, int by);
@@ -187,9 +194,18 @@ private:
 	[[nodiscard]] const SystemInfo* FindBox(const std::string& id) const;
 	[[nodiscard]] const TitleInfo*  FindTitle(const std::string& id) const;
 	[[nodiscard]] bool              Runs() const { return State().step != TitleStep::None; }
+	[[nodiscard]] bool              RunsScreen() const; // the system's own screen, and no title
 	[[nodiscard]] std::string       Running() const; // empty: none
 	[[nodiscard]] std::string       FirstTitle() const;
 	[[nodiscard]] Text              SeeText() const { return State().title_seen ? Text::Continue : Text::Play; }
+	// What the player here is when he goes back to the title, or goes there for the first time.
+	[[nodiscard]] int               PlaysAs() const { return State().title_seen ? State().player : 1; }
+	// Why he cannot be that player now, 0: only watch; Text::None: he can.
+	[[nodiscard]] Text              WhyNot(int player) const;
+	// The ways to the title, in the order of the question: as what he is first, then the others that this system knows.
+	[[nodiscard]] std::vector<int>  Ways() const;
+	// More than one way to it for a player who may not close it.
+	[[nodiscard]] bool              HasChoice() const;
 	[[nodiscard]] bool              IsSought() const;
 	[[nodiscard]] std::string       ProblemBox() const;
 	[[nodiscard]] bool              IsPairing() const;

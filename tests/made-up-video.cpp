@@ -116,6 +116,7 @@ struct MadeUpCoder::Parts {
 	int                  width  = 0;
 	int                  height = 0;
 	KytyLink::Colour     colour = KytyLink::Colour::Sdr709; // PyroWave keeps to the bits of its first picture
+	uint32_t             fine   = KytyLink::USUAL_BITS; // PictureFacts::bits
 	KytyLink::Codec      codec  = KytyLink::Codec::PyroWave1;
 	std::vector<uint8_t>  planes;
 	std::vector<uint16_t> wide; // the same of HDR
@@ -139,7 +140,7 @@ bool MadeUpCoder::Parts::Fit(const KytyLink::PictureFacts& facts) {
 		height = h;
 		return true;
 	}
-	if (coder != nullptr && width == w && height == h && colour == facts.colour && codec == facts.codec) {
+	if (coder != nullptr && width == w && height == h && colour == facts.colour && fine == facts.bits && codec == facts.codec) {
 		return true;
 	}
 	if (coder != nullptr) {
@@ -154,6 +155,7 @@ bool MadeUpCoder::Parts::Fit(const KytyLink::PictureFacts& facts) {
 	width  = w;
 	height = h;
 	colour = facts.colour;
+	fine   = facts.bits;
 	codec  = facts.codec;
 	return true;
 }
@@ -205,7 +207,7 @@ bool MadeUpCoder::Make(const MadeUpVideo& video, uint32_t frame, size_t bytes, M
 				}
 			}
 		}
-		return !video.eyes && CodeHdr(rgb, facts, bytes, picture, most_packet);
+		return !video.eyes && CodeTen(rgb, facts, bytes, picture, most_packet);
 	}
 	auto rgba = MadeUpPixels(video, frame);
 	if (facts.coded_width != shown || facts.coded_height != video.height) { // what is beyond the picture must not be seen: green
@@ -276,12 +278,14 @@ bool MadeUpCoder::Code(std::span<const uint8_t> rgba, const KytyLink::PictureFac
 	return m->Encode(from, facts, tables, bytes, picture, most_packet);
 }
 
-bool MadeUpCoder::CodeHdr(std::span<const uint16_t> rgb, const KytyLink::PictureFacts& facts, size_t bytes, MadeUpPicture& picture, size_t most_packet) {
+bool MadeUpCoder::CodeTen(std::span<const uint16_t> rgb, const KytyLink::PictureFacts& facts, size_t bytes, MadeUpPicture& picture, size_t most_packet) {
 	const size_t count = size_t {facts.coded_width} * facts.coded_height;
 	if (rgb.size() < count * 3 || !m->Fit(facts)) {
 		return false;
 	}
-	// BT.2020, and all steps of 16 bits.
+	// BT.2020 or BT.709, and all steps of 16 bits.
+	const bool   hdr    = facts.colour == KytyLink::Colour::Hdr10;
+	const float  kr = hdr ? 0.2627f : 0.2126f, kb = hdr ? 0.0593f : 0.0722f, of_cb = hdr ? 1.8814f : 1.8556f, of_cr = hdr ? 1.4746f : 1.5748f;
 	const bool   full   = KytyLink::IsFullColour(facts.codec);
 	const size_t colour = full ? count : count / 4;
 	m->wide.resize(count + colour * 2);
@@ -299,14 +303,14 @@ bool MadeUpCoder::CodeHdr(std::span<const uint16_t> rgb, const KytyLink::Picture
 				const float  r  = static_cast<float>(rgb[at * 3]) / 1023;
 				const float  g  = static_cast<float>(rgb[at * 3 + 1]) / 1023;
 				const float  b  = static_cast<float>(rgb[at * 3 + 2]) / 1023;
-				const float  l  = 0.2627f * r + 0.678f * g + 0.0593f * b;
+				const float  l  = kr * r + (1 - kr - kb) * g + kb * b;
 				y[at]           = step(l);
 				if (full) {
-					cb[at] = step((b - l) / 1.8814f + 0.5f);
-					cr[at] = step((r - l) / 1.4746f + 0.5f);
+					cb[at] = step((b - l) / of_cb + 0.5f);
+					cr[at] = step((r - l) / of_cr + 0.5f);
 				}
-				sum_cb += (b - l) / 1.8814f;
-				sum_cr += (r - l) / 1.4746f;
+				sum_cb += (b - l) / of_cb;
+				sum_cr += (r - l) / of_cr;
 			}
 			if (!full) {
 				cb[row / 2 * half + column / 2] = step(sum_cb / 4 + 0.5f);

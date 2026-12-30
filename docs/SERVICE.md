@@ -83,12 +83,13 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 1. The player picks a system: `TitleLibrary::Connect`. Not there, not paired, busy: as before, by the same words.
 2. No service: `Session::Connect`, as before. `AppState::has_service` is false. Only the title that runs has answered, there is nothing else to choose, and so it is shown at once.
 3. A service: Now, the list, and the page Library, always, also right after pairing. A title that runs is the first there, has the focus and says so; the app does not go to it, whoever has started it. Pressed, it offers two things: to see it, "Play", or "Continue" when this app has shown its picture before in
-   the same run (`AppState::title_seen`), and "Close game", which asks once more. A device that may not start and close has only the first, and a press does it. When the title takes no apps, or has another one (`other_app`), that is said when the player wants to see it, in the words for any connection.
+   the same run (`AppState::title_seen`), and "Close game", which asks once more. When `SystemNow::second` is there, "Play as Player 2" stands under the first, grey with "Taken" or "VR game"; for one who was player 2 in this run "Continue" goes on so, grey when somebody else is that by now, and "Play as Player 1" stands there. With `SystemNow::watch` "Watch" is the last of these ways, grey in a VR game: picture and sound, and the pads are nobody's.
+   The start of a title is always for player 1. A device that may not start and close has only the ways to see it, and with one of them a press does it. When the title takes no apps, or has another one (`other_app`), that is said when the player wants to see it, in the words for any connection.
 4. **Start**: the app says Start and shows Starting, Loading. As soon as `takes_app` is true for that run, `Session::Connect` with the address and key that it has. That may be before the title's first picture, and should be: many titles ask
-   only once, at their start, how bright the screen is. The app goes to no other run by itself, neither here nor in 3: when somebody at the system was quicker with another title, the player reads that his was not started, and sees the other one on the page.
+   only once, at their start, how bright the screen is. The app goes to no other run by itself, neither here nor in 3 (but for "The system's own screen"): when somebody at the system was quicker with another title, the player reads that his was not started, and sees the other one on the page.
 5. **To the pages and back**: the second connection stays, as today. Whoever leaves the picture comes to the page Library, with that title in the focus.
    **Lost while the player looks at it**: when the picture comes back it is shown again. That is no jump, for he has not left. So it is also when the system has put the app away meanwhile, and after "Try again" (`AppData::TryAgain`), if the same title still runs. After "Back", or from the pages, it is not.
-6. **The title ends**: both connections say so. Session's Close is only the end of that connection; what the player reads comes from Now: `last`, when its run is one that this app has started or seen. The app is back on the page Library. Whoever has closed the title himself reads nothing. When Now still
+6. **The title ends**: both connections say so. Session's Close is only the end of that connection; what the player reads comes from Now: `last`, when its run is one that this app has started or seen. The app is back on the page Library. Whoever has ended the title himself, with this app or in the title (Quit), reads nothing. When Now still
    says after three seconds that the title runs, it has only sent this app away: "Connection lost".
 7. **The title starts itself again** (`goes_on`): the run stays the same and the step is Starting. The app shows that, and goes back to it as in 4.
 8. **The library's connection is lost** while a title is seen: nothing is said over the title. The app looks for it again, and the buttons for starting and closing are grey meanwhile. The service that is back may give the same title another run: the app takes it over when the title's id is the same.
@@ -102,9 +103,13 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 | `titles`, `titles_known` | Title; `LibraryStatus::titles` not 0. A title that runs and is not on the list is added by its name in Now |
 | `has_service`, `may_start` | `LibraryStatus::service`, `SystemNow::may_start` |
 | `step`, `title` | `SystemNow`. Without a service from Session, as before |
+| `second` | `SystemNow::second` |
+| `player` | `SessionStatus::player` while the session is there or being looked for: a pad may have joined, or been made to leave. Without it what the player here has chosen for this run (`Play`), 1 until then |
+| `watch` | `SystemNow::watch` |
+| `second_is_ours` | this app is player 2 and its session is there or being looked for |
 | `title_seen` | the picture of the run in Now was here. Without a service always true |
 | `service_away` | the library is not connected, though there was a service |
-| `problem`, `problem_note`, `problem_title` | `last`: Quit, Unknown and OutOfMemory are Ended, Asked by another device TitleClosed, Stopped TitleStopped, Crashed TitleCrashed, NotStarted that; with `text`. `RunReply`: NotStarted or NotClosed, with `text` or a word or two for the number. Else as before |
+| `problem`, `problem_note`, `problem_title` | `last`: Quit is none, and Asked and Stopped are none when it was asked for with this app; Unknown and OutOfMemory are Ended, Asked by another device TitleClosed, Stopped TitleStopped, Crashed TitleCrashed, NotStarted that; with `text`. `RunReply`: NotStarted or NotClosed, with `text` or a word or two for the number. Else as before |
 | `Start(title, in_vr, running)`, `CloseTitle(running)`, `EndTitle(running)` | `ends` and `run`: that of Now at the moment when the player was asked, if its title is `running`; else nothing is sent. `WaitLonger`: CloseTitle again |
 
 ## What goes on
@@ -124,6 +129,7 @@ or after it was ended from outside, it has ended: `HasEnded` may not leave that 
 **Another title attaches than the one that was started**: somebody at the system was quicker. The start is off (NotStarted, with its run), and the one that is there gets a run of its own. One with `goes_on` is the same title still, whatever its id.
 
 **How it ended**: what the title said last (Ending). Without that, what `HasEnded` finds within five seconds: the emulator's script knows the status of the program and whether memory ran out. Else Crashed.
+**Quit is only for what the player did**, in the emulator's menu or in the title's own, for apps say nothing about it. An end that nobody can account for is Unknown.
 After CloseTitle it is Asked in any case, and Stopped after `outside`.
 
 **A start** is accepted when the device may, the title is on the list and its files are there, nothing is starting or closing, and the run that the app names in `ends` is the one that runs. That one is closed first, as by
@@ -134,6 +140,28 @@ CloseTitle, and Now says so; when it does not answer, the start is off and NoAns
 **It waits until the one before is put away.** When a title has ended, its script is still busy: it shows how it ended, or a video, and has Steam come back. For so long `TitlesHere::Start` says NotYet, also in the moment
 between the title's last word and the end of its program, for a start in its place comes right behind that word: the service says with it which title that was. It asks again each second, for 90 seconds at most. The step is Starting
 meanwhile, and the two minutes count from when it was done. When a title runs that does not take part, that is no NotYet but Failed, with a word for the player.
+
+## The system's own screen
+
+An emulator may offer the whole screen of the system as one entry of its list (`TitleFacts::screen`), for whatever else is played there. A program of the emulator's shows it, which attaches as a title does, with entry 5 of Attach; so apps start, see and close it as any other,
+also those that do not know of it. It differs in one thing: **a title that takes part shows itself better, and gets its place.**
+
+| When | Then |
+|---|---|
+| A title is started at the system while the screen is seen | the service hears of it from the emulator (`TitlesHere::Begins`, asked five times a second), before the title attaches. It says EndTitle to the screen, whose controllers have to be gone at once: the title would take them for further players. Now has the title, Starting, with a run of its own. Nothing is said of an end, for the player has ended nothing |
+| The screen does not go | nobody waits for it. Its place is free at once, and what it still says is not heard; after ten seconds its socket is closed |
+| A title attaches that nobody has spoken of | the same, at that moment |
+| The screen attaches while a title is there or on its way | it is hung up on |
+| The title ends or does not get so far as to run | as with any title. The screen is not there by itself: an app that wants it back starts it |
+| A device that may not start titles wants to see it | it is not handed on, whoever has started the screen: "Not allowed". There it could start anything |
+| That right is taken from the device that sees it | within a quarter of a second the screen gets EndTitle. It ends as Stopped, "Not allowed" |
+
+**The app** has it as the first tile, whatever was played last, grey with "Desktop mode" when the system does not show it now. It is closed by "Close", and nobody is asked twice or told to save: nothing is lost with it. Else:
+
+- **A title takes its place while the player looks at it**: the app goes over to that title as soon as it takes apps, as player 1. This is the one jump to a run that nobody has asked for here; the player has started it himself, on that very screen. Whoever is at the pages stays there.
+- **That title ends**: the app starts the screen again. When the player has left the title himself nothing is said; anything else is said first, and "Ok" goes back. NotYet is no answer that he reads: it is asked again each second, for 100 seconds, for Steam or what else is shown there may have to be started first.
+  What else the emulator has against it is said once, as with any start.
+- **Not** when the player has gone to the pages, has started something else there, or has disconnected.
 
 ## On the machine
 
@@ -163,6 +191,7 @@ because the two are often not of the same build: a title that was started before
 | 2* | text | the title's id |
 | 3 | text | its name |
 | 4 | 1 | 1: it was there a moment ago and goes on |
+| 5 | 1 | 1: it is the system's own screen, and goes as soon as a title comes ("The system's own screen") |
 
 ### Welcome
 
@@ -180,6 +209,8 @@ because the two are often not of the same build: a title that was started before
 | 3 | 1 | 1: it is played in a headset |
 | 4 | 1 | 1: an app sees it |
 | 5 | 32 | the lasting key of that app's device |
+| 6 | 1 | as entry 11 of Now, which has it from here. While the title is not attached Now has none |
+| 7 | 1 | the same for entry 12 |
 
 ### EndTitle
 

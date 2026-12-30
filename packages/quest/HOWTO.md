@@ -20,8 +20,14 @@ App library > the filter at the top > Unknown sources > KytyLink, with both cont
   six digits that are on the TV. To see it, press the side of the headset twice or
   take it off for a moment: the code is good for two minutes. That is needed once. If yours is not in the list, choose "Address".
 - The ray of either controller works the pages: the trigger presses, the stick scrolls. A gamepad or a keyboard by Bluetooth does it too.
+- With the pages you see your controllers: the shape that the headset gives for them, in grey, because this app does not read the kind of picture that a Quest has for them. Their buttons do not move. If a plain handle is seen
+  instead, the report says why ("controllers:"). **Not tried on a Quest yet.**
 - While a game runs: both grips and Menu open the app's panel, the left stick pressed and Menu are the PS button, the right stick and Menu are Share.
-- Games in HDR are shown in SDR in the headset; Brightness and Tone mapping in the settings are for these.
+- Only to look on: for a game that runs already choose "Watch". Your controllers take no place then, and the machine keeps its sound, HDR and frame rate. To join, press the left stick and Menu, and Kyty asks who plays. Not in a VR game.
+- A Quest has no HDR, so games are shown in SDR, and the row HDR says "SDR headset". (HDR in a headset is built for one whose software offers it, and was **not tried on a real HDR headset**.) Brightness in the settings is
+  for VR games and for those that are in HDR, Tone mapping for the latter.
+- Bitrate is 400 Mbit/s at first, as measured on another headset's Wi-Fi and not on a Quest's. If the picture stutters, try 300 or 200; with faster Wi-Fi, 600 or Automatic. What you choose stays.
+  If an earlier KytyLink was here, its Automatic may still be set though you never chose it: look at the row once, and set 400.
 - To quit: Settings > Quit. The game goes on.
 - Taken off, it lets go of the system, and connects again when it is put on.
 

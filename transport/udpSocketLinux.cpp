@@ -1,7 +1,10 @@
 #include "transport/udpSocket.h"
 
+#include "transport/sleeper.h"
+
 #include <cerrno>
 #include <cstring>
+#include <ctime>
 #include <netinet/in.h>
 #include <netinet/udp.h>
 #include <sys/socket.h>
@@ -15,6 +18,36 @@ constexpr int SEGMENT = 103; // UDP_SEGMENT, which older headers do not have
 // "Multimedia conferencing" (AF41, RFC 4594). Wi-Fi puts it in its class for video. The class for voice would be quicker for a few small
 // packets, but sends them one by one, which a picture is too big for.
 constexpr int VIDEO = 34 << 2;
+
+constexpr uint64_t AT_ONCE_US = 50;   // so far apart may two looks at two clocks be to count as one
+constexpr int64_t  STEP_US    = 1000; // more than two clocks drift apart between two calls: one was set. Seldom, after some seconds without a call, they did; then one batch has no times
+
+// What the system says beside a datagram: when it came, and how many it had to throw away before that.
+struct alignas(cmsghdr) BesideRoom {
+	std::array<uint8_t, CMSG_SPACE(sizeof(timespec)) + CMSG_SPACE(sizeof(uint32_t))> bytes;
+};
+struct Beside {
+	int64_t  came_us = 0; // by the time of day; 0: it does not say
+	uint32_t dropped = 0;
+};
+
+int64_t Us(const timespec& time) {
+	return static_cast<int64_t>(time.tv_sec) * 1000000 + time.tv_nsec / 1000;
+}
+
+Beside BesideOf(msghdr& message) {
+	Beside beside;
+	for (cmsghdr* c = CMSG_FIRSTHDR(&message); c != nullptr; c = CMSG_NXTHDR(&message, c)) {
+		if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SO_TIMESTAMPNS && c->cmsg_len == CMSG_LEN(sizeof(timespec))) {
+			timespec time;
+			std::memcpy(&time, CMSG_DATA(c), sizeof(time));
+			beside.came_us = Us(time);
+		} else if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SO_RXQ_OVFL && c->cmsg_len == CMSG_LEN(sizeof(uint32_t))) {
+			std::memcpy(&beside.dropped, CMSG_DATA(c), sizeof(beside.dropped));
+		}
+	}
+	return beside;
+}
 
 int Buffer(System::Socket socket, int name, size_t wanted) {
 	System::SetOption(socket, SOL_SOCKET, name, static_cast<int>(wanted));
@@ -47,6 +80,7 @@ bool UdpSocket::Open(const UdpSettings& settings, Error& error) {
 		const int name  = v6 ? IPV6_TCLASS : IP_TOS;
 		m_got.marked    = System::SetOption(m_socket, level, name, VIDEO) && System::GetOption(m_socket, level, name) == VIDEO;
 	}
+	m_got.stamped = System::SetOption(m_socket, SOL_SOCKET, SO_RXQ_OVFL, 1) && System::SetOption(m_socket, SOL_SOCKET, SO_TIMESTAMPNS, 1); // the one is not to be had without the other
 	if (!System::Bind(m_socket, settings.local, error)) {
 		Close();
 		return false;
@@ -68,6 +102,7 @@ void UdpSocket::Close() {
 	m_connected  = false;
 	m_bad_groups = 0;
 	m_too_large  = 0;
+	m_dropped    = 0;
 	m_got        = {};
 	m_counts     = {};
 }
@@ -134,15 +169,37 @@ UdpSocket::Sent UdpSocket::SendSome(const System::SocketAddress& to, const Datag
 	return code == EMSGSIZE ? Sent::TooLarge : code == ECONNREFUSED ? Sent::Full : Sent::Failed;
 }
 
+bool UdpSocket::Apart(int64_t& us) {
+	for (int again = 0; again < 3; again++) {
+		timespec       day;
+		const uint64_t before = NowUs();
+		if (clock_gettime(CLOCK_REALTIME, &day) != 0) {
+			return false;
+		}
+		const uint64_t after = NowUs();
+		if (after - before <= AT_ONCE_US) {
+			us = Us(day) - static_cast<int64_t>(after);
+			const int64_t moved = us - std::exchange(m_apart_us, us);
+			return moved < STEP_US && moved > -STEP_US;
+		}
+	}
+	return false;
+}
+
 size_t UdpSocket::Receive(DatagramBatch& batch, Error& error) {
 	std::array<mmsghdr, DatagramBatch::MOST>               messages = {};
 	std::array<iovec, DatagramBatch::MOST>                 parts;
 	std::array<System::SocketAddress, DatagramBatch::MOST> from;
+	std::array<BesideRoom, DatagramBatch::MOST>            besides;
 	batch.Clear();
 	for (size_t i = 0; i < messages.size(); i++) {
 		parts[i]                       = {batch.Place(i).data(), MAX_DATAGRAM};
 		messages[i].msg_hdr.msg_iov    = &parts[i];
 		messages[i].msg_hdr.msg_iovlen = 1;
+		if (m_got.stamped) {
+			messages[i].msg_hdr.msg_control    = besides[i].bytes.data();
+			messages[i].msg_hdr.msg_controllen = besides[i].bytes.size();
+		}
 		if (!m_connected) {
 			messages[i].msg_hdr.msg_name    = from[i].bytes.data();
 			messages[i].msg_hdr.msg_namelen = static_cast<socklen_t>(from[i].bytes.size());
@@ -162,8 +219,15 @@ size_t UdpSocket::Receive(DatagramBatch& batch, Error& error) {
 		}
 		return 0;
 	}
+	int64_t    apart = 0;
+	const bool known = count != 0 && m_got.stamped && Apart(apart);
 	for (size_t i = 0; i < static_cast<size_t>(count); i++) {
-		batch.Add(messages[i].msg_len, m_connected ? Address {} : System::FromSystem(from[i]));
+		const Beside beside = m_got.stamped ? BesideOf(messages[i].msg_hdr) : Beside {};
+		const bool   says   = known && beside.came_us > apart;
+		batch.Add(messages[i].msg_len, m_connected ? Address {} : System::FromSystem(from[i]), says ? static_cast<uint64_t>(beside.came_us - apart) : 0);
+		if (beside.dropped != 0) { // while there was none it does not say so
+			m_counts.dropped += beside.dropped - std::exchange(m_dropped, beside.dropped);
+		}
 	}
 	m_counts.received += static_cast<uint64_t>(count);
 	return static_cast<size_t>(count);

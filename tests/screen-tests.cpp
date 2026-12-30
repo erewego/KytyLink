@@ -606,7 +606,7 @@ MadeUpPicture Fields(MadeUpCoder& coder) {
 		rgb.insert(rgb.end(), c.begin(), c.end());
 	}
 	MadeUpPicture picture;
-	if (!coder.CodeHdr(rgb, {.colour = Colour::Hdr10, .coded_width = 640, .coded_height = 360, .flat_width = 640, .flat_height = 360}, MUCH, picture)) {
+	if (!coder.CodeTen(rgb, {.colour = Colour::Hdr10, .coded_width = 640, .coded_height = 360, .flat_width = 640, .flat_height = 360}, MUCH, picture)) {
 		std::printf("FAILED no HDR picture was coded\n");
 		g_failed++;
 	}
@@ -785,7 +785,7 @@ void FullColour(MadeUpCoder& coder) {
 	MadeUpPicture hdr;
 	facts.codec  = Codec::PyroWave1Full;
 	facts.colour = Colour::Hdr10;
-	CHECK(coder.CodeHdr(wide, facts, MUCH, hdr));
+	CHECK(coder.CodeTen(wide, facts, MUCH, hdr));
 	s.feed.Put(hdr);
 	const auto dark = DrawHdr(s);
 	double     sum  = 0;

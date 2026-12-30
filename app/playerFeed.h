@@ -27,9 +27,12 @@ struct PlayerCan {
 	bool     hdr          = false;
 	bool     full_colour  = false; // it can unpack Codec::PyroWave1Full, and the player wants it: flat pictures come so when the host can make them
 	bool     two_eyes     = false;
+	bool     fine         = false; // SDR pictures with more than 8 bits a colour are unpacked and shown so
 	bool     sound        = true;
 	uint32_t ceiling_kbit = 0; // for the pictures; 0: none
 	SdrLook  look         = {};
+	uint8_t  player       = 1; // that the player wants to be: 1 or 2 (SystemNow::second), or 0: none, he only watches (SystemNow::watch)
+	uint32_t choice       = 0; // counts how often he has chosen that
 	std::optional<ScreenLight> light = {}; // of the screen, with `hdr`: titles keep to it. None: the system does not say it
 };
 

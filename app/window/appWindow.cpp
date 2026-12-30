@@ -15,12 +15,21 @@
 #include <cstdio>
 #include <string>
 
+#ifdef KYTYLINK_SETS_ICON
+extern const unsigned char WINDOW_ICON[]; // (part.cmake)
+extern const size_t        WINDOW_ICON_BYTES;
+extern const unsigned char WINDOW_ICON_LARGE[]; // twice as wide
+extern const size_t        WINDOW_ICON_LARGE_BYTES;
+#endif
+
 namespace KytyLink {
 
 namespace {
 
 constexpr int SMALL_WIDTH  = 480; // of the window beside a headset
 constexpr int SMALL_HEIGHT = 270;
+
+constexpr uint64_t NOT_WORN_US = 50000; // so often the host hears that nobody wears the headset, as it does from one that lies there
 
 const char* NameOf(LinkStep step) {
 	return step == LinkStep::Connected ? "connected" : step == LinkStep::Connecting ? "connecting" : "not connected";
@@ -74,12 +83,24 @@ const char* NameOf(Problem problem) {
 		case Problem::Ended: return "the title has ended";
 		case Problem::Unpaired: return "the host has unpaired this device";
 		case Problem::Crashed: return "it crashed the last time";
+		case Problem::OutsideSteam: return "Steam has not started it";
 		case Problem::TitleCrashed: return "the title has crashed";
 		case Problem::TitleClosed: return "another device has closed the title";
 		case Problem::TitleStopped: return "the title was ended from outside";
 		case Problem::NotClosed: return "the title was not closed";
 	}
 	return "none";
+}
+
+const char* NameOf(GripFault why) {
+	switch (why) {
+		case GripFault::None: break;
+		case GripFault::NotOpened: return ", a Steam Controller vibrates simply: the system does not open it a second time";
+		case GripFault::NotIt: return ", a Steam Controller vibrates simply: it does not say that it knows the reports for its grips";
+		case GripFault::Refused: return ", a Steam Controller vibrates simply: its grips did not take what was sent";
+		case GripFault::Slow: return ", a Steam Controller vibrates simply: its grips took too long";
+	}
+	return "";
 }
 
 void SetFromSdl(Error& error, const char* what) {
@@ -98,6 +119,21 @@ void KeepHandsOff() {
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // a window that is not seen is never in front
 }
 
+// What a desktop shows for a window that it does not know by its name: when the app is not in the system's menu, or in gamescope, which has none. False: it has no icon, and is as good without.
+bool SetIcon([[maybe_unused]] SDL_Window* window) {
+#ifdef KYTYLINK_SETS_ICON
+	const auto   read  = [](const unsigned char* bytes, size_t size) { return SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes, size), true); };
+	SDL_Surface* icon  = read(WINDOW_ICON, WINDOW_ICON_BYTES);
+	SDL_Surface* large = read(WINDOW_ICON_LARGE, WINDOW_ICON_LARGE_BYTES);
+	const bool   set   = icon != nullptr && (large == nullptr || SDL_AddSurfaceAlternateImage(icon, large)) && SDL_SetWindowIcon(window, icon);
+	SDL_DestroySurface(large);
+	SDL_DestroySurface(icon);
+	return set;
+#else
+	return true;
+#endif
+}
+
 // The renderer still has something to do for the pages' textures, though nothing of them is to be seen: to give their memory back above all.
 bool IsBusy(const ImDrawData& pages) {
 	return pages.Textures != nullptr && std::any_of(pages.Textures->begin(), pages.Textures->end(), [](const ImTextureData* t) {
@@ -113,29 +149,163 @@ AppWindow::~AppWindow() {
 	End();
 }
 
-// A headset, if the player wants one, or there is one and nobody has asked for the window.
+PFN_xrGetInstanceProcAddr AppWindow::Way() const {
+	return m_way != nullptr || m_options.hidden ? m_way : XrLoader(); // no real one is touched by a test
+}
+
+// The one that the player has asked for all of the app to be in.
 bool AppWindow::FindHeadset(Error& error) {
-	const bool wanted = m_options.face == Face::Headset;
-	const bool test   = m_way != nullptr || m_options.hidden; // no real one may be touched
-	if (m_options.face == Face::Window || (!wanted && (test ? m_way == nullptr : !HeadsetMayBeThere()))) {
+	m_goes_there = m_options.face == Face::Automatic && Way() != nullptr;
+	if (m_options.face != Face::Headset) {
 		return true;
 	}
 	m_report.Step("look for a headset");
-	auto       headset = MakeHeadsetScreen(test ? m_way : XrLoader());
-	const auto found   = headset->Find(error);
-	if (found == HeadsetScreen::Found::Yes || (wanted && found == HeadsetScreen::Found::NotNow)) {
-		error.Clear();
-		m_headset = headset.get();
-		m_screen  = std::move(headset);
-		m_headset->AskBefore(!test && AsksAgain(wanted, ThisSystem::ONLY_HEADSET) ? HeadsetMayBeThere : nullptr);
-		wanted ? m_headset->WaitForOne() : void();
-		return true;
+	m_headset_screen = MakeHeadsetScreen(Way());
+	if (m_headset_screen->Find(error) == HeadsetScreen::Found::No) {
+		return false;
 	}
-	if (!wanted) {
-		Say("no headset: %s", error.Text());
-		error.Clear();
+	error.Clear();
+	m_headset_screen->WaitForOne();
+	m_screen = m_headset = m_headset_screen.get();
+	return true;
+}
+
+// Into the headset and out of it, as the title wants it.
+bool AppWindow::FollowTitle(Error& error) {
+	if (m_goes_there && m_data->WantsHeadset() != (m_headset != nullptr)) {
+		m_headset == nullptr ? GoIntoHeadset(error) : ComeOutOfHeadset(m_taken_off ? "nobody wears it, and the player is at the window" : "the title is not seen any more", error);
 	}
-	return !wanted;
+	return !error.Any();
+}
+
+// Two devices at once would only take each other's memory, and a window's refresh would hold up the headset's: so the window's screen ends first. Before that it is looked whether there is a headset, and
+// without one nothing changes. `error`: the window does not come back either.
+void AppWindow::GoIntoHeadset(Error& error) {
+	Error why;
+	m_report.Step("look for a headset");
+	if (m_headset_screen == nullptr) {
+		m_headset_screen = MakeHeadsetScreen(Way());
+		m_headset_screen->Use(&m_report, m_folder);
+	}
+	bool there = std::exchange(m_taken_off, false); // it has lain there since
+	if (there) {
+	} else if (m_way == nullptr && !HeadsetMayBeThere()) {
+		why.Set("its software is not there, or does not run");
+	} else {
+		there = m_headset_screen->Find(why) == HeadsetScreen::Found::Yes;
+	}
+	bool shows = false;
+	if (there) {
+		ReportPlaying(NowUs());
+		Error ignored; // (it ends anyway)
+		int   width = static_cast<int>(m_options.width), height = static_cast<int>(m_options.height);
+		m_window != nullptr ? void(SDL_GetWindowSizeInPixels(m_window, &width, &height)) : void();
+		m_window_screen->Draw(false, m_pages->Only(Text::InTheHeadset, width, height, NowUs()), ignored); // and not a picture that stands still
+		m_window_screen->End();
+		shows = m_headset_screen->Begin(nullptr, *m_feed, why);
+	}
+	if (!shows) {
+		m_headset_screen->End();
+		m_data->NoHeadset();
+		Say("no headset, the window shows the title: %s", why.Text());
+		if (there && m_window_screen->Begin(m_window, *m_feed, error)) {
+			ShowOn(*m_window_screen);
+		}
+		return;
+	}
+	m_headset     = m_headset_screen.get();
+	m_controllers = std::make_unique<ControllerPad>(m_controllers_number);
+	ShowOn(*m_headset);
+	FollowHeadset();
+	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // whoever wears one looks at no window
+	SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+	if (m_window != nullptr && !m_options.hidden) {
+		SDL_SetWindowRelativeMouseMode(m_window, false);
+		SDL_ShowCursor();
+	}
+	m_entered_ns = SDL_GetTicksNS();
+	Say("into the headset, for the title");
+}
+
+// Its software ends as well, and not only the session: else it would have to be answered all the time, and may keep the display at a rate that it has chosen for us. But when it was only taken off, it is to
+// go on in there as soon as somebody puts it on.
+void AppWindow::ComeOutOfHeadset(const char* why, Error& error) {
+	ReportPlaying(NowUs());
+	m_controllers->Leave(m_session->Pads());
+	m_controllers.reset();
+	bool worn      = false;
+	m_taken_off    = m_taken_off && m_headset_screen->Rest(worn);
+	m_taken_off_in = m_session->Status().connection;
+	m_taken_off ? void() : m_headset_screen->End();
+	m_headset = nullptr;
+	m_data->OutOfHeadset();
+	m_session->HasNoHeadset();
+	m_not_worn_at = 0;
+	m_focused = m_worn = m_worn_now = m_controllers_there = false;
+	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, m_options.hidden ? "1" : "0"); // (as at the beginning)
+	SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
+	Say("out of the headset: %s", why);
+	m_report.Step("the screen");
+	if (m_window_screen->Begin(m_window, *m_feed, error)) {
+		ShowOn(*m_window_screen);
+	}
+}
+
+// Escape or a click in the window while the headset lies there. Whoever wears it cannot mean the window.
+bool AppWindow::WantsWindow(const SDL_Event& e) const {
+	const bool pressed = (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE && !e.key.repeat) || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+	return pressed && m_goes_there && m_headset != nullptr && !m_worn_now && e.common.timestamp > m_entered_ns;
+}
+
+// The title goes on meanwhile, and is seen in there again when the headset is put on.
+void AppWindow::FollowTakenOff(const SessionStatus& status, uint64_t now_us) {
+	if (!m_taken_off || m_headset != nullptr || now_us < m_ask_worn_at) {
+		return;
+	}
+	m_ask_worn_at = now_us + ASK_WORN_US;
+	bool       worn  = false;
+	const bool plays = status.connection != 0 && status.connection == m_taken_off_in;
+	if (!plays || !m_headset_screen->Rest(worn)) {
+		m_taken_off = false;
+		m_headset_screen->End();
+		Say("the headset is not waited for any more: %s", plays ? "it is gone" : "the title is");
+	} else if (worn) {
+		Say("the headset is worn again");
+		m_data->Continue();
+	}
+}
+
+// It has begun. What is looked at in its figures is how they change.
+void AppWindow::ShowOn(PlayerScreen& screen) {
+	m_screen           = &screen;
+	const auto figures = screen.Figures();
+	m_lost             = figures.lost;
+	m_frames           = figures.frames;
+	m_unpacked         = figures.pictures;
+	m_feed->AnotherScreen(m_session->Status().picture);
+	screen.Set(m_screen_wish); // the other one may have been told of another light meanwhile
+}
+
+// The host still has a headset from us while the window shows the pages. Datagrams get lost, so it is not said only once.
+void AppWindow::TellNotWorn(const SessionStatus& status, uint64_t now_us) {
+	if (m_goes_there && m_headset == nullptr && status.headset && m_headset_state != 0 && now_us >= m_not_worn_at) {
+		m_not_worn_at = now_us + NOT_WORN_US;
+		m_session->Headset({.number = m_headset_state});
+	}
+}
+
+// Those of the screen that shows, with what the other one has drawn before.
+ScreenFigures AppWindow::AllFigures() const {
+	ScreenFigures all = m_screen->Figures();
+	const PlayerScreen* const other = m_headset != nullptr ? m_window_screen.get() : m_headset_screen.get();
+	if (other != nullptr) {
+		const auto more = other->Figures();
+		all.frames += more.frames;
+		all.pictures += more.pictures;
+		all.holes += more.holes;
+		all.refused += more.refused;
+	}
+	return all;
 }
 
 bool AppWindow::BeginSdl(Error& error) {
@@ -182,6 +352,7 @@ bool AppWindow::MakeWindow(Error& error) {
 	}
 	if (m_headset != nullptr) { // it does without
 		m_window = SDL_CreateWindow("KytyLink", SMALL_WIDTH, SMALL_HEIGHT, m_options.hidden ? SDL_WINDOW_HIDDEN : 0);
+		m_window != nullptr ? void(SetIcon(m_window)) : void();
 		PaintWindow();
 		return true;
 	}
@@ -191,6 +362,9 @@ bool AppWindow::MakeWindow(Error& error) {
 	if (m_window == nullptr) {
 		SetFromSdl(error, "No window");
 		return false;
+	}
+	if (!SetIcon(m_window)) {
+		m_log.Line("the window has no icon: %s", SDL_GetError());
 	}
 	return true;
 }
@@ -234,16 +408,7 @@ void AppWindow::PaintWindow() {
 bool AppWindow::Begin(const Options& options, Error& error) {
 	End();
 	OpenReport(options);
-	bool begun = BeginFace(options, error);
-	if (!begun && m_headset != nullptr && options.face != Face::Headset) { // it is there and does not work, but nobody has asked for it
-		const Error why = std::exchange(error, {});
-		Leave();
-		m_report.Fault(why.Text());
-		Options window = options;
-		window.face    = Face::Window;
-		begun          = BeginFace(window, error);
-		m_log.Line("no headset: %s", why.Text());
-	}
+	const bool begun = BeginFace(options, error);
 	if (begun) {
 		m_report.Started();
 	} else {
@@ -258,12 +423,14 @@ std::string AppWindow::WhereReport() const {
 
 void AppWindow::OpenReport(const Options& options) {
 	m_folder = !options.report.empty() ? options.report : options.hidden ? std::filesystem::path() : ThisSystem::OpenFolder();
+	m_panel.Begin(m_folder);
 	if (!m_report.Open(m_folder)) {
 		m_folder.clear();
 		return;
 	}
 	m_report.Line("KytyLink " KYTYLINK_VERSION ". There are no names, addresses or serial numbers in this file");
 	m_report.Line("device: %s", ThisSystem::Model().c_str());
+	m_panel.ByFile() ? m_report.Line("KYTYLINK_PANEL=file: a file \"panel\" beside this one says how a title's numbers are read") : void();
 	m_report.Line("system: %s", ThisSystem::Version().c_str());
 	m_report.Line("processor: %s, %d cores, %d MB", sizeof(void*) == 8 ? SDL_GetPlatform() : "32 bits", SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
 }
@@ -271,7 +438,11 @@ void AppWindow::OpenReport(const Options& options) {
 template <typename... T>
 void AppWindow::Say(const char* format, T... values) {
 	std::array<char, 400> text;
-	std::snprintf(text.data(), text.size(), format, values...);
+	if constexpr (sizeof...(values) == 0) {
+		std::snprintf(text.data(), text.size(), "%s", format);
+	} else {
+		std::snprintf(text.data(), text.size(), format, values...);
+	}
 	m_log.Line(text.data());
 	m_report.Line(WithoutPlaces(text.data()).c_str());
 }
@@ -322,15 +493,30 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	m_events = std::make_unique<SdlEvents>();
 	ReadyForPages(*m_pages->Context());
 	m_data->HasReport(WhereReport());
-	if (!options.hidden || !options.steam.empty()) {
-		m_steam = MakeSteamLibrary(FindSteam(options.steam));
+	const bool      asks  = !options.hidden || !options.steam.empty();
+	const SteamHere steam = options.has_steam != nullptr ? *options.has_steam : asks ? FindSteam(options.steam) : SteamHere {}; // once, for all that want to know something of it
+	if (asks) {
+		m_steam_runs = steam.from_it ? nullptr : steam.runs;
+		m_steam      = MakeSteamLibrary(steam);
+	}
+	if (!options.not_by_steam.empty()) {
+		Say("not started through Steam: %s", options.not_by_steam.c_str());
+	}
+	if (options.no_controllers) {
+		m_data->IsOutsideSteam();
 	}
 	if (m_report.BrokeBefore()) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
 	}
+	m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty(), .picture_test = options.picture_test};
+	if (options.picture_test && m_headset == nullptr) {
+		constexpr const char* ONLY_THERE = "the picture test is seen in a headset only: with --headset, or when a VR game goes there";
+		std::printf("%s\n", ONLY_THERE);
+		Say("%s", ONLY_THERE);
+	}
 	if (m_headset == nullptr) {
-		m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty()};
-		m_screen      = MakeScreen(m_screen_wish);
+		m_window_screen = MakeScreen(m_screen_wish);
+		m_screen        = m_window_screen.get();
 	}
 	m_report.Step(m_headset != nullptr ? "the headset" : "the screen");
 	m_screen->Use(&m_report, m_folder);
@@ -345,11 +531,17 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	}
 	m_report.Step("pads");
 	m_pads = std::make_unique<SdlPads>();
+	m_pads->FromSteam(steam.from_it);
+	m_pads->KeepGripMark(m_own.empty() ? m_own : m_own / "grips-on");
 	if (options.hidden) {
 		m_pads->OnlyVirtual();
 	}
-	if (m_headset != nullptr) {
-		m_controllers = std::make_unique<ControllerPad>(m_pads->Reserve());
+	if (m_goes_there) {
+		m_controllers_number = m_pads->Reserve(true);
+		m_data->MayGoIntoHeadset();
+	} else if (m_headset != nullptr) {
+		m_controllers_number = m_pads->Reserve();
+		m_controllers        = std::make_unique<ControllerPad>(m_controllers_number);
 		FollowHeadset();
 	}
 	if (!m_pads->Begin(m_session->Pads(), error)) {
@@ -409,7 +601,12 @@ void AppWindow::Leave() {
 	m_sound.reset();
 	m_controllers.reset();
 	m_headset = nullptr;
-	m_screen.reset();
+	m_screen  = nullptr;
+	m_window_screen.reset();
+	m_headset_screen.reset();
+	m_goes_there = m_taken_off      = false;
+	m_headset_state = m_not_worn_at = m_ask_worn_at = m_entered_ns = 0;
+	m_pad_settings  = {};
 	m_events.reset();
 	m_pages.reset();
 	m_steam.reset();
@@ -440,7 +637,7 @@ void AppWindow::Leave() {
 	m_headset_name.clear();
 	m_plays = m_over = m_alone = m_to_title = m_focused = false;
 	m_worn = m_worn_now = m_controllers_there = m_silent = false;
-	m_front                                 = true;
+	m_front = m_front_said                  = true;
 	m_alone_at                              = 0;
 	m_link                                  = LinkStep::None;
 	m_problem                               = Problem::None;
@@ -469,7 +666,7 @@ void AppWindow::Leave() {
 
 bool AppWindow::Step(Error& error) {
 	m_report.Beat();
-	if (m_headset != nullptr && !LookAround(error)) {
+	if (!FollowTitle(error) || (m_headset != nullptr && !LookAround(error))) {
 		m_log.Line("the end: %s", error.Text());
 		m_report.Fault(error.Text());
 		return false;
@@ -478,18 +675,30 @@ bool AppWindow::Step(Error& error) {
 	TakeEvents();
 	Follow(now);
 	const bool chord = m_pads->TakePanelChord();
-	if (((m_controllers != nullptr && m_controllers->TakeChord()) || chord) && m_alone) {
+	if (((m_controllers != nullptr && m_controllers->TakeChord()) || chord) && m_alone && !m_taken_off) { // (the Escape that brings the app back to the window is this chord too)
 		m_data->OpenPanel();
 	}
 	m_session->Watched(m_data->ShowsTitle() && !m_rests && (m_headset != nullptr ? m_worn_now : m_window == nullptr || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) == 0));
 	auto status        = m_session->Status();
-	status.figures.hdr = m_screen->Figures().hdr;
+	status.figures.hdr         = m_screen->Figures().hdr;
+	status.figures.hdr_refused = m_screen->Figures().hdr_refused;
 	m_feed->Agreed(status.agreed, now);
 	if (m_headset == nullptr && status.agreed.title_light != m_screen_wish.title_light) {
 		m_screen_wish.title_light = status.agreed.title_light;
 		m_screen->Set(m_screen_wish);
 	}
+	TellNotWorn(status, now);
+	FollowTakenOff(status, now);
 	m_data->Follow(status, Can(), now);
+	if (m_headset != nullptr) {
+		const auto& state         = m_data->State();
+		m_screen_wish.hdr         = state.settings.hdr;
+		m_screen_wish.title_light = status.agreed.title_light;
+		m_screen_wish.brightness = state.settings.vr_brightness;
+		m_screen_wish.sdr_white  = static_cast<float>(PagesData::WhiteOf(state.settings.brightness));
+		m_screen_wish.panel      = m_panel.Is(now);
+		m_headset->Set(m_screen_wish);
+	}
 	FollowNetwork(status, now);
 	int width  = static_cast<int>(m_options.width);
 	int height = static_cast<int>(m_options.height);
@@ -534,6 +743,7 @@ void AppWindow::Follow(uint64_t now_us) {
 		MakeReport();
 	}
 	FollowSteam(now_us);
+	FollowPadTrouble(now_us);
 	FollowFullscreen();
 	if (const bool wants = m_data->State().settings.full_colour; status.connection != m_connection || wants != m_wants_full) {
 		m_connection = status.connection;
@@ -572,6 +782,21 @@ void AppWindow::FollowSteam(uint64_t now_us) {
 	}
 }
 
+// Only while the pages are seen, which is where it is said: to look for Steam takes some milliseconds.
+void AppWindow::FollowPadTrouble(uint64_t now_us) {
+	const PadsNow pads = m_pads->Now();
+	bool          too  = m_steam_too && pads.steam_pad;
+	if (pads.steam_pad && m_steam_runs != nullptr && !m_alone && now_us >= m_steam_look_at) {
+		m_steam_look_at = now_us + STEAM_US;
+		too             = m_steam_runs();
+	}
+	if (too != m_steam_too) {
+		m_steam_too = too;
+		Say("%s", too ? "Steam runs too while a Steam Controller is used directly: it may press keys and move the mouse with it" : "no more: Steam beside a Steam Controller that is used directly");
+	}
+	m_data->HasPadTrouble(pads.no_right ? PadTrouble::NoRight : m_steam_too ? PadTrouble::SteamToo : PadTrouble::None);
+}
+
 // Only when the player changes it on the page. F11 and what was said at the start are for now, and stay until then.
 void AppWindow::FollowFullscreen() {
 	const auto& settings = m_data->State().settings;
@@ -597,7 +822,7 @@ void AppWindow::MakeReport() {
 
 void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	const auto status = m_session->Status();
-	const auto screen = m_screen->Figures();
+	const auto screen = AllFigures();
 	const auto n      = [](uint64_t v) { return static_cast<unsigned long long>(v); };
 	const auto ms     = [](uint64_t us) { return static_cast<double>(us) / 1000.0; };
 	if (status.link == LinkStep::Connected) {
@@ -611,7 +836,10 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	m_report.Line("in all %llu pictures shown, %llu with holes, %llu refused; %llu frames drawn in %.2f ms%s%s", n(screen.pictures), n(screen.holes), n(screen.refused), n(screen.frames),
 	              ms(screen.draw_us), heat.empty() ? "" : "; ", heat.c_str());
 	if (m_headset != nullptr) {
-		m_report.Line("%llu refreshes of the headset missed, at %.0f Hz", n(screen.missed), Can().rate / 1000.0);
+		m_report.Line("%llu refreshes of the headset missed, at %.1f Hz, said to be %.1f", n(screen.missed), screen.rate / 1000.0, screen.said_rate / 1000.0);
+		if (screen.eyes_width != 0) {
+			m_report.Line("each eye drawn at %ux%u", screen.eyes_width, screen.eyes_height);
+		}
 	}
 	if (const auto more = m_uneven_lines.TakeLeftOut(); more.lines != 0) {
 		m_report.Line("%u more seconds were uneven, a picture stayed %.1f ms at most", more.lines, ms(more.gap_us));
@@ -682,6 +910,12 @@ bool AppWindow::LookAround(Error& error) {
 	if (!m_headset->Look(look, error)) {
 		return false;
 	}
+	m_headset_state = std::max(m_headset_state, look.state.number);
+	if (m_goes_there && (look.lost || look.over)) {
+		m_data->HeadsetGone();
+		ComeOutOfHeadset(look.lost ? "it is lost" : "the player has left it", error);
+		return !error.Any();
+	}
 	FollowHeadset();
 	m_over     = m_over || look.over;
 	m_focused  = look.focused;
@@ -703,7 +937,7 @@ bool AppWindow::LookAround(Error& error) {
 	m_controllers->Serve(m_session->Pads());
 	const auto strongest = m_session->Strongest(m_controllers->Number());
 	m_headset->Shake(m_to_title ? strongest : std::array<float, 2> {});
-	m_headset->Show(m_alone ? std::nullopt : m_controllers->Pointing());
+	m_headset->Show(m_alone ? std::nullopt : m_controllers->Pointing(), !m_alone); // (without pages the screen shows no controllers either: that is the net below this one)
 	return true;
 }
 
@@ -738,12 +972,17 @@ void AppWindow::TakeEvents() {
 			m_over = true;
 		}
 		if (m_headset != nullptr) {
-			e.type == SDL_EVENT_WINDOW_EXPOSED ? PaintWindow() : void();
+			e.type == SDL_EVENT_WINDOW_EXPOSED && !m_goes_there ? PaintWindow() : void();
 		} else if (m_window != nullptr && m_fullscreen.Take(e, m_window)) {
 			continue;
 		}
 		m_page_events.clear();
 		m_events->Take(e, width, height, m_page_events); // (always: it knows what is held)
+		if (WantsWindow(e)) {
+			m_taken_off = true;
+			m_data->HeadsetGone();
+			continue;
+		}
 		if (m_alone) { // it is the title's, and also the Escape that opens the panel is not to close it at once
 			continue;
 		}
@@ -768,9 +1007,16 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		}
 	}
 
+	// SDL throws the pads' presses away while another window has the keyboard, and so do we. Said, so that presses that do nothing can be told from presses that never came.
+	if (m_headset == nullptr && m_alone && front != m_front_said) {
+		m_front_said = front;
+		Say("%s", front ? "the window is in front, and presses are the title's" : "another window is in front: presses are not the title's");
+	}
+
 	// The click that brings the window to the front is lost with SDL, though the pointer is seen on the button already. On the pages it counts; to a title it would be a shot.
-	if (m_headset == nullptr && m_clicks_through == m_alone) {
-		m_clicks_through = !m_alone;
+	// (While the title is in the headset it counts as well: WantsWindow.)
+	if (const bool through = !m_alone || m_headset != nullptr; (m_headset == nullptr || m_goes_there) && m_clicks_through != through) {
+		m_clicks_through = through;
 		SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, m_clicks_through ? "1" : "0");
 	}
 
@@ -790,8 +1036,9 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	}
 
 	const Settings& wanted = m_data->State().settings;
-	if (wanted.controllers != m_settings.controllers) {
-		m_pads->Set({.controllers = wanted.controllers});
+	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
+		m_pad_settings = pads_as;
+		m_pads->Set(pads_as);
 	}
 	// It goes on all the same, and the host hears nothing of it: so it is there again at once.
 	if (const bool silent = wanted.sound == SoundAt::Tv || (wanted.mute_behind && m_headset == nullptr && !front); silent != m_silent) {
@@ -843,8 +1090,10 @@ void AppWindow::Report(uint64_t now_us) {
 	}
 	if (pads != m_pads_now) {
 		m_pads_now = pads;
-		Say("%u pads%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
-		           pads.needs_cable ? ", a DualSense without its cable" : "");
+		Say("%u pads%s%s%s%s%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
+		           pads.needs_cable ? ", a DualSense without its cable" : "", pads.no_right ? ", a Steam Controller that this user may not open" : "",
+		           pads.grips != 0 ? ", fine haptics on a Steam Controller's grips" : "", NameOf(pads.no_grips),
+		           pads.cured ? ", a Steam Controller's grips were left switched on, and are off now" : "");
 	}
 	if (screen.lost != m_lost) {
 		m_lost = screen.lost;
@@ -868,7 +1117,7 @@ void AppWindow::Report(uint64_t now_us) {
 		return;
 	}
 	m_report_at = std::max(m_report_at + SECOND_US, now_us);
-	if (screen.made != m_made) {
+	if (m_headset == nullptr && screen.made != m_made) {
 		const bool whole = m_window != nullptr && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0;
 		Say("the window got new images%s: %ux%u%s, pictures are shown %s", m_made == 0 ? "" : " again", screen.width, screen.height, whole ? ", the whole screen" : "", screen.showing);
 		m_made = screen.made;
@@ -893,7 +1142,7 @@ void AppWindow::Report(uint64_t now_us) {
 		}
 	}
 	if (const uint64_t frames = screen.frames - std::exchange(m_frames, screen.frames); m_headset != nullptr && m_worn_now) {
-		m_log.Line("the headset got %llu pictures, at %.0f Hz", static_cast<unsigned long long>(frames), Can().rate / 1000.0);
+		m_log.Line("the headset got %llu pictures, at %.1f Hz, said to be %.1f", static_cast<unsigned long long>(frames), screen.rate / 1000.0, screen.said_rate / 1000.0);
 	}
 	if (status.link == LinkStep::Connected) {
 		const auto& f     = status.figures;
@@ -932,7 +1181,7 @@ void AppWindow::Sum() {
 	}
 	ReportPlaying(NowUs());
 	const auto pictures = m_feed->All();
-	const auto screen   = m_screen->Figures();
+	const auto screen   = AllFigures();
 	const auto sound    = m_sound != nullptr ? m_sound->Figures() : SoundFigures {};
 	const auto n        = [](uint64_t v) { return static_cast<unsigned long long>(v); };
 	m_log.Line("in all %llu pictures taken, %llu with holes, %llu left out; %llu shown, %llu refused; %llu frames drawn", n(pictures.taken), n(pictures.holes),

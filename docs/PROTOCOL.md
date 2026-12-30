@@ -151,6 +151,7 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 12 | OverlayPiece | host |
 | 13 | Figures | app: about once a second |
 | 14 | Network | host: about once a second while the title draws |
+| 15 | Place | host: which player the app is now; when the app has come, and each time that it has become another |
 | 32 | Card | both, only in pairing |
 | 48 | Enter | app, first, in place of a Greeting: the connection is one to the library, and so are all below |
 | 49 | Library | host: a list begins |
@@ -169,9 +170,9 @@ counts. In the tables below a star means that it has to be there, and "each" so 
 ### Greeting
 
 A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
-so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9 and 10, and nothing in it has to be there.
+so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9, 10, 21 and 24, and nothing in it has to be there.
 
-Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
+Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine, Choice and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
 screen, or what the player has just set. It is whole all the same. A host that does not know this skips it, and an older one keeps to the first PictureRate. Pictures that were on their way
 then are still as before, and the app takes them.
 
@@ -198,6 +199,15 @@ then are still as before, and the app takes them.
 | 18 | SdrWhite | for SDR that is made of an HDR picture: so many nits of it become the screen's white, 100 to 300; not there: 203 |
 | 19 | Tone | the same: a ToneMapping |
 | 20 | Light | of a screen that shows HDR, 12 bytes: its brightest in a small place, in all of it at once, and its darkest, in ten-thousandths of a nit. Only right with 100 to 10,000 nits, the second no more than the first, and at most 1 nit; else it is as if it were not there |
+| 21 | Player | which player its own wants to be: 2, or 0 for none, he only watches; 1 with any other number, with one that the host has not offered, and when it is not there. From the host: the last one that can be asked for; not there: it gives the places by itself, and the app asks for none |
+| 22 | Fine | not 0: the app unpacks SDR pictures with more than 8 bits a colour into planes that keep them, and shows them so. Not there: the host codes them from 8, and does not write entry 12 of the facts |
+| 23 | Choice | from the app: another number, up to 4 bytes, each time that its player has chosen Player. So one that is chosen again counts as well: he may have become another since. The same number is the same choice, also after a lost connection. Not there: only another Player is a new choice |
+| 24 | Watch | from the host, not 0: it knows 0 in Player. One without it may take that for 1, so an app says 0 to no such host |
+
+**The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
+is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here, and 0 only to one with Watch, in a later greeting too; when its player wants that of another host, it closes with NoneShared.
+With 0 the app's pads are there and are nobody's: they take no place, and whoever plays at the host goes on as if no app was there. One of them can still join as pads do at the host.
+What he is then, he may not have chosen: a pad joins, somebody at the host changes places with it or has it leave. The host says it in Place.
 
 ### Agreement
 
@@ -208,7 +218,7 @@ then are still as before, and the app takes them.
 | 3* | 8 | width, height of what is shown; both eyes side by side |
 | 4 | 1 | 1: both eyes |
 | 5 | 4 | pictures in 1000 seconds |
-| 6* | 4 | bytes of a coded picture at most: without a ceiling a bit for each pixel, in HDR a quarter more, and with PyroWave1Full half as much again. The app's Ceiling is in it. Where they would be less than a tenth of a bit for a pixel, 5 is a half, a third and so on instead |
+| 6* | 4 | bytes of a coded picture at most: without a ceiling a bit for each pixel, in HDR a quarter more, and with PyroWave1Full half as much again. The app's Ceiling is in it: it is one for a second, so when the title makes clearly fewer pictures than 5 says, each may have more, and the host says the Agreement again. Never more than without a ceiling. Where they would be less than a tenth of a bit for a pixel, 5 is a half, a third and so on instead |
 | 7* | 4 | pieces of a picture at most |
 | 8 | 9 | the title's sound: coding (2), samples a second (4), channels (1), frames in a piece (2). Not there: silent |
 | 9 | 1 | 1: the title's own picture is HDR, whatever goes out; 0: it is not. Not there: the host does not say it, and SdrWhite and Tone do nothing there |
@@ -225,10 +235,17 @@ then are still as before, and the app takes them.
 | 5 | text | its name |
 | 6 | text | of a headset's controller: its OpenXR interaction profile |
 | 7 | 2 | 0 not known, 1 directly, 2 through Steam Input |
+| 8 | 8 | of a headset's controllers: the buttons that the left one has (4) and the right one (4), a bit each, numbered as `SDL_GamepadButton` |
+| 9 | 8 | their parts that can feel a finger, left (4), right (4), a bit each, see below |
+| 10 | 2 | their grips, left (1), right (1): 0 none or not known, 1 pressed or not, 2 how far it is pulled, 3 that and a second stage beyond it |
 
 What it can, from the lowest bit on: 0 touchpad, 1 gyro and acceleration, 2 trigger effects, 3 strength and frequency for each side, 4 light bar, 5 battery,
 6 motors, 7 plays a sound with its actuators, 8 speaker, 9 headphones are plugged in, 10 lights for the player, 11 light of the mute button, 12 microphone that
 the player allows.
+
+Parts of a headset's controllers, from the lowest bit on: 0 trigger, 1 grip, 2 bumper, 3 stick, 4 A, 5 B, 6 X, 7 Y, 8 up, 9 down, 10 left, 11 right, 12 Menu, 13 View, 14 thumb rest,
+15 trackpad. An app that does not say 8 to 10 is an older one. Controllers without a bumper have their grips stand in for the shoulder buttons: these are then held in the state
+and not among the buttons of 8.
 
 ### PadGone
 
@@ -333,8 +350,17 @@ that draws little. It is only for the app's own display. A host may leave it out
 
 | Id | Size | What |
 |---|---|---|
-| 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100. With PyroWave1Full, of two thirds of those: of what the picture takes in 4:2:0 |
+| 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100. What the app's Ceiling does not allow is not missing. With PyroWave1Full, of two thirds of those: of what the picture takes in 4:2:0 |
 | 2 | 8 | pictures sent, pictures not sent |
+
+### Place
+
+Which player the app is now, whatever has made it so. The host says it soon after the app has come, and at each change. It is only for the app's own display, and changes nothing of what the app
+says in Player. A host may leave it out, and an app may skip it: then the app takes itself for what its player has chosen last.
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 1 | the first player that a pad of the app's has or gets back when it is switched on again; 0: none. While no pad of the app's has come yet, what was chosen |
 
 ### Card
 
@@ -367,6 +393,7 @@ that draws little. It is only for the app's own display. A host may leave it out
 | 5 | 1 | 1: it can be played in a headset |
 | 6 | 1 | Here or Away |
 | 7 | 24 | for icon, background and logo a number of 8 bytes that is another one when the picture is; 0: there is none |
+| 8 | 1 | 1: it is no title but the whole screen of the system, with whatever is started there. Started, seen and closed as a title. When a title that takes part is started there, that one is in Now with a run of its own, Starting at first, and nothing is said of an end. Not there: a title |
 
 ### Now
 
@@ -382,6 +409,8 @@ that draws little. It is only for the app's own display. A host may leave it out
 | 8 | 5 | how the last one ended (1) and its run (4), until the next start |
 | 9 | text | its id |
 | 10 | text | a few words more |
+| 11 | 1 | whether this device can be player 2: Free, Taken, or InVr; not there, or another number: the title's host does not know Player |
+| 12 | 1 | 1: this device can only watch, but not with InVr. Whoever says it says 11 too; without that it counts as not there |
 
 ### Start
 
@@ -448,12 +477,15 @@ A number that is not known counts as the one with a star; ArtKind and ArtCoding 
 | Closing | 4 | step |
 | NoAnswer | 5 | step: it was to close and has not for ten seconds, or was started and is not there after two minutes |
 | Unknown | 0 | how it ended* |
-| Quit | 1 | how it ended: the player did it at the host |
+| Quit | 1 | how it ended: the player did it at the host, in the title or in the emulator's menu. An app says nothing about it |
 | Asked | 2 | how it ended: by CloseTitle |
 | Crashed | 3 | how it ended |
 | OutOfMemory | 4 | how it ended |
 | NotStarted | 5 | how it ended: it did not get so far as to run |
 | Stopped | 6 | how it ended: from outside |
+| Free | 1 | player 2: nobody plays there |
+| Taken | 2 | player 2: somebody does |
+| InVr | 3 | player 2: there is none, for the title is played in VR |
 | Here | 0 | files of a title* |
 | Away | 1 | files: not there now, so it cannot be started |
 | AsSet | 0 | start*: as at the host |
@@ -535,7 +567,11 @@ first: one can be lost too.
 **Reports**: when a picture is whole or given up the app says how it fared; each report goes out four times, with the ones after it. The host sets its size and
 pace by them. Its stamp (4), the host's (4), the room for a picture in pieces (2), how many reports (1, up to 4), bytes of each (1, now 33), then each: picture
 (4), 1 whole + 2 can be shown (1), pieces (2), arrived (2), lost at first (2), asked for (2), then 4 bytes each: time from first piece to last, waited at its
-end, waited at its beginning, time between first and last arrival, bytes that came in that time.
+end, waited at its beginning, time between first and last arrival, bytes that came in that time. An arrival is when the app's system had the datagram, not when the
+app got round to it: the host takes these times for the network's, and an app that is often late by itself would get smaller pictures and lose full colour for it.
+Linux and Android say when that was (SO_TIMESTAMPNS). Where nothing does, the moment of receiving has to do. The same holds for a stamp that is given back: it is
+advanced from its arrival on. What was thrown away because the app came too late to make room counts as lost, and for
+a second after it this library's app goes by the moment of receiving: smaller pictures do help then.
 
 A picture count that falls while the datagrams' number rises means another sender: begin anew. The same holds for sound.
 
@@ -558,6 +594,7 @@ HDR, the first picture that says so is the first in HDR, whether the Agreement h
 | 9 | 8 | places in the tables for one eye's columns (4) and rows (4), which spread out a picture that was squeezed at its edges: left columns, left rows, right columns, right rows |
 | 10 | 4 | microseconds from the title's picture being ready to the coded one |
 | 11 | 2 each | packets (from 0, as pieces without the facts') that belong to the one before them |
+| 12 | 1 | bits a colour, 9 to 16, that an SDR picture had before it was coded, for an app that has said Fine; not there: 8. The bitstream is the same: planes of 16 bits show what is in it, planes of 8 a picture as before |
 
 A **pose**: a quaternion x, y, z, w and a place x, y, z in metres, right-handed, y up, -z forward. **Lenses**: tangents of the left eye's view outwards,
 inwards, up, down, and the distance from the middle to an eye in metres.
@@ -610,6 +647,9 @@ for a second lets go of all. A state of a pad that no message described is throw
 | 7 | 28 | clock (4), turning x, y, z in radians a second, acceleration x, y, z in m/s2 with gravity |
 | 8 | 2 | battery: percent (1), 1 charging (1) |
 | 9 | 4 | the app's clock when it heard of the last press or move that is in it, the lowest 32 bits; not 0. For how long that takes to the title |
+| 10 | 8 | parts of a headset's controllers with a finger on them, pressed or not: left (4), right (4), bits as in Pad. Not there: none. It is no press, and none while the app's pages have the controllers |
+| 11 | 4 | how near a finger is to the left and right trigger, the left and right grip: 0 far or not known, 255 on it. Not there: they do not tell |
+| 12 | 4 | the second stage of the grips, left, right, 0 to 32767; one that only clicks has nothing in between. Not there: 0 |
 
 ### Pad's effects
 
@@ -631,10 +671,12 @@ for a second lets go of all. A state of a pad that no message described is throw
 | 2 | 1 | 1: it is worn |
 | 3 | 28 | the head's pose when the picture will be seen, from the seat |
 | 4 | 28 | the seat in the room |
-| 5 | 28 | the left hand |
+| 5 | 28 | the left hand, as it holds the controller |
 | 6 | 28 | the right hand |
 | 7 | 12 | where the eyes look, as the head sees it: a direction x, y, z of length 1 |
 | 8 | 20 | the lenses |
+| 9 | 28 | where the left controller points: along -z. Not there: not known, and 5 is not it |
+| 10 | 28 | the right one |
 
 ## Reasons to close
 
@@ -642,7 +684,7 @@ for a second lets go of all. A state of a pad that no message described is throw
 |---|---|---|
 | Other | 0 | |
 | Left | 1 | the player did it |
-| TitleEnded | 2 | |
+| TitleEnded | 2 | not how: that a host with a service says (Now) |
 | NoRoom | 3 | no memory for what was asked for |
 | NoneShared | 4 | no picture that both can: no codec or colour in common, no room for one, or an entry for it was missing |
 | Broken | 5 | the other end sent what cannot be, or not what was needed in time |

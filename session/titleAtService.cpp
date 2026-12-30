@@ -19,7 +19,6 @@ namespace {
 
 constexpr uint64_t LOOKS_US   = 2000000;  // for a service while there is none
 constexpr uint64_t AGAIN_US   = 250000;   // and for one that was there a moment ago: the system starts it again after a second
-constexpr uint64_t WAITS_US   = 10000000; // TitleAtService::State::Waits
 constexpr uint64_t WELCOME_US = 2000000;  // for its first word
 constexpr uint64_t GOODBYE_US = 200000;   // for room for the last one, when the service does not come to read
 constexpr size_t   MOST_DROPS = 64;       // as many as can be paired (KnownDevices::MAX)
@@ -257,7 +256,7 @@ void TitleAtService::Inside::Gone(std::optional<bool> off) {
 	socket.Close();
 	said.reset();
 	look_at  = at + (switched_off ? LOOKS_US : AGAIN_US);
-	alone_at = at + WAITS_US;
+	alone_at = at + settings.waits_us;
 	const std::lock_guard lock(mutex);
 	state = switched_off ? State::Off : State::Waits;
 	door  = false;

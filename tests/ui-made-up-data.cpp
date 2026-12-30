@@ -346,6 +346,12 @@ void MadeUpData::Continue() {
 	state.show = follows ? Show::Nothing : state.show;
 }
 
+void MadeUpData::Play(int player) {
+	Continue();
+	wishes.back() += player == 0 ? " to watch" : player == 2 ? " as 2" : " as 1";
+	state.player = player;
+}
+
 void MadeUpData::ShowPages() {
 	wishes.push_back("show pages");
 	state.show = follows ? Show::Pages : state.show;

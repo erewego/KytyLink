@@ -12,6 +12,9 @@ namespace {
 constexpr uint32_t SOUND_PATIENCE_US = 5000;    // a lost piece comes again with the next one
 constexpr int32_t  MOST_DELAY_US     = 5000000; // more than that is a wrong clock
 constexpr uint64_t AWAY_US           = 1000000; // so long nobody asked for a picture: the title is not to be seen, and none of them is missed
+// A picture that lacks one piece in so many, or fewer, looks whole: a piece has the fine detail of a few places, and all that is coarse has to be there for it to be shown at all. (Of 220 pieces the eye
+// finds nothing with 10 missing, though it may look as long as it likes, and first marks with 20.)
+constexpr uint32_t SEEN_OF = 20;
 
 } // namespace
 
@@ -232,7 +235,7 @@ const PictureToShow* Feed::TakePicture(uint64_t now_us, uint64_t next_us) {
 
 	const auto& f = m_out.facts;
 	m_has_picture = true;
-	m_figures.not_whole += picture->missing != 0 ? 1 : 0;
+	m_figures.holes += uint64_t {picture->missing} * SEEN_OF > picture->packets ? 1 : 0;
 	m_figures.width  = f.eye_width != 0 ? f.eye_width * 2 : f.flat_width;
 	m_figures.height = f.eye_width != 0 ? f.eye_height : f.flat_height;
 	return &m_out;

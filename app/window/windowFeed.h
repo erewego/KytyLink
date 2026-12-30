@@ -25,6 +25,11 @@ public:
 
 	// Keyboard and mouse are the title's: while the screen waits for a picture SDL is asked for them every few milliseconds. Else they would wait as long.
 	void LooksAtKeys(bool looks) { m_looks = looks; }
+	// Another screen draws from now on: it gets the menu, and if there is a `picture` the last one until the next one comes. A title that stands still sends none.
+	void AnotherScreen(bool picture) {
+		m_again = picture;
+		m_feed.TakeOverlayAgain();
+	}
 	// A line for each picture: the title's number of it, when it was taken and when shown (NowUs), how many pieces were missing, and the host's number. Later, where the driver
 	// says it, "seen", the host's number and when the screen began with it, 0: never.
 	bool                 Trace(const std::filesystem::path& path);
@@ -45,6 +50,8 @@ public:
 private:
 	PlayerFeed& m_feed;
 	bool        m_looks = false;
+	bool        m_again = false; // m_picture is still to be given to the screen that draws now
+	bool        m_shown = false; // m_picture was
 	Counts      m_counts;
 	uint32_t    m_number = 0; // of the last one
 	File        m_trace;

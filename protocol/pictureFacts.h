@@ -32,6 +32,8 @@ inline constexpr uint32_t MAX_PICTURE_SIZE = 16384; // one way, as coded: PyroWa
 // PyroWave counts its blocks with 16 bits while it makes a picture as small as it has to be: as much as this in full colour, and twice that in 4:2:0. Both take the same memory.
 inline constexpr uint64_t MOST_FULL_COLOUR_PIXELS = uint64_t {8192} * 2304;
 inline constexpr uint32_t MAX_TABLE        = 8192;  // places of one eye's columns, or rows
+inline constexpr uint32_t USUAL_BITS       = 8;     // a colour. HDR always has 10, and its facts say nothing of it
+inline constexpr uint32_t MOST_BITS        = 16;
 
 // What is shown begins in the upper left corner of the coded picture, which can be larger. It is one picture for a screen (`flat`) or
 // both eyes side by side (`eye`). Neither: there is nothing to show, and black is right.
@@ -56,6 +58,7 @@ struct PictureFacts {
 	uint32_t              columns = 0; // 0: evenly spaced already
 	uint32_t              rows    = 0;
 	uint32_t              code_us = 0; // from the title's picture being ready to the coded one
+	uint32_t              bits    = USUAL_BITS; // a colour, of an SDR picture before it was coded: with more than the usual ones planes of 16 bits show them
 
 	[[nodiscard]] size_t Tables() const { return (size_t {columns} + rows) * 2; } // places that follow
 	bool                 operator==(const PictureFacts&) const = default;

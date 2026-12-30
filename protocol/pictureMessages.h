@@ -59,7 +59,7 @@ struct Ask {
 	std::array<PieceRange, MAX_RANGES> ranges   = {}; // in order, none touching what the one before covers
 };
 
-// How one picture fared.
+// How one picture fared. Arrivals are those at the app's system, where it says when they were (Opened::came_us), so that an app that is late does not look like a slow network.
 struct PictureReport {
 	uint32_t picture       = 0;
 	bool     whole         = false;

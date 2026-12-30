@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace KytyLink {
 
@@ -22,6 +23,8 @@ struct SessionStatus {
 	bool                  picture    = false;         // one has come: the title can be seen
 	bool                  wants_pads = false;         // the emulator's menu or a dialog of the title is open. The pads go to the host all the same
 	Agreement             agreed     = {};            // while connected
+	bool                  headset    = false;         // while connected: the host was told of one that says where the head is
+	std::optional<uint8_t> player    = {};            // that this app is now, as the host says it, 0: none. It stays while a lost connection is looked for. None: it has not said it, and an older one never does
 	Figures               figures    = {};            // of the last second
 };
 
@@ -42,7 +45,7 @@ public:
 	// have to wake up as well.
 	virtual void          Connect(const Address& to, const Introduction& by, const PlayerCan& can, bool again = false) = 0;
 	virtual void          Disconnect()                                                                                 = 0;
-	// What Connect said is another now: the window is on another screen, or the player wants it otherwise. Of `can` only `hdr`, `full_colour`, `rate`, `ceiling_kbit`, `look` and `light` count:
+	// What Connect said is another now: the window is on another screen, or the player wants it otherwise. Of `can` only `hdr`, `full_colour`, `rate`, `ceiling_kbit`, `look`, `light` and `player` count:
 	// all else is for the next Connect. The connection stays; what is on its way may still have the former colours.
 	virtual void          Wish(const PlayerCan& can)                                                                   = 0;
 	virtual SessionStatus Status()                                                                                     = 0;

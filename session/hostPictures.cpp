@@ -22,23 +22,47 @@ constexpr uint32_t PACKET_BYTES    = 1000; // as long as no picture has shown it
 
 } // namespace
 
-RateSettings HostPictures::Rate(const Agreement& agreed) {
-	return {.least_bytes = std::min(LEAST_BYTES, std::max(agreed.picture_bytes / 4, 1u)),
-	        .most_bytes  = agreed.picture_bytes,
-	        .period_us   = static_cast<uint32_t>(1000000000ull / std::max(agreed.rate, 1u))};
+RateSettings HostPictures::Rate() const {
+	const uint32_t rate   = std::max(m_agreed.rate, 1u);
+	const uint64_t period = 1000000000ull / rate;
+	// What each has of the ceiling at the agreed rate. The least is less than that, however large the pictures of a slow title are: it may be quick again at once.
+	const auto     share  = static_cast<uint32_t>(m_a_second != 0 ? std::min<uint64_t>(m_a_second * 1000 / rate, m_agreed.picture_bytes) : m_agreed.picture_bytes);
+	// A picture that is larger because the title makes fewer goes out as fast as a smaller one would, and not faster: a ceiling is there because the network does not carry more. RateControl's limits for
+	// queues grow with that time. Taken from the agreed rate they made such pictures much smaller after each short delay, and none came sooner.
+	const uint64_t takes = m_a_second != 0 ? uint64_t {m_agreed.picture_bytes} * 1000000 / m_a_second : 0;
+	return {.least_bytes = std::min(LEAST_BYTES, std::max(share / 4, 1u)),
+	        .most_bytes  = m_agreed.picture_bytes,
+	        .period_us   = static_cast<uint32_t>(std::min<uint64_t>(std::max(period, takes), 1000000))};
 }
 
-void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, const SdrLook& look) {
+// What the ceiling leaves the next picture: what came together since the last one, and what those before did not take. That is kept for one picture at the agreed rate, for titles do not draw evenly.
+uint32_t HostPictures::CeilingNow(uint64_t now_us) {
+	if (m_a_second == 0) {
+		return m_agreed.picture_bytes;
+	}
+	const uint64_t most  = m_agreed.picture_bytes + m_a_second * 1000 / std::max(m_agreed.rate, 1u);
+	const uint64_t since = std::min<uint64_t>(LatestTime::Since(m_unspent_at, now_us), 1000000);
+	m_unspent            = std::min(m_unspent + m_a_second * since / 1000000, most);
+	m_unspent_at         = std::max(m_unspent_at, now_us);
+	return static_cast<uint32_t>(std::clamp<uint64_t>(m_unspent, 1, m_agreed.picture_bytes));
+}
+
+void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, uint64_t a_second, const SdrLook& look, bool fine) {
 	const std::lock_guard lock(m_mutex);
 	const uint32_t        packets = std::min(agreed.picture_pieces, MAX_PACKETS);
 	m_sender.emplace(PictureSenderSettings {.most_packets = packets, .app_room = agreed.picture_pieces});
-	m_rate.emplace(Rate(agreed));
+	m_agreed     = agreed;
+	m_a_second   = a_second;
+	m_unspent    = 0;
+	m_unspent_at = 0;
+	m_may_us     = 0;
+	m_rate.emplace(Rate());
 	// So that a lack of memory shows before the first picture. What it means then is the same as later: smaller ones.
 	m_sender->Reserve(agreed.picture_bytes / 1024 + 1, 1);
 	m_most_packets = packets;
 	m_packet_bytes = PACKET_BYTES;
-	m_agreed       = agreed;
 	m_look         = look;
+	m_fine         = fine;
 	m_tries        = false;
 	m_media        = &media;
 	m_next_at      = 0;
@@ -55,19 +79,21 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 	m_connection   = connection;
 }
 
-void HostPictures::Change(const Agreement& agreed) {
+void HostPictures::Change(const Agreement& agreed, uint64_t a_second) {
 	const std::lock_guard lock(m_mutex);
-	if (m_rate) {
+	if (m_rate && (agreed != m_agreed || a_second != m_a_second)) {
 		const bool carried = IsFullColour(agreed.codec) && !IsFullColour(m_agreed.codec); // (it comes only after a try)
 		m_agreed           = agreed;
-		m_rate->Change(Rate(agreed), carried);
+		m_a_second         = a_second;
+		m_rate->Change(Rate(), carried);
 		Try();
 	}
 }
 
-void HostPictures::Change(const SdrLook& look) {
+void HostPictures::Change(const SdrLook& look, bool fine) {
 	const std::lock_guard lock(m_mutex);
 	m_look = look;
+	m_fine = fine;
 }
 
 void HostPictures::TryFullColour(bool on) {
@@ -141,8 +167,11 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 		return not_wanted(m_figures.left_out, NotWanted::LeftOut);
 	}
 	const uint64_t fit   = uint64_t {m_most_packets} * m_packet_bytes; // PictureSender's room does not know of the most packets
-	const auto     bytes = static_cast<uint32_t>(std::min<uint64_t>(m_rate->Bytes(), fit - fit / 16));
-	m_shares += std::min<uint64_t>(uint64_t {bytes} * 1000 / std::max(m_agreed.picture_bytes, 1u), 1000);
+	const uint32_t may   = std::max(CeilingNow(now_us), Rate().least_bytes);
+	const auto     bytes = static_cast<uint32_t>(std::min<uint64_t>({m_rate->Bytes(), fit - fit / 16, may}));
+	m_unspent -= std::min<uint64_t>(m_unspent, bytes);
+	m_may_us = m_a_second != 0 ? static_cast<uint32_t>(uint64_t {may} * 1000000 / m_a_second) : 0;
+	m_shares += std::min<uint64_t>(uint64_t {bytes} * 1000 / std::max(may, 1u), 1000);
 	m_share_count++;
 	return {.connection  = m_connection,
 	        .width       = m_agreed.width,
@@ -151,6 +180,7 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	        .codec       = m_agreed.codec,
 	        .colour      = m_agreed.colour,
 	        .look        = m_look,
+	        .fine        = m_fine && m_agreed.colour == Colour::Sdr709,
 	        .bytes       = bytes,
 	        .most_packet = MostPiece(),
 	        .why         = NotWanted::No};
@@ -160,8 +190,10 @@ uint32_t HostPictures::MostPiece() const {
 	return static_cast<uint32_t>(std::min(m_media->PathBytes() - AROUND_PIECE, PIECE_BYTES));
 }
 
-PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,
+PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& made, std::span<const uint16_t> tables,
                                const CoderOutput& output, Replaced* replaced) {
+	PictureFacts facts = made;
+	facts.bits         = wanted.fine ? made.bits : USUAL_BITS; // (an app that did not ask for more is not told a word of it)
 	const std::lock_guard lock(m_mutex);
 	if (m_connection == 0 || wanted.connection != m_connection) {
 		return PictureSent::Nobody;
@@ -213,7 +245,11 @@ PictureSent HostPictures::Begin(uint64_t now_us, uint32_t most_packet, const Pic
 	}
 	const CodedPicture picture {
 	    .facts = {m_facts.Data(), facts_bytes}, .bytes = coded.bytes, .packets = coded.packets, .coarse = coded.coarse, .facts_piece = MostPiece()};
-	switch (m_sender->Begin(picture, now_us, m_rate->NextPace())) {
+	Pace pace = m_rate->NextPace();
+	if (m_may_us != 0) { // the title is suddenly quicker: a picture that may have less takes less time as well, or it holds up those behind it
+		pace.period_us = std::min(pace.period_us, std::max(m_may_us, 1000000000 / std::max(m_agreed.rate, 1u)));
+	}
+	switch (m_sender->Begin(picture, now_us, pace)) {
 		case Begun::Yes: break;
 		case Begun::BreaksLimit: return PictureSent::Wrong;
 		case Begun::NoRoom:

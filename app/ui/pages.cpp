@@ -99,7 +99,7 @@ void Pages::Take(const PageEvent& event) {
 	m_events.push_back(event);
 }
 
-ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
+float Pages::NewFrame(int width, int height, uint64_t now_us) {
 	ImGui::SetCurrentContext(m_context.get());
 	const auto  w       = static_cast<float>(std::clamp(width, 64, 16384));
 	const auto  h       = static_cast<float>(std::clamp(height, 64, 16384));
@@ -113,6 +113,18 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 	m_width  = w / m_scale;
 	m_height = h / m_scale;
 	m_painter.Begin(ImGui::GetBackgroundDrawList(), m_font, m_scale);
+	return seconds;
+}
+
+ImDrawData* Pages::Only(Text text, int width, int height, uint64_t now_us) {
+	NewFrame(width, height, now_us);
+	m_painter.Write({0, 0, m_width, m_height}, Say(text), Style::TEXT_HEAD, Style::GREY, Align::Middle);
+	ImGui::Render();
+	return ImGui::GetDrawData();
+}
+
+ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
+	const float seconds = NewFrame(width, height, now_us);
 	m_pictures.BeginFrame();
 	m_backdrop.BeginFrame();
 
@@ -423,8 +435,10 @@ void Pages::Answer(Text answer) {
 		case Question::PlayOrClose:
 			if (answer == Text::CloseGame) {
 				m_ask = Question::CloseGame;
+			} else if (answer == Text::Close) { // the system's own screen: there is nothing to be saved
+				m_data.CloseTitle(m_asked_of);
 			} else if (answer != Text::Cancel) {
-				m_data.Continue();
+				GoToTitle(answer);
 			}
 			break;
 		case Question::CloseGame:
@@ -629,17 +643,55 @@ void Pages::Disconnect() {
 void Pages::PickTitle(const std::string& id) {
 	m_picked_title = id;
 	m_asked_of     = Running();
-	if (Runs()) {
+	if (Runs() && !RunsScreen()) {
 		m_ask = Question::CloseFirst;
 	} else {
 		StartPicked();
 	}
 }
 
-// Whoever may not close it has nothing to choose.
-void Pages::PickRunning() {
-	if (!State().may_start) {
+bool Pages::RunsScreen() const {
+	const auto* title = Runs() ? FindTitle(State().title) : nullptr;
+	return title != nullptr && title->screen;
+}
+
+Text Pages::WhyNot(int player) const {
+	const auto& s = State();
+	if (player == 1 || (player == 2 && s.second_is_ours)) {
+		return Text::None;
+	}
+	return s.second == SecondPlace::VrGame ? Text::VrGame : player == 2 && s.second == SecondPlace::Taken ? Text::Taken : Text::None;
+}
+
+std::vector<int> Pages::Ways() const {
+	std::vector<int> ways = {PlaysAs()};
+	for (const int player: {1, 2, 0}) {
+		const bool known = player == 1 || (player == 2 ? State().second != SecondPlace::None : State().watch);
+		if (player != ways[0] && known) {
+			ways.push_back(player);
+		}
+	}
+	return ways;
+}
+
+bool Pages::HasChoice() const {
+	const auto ways = Ways();
+	return std::any_of(ways.begin() + 1, ways.end(), [this](int player) { return WhyNot(player) == Text::None; });
+}
+
+// Going back to it is no choice: he stays what he is, whatever has made him that.
+void Pages::GoToTitle(Text way) {
+	if (way == Text::Continue) {
 		m_data.Continue();
+	} else {
+		m_data.Play(way == Text::PlayAsTwo ? 2 : way == Text::Watch ? 0 : 1);
+	}
+}
+
+// Whoever may not close it may have nothing to choose.
+void Pages::PickRunning() {
+	if (!State().may_start && !HasChoice()) {
+		GoToTitle(SeeText());
 		return;
 	}
 	m_moved    = true; // (it comes back to it, or to its place among the others)
@@ -688,10 +740,13 @@ void Pages::Change(int setting, int by) {
 			const auto now     = std::ranges::find(BITRATES, settings.most_mbit);
 			const auto at      = now != BITRATES.end() ? static_cast<int>(now - BITRATES.begin()) : 0;
 			const auto count   = static_cast<int>(BITRATES.size());
-			settings.most_mbit = BITRATES[static_cast<size_t>((at + count + by) % count)];
+			settings.most_mbit   = BITRATES[static_cast<size_t>((at + count + by) % count)];
+			settings.mbit_chosen = true;
 			break;
 		}
-		case SETTING_BRIGHTNESS: settings.brightness = std::clamp(settings.brightness + by, -BRIGHTNESS_STEPS, BRIGHTNESS_STEPS); break; // it has two ends
+		case SETTING_BRIGHTNESS: // it has two ends
+			(State().brightens_here ? settings.vr_brightness : settings.brightness) = std::clamp(State().Brightness() + by, -BRIGHTNESS_STEPS, BRIGHTNESS_STEPS);
+			break;
 		case SETTING_TONE: {
 			constexpr int COUNT = static_cast<int>(ToneStyle::Count);
 			settings.tone       = static_cast<ToneStyle>((static_cast<int>(settings.tone) + COUNT + by) % COUNT);
@@ -723,7 +778,7 @@ Question Pages::QuestionNow() const {
 	const auto* picked  = FindTitle(m_picked_title);
 	const bool playable = connected && may && (same || !Runs()) && picked != nullptr && !picked->away;
 	switch (m_ask) {
-		case Question::PlayOrClose: return connected && s.may_start && Runs() && same && s.step != TitleStep::Closing ? m_ask : Question::None;
+		case Question::PlayOrClose: return connected && (s.may_start || Ways().size() > 1) && Runs() && same && s.step != TitleStep::Closing ? m_ask : Question::None;
 		case Question::CloseGame: return closable ? m_ask : Question::None;
 		case Question::CloseFirst: return closable && playable ? m_ask : Question::None;
 		case Question::HowToPlay: return playable ? m_ask : Question::None;

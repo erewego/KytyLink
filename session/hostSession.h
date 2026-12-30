@@ -38,6 +38,8 @@ struct HostSettings {
 	                                                // this and a secret nobody gets in
 	TitleAtService*        service       = nullptr; // begun, and it stays longer. While it has a service apps come from there, and no door is needed, no pairing and no secret (Listen)
 	std::array<char, 64>   name          = {}; // for the app, UTF-8
+	HostPlayers            players       = {}; // last 2: the emulator gives an app the place that its player has chosen (AppCan::player), and says in TitleNow::second how that stands.
+	                                           // watch: with 0 it gives none, and nobody at the machine is disturbed (TitleNow::watch)
 	// Called by the session's own threads, so that the emulator does not have to ask again and again, and needs no thread of its own while nobody is there. It has to
 	// return soon, and may not call Begin or End.
 	void (*tell)(void* context, HostNews what) = nullptr;
@@ -65,7 +67,7 @@ struct HostStatus {
 	uint32_t               trip_us    = 0; // there and back, the shortest lately
 	std::array<char, 128>  rate       = {}; // what is asked, what runs, why
 	RateControl::Reason    why        = RateControl::Reason::AsAsked; // the last of these
-	uint32_t               quality    = 0;  // so much of Agreement::picture_bytes, which is what the size asks for in this colour, was a picture allowed on average, in per cent; 0: there was none
+	uint32_t               quality    = 0;  // so much of Agreement::picture_bytes, which is what the size asks for in this colour, was a picture allowed on average, in per cent; 0: there was none. What the app's ceiling does not allow is not missing
 	std::optional<Times>   input      = {}; // from the app hearing of a press or a move to the title reading it (HostPads::WasRead). The last ones, for five seconds
 	std::optional<Times>   encode     = {}; // PictureFacts::code_us
 	std::optional<Times>   network    = {}; // PictureReport::on_way_us, of those that became whole
@@ -120,6 +122,9 @@ public:
 
 	// The menu. When another app has come, the whole of it is asked for (OverlayTaken::Whole).
 	OverlayTaken SetOverlay(const OverlayPicture& picture);
+
+	// Which player the app is now, 0: none. It is told that once it is said, and each time that it is another. Often said again is cheap. For the app that is there: said anew for the next one.
+	void AppIs(uint8_t player);
 
 	// The app's pads, by their numbers under MAX_PADS, its headset, and what goes back to them.
 	[[nodiscard]] HostPads& Pads();

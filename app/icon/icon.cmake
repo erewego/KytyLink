@@ -8,7 +8,8 @@ function(kytylink_icon program)
 	endif()
 endfunction()
 
-# Linux finds it by its name. For that the program is called kytylink, and says so to SDL: SDL_SetAppMetadata(..., "kytylink").
+# Linux finds it by its name, where the app is in the system's menu. For that the program is called kytylink, and says so to SDL: SDL_SetAppMetadata(..., "kytylink"). Everywhere else the window
+# brings its own (app/window/appWindow.cpp).
 if (UNIX AND NOT APPLE)
 	include(GNUInstallDirs)
 	install(FILES "${KYTYLINK_ICON_DIR}/kytylink.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" COMPONENT kytylink)

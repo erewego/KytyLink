@@ -43,6 +43,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::WatchOnly, "Watch only"},
 	{Text::Vr, "VR"},
 	{Text::FilesAway, "Missing"}, // on a title
+	{Text::DesktopMode, "Desktop mode"}, // on the system's own screen: that shows its desktop now, and no games
 	{Text::Running, "Running"},
 	{Text::Starting, "Starting"},
 	{Text::Loading, "Loading"},
@@ -53,10 +54,15 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Direct, "Direct"},
 	{Text::SteamInput, "Steam Input"},
 	{Text::AsXboxPad, "Xbox pad"},
+	{Text::NoAccess, "No access"}, // to a Steam Controller
+	{Text::SteamToo, "Steam runs"},
 	{Text::PictureSize, "Picture size"},
 	{Text::Automatic, "Automatic"},
 	{Text::Now, "Now"},
 	{Text::Hdr, "HDR"},
+	{Text::Sdr, "SDR"}, // of the picture that comes, when the screen has HDR
+	{Text::SdrHeadset, "SDR headset"},
+	{Text::HdrRefused, "Headset refuses"},
 	{Text::FullColour, "Full colour"},
 	{Text::FrameRate, "Frame rate"},
 	{Text::Bitrate, "Bitrate"},
@@ -81,6 +87,8 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::NoSteam, "No Steam"},
 	{Text::CloseSteam, "Close Steam"},
 	{Text::SteamAsked, "Steam asked"},
+	{Text::OutsideSteam, "Outside Steam"},
+	{Text::NoControllers, "No controllers"},
 	{Text::NotWritten, "Not written"},
 	{Text::FullScreen, "Full screen"},
 	{Text::MuteBehind, "Mute in background"},
@@ -102,6 +110,11 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Cancel, "Cancel"},
 	{Text::Back, "Back"},
 	{Text::Unpair, "Unpair"},
+	{Text::PlayAsOne, "Play as Player 1"},
+	{Text::PlayAsTwo, "Play as Player 2"},
+	{Text::Watch, "Watch"},
+	{Text::Taken, "Taken"}, // player 2's place is
+	{Text::VrGame, "VR game"}, // there is no player 2
 	{Text::NotFound, "Not found"},
 	{Text::SystemChanged, "System changed"},
 	{Text::NoMemory, "No memory"},
@@ -126,6 +139,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Network, "Network"},
 	{Text::LostData, "Lost"},
 	{Text::WeakNetwork, "Weak network"},
+	{Text::InTheHeadset, "In the headset"},
 	{Text::Select, "Select"},
 	{Text::Connect, "Connect"},
 	{Text::Pair, "Pair"},

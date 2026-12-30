@@ -33,10 +33,13 @@ constexpr uint64_t LISTEN_US  = 50000;   // so late an app may hear what is new
 constexpr uint64_t SECOND_US  = 1000000;
 constexpr uint64_t COMING_US  = 500000;  // between two questions whether a title that was started has ended
 constexpr uint64_t GONE_US    = 100000;  // and one whose connection has just ended
-constexpr uint64_t DEVICES_US = 250000;  // so late a title hears that its app's device is not paired any more
+constexpr uint64_t BEGINS_US  = 200000;  // between two questions whether a title begins at the system, while its own screen is seen
+constexpr uint64_t LEAVES_US  = 10000000; // so long may that take to go when it was told to. Nobody waits for it: it is only heard out
+constexpr uint64_t DEVICES_US = 250000;  // so late a title hears that its app's device is not paired any more, and the system's own screen that it may not see it any more
 constexpr size_t   MOST_GUESTS = 8;      // who have not said yet what they want, or are just being sent away. All of them know the secret or are paired
 constexpr size_t   MOST_GUESTS_OF_ONE = 4; // device: its two apps may each come to the library and to the title at once. All who come by the secret are one
 constexpr size_t   MOST_COMERS = 4;      // the same of titles
+constexpr char     NOT_ALLOWED[] = "Not allowed"; // for the player
 constexpr int      AT_ONCE     = 64;     // packets of a title, before something else has its turn
 constexpr size_t   TITLES_AT_ONCE = 16;  // and titles to an app
 constexpr uint32_t ON_WAY_BYTES   = 128 * 1024; // to one app: pictures may wait, and what goes on may not
@@ -61,11 +64,13 @@ struct Run {
 	bool        said      = false; // the apps have been told of it. Not of a start to which TitlesHere has not said yes
 	bool        calls     = false; // Asked: TitlesHere::Start is just being called
 	bool        was_there = false;
+	bool        yields    = false; // Attach::yields
 	bool        to_end    = false;
 	bool        outside   = false;
+	bool        no_right  = false; // it is to end because the device that sees it may not any more
 	bool        no_answer = false;
 	uint64_t    until     = NEVER; // Asked: it is given up; Coming and There: NoAnswer; Gone: Crashed
-	uint64_t    ask_at    = 0;     // Asked: Start; Coming, Gone: HasEnded
+	uint64_t    ask_at    = 0;     // Asked: Start; Coming, Gone: HasEnded; There, and it yields: Begins
 	uint32_t    asker     = 0;     // the connection that has no answer yet to its Start
 	uint32_t    question  = 0;
 };
@@ -212,6 +217,7 @@ struct LinkService::Inside {
 	OnWay    on_way;
 	uint32_t handed = 0;
 	bool     hangs  = false; // it did not say Taken in time, and nothing since then
+	bool     goes   = false; // what is at `title` is no more than the system's own screen that was told to go. Its thread puts it aside
 
 	// The titles' thread's.
 	LocalSocket listening;
@@ -220,6 +226,7 @@ struct LinkService::Inside {
 		uint64_t    until = 0;
 	};
 	std::array<Comer, MOST_COMERS>   comers;
+	Comer                            leaves; // the system's own screen, until it is gone
 	std::optional<PublicKey>         sees;            // whom HostPairing was told of
 	bool                             dropped = false; // and that the title was told to drop
 	uint64_t                         devices_at = 0;
@@ -242,6 +249,8 @@ struct LinkService::Inside {
 	void Titles();
 	void Comes(LocalSocket& socket, std::span<const uint8_t> first);
 	bool HearTitle();
+	void PutAside(uint64_t now_us);
+	void HearOut(uint64_t now_us);
 	void Tick(uint64_t now_us);
 	void LookAtDevice(uint64_t now_us);
 	void SayDoor();
@@ -251,6 +260,7 @@ struct LinkService::Inside {
 	bool StartOne(uint64_t& due);
 	bool HasOneEnded(uint64_t& due);
 	bool LookAtList(uint64_t& due);
+	bool LookWhatBegins(uint64_t& due);
 	bool OneArt();
 	[[nodiscard]] std::shared_ptr<const List> Listed(const std::vector<TitleFacts>& titles) const;
 
@@ -265,6 +275,7 @@ struct LinkService::Inside {
 	void                 Answer(RunAnswer what, const LibraryText& text = {});
 	void                 Ended(RunEnd why, const LibraryText& text);
 	void                 Attached(const Attach& attach);
+	void                 GiveWay(const TitleId& to, const LibraryText& name);
 	void                 TitleGone(const Ending* ending);
 	void                 CutOnWay();
 	bool                 IsToBeTold(RunAnswer what);
@@ -319,6 +330,8 @@ SystemNow LinkService::Inside::NowFor(const Slot* slot, bool may) const {
 	if (run.at == At::There) {
 		const auto device = slot != nullptr && slot->device ? std::optional(slot->device->bytes) : std::nullopt;
 		now.takes_app     = run.now.takes_app && listens && !hangs;
+		now.second        = run.now.second;
+		now.watch         = run.now.watch;
 		now.other_app     = run.now.app && run.now.device != device; // (one that came in by a secret takes any other such for itself)
 	}
 	return now;
@@ -423,9 +436,12 @@ void LinkService::Inside::SayEnd() {
 }
 
 void LinkService::Inside::Ended(RunEnd why, const LibraryText& text) {
-	why = !run.to_end ? why : run.outside ? RunEnd::Stopped : RunEnd::Asked;
+	why = !run.to_end ? why : run.outside || run.no_right ? RunEnd::Stopped : RunEnd::Asked;
 	Log("%s has ended: %s", run.title.data(), Words(why));
-	last        = {.run = run.number, .why = why, .title = run.title, .text = text};
+	last = {.run = run.number, .why = why, .title = run.title, .text = text};
+	if (run.no_right) {
+		SetText(last->text, NOT_ALLOWED);
+	}
 	left        = run.was_there ? run.title : left;
 	left_at     = run.was_there ? NowUs() : left_at;
 	run         = {};
@@ -466,10 +482,30 @@ void LinkService::Inside::Attached(const Attach& attach) {
 	run.now       = {};
 	run.said      = true;
 	run.was_there = true;
+	run.yields    = attach.yields;
 	run.no_answer = false;
 	run.until     = run.to_end ? NowUs() + settings.times.closes_us : NEVER;
 	reads         = attach.handed;
 	hangs         = false;
+	if (run.yields) {
+		work.Ring(); // it looks from now on whether a title begins
+	}
+}
+
+// The system's own screen is told to go, and from now on this title is what goes on: the apps hear that it is starting, and none of them that something has ended.
+void LinkService::Inside::GiveWay(const TitleId& to, const LibraryText& name) {
+	Log("%s gives way to %s", run.title.data(), to.data());
+	run.who = {};
+	SayEnd();
+	CutOnWay();
+	const uint64_t now = NowUs();
+	run   = {.at = At::Coming, .number = ++runs, .title = to, .name = name, .said = true, .until = now + settings.times.starts_us, .ask_at = now + COMING_US};
+	goes  = true;
+	hangs = false;
+	last.reset();
+	next.reset();
+	end_outside = false;
+	wake.Ring();
 }
 
 // The connection to the title is over. `ending`: its last word, if it had one.
@@ -674,11 +710,17 @@ void LinkService::Inside::Slot::Run() {
 void LinkService::Inside::Slot::HandOn(std::span<const uint8_t> greeting) {
 	HandOver::Caller caller {.from = from, .name = name, .size = greeting.size()};
 	std::ranges::copy(greeting, caller.greeting.begin());
-	Close no;
+	const bool may = MayStart();
+	Close      no;
 	{
 		const std::lock_guard guard(in->mutex);
 		const auto&           run = in->run;
-		if (run.at == At::There && run.now.takes_app && in->listens && !in->hangs && in->on_way.number == 0) {
+		if (run.at == At::There && run.yields && !may) { // who sees the system's own screen starts there what he wants
+			no = Closing(CloseReason::Other, NOT_ALLOWED);
+			if (in->IsToBeTold(RunAnswer::NotAllowed)) {
+				in->Log("%s wants to see %s: not allowed", name.data(), run.title.data());
+			}
+		} else if (run.at == At::There && run.now.takes_app && in->listens && !in->hangs && in->on_way.number == 0) {
 			Error          error;
 			const uint16_t layout = std::min(in->reads, HandOver::LAYOUT);
 			caller.number         = in->handed = std::max(in->handed + 1, 1u);
@@ -691,8 +733,7 @@ void LinkService::Inside::Slot::HandOn(std::span<const uint8_t> greeting) {
 				in->Log("an app was not handed to %s: %s", run.title.data(), error.Text());
 			}
 			return; // in any case it is not ours any more
-		}
-		if (run.at != At::Nothing && run.at != At::Gone && run.said) {
+		} else if (run.at != At::Nothing && run.at != At::Gone && run.said) {
 			no = Closing(CloseReason::Broken, "The game is starting");
 		} else if (in->HasSettled(NowUs())) {
 			no = Closing(CloseReason::TitleEnded, "No game runs");
@@ -899,15 +940,16 @@ bool LinkService::Inside::Slot::SpeakOfArt(Page& page) {
 // ---- The titles' thread
 
 void LinkService::Inside::Titles() {
-	constexpr size_t OF_COMERS = 3; // where they begin among the sockets
+	constexpr size_t OF_COMERS = 4; // where they begin among the sockets
 	while (!over) {
-		std::array<System::Socket, OF_COMERS + MOST_COMERS> all   = {wake.Handle(), listening.Handle(), title.Handle()};
+		std::array<System::Socket, OF_COMERS + MOST_COMERS> all   = {wake.Handle(), listening.Handle(), title.Handle(), leaves.socket.Handle()};
 		std::array<bool, OF_COMERS + MOST_COMERS>           ready = {};
 		uint64_t                                            due   = NEVER;
 		{
 			const std::lock_guard guard(mutex);
 			due = std::min({on_way.number != 0 ? on_way.until : NEVER, run.at != At::Asked ? run.until : NEVER, run.now.device ? devices_at : NEVER});
 		}
+		due = std::min(due, leaves.socket.IsOpen() ? leaves.until : NEVER);
 		for (size_t i = 0; i < comers.size(); i++) {
 			all[OF_COMERS + i] = comers[i].socket.Handle();
 			due                = std::min(due, comers[i].socket.IsOpen() ? comers[i].until : NEVER);
@@ -916,11 +958,14 @@ void LinkService::Inside::Titles() {
 		if (ready[0]) {
 			wake.Quiet(); // before it is looked at, so that none is lost
 		}
+		PutAside(NowUs());
 		if (ready[2]) { // first: the one that comes may be its next program
 			for (int i = 0; i < AT_ONCE && HearTitle(); i++) {
 			}
 		}
 		const uint64_t now = NowUs();
+		PutAside(now); // before one that comes is looked at
+		HearOut(now);
 		for (size_t i = 0; i < comers.size(); i++) {
 			auto& comer = comers[i];
 			if (ready[OF_COMERS + i]) {
@@ -954,7 +999,24 @@ void LinkService::Inside::Titles() {
 // The first word of one that has come. When it is none, or another title is there, it is hung up on: the caller does that with what is left in `socket`.
 void LinkService::Inside::Comes(LocalSocket& socket, std::span<const uint8_t> first) {
 	Attach attach;
-	if (!ReadAttach(first, attach) || title.IsOpen()) {
+	if (!ReadAttach(first, attach)) {
+		return;
+	}
+	bool way = false;
+	{
+		const std::lock_guard guard(mutex);
+		if (attach.yields && run.at != At::Nothing && run.title != attach.title) { // a title was quicker
+			return;
+		}
+		way = title.IsOpen() && run.at == At::There && run.yields && !attach.yields;
+		if (way) { // nobody has said that this title begins
+			GiveWay(attach.title, attach.name);
+		}
+	}
+	if (way) {
+		PutAside(NowUs());
+	}
+	if (title.IsOpen()) {
 		return;
 	}
 	std::array<uint8_t, 64> out;
@@ -983,6 +1045,9 @@ bool LinkService::Inside::HearTitle() {
 	std::optional<PublicKey> left;
 	{
 		const std::lock_guard guard(mutex);
+		if (goes) { // in this moment: it is not the title any more
+			return false;
+		}
 		hangs = false; // it says something
 		if (got == LocalSocket::Got::Over || !ReadLocalKind(what, kind)) {
 			TitleGone(nullptr);
@@ -1010,6 +1075,29 @@ bool LinkService::Inside::HearTitle() {
 	return true;
 }
 
+// What was told to go makes room for the title that comes.
+void LinkService::Inside::PutAside(uint64_t now_us) {
+	const std::lock_guard guard(mutex);
+	if (std::exchange(goes, false)) {
+		leaves = {.socket = std::move(title), .until = now_us + LEAVES_US};
+		title.Close();
+		program.reset();
+	}
+}
+
+// Whatever it still says is of no interest. Its end is, for then its socket goes.
+void LinkService::Inside::HearOut(uint64_t now_us) {
+	Descriptor with;
+	size_t     size = 0;
+	auto       got  = LocalSocket::Got::Packet;
+	while (leaves.socket.IsOpen() && got == LocalSocket::Got::Packet) {
+		got = leaves.socket.Receive(in, size, with);
+	}
+	if (got == LocalSocket::Got::Over || now_us >= leaves.until) {
+		leaves.socket.Close();
+	}
+}
+
 void LinkService::Inside::Tick(uint64_t now_us) {
 	const std::lock_guard guard(mutex);
 	if (on_way.number != 0 && now_us >= on_way.until) {
@@ -1034,13 +1122,23 @@ void LinkService::Inside::Tick(uint64_t now_us) {
 void LinkService::Inside::LookAtDevice(uint64_t now_us) {
 	HostPairing* const       list_of = pairing;
 	std::optional<PublicKey> device;
+	uint32_t                 screen = 0; // the run of the system's own, which is only for those who may start titles
 	{
 		const std::lock_guard guard(mutex);
 		if (run.now.device) {
 			device = PublicKey {.bytes = *run.now.device};
+			screen = run.yields ? run.number : 0;
 		}
 	}
 	devices_at = now_us + DEVICES_US;
+	if (screen != 0 && !settings.titles->MayStart(*device)) {
+		const std::lock_guard guard(mutex);
+		if (run.number == screen && run.at == At::There && !run.to_end) {
+			Log("%s ends: its device may not start titles any more", run.title.data());
+			run.no_right = true;
+			AskToEnd({});
+		}
+	}
 	if (list_of == nullptr) {
 		return;
 	}
@@ -1066,7 +1164,7 @@ void LinkService::Inside::LookAtDevice(uint64_t now_us) {
 void LinkService::Inside::Work() {
 	while (!over) {
 		uint64_t due = NEVER;
-		if (!EndOutside() && !StartOne(due) && !HasOneEnded(due) && !LookAtList(due) && !OneArt()) {
+		if (!EndOutside() && !StartOne(due) && !HasOneEnded(due) && !LookWhatBegins(due) && !LookAtList(due) && !OneArt()) {
 			work.Wait(due);
 		}
 	}
@@ -1164,6 +1262,29 @@ bool LinkService::Inside::HasOneEnded(uint64_t& due) {
 	return true;
 }
 
+bool LinkService::Inside::LookWhatBegins(uint64_t& due) {
+	uint32_t number = 0;
+	{
+		const std::lock_guard guard(mutex);
+		if (run.at != At::There || !run.yields) {
+			return false;
+		}
+		if (NowUs() < run.ask_at) {
+			due = std::min(due, run.ask_at);
+			return false;
+		}
+		run.ask_at = NowUs() + BEGINS_US;
+		number     = run.number;
+	}
+	const auto            begun = settings.titles->Begins();
+	const std::lock_guard guard(mutex);
+	if (begun && IsTitleId(begun->title) && run.number == number && run.at == At::There) {
+		const TitleFacts* const facts = list != nullptr ? list->Find(begun->title) : nullptr;
+		GiveWay(begun->title, begun->name[0] != '\0' || facts == nullptr ? begun->name : facts->name);
+	}
+	return true;
+}
+
 bool LinkService::Inside::LookAtList(uint64_t& due) {
 	const uint64_t now = NowUs();
 	{
@@ -1236,7 +1357,7 @@ bool LinkService::Inside::OneArt() {
 			}
 		}
 		of   = list;
-		runs = run.at != At::Nothing;
+		runs = run.at != At::Nothing && !run.yields;
 	}
 	if (who == 0) {
 		return false;
@@ -1308,6 +1429,7 @@ bool LinkService::Begin(const ServiceSettings& settings, Error& error) {
 		in.start_at   = 0;
 		in.left_at    = 0;
 		in.hangs      = false;
+		in.goes       = false;
 		in.last.reset();
 		in.next.reset();
 		in.list.reset();
@@ -1403,6 +1525,7 @@ void LinkService::End(bool off) {
 		in.title.Send(std::span<const uint8_t>(out).first(WriteLeaving({.off = off}, out)));
 	}
 	in.title.Close();
+	in.leaves.socket.Close();
 	in.program.reset();
 	in.on_way.number = 0;
 	in.on_way.kept.Close(); // the title may be about to take it, and then it stands

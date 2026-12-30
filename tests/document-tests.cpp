@@ -226,7 +226,7 @@ void Messages(const Document& d) {
 	const Agreement agreement {.session = 1, .width = 1600, .height = 800, .eyes = true, .picture_bytes = 1000, .picture_pieces = 10, .sound = SoundFormat {.frames = 120}, .title_hdr = true, .title_light = LightOfNits(1000, 600, 0.01f)};
 	Message(d, "Agreement", ControlKind::Agreement, [&](auto out) { return WriteAgreement(agreement, out); }, [](auto in) { Agreement a; return ReadAgreement(in, a); });
 
-	PadDescription pad {.pad = 3, .maker = 1, .product = 2, .type = 3, .can = 4, .way = PadWay::Direct};
+	PadDescription pad {.pad = 3, .maker = 1, .product = 2, .type = 3, .can = 4, .way = PadWay::Direct, .hand_buttons = {1, 2}, .hand_feels = {PART_A, PART_X}, .hand_grips = {GripKind::Value, GripKind::TwoStages}};
 	SetText(pad.name, "Pad");
 	SetText(pad.profile, "/profile");
 	Message(d, "Pad", ControlKind::Pad, [&](auto out) { return WritePadDescription(pad, out); }, [](auto in) { PadDescription p; return ReadPadDescription(in, p); });
@@ -248,12 +248,13 @@ void Messages(const Document& d) {
 	const AppFigures figures {.period_us = 1, .display = Times {1, 2}, .total = Times {1, 2}, .headset = AppFigures::Headset {.pose = Times {1, 2}}};
 	Message(d, "Figures", ControlKind::Figures, [&](auto out) { return WriteAppFigures(figures, out); }, [](auto in) { AppFigures f; return ReadAppFigures(in, f); });
 	Message(d, "Network", ControlKind::Network, [](auto out) { return WriteNetworkFigures({70, 50, 10}, out); }, [](auto in) { NetworkFigures f; return ReadNetworkFigures(in, f); });
+	Message(d, "Place", ControlKind::Place, [](auto out) { return WritePlace(2, out); }, [](auto in) { uint8_t p = 0; return ReadPlace(in, p); });
 	TitleId id = {};
 	SetText(id, "MADE00001");
 	Message(d, "Enter", ControlKind::Enter, [](auto out) { return WriteEnter({.instance = {1}}, out); }, [](auto in) { Enter e; return ReadEnter(in, e); });
 	Message(d, "Library", ControlKind::Library, [](auto out) { return WriteLibraryHead({1, 2}, out); }, [](auto in) { LibraryHead h; return ReadLibraryHead(in, h); });
-	Message(d, "Title", ControlKind::Title, [&](auto out) { return WriteTitleFacts({.list = 1, .id = id}, out); }, [](auto in) { TitleFacts f; return ReadTitleFacts(in, f); });
-	const SystemNow now {.step = RunStep::Running, .run = 1, .title = id, .last = SystemNow::Last {.run = 1, .title = id}};
+	Message(d, "Title", ControlKind::Title, [&](auto out) { return WriteTitleFacts({.list = 1, .id = id, .screen = true}, out); }, [](auto in) { TitleFacts f; return ReadTitleFacts(in, f); });
+	const SystemNow now {.step = RunStep::Running, .run = 1, .title = id, .second = PlaceTwo::Free, .watch = true, .last = SystemNow::Last {.run = 1, .title = id}};
 	Message(d, "Now", ControlKind::Now, [&](auto out) { return WriteSystemNow(now, out); }, [](auto in) { SystemNow n; return ReadSystemNow(in, n); });
 	Message(d, "Start", ControlKind::Start, [&](auto out) { return WriteStartAsk({.number = 1, .title = id}, out); }, [](auto in) { StartAsk a; return ReadStartAsk(in, a); });
 	Message(d, "CloseTitle", ControlKind::CloseTitle, [](auto out) { return WriteCloseAsk({1, 2, true}, out); }, [](auto in) { CloseAsk a; return ReadCloseAsk(in, a); });
@@ -270,9 +271,9 @@ void OnOneMachine(const Document& d) {
 	const auto of = [](LocalKind kind) { return static_cast<ControlKind>(kind); };
 	TitleId    id = {};
 	SetText(id, "MADE00001");
-	Message(d, "Attach", of(LocalKind::Attach), [&](auto out) { return WriteAttach({.handed = 1, .title = id}, out); }, [](auto in) { Attach a; return ReadAttach(in, a); });
+	Message(d, "Attach", of(LocalKind::Attach), [&](auto out) { return WriteAttach({.handed = 1, .title = id, .yields = true}, out); }, [](auto in) { Attach a; return ReadAttach(in, a); });
 	Message(d, "Welcome", of(LocalKind::Welcome), [](auto out) { return WriteWelcome({1}, out); }, [](auto in) { Welcome w; return ReadWelcome(in, w); });
-	Message(d, "TitleNow", of(LocalKind::TitleNow), [](auto out) { return WriteTitleNow({.device = LocalKey {1}}, out); }, [](auto in) { TitleNow n; return ReadTitleNow(in, n); });
+	Message(d, "TitleNow", of(LocalKind::TitleNow), [](auto out) { return WriteTitleNow({.device = LocalKey {1}, .second = PlaceTwo::Free, .watch = true}, out); }, [](auto in) { TitleNow n; return ReadTitleNow(in, n); });
 	Message(d, "EndTitle", of(LocalKind::EndTitle), [](auto out) { return WriteEndTitle({}, out); }, [](auto in) { EndTitle e; return ReadEndTitle(in, e); });
 	for (const auto& [name, kind]: {std::pair {"Drop", LocalKind::Drop}, {"Left", LocalKind::Left}}) {
 		Message(d, name, of(kind), [&](auto out) { return WriteLocalDevice(kind, {.key = {1}}, out); }, [&](auto in) { LocalDevice l; return ReadLocalDevice(in, kind, l); });
@@ -331,7 +332,7 @@ void Blocks(const Document& d) {
 	const auto                all = [&](size_t size) { return std::span<const uint8_t>(out).first(size); };
 
 	const PictureFacts facts {.frame = 1, .coded_width = 1600, .coded_height = 800, .eye_width = 800, .eye_height = 800, .headset_state = 1, .head = POSE, .lenses = LENSES,
-	                          .columns = 2, .rows = 3, .code_us = 1};
+	                          .columns = 2, .rows = 3, .code_us = 1, .bits = 10};
 	const std::array<uint16_t, 10> tables = {};
 	const std::array<uint16_t, 2>  joined = {3, 4};
 	const auto                     reads  = [](std::span<const uint8_t> in) {
@@ -372,6 +373,9 @@ void Blocks(const Document& d) {
 	PadState state;
 	state.motion.emplace();
 	state.battery.emplace();
+	state.felt          = {PART_TRIGGER, PART_STICK};
+	state.nearness      = std::array<uint8_t, 4> {1, 2, 3, 4};
+	state.second_stages = {1, 2};
 	Block(d, "Pad's state", all(WritePadState(state, out, 1)), [](auto in) { PadState s; return ReadPadState(in, s); });
 
 	PadEffects effects;
@@ -381,7 +385,7 @@ void Blocks(const Document& d) {
 	effects.mute_light    = MuteLight::On;
 	Block(d, "Pad's effects", all(WritePadEffects(effects, out)), [](auto in) { PadEffects e; return ReadPadEffects(in, e); });
 
-	const HeadsetState headset {.number = 1, .worn = true, .head = POSE, .seat_in_room = POSE, .hands = {POSE, POSE}, .gaze = std::array<float, 3> {0, 0, -1}, .lenses = LENSES};
+	const HeadsetState headset {.number = 1, .worn = true, .head = POSE, .seat_in_room = POSE, .hands = {POSE, POSE}, .aims = {POSE, POSE}, .gaze = std::array<float, 3> {0, 0, -1}, .lenses = LENSES};
 	Block(d, "Headset's state", all(WriteHeadsetState(headset, out)), [](auto in) { HeadsetState s; return ReadHeadsetState(in, s); });
 
 	// The second piece, which has the first one with it.
@@ -404,6 +408,24 @@ void Blocks(const Document& d) {
 	});
 }
 
+// No number twice among the messages, or among the entries of one of them, whoever says it: in the greeting the app's and the host's are one list. Two branches that each took the next free one are
+// found here when they are joined, where git may see no conflict and the wire would still tell them apart. (That the code has the same numbers as the document, and no other, Numbers says.)
+void OnceEach(const Document& d, const char* which) {
+	const auto once = [&](const std::string& what, const std::vector<Row>& rows) {
+		std::map<int, std::string> has;
+		for (const Row& row: rows) {
+			const auto [one, is_new] = has.emplace(std::stoi(row[0]), row[1]);
+			Check(is_new, std::string(which) + ", " + what + ": " + row[0] + " is " + one->second + " and " + row[1]);
+		}
+	};
+	once("messages", d.messages);
+	for (const auto& [heading, rows]: d.tables) {
+		if (heading != "?") {
+			once(heading, rows);
+		}
+	}
+}
+
 // All that has a name and a number in the code and is spoken.
 void Numbers(const Document& d) {
 	const auto same = [](const char* what, const std::vector<Row>& rows, size_t name, size_t number, const std::map<std::string, int>& code) {
@@ -420,7 +442,7 @@ void Numbers(const Document& d) {
 #define IS(type, name) {#name, static_cast<int>(type::name)}
 	same("messages", d.messages, 1, 0,
 	     {IS(ControlKind, Greeting), IS(ControlKind, Agreement), IS(ControlKind, Pad), IS(ControlKind, PadGone), IS(ControlKind, Recentre), IS(ControlKind, Close),
-	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece), IS(ControlKind, Figures), IS(ControlKind, Network),
+	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece), IS(ControlKind, Figures), IS(ControlKind, Network), IS(ControlKind, Place),
 	      IS(ControlKind, Card), IS(ControlKind, Enter), IS(ControlKind, Library), IS(ControlKind, Title), IS(ControlKind, Now), IS(ControlKind, Start), IS(ControlKind, CloseTitle),
 	      IS(ControlKind, Answer), IS(ControlKind, ArtAsk), IS(ControlKind, Art), IS(ControlKind, ArtPiece)});
 	const auto greeting = d.tables.find("Greeting");
@@ -429,7 +451,8 @@ void Numbers(const Document& d) {
 		same("greeting", greeting->second, 1, 0,
 		     {IS(Capability, Padding), IS(Capability, Name), IS(Capability, Codecs), IS(Capability, Colours), IS(Capability, PictureWidth), IS(Capability, PictureHeight),
 		      IS(Capability, PictureRate), IS(Capability, PicturePieces), IS(Capability, PictureBytes), IS(Capability, SoundFormats), IS(Capability, Pads), IS(Capability, Head),
-		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone), IS(Capability, Light)});
+		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone), IS(Capability, Light),
+		      IS(Capability, Player), IS(Capability, Fine), IS(Capability, Choice), IS(Capability, Watch)});
 	}
 	same("numbers", d.numbers, 0, 1,
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
@@ -439,7 +462,7 @@ void Numbers(const Document& d) {
 	      IS(CloseReason, Broken), IS(CloseReason, Busy), IS(CloseReason, Unpaired),
 	      IS(RunStep, Nothing), IS(RunStep, Starting), IS(RunStep, Loading), IS(RunStep, Running), IS(RunStep, Closing), IS(RunStep, NoAnswer),
 	      IS(RunEnd, Unknown), IS(RunEnd, Quit), IS(RunEnd, Asked), IS(RunEnd, Crashed), IS(RunEnd, OutOfMemory), IS(RunEnd, NotStarted), IS(RunEnd, Stopped),
-	      IS(TitleFiles, Here), IS(TitleFiles, Away), IS(PlayOn, AsSet), IS(PlayOn, OnScreen), IS(PlayOn, InHeadset),
+	      IS(PlaceTwo, Free), IS(PlaceTwo, Taken), IS(PlaceTwo, InVr), IS(TitleFiles, Here), IS(TitleFiles, Away), IS(PlayOn, AsSet), IS(PlayOn, OnScreen), IS(PlayOn, InHeadset),
 	      IS(RunAnswer, Accepted), IS(RunAnswer, NotAllowed), IS(RunAnswer, NotListed), IS(RunAnswer, OtherRun), IS(RunAnswer, NotYet), IS(RunAnswer, NoFiles), IS(RunAnswer, NoScreen),
 	      IS(RunAnswer, Failed), IS(ArtKind, Icon), IS(ArtKind, Background), IS(ArtKind, Logo), IS(ArtSize, Small), IS(ArtSize, Large), IS(ArtLack, Comes), IS(ArtLack, NoArt),
 	      IS(ArtLack, ArtLater), IS(ArtCoding, Png), IS(ArtCoding, Jpeg)});
@@ -459,10 +482,10 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 	return s;
 }
 
-// The app's greeting: without which entries there is no picture.
+// Both greetings, and without which entries of the app's there is no picture.
 void Greetings(const Document& d) {
 	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .head = true,
-	            .eyes = true, .pads = 16, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
+	            .eyes = true, .fine = true, .pads = 16, .player = 2, .choice = 1, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
 	can.instance.fill(1);
 	SetText(can.name, "App");
 	Buffer       buffer = {};
@@ -473,7 +496,20 @@ void Greetings(const Document& d) {
 		return;
 	}
 	const Bytes entries(buffer.begin() + CONTROL_HEAD_BYTES, buffer.begin() + static_cast<std::ptrdiff_t>(size));
-	const auto  written = Entries(entries);
+	auto        written = Entries(entries);
+	Buffer       theirs = {};
+	const size_t all    = WriteHostGreeting("Host", {.last = 2, .watch = true}, theirs);
+	std::string  has;
+	for (const Entry& one: Entries(Bytes(theirs.begin() + CONTROL_HEAD_BYTES, theirs.begin() + static_cast<std::ptrdiff_t>(all)))) {
+		if (one.id == 0) { // (what fills it up)
+			continue;
+		}
+		has += (has.empty() ? "" : ", ") + std::to_string(one.id);
+		if (std::ranges::find(written, one.id, &Entry::id) == written.end()) {
+			written.push_back(one);
+		}
+	}
+	Check(has == "1, 9, 10, 21, 24", "the host's greeting has the entries that the document names, not " + has);
 	for (const Row& row: table->second) {
 		const auto one = std::ranges::find(written, std::stoul(row[0]), &Entry::id);
 		Check(one != written.end() && (row[1] != "Instance" || one->size == 16), "Greeting: entry " + row[0] + " is written");
@@ -483,7 +519,7 @@ void Greetings(const Document& d) {
 		const size_t all   = WriteControl(ControlKind::Greeting, again, [&](ByteWriter& w) { w.Bytes(some); });
 		AppCan       read;
 		Agreement    agreed;
-		return ReadAppGreeting(std::span<const uint8_t>(again).first(all), read) && Settle({.width = 1920, .height = 1080}, read, 1, agreed);
+		return ReadAppGreeting(std::span<const uint8_t>(again).first(all), {}, read) && Settle({.width = 1920, .height = 1080}, read, 1, agreed);
 	};
 	Check(works(entries), "a greeting leads to an agreement");
 	Stars(table->second, "Greeting", entries, works);
@@ -635,15 +671,17 @@ int main(int argc, char** argv) {
 	}
 	const Document d = Read(argv[1]);
 	const Text     text(d.text);
-	Check(d.tables.size() == 29, "the document has the tables that are compared here, 28 of them, and those without numbers"); // a new one belongs here too
+	Check(d.tables.size() == 30, "the document has the tables that are compared here, 29 of them, and those without numbers"); // a new one belongs here too
 	Messages(d);
 	Pairing(d);
 	Blocks(d);
+	OnceEach(d, "PROTOCOL.md");
 	Numbers(d);
 	Greetings(d);
 	Sentences(text);
 	Steps(text);
 	Security(Text(Read(argv[2]).text));
+	OnceEach(Read(argv[3]), "SERVICE.md");
 	OnOneMachine(Read(argv[3]));
 	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed);
 	return g_failed == 0 ? 0 : 1;

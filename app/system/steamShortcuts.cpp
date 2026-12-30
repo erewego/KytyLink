@@ -139,8 +139,8 @@ bool SteamShortcuts::ReadEntry(size_t& at, Entry& entry) const {
 		if (!Word(at, name) || !Value(kind, at, 1, value)) {
 			return false;
 		}
-		const std::array<std::pair<std::string_view, Piece*>, 4> words = {
-		    {{"appname", &entry.name}, {"exe", &entry.program}, {"startdir", &entry.starts_in}, {"icon", &entry.icon}}};
+		const std::array<std::pair<std::string_view, Piece*>, 5> words = {
+		    {{"appname", &entry.name}, {"exe", &entry.program}, {"startdir", &entry.starts_in}, {"icon", &entry.icon}, {"shortcutpath", &entry.from}}};
 		for (const auto& [wanted, piece]: words) {
 			if (kind == WORD && piece->at == 0 && SameName(Of(name), wanted)) {
 				*piece = value;
@@ -203,20 +203,33 @@ bool SteamShortcuts::Read(std::string bytes) {
 	return false;
 }
 
-SteamShortcuts::Has SteamShortcuts::Look(std::string_view name, std::string_view program, uint32_t& number) const {
+SteamShortcuts::Has SteamShortcuts::Find(std::string_view name, std::string_view program, std::string_view own, Entry& found) const {
 	Has      has  = Has::Nothing;
 	size_t   end  = 0;
 	uint32_t next = 0;
-	number        = 0;
+	found         = {};
 	Walk(
 	    [&](const Entry& entry) {
-		    const Has is = SamePath(PathIn(Of(entry.program)), program) ? Has::Program : SameName(Of(entry.name), name) ? Has::Name : Has::Nothing;
+		    const auto path  = PathIn(Of(entry.program));
+		    const bool below = !own.empty() && path.size() > own.size() && path.starts_with(own) && path[own.size()] == '/';
+		    const bool ours  = SameName(Of(entry.name), name) || path.ends_with("/kytylink.sh") || Of(entry.from).ends_with("/KytyLink.desktop") || below; // (its player may call it as he likes)
+		    const Has  is    = SamePath(path, program) ? Has::Program : ours ? Has::Name : Has::Nothing;
 		    if (is > has) {
-			    has    = is;
-			    number = NumberOf(entry);
+			    has   = is;
+			    found = entry;
 		    }
 	    },
 	    end, next);
+	return has;
+}
+
+SteamShortcuts::Has SteamShortcuts::Look(std::string_view name, std::string_view program, uint32_t& number, std::string* starts, std::string_view own) const {
+	Entry     found;
+	const Has has = Find(name, program, own, found);
+	number        = NumberOf(found);
+	if (has != Has::Nothing && starts != nullptr) {
+		*starts = PathIn(Of(found.program));
+	}
 	return has;
 }
 
@@ -239,19 +252,14 @@ uint32_t SteamShortcuts::Put(const SteamShortcut& s) {
 	Entry             old;
 	size_t            end  = 0;
 	uint32_t          next = 0;
-	Walk(
-	    [&](const Entry& entry) {
-		    if (old.end == 0 && SameName(Of(entry.name), s.name)) {
-			    old = entry;
-		    }
-	    },
-	    end, next);
+	Walk([](const Entry&) {}, end, next);
+	Find(s.name, s.program, {}, old);
 	uint32_t number = NumberOf(old);
 	number          = number != 0 ? number : FreeNumber(program, s.name);
 	if (old.end == 0) {
 		m_bytes.insert(end, Start(MAP, std::to_string(next)) + FourOf("appid", number) + WordOf("AppName", s.name) + WordOf("Exe", program) + WordOf("StartDir", starts_in) +
 		                        WordOf("icon", s.icon) + WordOf("ShortcutPath", "") + WordOf("LaunchOptions", s.options) + FourOf("IsHidden", 0) + FourOf("AllowDesktopConfig", 1) +
-		                        FourOf("AllowOverlay", 1) + FourOf("OpenVR", s.in_vr ? 1 : 0) + FourOf("Devkit", 0) + WordOf("DevkitGameID", "") + FourOf("DevkitOverrideAppID", 0) +
+		                        FourOf("AllowOverlay", 1) + FourOf("OpenVR", 0) + FourOf("Devkit", 0) + WordOf("DevkitGameID", "") + FourOf("DevkitOverrideAppID", 0) +
 		                        FourOf("LastPlayTime", 0) + WordOf("FlatpakAppID", "") + Start(MAP, "tags") + END + END);
 		return number;
 	}

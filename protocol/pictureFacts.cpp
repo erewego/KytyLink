@@ -6,7 +6,7 @@ namespace KytyLink {
 
 namespace {
 
-enum class Fact : uint16_t { Frame = 1, Coding = 2, CodedSize = 3, FlatSize = 4, EyeSize = 5, HeadsetState = 6, Head = 7, Lenses = 8, Tables = 9, CodeTime = 10, Joined = 11 };
+enum class Fact : uint16_t { Frame = 1, Coding = 2, CodedSize = 3, FlatSize = 4, EyeSize = 5, HeadsetState = 6, Head = 7, Lenses = 8, Tables = 9, CodeTime = 10, Joined = 11, Bits = 12 };
 
 bool IsRight(const PictureFacts& f) {
 	const bool coded = f.coded_width != 0 && f.coded_height != 0;
@@ -17,7 +17,8 @@ bool IsRight(const PictureFacts& f) {
 	const bool inside = f.flat_width <= f.coded_width && f.flat_height <= f.coded_height && uint64_t {f.eye_width} * 2 <= f.coded_width &&
 	                    f.eye_height <= f.coded_height;
 	const bool tables = (f.columns == 0) == (f.rows == 0) && f.columns <= MAX_TABLE && f.rows <= MAX_TABLE && (f.columns == 0 || eyes);
-	return sizes && inside && tables && (coded || (none && f.coded_width == 0 && f.coded_height == 0)) && f.coded_width <= MAX_PICTURE_SIZE &&
+	const bool bits   = f.bits >= USUAL_BITS && f.bits <= MOST_BITS;
+	return sizes && inside && tables && bits && (coded || (none && f.coded_width == 0 && f.coded_height == 0)) && f.coded_width <= MAX_PICTURE_SIZE &&
 	       f.coded_height <= MAX_PICTURE_SIZE && f.codec != Codec {} && f.colour != Colour {} && (!f.head || IsRight(*f.head)) &&
 	       (!f.lenses || IsRight(*f.lenses));
 }
@@ -66,6 +67,9 @@ size_t WritePictureFacts(const PictureFacts& f, std::span<const uint16_t> tables
 		}
 		size(Fact::Tables, f.columns, f.rows);
 		e.Add(Fact::CodeTime).U32(f.code_us);
+		if (f.bits != USUAL_BITS) {
+			e.Add(Fact::Bits).U8(static_cast<uint8_t>(f.bits));
+		}
 		if (!joined.empty()) {
 			e.Add(Fact::Joined);
 			for (const uint16_t piece: joined) {
@@ -109,6 +113,7 @@ bool ReadPictureFacts(std::span<const uint8_t> in, PictureFacts& facts, std::spa
 			case Fact::Tables: size(f.columns, f.rows); break;
 			case Fact::CodeTime: f.code_us = v.U32(); break;
 			case Fact::Joined: pieces = v.Rest(); break;
+			case Fact::Bits: f.bits = v.U8(); break;
 			default: return false;
 		}
 		return true;

@@ -61,11 +61,11 @@ void AddPose(std::vector<float*>& floats, Pose& pose) {
 int main() {
 	const Pose pose {.orientation = {0.1f, 0.7f, -0.7f, 0.1f}, .position = {2.5f, 1.25f, -3.75f}};
 
-	HeadsetState headset {.number = 1, .head = pose, .seat_in_room = pose, .hands = {pose, pose}, .gaze = std::array<float, 3> {0.6f, 0.05f, -0.8f},
+	HeadsetState headset {.number = 1, .head = pose, .seat_in_room = pose, .hands = {pose, pose}, .aims = {pose, pose}, .gaze = std::array<float, 3> {0.6f, 0.05f, -0.8f},
 	                      .lenses = Lenses {1.1f, 0.9f, 1.3f, 1.2f, 0.031f}};
 	const auto   floats_of = [](HeadsetState& s) {
 		std::vector<float*> floats {&s.lenses->out, &s.lenses->in, &s.lenses->top, &s.lenses->bottom, &s.lenses->eye_offset_m};
-		for (Pose* p: {&*s.head, &*s.seat_in_room, &*s.hands[0], &*s.hands[1]}) {
+		for (Pose* p: {&*s.head, &*s.seat_in_room, &*s.hands[0], &*s.hands[1], &*s.aims[0], &*s.aims[1]}) {
 			AddPose(floats, *p);
 		}
 		for (float& x: *s.gaze) {

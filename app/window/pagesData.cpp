@@ -25,6 +25,16 @@ TitleStep StepOf(RunStep step) {
 	return TitleStep::Loading;
 }
 
+SecondPlace SecondOf(PlaceTwo second) {
+	switch (second) {
+		case PlaceTwo::NotOffered: break;
+		case PlaceTwo::Free: return SecondPlace::Free;
+		case PlaceTwo::Taken: return SecondPlace::Taken;
+		case PlaceTwo::InVr: return SecondPlace::VrGame;
+	}
+	return SecondPlace::None;
+}
+
 // Why not, in the host's own words if it has any.
 std::string WordsOf(const RunReply& reply) {
 	if (reply.text[0] != '\0') {
@@ -96,12 +106,16 @@ std::string PagesData::AddSystem(const std::string& address) {
 
 void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t now_us) {
 	SessionStatus        status  = told; // what is done here is in it at once
+	m_now_us                     = now_us;
 	const LibraryStatus& library = m_library.Status();
 	m_can                        = can;
 	m_state.screen_hdr           = can.hdr;
 	m_state.screen_rate          = can.rate;
-	// (A headset may say another rate with each refresh, and has its own way to follow the title: there the rate counts as it was at Connect.)
-	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || (wish.rate != m_said.rate && !m_state.headset) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light)) {
+	// (A headset may say another rate with each refresh, by a hair. That its display is a slower one than it had said turns out later.)
+	const auto other_rate = [this](uint32_t rate) { return m_state.headset ? std::max(rate, m_said.rate) - std::min(rate, m_said.rate) > m_said.rate / 50 : rate != m_said.rate; };
+	// (While the window has the pages, what the host was told of the headset stays: the title goes on in there.)
+	const bool other_screen = m_may_headset && status.link == LinkStep::Connected && status.headset != m_state.headset;
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && !other_screen && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player || wish.fine != m_said.fine || wish.choice != m_said.choice)) {
 		m_said = wish; // another screen, or another wish of the player's
 		m_session.Wish(wish);
 	}
@@ -118,11 +132,14 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	if (m_way == Way::Served) {
 		FollowLibrary(library, status, now_us);
 	}
+	FollowHeadset(library, status);
 
 	// A host that does not say what the title's picture is does not know these wishes either.
 	const auto& agreed = status.agreed;
 	const bool  seen   = status.link == LinkStep::Connected;
 	m_state.makes_sdr  = !seen || !status.picture || (agreed.title_hdr.value_or(false) && agreed.colour == Colour::Sdr709);
+	m_state.brightens_here = seen && status.picture && m_state.headset && agreed.eyes;
+	m_state.whitens_here   = seen && status.picture && m_state.headset && !agreed.eyes && agreed.colour == Colour::Hdr10 && !status.figures.hdr;
 	m_seen_at          = seen ? now_us : status.link == LinkStep::None ? 0 : m_seen_at;
 	m_here             = status.picture && m_seen_at != 0 && now_us < m_seen_at + PATIENCE_US;
 	const auto beside  = m_way == Way::Alone ? LinkStep::None : library.link;
@@ -136,7 +153,11 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 		m_state.step       = !link ? TitleStep::None : m_here ? TitleStep::Running : TitleStep::Loading;
 		m_state.title      = link ? TITLE : "";
 		m_state.title_seen = true;
+		m_state.second     = SecondPlace::None; // (nobody says it)
+		m_state.watch      = false;
 	}
+	m_state.player              = status.link != LinkStep::None ? status.player.value_or(m_player) : m_player; // (a pad may have joined or been made to leave since he chose)
+	m_state.second_is_ours      = m_state.player == 2 && status.link != LinkStep::None;
 	m_state.figures             = status.figures;
 	m_state.figures.full_colour = seen && IsFullColour(agreed.codec);
 	m_state.figures.asked       = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish
@@ -194,6 +215,7 @@ void PagesData::FollowLibrary(const LibraryStatus& library, SessionStatus& statu
 		m_ended_note = status.note.data();
 		SendOff(status);
 	}
+	FollowOver(library, status);
 	FollowStart(library, status, now_us);
 	FollowAnswer(library);
 	FollowEnd(library, status, now_us);
@@ -209,7 +231,7 @@ void PagesData::FollowLibrary(const LibraryStatus& library, SessionStatus& statu
 			m_run_title = now.title;
 			m_run_name  = NameOf(now.title);
 			m_may_go    = m_may_go || !now.takes_app; // it starts itself again, perhaps
-			if (m_may_go && now.takes_app && !now.other_app && status.link == LinkStep::None && status.problem == Problem::None) {
+			if (m_may_go && now.takes_app && !now.other_app && status.link == LinkStep::None && status.problem == Problem::None && !HeadsetFirst(now)) {
 				See(status, m_again || m_seen_run == m_run);
 				m_seen_run = m_run;
 			}
@@ -225,6 +247,67 @@ void PagesData::FollowLibrary(const LibraryStatus& library, SessionStatus& statu
 	FollowTitles(library);
 }
 
+bool PagesData::HeadsetFirst(const SystemNow& now) const {
+	return m_may_headset && now.headset && !m_no_headset && !m_state.headset && m_show != Show::Pages;
+}
+
+// Whether the title that the player sees, or is on his way to, belongs into the headset. The service says so before there is a picture, else a picture for both eyes does. Then it stays there until it
+// has ended or the player has left it, also while it is flat for a while or starts itself again.
+void PagesData::FollowHeadset(const LibraryStatus& library, SessionStatus& status) {
+	if (!m_may_headset) {
+		return;
+	}
+	const SystemNow& now    = library.now;
+	const bool       served = m_way == Way::Served;
+	const bool       there  = status.link != LinkStep::None;
+	const uint32_t   run    = served ? m_run : there ? ANY_RUN : 0;
+	const bool       is     = (status.link == LinkStep::Connected && status.agreed.eyes) || (served && now.run == run && now.headset);
+	m_headset_run           = run == 0 ? 0 : is ? run : m_headset_run;
+	const bool enters       = there || (served && library.link == LinkStep::Connected && m_may_go && now.run == run && now.takes_app && !now.other_app);
+	const bool stays        = there || m_may_go || m_ended_at != 0;
+	m_wants_headset         = run != 0 && m_headset_run == run && !m_no_headset && m_show != Show::Pages && (m_state.headset ? stays : enters);
+	// The host is told of a headset only when an app comes. So a connection from before is made anew, but not while it is not known yet which it is to be, and not for the pages.
+	if (status.link == LinkStep::Connected && status.headset != m_state.headset && m_wants_headset == m_state.headset && m_show != Show::Pages) {
+		See(status, true);
+	}
+}
+
+bool PagesData::IsScreen(const TitleId& title) const {
+	const auto at = std::ranges::find(m_library.Titles(), title, &TitleFacts::id);
+	return at != m_library.Titles().end() && at->screen;
+}
+
+// A title was started on the system's own screen and takes its place: whoever looks goes over to it. He has started it there himself, and nothing has ended.
+void PagesData::FollowOver(const LibraryStatus& library, SessionStatus& status) {
+	const SystemNow& now = library.now;
+	if (library.link != LinkStep::Connected || m_starts || m_run == 0 || now.run <= m_run || now.last || !IsScreen(m_run_title) || IsScreen(now.title)) {
+		return;
+	}
+	const bool looks = m_show != Show::Pages;
+	m_screen         = looks ? std::optional(m_run_title) : std::nullopt;
+	m_back           = false;
+	SendOff(status);
+	m_ended_at  = 0;
+	m_run       = looks ? now.run : 0; // from the pages nobody is taken anywhere
+	m_run_title = now.title;
+	m_run_name  = NameOf(now.title);
+	m_may_go    = looks;
+	m_player    = 1;
+}
+
+void PagesData::GoBack(uint64_t now_us) {
+	m_back = false;
+	if (!m_screen || m_starts || !m_library.Status().now.may_start) {
+		m_screen.reset();
+		return;
+	}
+	m_starts = Starting {.title = *m_screen, .before = NewestOf(m_library.Status().now), .back_us = now_us + COMES_BACK_US};
+	m_screen.reset();
+	if (!m_library.Start(m_starts->title, PlayOn::AsSet, 0)) {
+		m_starts.reset(); // (the connection is lost, and says so itself)
+	}
+}
+
 // Which run came of the start, or that none did.
 void PagesData::FollowStart(const LibraryStatus& library, SessionStatus& status, uint64_t now_us) {
 	if (!m_starts) {
@@ -237,7 +320,20 @@ void PagesData::FollowStart(const LibraryStatus& library, SessionStatus& status,
 		s.cut = true;
 		return;
 	}
+	if (s.ask_at != 0) {
+		if (now_us < s.ask_at) {
+			return;
+		}
+		s.ask_at   = 0;
+		s.until_us = now_us + ANSWERS_US;
+		(void)m_library.Start(s.title, PlayOn::AsSet, 0);
+		return;
+	}
 	if (library.reply && !s.accepted) {
+		if (library.reply->what == RunAnswer::NotYet && now_us < s.back_us) { // the title is just being put away
+			s.ask_at = now_us + ASKS_US;
+			return;
+		}
 		if (library.reply->what != RunAnswer::Accepted) {
 			NotStarted(WordsOf(*library.reply));
 			return;
@@ -260,8 +356,9 @@ void PagesData::FollowStart(const LibraryStatus& library, SessionStatus& status,
 		m_run_title = s.title;
 		m_run_name = NameOf(s.title);
 		m_may_go   = true;
+		m_player   = 1;
 		m_ended_at = 0;
-		m_show     = Show::Nothing;
+		m_show     = s.back_us != 0 && m_show == Show::Pages ? Show::Pages : Show::Nothing; // (who has gone to the pages meanwhile stays there)
 		m_starts.reset();
 	} else if (runs) {
 		NotStarted("Another game runs");
@@ -299,13 +396,13 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 	if (m_run == 0 || library.link != LinkStep::Connected) {
 		return;
 	}
-	const bool here = m_closed == m_run; // the player has done it himself, and knows
+	const bool here = m_closed == m_run; // asked for with this app
 	if (now.last && now.last->run == m_run && now.run != m_run) {
 		Problem     problem = Problem::Ended;
 		std::string note    = now.last->text.data();
 		switch (now.last->why) {
-			case RunEnd::Unknown:
-			case RunEnd::Quit: break;
+			case RunEnd::Unknown: break;
+			case RunEnd::Quit: problem = Problem::None; break; // who has ended it himself knows
 			case RunEnd::Asked: problem = here ? Problem::None : Problem::TitleClosed; break;
 			case RunEnd::Crashed: problem = Problem::TitleCrashed; break;
 			case RunEnd::OutOfMemory: note = note.empty() ? "Out of memory" : note; break;
@@ -314,11 +411,20 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 		}
 		if (problem != Problem::None) {
 			m_trouble = {problem, std::move(note), m_run_name};
+		} else if (m_trouble.too_soon) { // said below
+			m_trouble = {};
 		}
+		const bool back = m_screen && m_show != Show::Pages;
 		SendOff(status);
 		m_watched.reset();
 		m_run      = 0;
 		m_ended_at = 0;
+		m_back     = back && problem != Problem::None;
+		if (!back) {
+			m_screen.reset();
+		} else if (!m_back) {
+			GoBack(now_us);
+		}
 	} else if (m_ended_at != 0 && now_us >= m_ended_at + SAYS_US) {
 		m_ended_at = 0;
 		if (now.run != m_run) { // the next one runs already, and Now has no word of this one any more
@@ -326,7 +432,7 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 			m_watched.reset();
 			m_run = 0;
 		} else if (now.step == RunStep::Loading || now.step == RunStep::Running) { // it goes on, and has only sent this app away
-			m_trouble = {Problem::Lost, m_ended_note, {}};
+			m_trouble = {Problem::Lost, m_ended_note, {}, true};
 		}
 	}
 }
@@ -345,7 +451,7 @@ void PagesData::FollowTitles(const LibraryStatus& library) {
 	bool listed = now.run == 0;
 	for (const auto& t: m_library.Titles()) {
 		listed = listed || t.id == now.title;
-		m_state.titles.push_back({.id = t.id.data(), .name = t.name.data(), .last_played = t.last_played_s, .vr = t.vr, .away = t.files == TitleFiles::Away});
+		m_state.titles.push_back({.id = t.id.data(), .name = t.name.data(), .last_played = t.last_played_s, .vr = t.vr, .away = t.files == TitleFiles::Away, .screen = t.screen});
 	}
 	if (!listed) {
 		m_state.titles.push_back({.id = now.title.data(), .name = now.name.data()});
@@ -356,9 +462,12 @@ void PagesData::ShowStep(const LibraryStatus& library, const SessionStatus& stat
 	const SystemNow& now = library.now;
 	m_state.step         = StepOf(now.step);
 	m_state.title        = now.title.data();
+	m_state.second       = SecondOf(now.second);
+	m_state.watch        = now.watch && now.second != PlaceTwo::NotOffered; // (that one says too whether it is in VR)
 	const Shown shown    = {m_state.system, now.run, now.title};
 	m_shown              = ShowsTitle() && now.run == m_run ? shown : m_shown;
 	m_state.title_seen   = m_shown == shown;
+	m_state.plays_on     = status.link == LinkStep::Connected && now.run == m_run && IsScreen(m_run_title);
 	if (now.step != RunStep::NoAnswer) {
 		m_before = m_state.step;
 		m_waits  = 0;
@@ -388,14 +497,17 @@ void PagesData::Start(const std::string& title, bool in_vr, const std::string& r
 	const TitleId    id   = IdOf(title);
 	const uint32_t   ends = RunOf(running);
 	const SystemNow& now  = m_library.Status().now;
-	if (m_way != Way::Served || m_starts || id == TitleId {} || ends != now.run) {
+	if (m_way != Way::Served || (m_starts && m_starts->back_us == 0) || id == TitleId {} || ends != now.run) {
 		return;
 	}
+	m_screen.reset();
+	m_back = false;
 	const auto at = std::ranges::find(m_state.titles, title, &TitleInfo::id);
 	const bool vr = at != m_state.titles.end() && at->vr;
 	m_starts      = Starting {.title = id, .before = NewestOf(now)};
 	m_ask_run     = 0;
 	m_trouble     = {};
+	m_no_headset  = false;
 	if (!m_library.Start(id, !vr ? PlayOn::AsSet : in_vr ? PlayOn::InHeadset : PlayOn::OnScreen, ends)) {
 		NotStarted("Connection lost");
 		return;
@@ -489,6 +601,8 @@ PlayerCan PagesData::Wish() const {
 	can.ceiling_kbit    = s.most_mbit * 1000;
 	can.look.tone       = s.tone == ToneStyle::Highlights ? ToneMapping::Highlights : s.tone == ToneStyle::Contrast ? ToneMapping::Contrast : ToneMapping::Natural;
 	can.look.white_nits = WhiteOf(s.brightness);
+	can.player          = m_player;
+	can.choice          = m_choice;
 	return can;
 }
 
@@ -502,11 +616,13 @@ uint32_t PagesData::WhiteOf(int brightness) {
 
 void PagesData::Connect(const std::string& system) {
 	m_watched.reset();
+	m_player = 1;
 	Connect(system, false);
 }
 
 void PagesData::TryAgain(const std::string& system) {
 	if (system != m_state.system) {
+		m_player = 1;
 		m_watched.reset();
 	}
 	Connect(system, false);
@@ -542,6 +658,7 @@ void PagesData::Connect(const std::string& system, const Address& at, const Intr
 	m_again         = again;
 	m_kept          = false;
 	m_refused       = Problem::None;
+	m_no_headset    = false;
 	m_way           = Way::Asks;
 	m_goes_to       = m_watched;
 	m_library.Connect(at, by, m_art, again);
@@ -554,6 +671,8 @@ void PagesData::Leave() {
 	m_worked_at = m_seen_at = m_ended_at = 0;
 	m_here = m_may_go = false;
 	m_goes_to.reset();
+	m_screen.reset();
+	m_back               = false;
 	m_before             = TitleStep::None;
 	m_running = m_run_title = {};
 	m_by                 = {};
@@ -643,6 +762,9 @@ void PagesData::DismissProblem() {
 	m_state.problem = Problem::None;
 	m_trouble       = {};
 	m_refused       = Problem::None;
+	if (m_back) {
+		GoBack(m_now_us);
+	}
 	if (m_session.Status().link == LinkStep::None) {
 		m_session.Disconnect();
 		m_show = m_starts || m_may_go ? m_show : Show::Pages; // it has gone, and is not to come back over them by itself
@@ -653,7 +775,8 @@ void PagesData::DismissProblem() {
 }
 
 void PagesData::Continue() {
-	m_show = Show::Nothing;
+	m_no_headset = m_no_headset && m_show != Show::Pages;
+	m_show       = Show::Nothing;
 	// Another size counts from the next connection on, so that is made anew. Here and not at once: the player goes through several sizes to get to one.
 	const bool other = m_state.settings.picture != m_asked;
 	SessionStatus status = m_session.Status();
@@ -666,7 +789,10 @@ void PagesData::Continue() {
 			m_run_title = library.now.title;
 			m_run_name  = NameOf(library.now.title);
 		}
-		if (m_run != 0) {
+		if (m_run != 0 && library.link == LinkStep::Connected && !library.now.other_app && HeadsetFirst(library.now)) {
+			m_session.Disconnect();
+			m_may_go = true; // FollowLibrary opens it
+		} else if (m_run != 0) {
 			m_seen_run = m_run;
 			See(status);
 		}

@@ -4,6 +4,7 @@
 #include "app/system/thisSystem.h"
 #include "transport/sleeper.h"
 
+#include "own-name.h"
 #include "pads-check.h"
 
 #include <cstdlib>
@@ -155,7 +156,7 @@ int main(int argc, char** argv) {
 	if (argc == 3) {
 		return Break(argv[1], argv[2]);
 	}
-	const auto folder = std::filesystem::absolute("report-tests");
+	const auto folder = std::filesystem::absolute(OwnName("report-tests"));
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directory(folder);
 	Lines(folder);

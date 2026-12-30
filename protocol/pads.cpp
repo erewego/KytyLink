@@ -10,8 +10,8 @@ namespace KytyLink {
 
 namespace {
 
-enum class About : uint16_t { Pad = 1, Usb = 2, Type = 3, Can = 4, Name = 5, Profile = 6, Way = 7 };
-enum class Item : uint16_t { Held = 1, Presses = 2, Sticks = 3, Triggers = 4, Grips = 5, Touches = 6, Motion = 7, Battery = 8, Heard = 9 };
+enum class About : uint16_t { Pad = 1, Usb = 2, Type = 3, Can = 4, Name = 5, Profile = 6, Way = 7, HandButtons = 8, HandFeels = 9, HandGrips = 10 };
+enum class Item : uint16_t { Held = 1, Presses = 2, Sticks = 3, Triggers = 4, Grips = 5, Touches = 6, Motion = 7, Battery = 8, Heard = 9, Felt = 10, Nearness = 11, SecondStages = 12 };
 enum class Effect : uint16_t { Motors = 1, Haptics = 2, LeftTrigger = 3, RightTrigger = 4, Light = 5, PlayerLights = 6, MuteLight = 7 };
 
 constexpr uint16_t MOST_TRIGGER = 32767;
@@ -27,7 +27,7 @@ bool AreRight(const std::array<float, 3>& motion) {
 }
 
 bool IsRight(const PadState& s) {
-	return AreRight(s.triggers) && AreRight(s.grips) && (!s.motion || (AreRight(s.motion->gyro) && AreRight(s.motion->acceleration))) &&
+	return AreRight(s.triggers) && AreRight(s.grips) && AreRight(s.second_stages) && (!s.motion || (AreRight(s.motion->gyro) && AreRight(s.motion->acceleration))) &&
 	       (!s.battery || s.battery->percent <= 100);
 }
 
@@ -45,6 +45,20 @@ void AddText(EntryWriter<About>& e, About id, const std::array<char, N>& text) {
 	}
 }
 
+// Of the left and the right hand; what is 0 for both is not said.
+template <typename Id>
+void AddHands(ByteWriter& w, EntryWriter<Id>& e, Id id, const std::array<uint32_t, 2>& bits) {
+	if (bits != std::array<uint32_t, 2> {}) {
+		e.Add(id).U32(bits[0]);
+		w.U32(bits[1]);
+	}
+}
+
+void ReadHands(ByteReader& v, std::array<uint32_t, 2>& bits) {
+	bits[0] = v.U32();
+	bits[1] = v.U32();
+}
+
 } // namespace
 
 size_t WritePadDescription(const PadDescription& pad, std::span<uint8_t> out) {
@@ -58,6 +72,12 @@ size_t WritePadDescription(const PadDescription& pad, std::span<uint8_t> out) {
 		AddText(e, About::Name, pad.name);
 		AddText(e, About::Profile, pad.profile);
 		e.Add(About::Way).U16(static_cast<uint16_t>(pad.way));
+		AddHands(w, e, About::HandButtons, pad.hand_buttons);
+		AddHands(w, e, About::HandFeels, pad.hand_feels);
+		if (pad.hand_grips != std::array<GripKind, 2> {}) {
+			e.Add(About::HandGrips).U8(static_cast<uint8_t>(pad.hand_grips[0]));
+			w.U8(static_cast<uint8_t>(pad.hand_grips[1]));
+		}
 		e.End();
 	});
 }
@@ -79,6 +99,13 @@ bool ReadPadDescription(std::span<const uint8_t> message, PadDescription& pad) {
 			case About::Name: PlainText(v.Rest(), p.name); break;
 			case About::Profile: PlainText(v.Rest(), p.profile); break;
 			case About::Way: p.way = static_cast<PadWay>(v.U16()); break;
+			case About::HandButtons: ReadHands(v, p.hand_buttons); break;
+			case About::HandFeels: ReadHands(v, p.hand_feels); break;
+			case About::HandGrips:
+				for (GripKind& grip: p.hand_grips) {
+					grip = static_cast<GripKind>(v.U8());
+				}
+				break;
 			default: return false;
 		}
 		return true;
@@ -156,7 +183,7 @@ bool PadInput::Receive(uint64_t now_us, const Opened& message) {
 
 bool IsMoved(const PadState& before, const PadState& now) {
 	return before.held != now.held || before.presses != now.presses || before.sticks != now.sticks || before.triggers != now.triggers || before.grips != now.grips ||
-	       before.touches != now.touches;
+	       before.second_stages != now.second_stages || before.touches != now.touches;
 }
 
 size_t WritePadState(const PadState& s, std::span<uint8_t> out, uint32_t heard_us) {
@@ -198,6 +225,13 @@ size_t WritePadState(const PadState& s, std::span<uint8_t> out, uint32_t heard_u
 		}
 		if (heard_us != 0) {
 			e.Add(Item::Heard).U32(heard_us);
+		}
+		AddHands(w, e, Item::Felt, s.felt);
+		if (s.nearness) {
+			e.Add(Item::Nearness).Bytes(*s.nearness);
+		}
+		if (s.second_stages != std::array<uint16_t, 2> {}) {
+			two(Item::SecondStages, s.second_stages);
 		}
 	});
 	return w.Ok() ? w.Written() : 0;
@@ -246,6 +280,13 @@ bool ReadPadState(std::span<const uint8_t> in, PadState& state, uint32_t* heard_
 				s.battery.emplace().percent = v.U8();
 				s.battery->charging         = v.Flag();
 				break;
+			case Item::Felt: ReadHands(v, s.felt); break;
+			case Item::Nearness:
+				for (uint8_t& how: s.nearness.emplace()) {
+					how = v.U8();
+				}
+				break;
+			case Item::SecondStages: two(s.second_stages); break;
 			default: return false;
 		}
 		return true;

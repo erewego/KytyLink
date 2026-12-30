@@ -14,7 +14,11 @@ namespace {
 
 // Those of the list that the runtime has are asked for.
 constexpr std::array OF_USE = {XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME, XR_EXT_USER_PRESENCE_EXTENSION_NAME, FRAME_CONTROLLERS,
-                               XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME};
+                               XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME, XR_FB_COLOR_SPACE_EXTENSION_NAME,
+                               XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME, XR_SONY_HDR_METADATA_EXTENSION_NAME};
+
+// These are for the controllers' looks alone (Runtime::GivesModels), and need each other.
+constexpr std::array FOR_MODELS = {XR_EXT_UUID_EXTENSION_NAME, XR_EXT_RENDER_MODEL_EXTENSION_NAME, XR_EXT_INTERACTION_RENDER_MODEL_EXTENSION_NAME, XR_FB_RENDER_MODEL_EXTENSION_NAME};
 
 constexpr uint32_t LEAST_EYE = 256; // a runtime that says less does not mean it
 
@@ -77,8 +81,11 @@ void Runtime::End() {
 	m_instance = XR_NULL_HANDLE;
 	m_system   = XR_NULL_SYSTEM_ID;
 	m_extensions.clear();
+	m_offers.clear();
+	m_colours.reset();
 	m_name.clear();
 	m_away = m_eyes = m_worn = false;
+	m_models                 = Models::None;
 	m_blend                  = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
 }
 
@@ -103,6 +110,10 @@ bool Runtime::MakeInstance(Error& error) {
 		return false;
 	}
 	offered.resize(std::min<size_t>(count, offered.size()));
+	m_offers.clear();
+	for (const auto& e: offered) {
+		m_offers.emplace_back(e.extensionName);
+	}
 	const auto is_there = [&](const char* name) {
 		return std::ranges::any_of(offered, [&](const auto& e) { return std::strcmp(e.extensionName, name) == 0; });
 	};
@@ -120,9 +131,18 @@ bool Runtime::MakeInstance(Error& error) {
 	std::snprintf(info.applicationInfo.applicationName, sizeof(info.applicationInfo.applicationName), "KytyLink");
 	info.applicationInfo.applicationVersion = 1;
 	info.applicationInfo.apiVersion         = XR_API_VERSION_1_0; // every runtime has it
-	info.enabledExtensionCount              = static_cast<uint32_t>(use.size());
-	info.enabledExtensionNames              = use.data();
-	if (XR_FAILED(r = m_calls.CreateInstance(&info, &m_instance))) {
+	const size_t needed                     = use.size();
+	std::ranges::copy_if(FOR_MODELS, std::back_inserter(use), is_there);
+	info.enabledExtensionCount = static_cast<uint32_t>(use.size());
+	info.enabledExtensionNames = use.data();
+	r                          = m_calls.CreateInstance(&info, &m_instance);
+	m_without_models           = XR_FAILED(r) && use.size() != needed;
+	if (m_without_models) { // (one that has them and not what they need: how a controller looks is no reason to show nothing at all)
+		use.resize(needed);
+		info.enabledExtensionCount = static_cast<uint32_t>(needed);
+		r                          = m_calls.CreateInstance(&info, &m_instance);
+	}
+	if (XR_FAILED(r)) {
 		m_instance = XR_NULL_HANDLE;
 		Say(error, "OpenXR not started", r);
 		return false;
@@ -152,12 +172,23 @@ bool Runtime::FindHeadset(Error& error) {
 	XrSystemEyeGazeInteractionPropertiesEXT gaze {XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT, may_know ? &presence : nullptr};
 	XrSystemProperties                      properties {XR_TYPE_SYSTEM_PROPERTIES};
 	properties.next = may_gaze ? static_cast<void*>(&gaze) : may_know ? static_cast<void*>(&presence) : nullptr;
+	XrSystemColorSpacePropertiesFB colours {XR_TYPE_SYSTEM_COLOR_SPACE_PROPERTIES_FB, properties.next};
+	const bool                     may_colour = Has(XR_FB_COLOR_SPACE_EXTENSION_NAME);
+	if (may_colour) {
+		properties.next = &colours;
+	}
+	XrSystemRenderModelPropertiesFB models {XR_TYPE_SYSTEM_RENDER_MODEL_PROPERTIES_FB, properties.next};
+	if (Has(XR_FB_RENDER_MODEL_EXTENSION_NAME)) {
+		properties.next = &models;
+	}
 	if (XR_FAILED(r = m_calls.GetSystemProperties(m_instance, m_system, &properties))) {
 		Say(error, "Headset unknown", r);
 		return false;
 	}
+	m_colours = may_colour ? std::optional(colours.colorSpace) : std::nullopt;
 	m_eyes = may_gaze && gaze.supportsEyeGazeInteraction == XR_TRUE;
 	m_worn = may_know && presence.supportsUserPresence == XR_TRUE;
+	SeeModels(models.supportsRenderModelLoading == XR_TRUE);
 
 	std::array<XrViewConfigurationView, 2> views = {{{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}}};
 	uint32_t                               count = 0;
@@ -184,6 +215,21 @@ bool Runtime::FindHeadset(Error& error) {
 	              static_cast<unsigned>(XR_VERSION_MINOR(runtime.runtimeVersion)), static_cast<unsigned>(XR_VERSION_PATCH(runtime.runtimeVersion)));
 	m_name = text.data();
 	return true;
+}
+
+void Runtime::SeeModels(bool may_load) {
+	const auto& c      = m_calls;
+	const bool  moving = Has(XR_EXT_RENDER_MODEL_EXTENSION_NAME) && Has(XR_EXT_INTERACTION_RENDER_MODEL_EXTENSION_NAME) && c.EnumerateInteractionRenderModelIdsEXT != nullptr &&
+	                    c.CreateRenderModelEXT != nullptr && c.DestroyRenderModelEXT != nullptr && c.GetRenderModelPropertiesEXT != nullptr && c.CreateRenderModelSpaceEXT != nullptr &&
+	                    c.CreateRenderModelAssetEXT != nullptr && c.DestroyRenderModelAssetEXT != nullptr && c.GetRenderModelAssetDataEXT != nullptr &&
+	                    c.GetRenderModelAssetPropertiesEXT != nullptr && c.GetRenderModelStateEXT != nullptr && c.GetRenderModelPoseTopLevelUserPathEXT != nullptr;
+	const bool  whole  = may_load && Has(XR_FB_RENDER_MODEL_EXTENSION_NAME) && c.EnumerateRenderModelPathsFB != nullptr && c.GetRenderModelPropertiesFB != nullptr && c.LoadRenderModelFB != nullptr;
+	const auto  offers = [this](const char* name) { return std::ranges::find(m_offers, name) != m_offers.end(); };
+	const bool  has    = offers(XR_EXT_INTERACTION_RENDER_MODEL_EXTENSION_NAME) || offers(XR_FB_RENDER_MODEL_EXTENSION_NAME);
+	m_models           = moving ? Models::Moving : whole ? Models::Whole : Models::None;
+	m_no_models        = !has ? "the headset's software has no models of its controllers"
+	                   : m_without_models ? "the headset's software has models of its controllers, and does not start for an app that asks for them"
+	                                      : "the headset's software has models of its controllers, and does not give them to this app";
 }
 
 GpuWish Runtime::Wish() {

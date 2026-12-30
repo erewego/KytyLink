@@ -30,20 +30,27 @@ bool ReadSize(const char* text, uint32_t& width, uint32_t& height) {
 const char USAGE[] = "kytylink [...]\n"
                      "\n"
                      "  --connect ADDRESS  of the host, ADDRESS:PORT or [ADDRESS]:PORT; the port is 47800 if not said\n"
-                     "  --window           in a window, also when there is a headset; if nothing is said, a headset that is there is taken\n"
-                     "  --fullscreen       the same, over the whole screen. Without either the window opens as the settings page says\n"
-                     "  --headset          in the headset, and waits for it when it is not there yet\n"
+                     "  --window           in a window, a VR game too. If nothing is said, such a game goes into the headset when there is one, and all else is in the window\n"
+                     "  --fullscreen       the window over the whole screen. Without this it opens as the settings page says, with --window alone in a window\n"
+                     "  --headset          all of it in the headset, and waits for it when it is not there yet\n"
                      "  --size WxH         of the window, 1280x720 if not said\n"
                      "  --picture WxH      of the title at most; if not said, what the screen has. Also on the settings page\n"
                      "  --full-colour W    on or off, whatever the settings page says, until it is changed there\n"
+                     "  --grip-haptics     a title's fine haptics on the grips of a Steam Controller (2026). For trying: nobody has done it with a real one yet\n"
+                     "  --plain-vibration  a Steam Controller vibrates simply, without the fine haptics on its grips, whatever else is said\n"
                      "  --log FILE         writes there what happens, and each second how it goes\n"
                      "  --report FOLDER    for report.txt, which is written at each start; if not said, the app's own. With --hidden there is none\n"
+                     "\n"
+                     "Only from the package for a Steam Frame:\n"
+                     "  --install          puts the package where it stays, ~/.local/share/kytylink/app, in place of an older one, and adds it to the menu and to Steam\n"
+                     "  --remove           asks, and takes all of that away again\n"
                      "\n"
                      "For tests:\n"
                      "  --secret FILE      in place of pairing. The host needs the same; \"two_ends secret FILE\" makes one\n"
                      "  --keys FOLDER      for this device's key and the hosts it is paired with, in place of the user's own; it has to be there\n"
                      "  --asks-at ADDRESS  only there, ADDRESS:PORT, it asks which hosts there are; with --hidden it asks nobody if this is not said\n"
                      "  --steam FOLDER     in place of the player's Steam; with --hidden there is none if this is not said\n"
+                     "  --picture-test     in a headset: for 20 seconds a picture that shows what it does with fine steps and with light beyond white\n"
                      "  --hidden           nothing is to be seen or heard, and no real controller is touched\n"
                      "  --seconds N        ends after that\n"
                      "  --trace FILE       writes there when each picture was taken and shown, and when it was seen if the graphics card's driver says it\n"
@@ -55,20 +62,35 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 		const std::string_view word = args[i];
 		if (word == "--window") {
 			options.face       = Face::Window;
-			options.fullscreen = false;
+			options.fullscreen = options.fullscreen.value_or(false); // (a start script may have said the other)
 			continue;
 		}
 		if (word == "--fullscreen") {
-			options.face       = Face::Window;
 			options.fullscreen = true;
+			continue;
+		}
+		if (word == "--install" || word == "--remove") {
+			options.task = word == "--install" ? Task::Install : Task::Remove;
 			continue;
 		}
 		if (word == "--headset") {
 			options.face = Face::Headset;
 			continue;
 		}
+		if (word == "--grip-haptics") {
+			options.grip_haptics = true;
+			continue;
+		}
+		if (word == "--plain-vibration") {
+			options.plain_vibration = true;
+			continue;
+		}
 		if (word == "--hidden") {
 			options.hidden = true;
+			continue;
+		}
+		if (word == "--picture-test") {
+			options.picture_test = true;
 			continue;
 		}
 		if (++i == count || *args[i] == '\0') {
@@ -115,6 +137,7 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			return false;
 		}
 	}
+	options.plain = count == 0 || (count == 1 && std::string_view(args[0]) == "--fullscreen");
 	return options.secret.empty() || options.keys.empty();
 }
 

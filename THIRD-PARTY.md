@@ -7,7 +7,7 @@ copy that is handed on. The build puts this file, LICENSE and Roboto-LICENSE.txt
 |---|---|---|---|
 | [PyroWave](https://github.com/Themaister/pyrowave) and its base [Granite](https://github.com/Themaister/Granite) | Hans-Kristian Arntzen | MIT | codes and unpacks the pictures; a library of its own beside the program. Changed in one place, which `cmake/pyrowave.cmake` shows |
 | [libsodium](https://libsodium.org) 1.0.23 | Frank Denis | ISC | encrypts all that goes over the network |
-| [SDL](https://libsdl.org) 3.4.16 | Sam Lantinga and others | Zlib | window, pads, sound |
+| [SDL](https://libsdl.org) 3.4.22 | Sam Lantinga and others | Zlib | window, pads, sound |
 | [Dear ImGui](https://github.com/ocornut/imgui) 1.92.9b | Omar Cornut | MIT | makes the triangles of the pages |
 | [OpenXR](https://github.com/KhronosGroup/OpenXR-SDK) 1.1.63: headers and loader | The Khronos Group | Apache 2.0; parts of it MIT as well | finds the headset |
 | [JsonCpp](https://github.com/open-source-parsers/jsoncpp), in OpenXR's loader | Baptiste Lepilleur and the JsonCpp authors | public domain or MIT, here MIT | |
@@ -18,6 +18,16 @@ copy that is handed on. The build puts this file, LICENSE and Roboto-LICENSE.txt
 
 **The code of the menu's picture** (`protocol/overlayCode.h`) is ours, but three of its steps are those of the [QOI format](https://qoiformat.org) by Dominic Szablewski:
 the table of pixels that were there before, the small difference in two bits a colour, and the larger one that follows green. Thank you.
+
+**The fine haptics on a Steam Controller's grips** (`app/pads/gripStream.*` and `gripSounds.*`) are our code after facts that others have found: the two reports by FamBoy32-dev in
+[LiveHaptics](https://github.com/FamBoy32-dev/steam-controller-live-haptics); rates, level, drift, how to switch it on and off, and that it is best written by a second way to the controller and
+from a thread of its own, by iafx in [RenHDrum's issue 5](https://github.com/trzz1214/RenHDrum/issues/5); put together by trzz1214 in
+[RenHDrum's research](https://github.com/trzz1214/RenHDrum/blob/main/docs/research/08-steam-controller-haptics.md). Nothing of theirs is in the program. Thank you.
+Their samples are coded as the ITU's recommendation [G.711](https://www.itu.int/rec/T-REC-G.711) says (mu-law), and their level is set by the high shelf of Robert Bristow-Johnson's
+[Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/). Both are formulas, and the code is ours.
+
+**The controllers' models in a headset** come from the headset's own software while the app runs, and none is in the program. They are read by our own code (`app/headset/glbReader.*`, `json.*`) after
+Khronos' specification of [glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html); their pictures in PNG and JPEG are unpacked by SDL, with the stb_image that is in it.
 
 **The connection's beginning** follows the specification of the [Noise protocol](https://noiseprotocol.org) by Trevor Perrin, which is in the public domain. The values that the
 tests compare with are from [cacophony](https://github.com/haskell-cryptography/cacophony), in the public domain too. They are not in the program.

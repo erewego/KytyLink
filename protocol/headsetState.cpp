@@ -6,11 +6,11 @@ namespace KytyLink {
 
 namespace {
 
-enum class Item : uint16_t { Number = 1, Worn = 2, Head = 3, Seat = 4, LeftHand = 5, RightHand = 6, Gaze = 7, Lenses = 8 };
+enum class Item : uint16_t { Number = 1, Worn = 2, Head = 3, Seat = 4, LeftHand = 5, RightHand = 6, Gaze = 7, Lenses = 8, LeftAim = 9, RightAim = 10 };
 
 bool IsRight(const HeadsetState& s) {
 	const auto pose = [](const std::optional<Pose>& p) { return !p || IsRight(*p); };
-	return s.number != 0 && pose(s.head) && pose(s.seat_in_room) && pose(s.hands[0]) && pose(s.hands[1]) && (!s.gaze || IsDirection(*s.gaze)) &&
+	return s.number != 0 && pose(s.head) && pose(s.seat_in_room) && pose(s.hands[0]) && pose(s.hands[1]) && pose(s.aims[0]) && pose(s.aims[1]) && (!s.gaze || IsDirection(*s.gaze)) &&
 	       (!s.lenses || IsRight(*s.lenses));
 }
 
@@ -42,6 +42,8 @@ size_t WriteHeadsetState(const HeadsetState& s, std::span<uint8_t> out) {
 		if (s.lenses) {
 			WriteLenses(*s.lenses, e.Add(Item::Lenses));
 		}
+		pose(Item::LeftAim, s.aims[0]);
+		pose(Item::RightAim, s.aims[1]);
 	});
 	return w.Ok() ? w.Written() : 0;
 }
@@ -62,6 +64,8 @@ bool ReadHeadsetState(std::span<const uint8_t> in, HeadsetState& state) {
 				}
 				break;
 			case Item::Lenses: s.lenses = ReadLenses(v); break;
+			case Item::LeftAim: s.aims[0] = ReadPose(v); break;
+			case Item::RightAim: s.aims[1] = ReadPose(v); break;
 			default: return false;
 		}
 		return true;

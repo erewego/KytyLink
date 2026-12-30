@@ -9,9 +9,9 @@ namespace KytyLink {
 
 namespace {
 
-enum class AttachItem : uint16_t { Handed = 1, Title = 2, Name = 3, GoesOn = 4 };
+enum class AttachItem : uint16_t { Handed = 1, Title = 2, Name = 3, GoesOn = 4, Yields = 5 };
 enum class WelcomeItem : uint16_t { Run = 1, Door = 2 };
-enum class NowItem : uint16_t { Step = 1, TakesApp = 2, Headset = 3, App = 4, Device = 5 };
+enum class NowItem : uint16_t { Step = 1, TakesApp = 2, Headset = 3, App = 4, Device = 5, Second = 6, Watch = 7 };
 enum class EndItem : uint16_t { Who = 1 };
 enum class DeviceItem : uint16_t { Key = 1 };
 enum class EndingItem : uint16_t { Why = 1, GoesOn = 2, Text = 3 };
@@ -86,6 +86,9 @@ size_t WriteAttach(const Attach& attach, std::span<uint8_t> out) {
 		e.Add(AttachItem::Title).Bytes(UpToZero(attach.title));
 		e.Add(AttachItem::Name).Bytes(UpToZero(attach.name));
 		e.Add(AttachItem::GoesOn).U8(attach.goes_on ? 1 : 0);
+		if (attach.yields) {
+			e.Add(AttachItem::Yields).U8(1);
+		}
 	});
 }
 
@@ -102,6 +105,7 @@ bool ReadAttach(std::span<const uint8_t> packet, Attach& attach) {
 			}
 			case AttachItem::Name: PlainText(v.Rest(), one.name); break;
 			case AttachItem::GoesOn: one.goes_on = v.Flag(); break;
+			case AttachItem::Yields: one.yields = v.Flag(); break;
 			default: return false;
 		}
 		return true;
@@ -135,6 +139,12 @@ size_t WriteTitleNow(const TitleNow& now, std::span<uint8_t> out) {
 		if (now.device) {
 			e.Add(NowItem::Device).Bytes(*now.device);
 		}
+		if (now.second != PlaceTwo::NotOffered) {
+			e.Add(NowItem::Second).U8(static_cast<uint8_t>(now.second));
+		}
+		if (now.watch) {
+			e.Add(NowItem::Watch).U8(1);
+		}
 	});
 }
 
@@ -151,6 +161,11 @@ bool ReadTitleNow(std::span<const uint8_t> packet, TitleNow& now) {
 			case NowItem::Headset: one.headset = v.Flag(); break;
 			case NowItem::App: one.app = v.Flag(); break;
 			case NowItem::Device: ReadKeyOf(v, one.device.emplace()); break;
+			case NowItem::Second:
+				one.second = static_cast<PlaceTwo>(v.U8());
+				one.second = one.second > PlaceTwo::InVr ? PlaceTwo::NotOffered : one.second;
+				break;
+			case NowItem::Watch: one.watch = v.Flag(); break;
 			default: return false;
 		}
 		return true;

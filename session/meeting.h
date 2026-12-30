@@ -26,6 +26,15 @@ namespace KytyLink {
 // Made up anew each time the app starts. The same one again is an app that lost its connection and is back before the host noticed.
 using AppInstance = std::array<uint8_t, 16>;
 
+// Which players an app can ask to be (HostSettings).
+struct HostPlayers {
+	uint8_t last  = 1;     // 1 also when the host does not say it
+	bool    watch = false; // or none
+
+	[[nodiscard]] bool Has(uint8_t player) const { return player == 0 ? watch : player <= last; }
+	bool               operator==(const HostPlayers&) const = default;
+};
+
 // What the app said in its greeting. Nothing in it is believed further than it has to be: numbers are limited where they are used.
 struct AppCan {
 	std::array<char, 64> name          = {};
@@ -45,7 +54,10 @@ struct AppCan {
 	bool                 sound         = false;
 	bool                 head          = false;
 	bool                 eyes          = false; // it follows them
+	bool                 fine          = false; // it unpacks more than 8 bits a colour of an SDR picture and can show them
 	uint8_t              pads          = 0;     // so many at once
+	uint8_t              player        = 1;     // that its player has chosen to be: 1 or 2; 0: he only watches
+	uint32_t             choice        = 0;     // another number each time that he has chosen that; 0: he has not, or the app does not say it
 	uint32_t             ceiling_kbit  = 0;     // for the pictures; 0: none
 	SdrLook              look          = {};
 	std::optional<ScreenLight> light   = {}; // of its screen, if that shows HDR and says it
@@ -53,8 +65,9 @@ struct AppCan {
 	bool operator==(const AppCan&) const = default;
 };
 size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out);
-bool   ReadAppGreeting(std::span<const uint8_t> message, AppCan& can);
-// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, full colour, rate, ceiling, look and light count.
+// `players`: those that this host has; another one counts as 1.
+bool   ReadAppGreeting(std::span<const uint8_t> message, const HostPlayers& players, AppCan& can);
+// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, full colour, rate, ceiling, look, light, player, fine and choice count.
 bool   IsGreeting(std::span<const uint8_t> message);
 
 // What the title gives. The host may change it at any time (HostSession::Offer), but for the sound.
@@ -103,13 +116,22 @@ enum class HalfColour : uint8_t {
 // Of a pixel in thousandths of a bit: with less, PyroWave has nothing left for the colour, and all that has an edge gets a halo.
 inline constexpr uint64_t LEAST_MILLIBITS = 100;
 
+// The bytes of coded pictures that the app's ceiling leaves in a second; 0: it has none.
+uint64_t CeilingBytes(const AppCan& can);
+
 // The best that both can do: the title's picture, made smaller in its own shape when the app's screen is, and never larger. False: they have no
 // codec, colour or kind of picture in common. A ceiling of the app's makes each picture smaller in bytes. Where they would fall under LEAST_MILLIBITS so, there are fewer
 // pictures instead, every second one, or third: `rate` says it. Full colour only when all that is known here leaves it LeastFullColourBytes; `half` gets the reason if not. Whether the network
 // carries it is not looked at (fullColour.h).
-bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement, HalfColour* half = nullptr);
+// `pace`: so many pictures does the title really make in 1000 s; 0: not known. A ceiling is one for a second, so with clearly fewer than were agreed on each may have more, up to what it asks for
+// without a ceiling. Nothing else goes by it: a title may be quick again at any time, and colour and rate are not to change with that.
+bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreement& agreement, HalfColour* half = nullptr, uint32_t pace = 0);
+// The pace to settle with, from the one before and what the title made in the last second. It is a little under that, so that each picture's own limit (HostPictures) has the last word, and stays while the
+// title only wavers.
+uint32_t NextPace(uint32_t pace, uint32_t makes);
 
-size_t WriteHostGreeting(std::span<const char> name, std::span<uint8_t> out);
+size_t      WriteHostGreeting(std::span<const char> name, const HostPlayers& players, std::span<uint8_t> out);
+HostPlayers ReadHostPlayers(std::span<const uint8_t> greeting);
 
 // `local`: this end of the connection. The other end needs only the port, since the address that the connection goes to is one that works.
 size_t WriteWay(const Address& local, uint16_t port, uint32_t session, std::span<uint8_t> out);

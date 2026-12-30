@@ -17,6 +17,9 @@
 	<!-- As the manifest of OpenXR's loader has it: to find the headset's own software. -->
 	<uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
 	<uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
+	<!-- What the controllers look like: without these two a Quest gives the app no models of them (XR_FB_render_model), and it shows a shape of its own. -->
+	<uses-feature android:name="com.oculus.feature.RENDER_MODEL" android:required="false" />
+	<uses-permission android:name="com.oculus.permission.RENDER_MODEL" />
 	<queries>
 		<provider android:authorities="org.khronos.openxr.runtime_broker;org.khronos.openxr.system_runtime_broker" />
 		<intent><action android:name="org.khronos.openxr.OpenXRRuntimeService" /></intent>

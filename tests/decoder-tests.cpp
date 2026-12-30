@@ -4,6 +4,7 @@
 #include "app/player/knownPicture.h"
 #include "app/report/reportFile.h"
 
+#include "own-name.h"
 #include "pads-check.h"
 
 #include <algorithm>
@@ -162,7 +163,7 @@ int main() {
 		return g_failed == 0 ? 77 : 1;
 	}
 	std::printf("%s, %s\n", gpu.Name(), gpu.Driver().c_str());
-	const auto folder = std::filesystem::absolute("decoder-tests");
+	const auto folder = std::filesystem::absolute(OwnName("decoder-tests"));
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directory(folder);
 	Choice(gpu, folder);

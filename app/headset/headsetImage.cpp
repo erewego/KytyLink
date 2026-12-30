@@ -6,13 +6,31 @@
 
 namespace KytyLink {
 
-VkFormat HeadsetImage::FormatOf(const XrCalls& calls, XrSession session) {
+std::vector<int64_t> HeadsetImage::Formats(const XrCalls& calls, XrSession session) {
 	uint32_t count = 0;
 	calls.EnumerateSwapchainFormats(session, 0, &count, nullptr);
 	std::vector<int64_t> all(count);
 	if (XR_FAILED(calls.EnumerateSwapchainFormats(session, count, &count, all.data()))) {
-		return VK_FORMAT_UNDEFINED;
+		return {};
 	}
+	return all;
+}
+
+std::vector<XrColorSpaceSONY> HeadsetImage::Spaces(const XrCalls& calls, XrSession session, VkFormat format) {
+	const XrColorSpacesEnumerateInfoSONY about {XR_TYPE_COLOR_SPACES_ENUMERATE_INFO_SONY, nullptr, format};
+	uint32_t                             count = 0;
+	if (calls.EnumerateColorSpacesSONY == nullptr || XR_FAILED(calls.EnumerateColorSpacesSONY(session, &about, 0, &count, nullptr))) {
+		return {};
+	}
+	std::vector<XrColorSpaceSONY> all(count);
+	if (XR_FAILED(calls.EnumerateColorSpacesSONY(session, &about, count, &count, all.data()))) {
+		return {};
+	}
+	all.resize(std::min<size_t>(count, all.size()));
+	return all;
+}
+
+VkFormat HeadsetImage::FormatOf(const std::vector<int64_t>& all) {
 	// The shaders give light. Of these the first two keep it as fine as a screen does, and the last one finer.
 	for (const VkFormat format: {VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R16G16B16A16_SFLOAT}) {
 		if (std::ranges::find(all, int64_t {format}) != all.end()) {
@@ -22,8 +40,8 @@ VkFormat HeadsetImage::FormatOf(const XrCalls& calls, XrSession session) {
 	return VK_FORMAT_UNDEFINED;
 }
 
-XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers) {
-	if (m_chain != XR_NULL_HANDLE && m_width == width && m_height == height && m_layers == layers) {
+XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers, std::optional<XrColorSpaceSONY> space) {
+	if (m_chain != XR_NULL_HANDLE && m_format == format && m_space == space && m_width == width && m_height == height && m_layers == layers) {
 		return XR_SUCCESS;
 	}
 	Release();
@@ -38,6 +56,11 @@ XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& g
 	info.faceCount   = 1;
 	info.arraySize   = layers;
 	info.mipCount    = 1;
+	XrSwapchainCreateInfoColorSpaceSONY as {XR_TYPE_SWAPCHAIN_CREATE_INFO_COLOR_SPACE_SONY};
+	if (space) {
+		as.colorSpace = *space;
+		info.next     = &as;
+	}
 	uint32_t count   = 0;
 	XrResult r       = calls.CreateSwapchain(session, &info, &m_chain);
 	if (XR_FAILED(r)) {
@@ -70,7 +93,14 @@ XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& g
 	m_width  = width;
 	m_height = height;
 	m_layers = layers;
+	m_format = format;
+	m_space  = space;
+	m_used   = {width, height};
 	return XR_SUCCESS;
+}
+
+void HeadsetImage::Use(uint32_t width, uint32_t height) {
+	m_used = {std::min(width, m_width), std::min(height, m_height)};
 }
 
 void HeadsetImage::Release() {
@@ -83,7 +113,24 @@ void HeadsetImage::Release() {
 		m_calls->DestroySwapchain(std::exchange(m_chain, XR_NULL_HANDLE));
 	}
 	m_width = m_height = m_layers = m_at = 0;
+	m_used = m_shown                      = {};
+	m_format                              = VK_FORMAT_UNDEFINED;
+	m_space.reset();
+	m_told = {};
 	m_ours = m_ready = m_given = false;
+}
+
+void HeadsetImage::Tell(float peak, float frame, float least) {
+	const std::array<float, 3> now = {peak, frame, least};
+	if (m_chain == XR_NULL_HANDLE || !m_space || m_calls->SetHdrMetadataSONY == nullptr || now == m_told) {
+		return;
+	}
+	XrHdrMetadataSONY about {XR_TYPE_HDR_METADATA_SONY}; // (which colours the display had that it was made on nobody says: 0)
+	about.maxLuminance = about.maxContentLightLevel = peak;
+	about.minLuminance                              = least;
+	about.maxFrameAverageLightLevel                 = frame;
+	(void)m_calls->SetHdrMetadataSONY(m_chain, &about); // (a hint: the picture is right without it)
+	m_told = now;
 }
 
 bool HeadsetImage::Take(XrResult& result) {
@@ -106,11 +153,12 @@ XrResult HeadsetImage::Give() {
 	m_ours = m_ready = false;
 	const XrResult r = m_calls->ReleaseSwapchainImage(m_chain, nullptr);
 	m_given          = m_given || XR_SUCCEEDED(r);
+	m_shown          = XR_SUCCEEDED(r) ? m_used : m_shown;
 	return r;
 }
 
-XrSwapchainSubImage HeadsetImage::Whole(uint32_t layer) const {
-	return {m_chain, {{0, 0}, {static_cast<int32_t>(m_width), static_cast<int32_t>(m_height)}}, layer};
+XrSwapchainSubImage HeadsetImage::What(uint32_t layer) const {
+	return {m_chain, {{0, 0}, {static_cast<int32_t>(m_shown.width), static_cast<int32_t>(m_shown.height)}}, layer};
 }
 
 } // namespace KytyLink

@@ -20,7 +20,7 @@ The names and numbers in the pictures are made up.
 | Library | the games of that machine with their own pictures, the last played first |
 | Start, switch | pick a game. It starts on the TV as if you had picked it there, and the app goes to it as soon as it can be seen. One that can be played in VR asks how. If another one runs, that one is closed first, and the app asks before it does so |
 | Close | the game that runs, as from Kyty's menu. If it does not answer within ten seconds you can wait or end it. The TV shows which device has closed it; nobody there has to agree |
-| How it ended | the app says whether a game ended, crashed, ran out of memory, or was closed from another device |
+| How it ended | the app says whether a game crashed, ran out of memory, or was closed from another device. When you quit it yourself you are just back in the library |
 
 Each device can be kept from starting and closing, on the machine with Kyty: in the app its library then says "Watch only". Such a device can still play.
 
@@ -33,8 +33,8 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 | Windows PC, window | a real game from another machine, both on cable, GeForce RTX 4090, 2560x1440: 13 minutes in SDR with keyboard, mouse and a DualSense, 5 minutes in HDR | finding and pairing between two machines (by its tests only), Wi-Fi, a PC without Visual Studio, cards that are not from NVIDIA |
 | Linux PC, window | by its tests; the package starts on Debian 12, Ubuntu 24.04 and Arch as far as it goes without a graphics card | a real game, a desktop, HDR |
 | Steam Deck | - | all of it |
-| SteamVR, on Windows or Linux | with a made-up headset | a real headset |
-| Steam Frame | in it, with a test program: unpacking pictures, fast enough for both eyes at 60 a second, and [its Wi-Fi](#network) | the app itself |
+| SteamVR, on Windows or Linux | with a made-up headset, also the way from the window into VR and back | a real headset |
+| Steam Frame | in it, one evening: pairing, a game in the window at 1920x1080 and 120 pictures a second, started from Steam, and a VR game with all of the app in VR; with a test program: unpacking pictures, and [its Wi-Fi](#network) | the way from the window into VR and back, Add to Steam, the install file |
 | Meta Quest 3 and 3S | the package is built | all of it |
 | BC-250 | **does not work**: its graphics chip unpacks the pictures wrongly. It is fine as the machine that Kyty runs on | other AMD cards. At its first start the app checks a known picture, and `report.txt` says how that went |
 
@@ -43,14 +43,14 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 | Add to Steam | with a made-up Steam folder, on Windows and Linux | a real Steam |
 | The games list, starting and closing | by its tests, with a made-up service, made-up games and 300 of them | the real Kyty |
 | Telling the game how bright the PC's HDR screen goes | by its tests, without an HDR screen | a real game |
-| A VR game | received by a test program on the machine with Kyty: both eyes, 53 to 56 pictures a second at 2000x2040 for each | the app in a headset |
+| A VR game | on a Steam Frame, one game for some minutes: both eyes, 55 to 66 pictures a second at 2000x2040 for each, 18 to 21 ms from Kyty to the headset | any other headset |
 
 - In the 13 minutes 36,776 pictures came. 48 of them had holes, 54 were left out, and each took 13 to 16 ms from Kyty to the window. At most 246 Mbit/s were used.
 - What it costs the game, with Kyty on a BC-250, one game, two runs: 1 to 2 % fewer pictures, and 1.2 ms of the graphics chip for each picture of 1920x1080.
 
 **What it does not do**
 - Show more than Kyty has: a game that Kyty does not run in VR is flat in a headset too, and an SDR game stays SDR on an HDR screen.
-- HDR in a headset: such games are shown in SDR there.
+- HDR in a headset that has none, and none is known that has: such games are shown in SDR there. [The way for one that does](#hdr-in-a-headset) is built and **not tried on a real HDR headset**.
 - Two apps at a time: one is connected, and others see "Busy".
 - Play over the internet: it is for the network at home.
 
@@ -74,11 +74,20 @@ Take one file from the [page of releases](https://github.com/erewego/KytyLink/re
 **Linux, x86-64** (`linux-x86_64.AppImage`): `chmod +x` it and start it. It needs glibc 2.36 or newer: Debian 12, Ubuntu 24.04 and what is newer. Without FUSE, start it with
 `--appimage-extract-and-run`. On a Steam Deck do this on the desktop, then [add it to Steam](#in-steams-library).
 
-**Steam Frame** (`frame.tar.gz`): copy it into the headset with `scp`, unpack it, and add `kytylink.sh` to Steam. [Step by step](packages/frame/HOWTO.md)
+**Steam Frame** (`install-kytylink-frame.desktop`): all in the headset, without a PC. It is a window there, and in VR while a VR game is played.
+
+1. Dashboard, **+**, **Desktop**.
+2. In the browser there, download the file from the page of releases.
+3. In the folder Downloads, take `.download` off the end of its name, if it is there.
+4. Open it. When the desktop asks: **Execute**, then **Continue**. Wait for "In Steam".
+5. Start KytyLink from Steam's library.
+
+[If something of that is different, a newer version, and how to remove it](packages/frame/HOWTO.md)
 
 **Meta Quest 3 and 3S** (`quest.apk`): switch on developer mode, then `adb install kytylink-*-quest.apk`. [Step by step](packages/quest/HOWTO.md)
 
-**SteamVR**: install it as for a window. Start SteamVR, then KytyLink, and it shows itself in the headset. `--window` keeps it in the window.
+**SteamVR**: install it as for a window. While SteamVR runs, a VR game that is started with "In VR" goes into the headset, and all else is in the window. `--headset` has all of the app in
+the headset, `--window` nothing. Once you have taken the headset off, Escape or a click in the window brings the app back there; put it on again, and the game goes on in it.
 
 ### In Steam's library
 
@@ -87,7 +96,7 @@ Settings, **Add to Steam** puts KytyLink there with its name, icon and pictures.
 - If Steam runs, the row says "Close Steam". Close it while KytyLink is open, wait until the row says "In Steam", and start it again.
 - If you move KytyLink to another folder, the row says "Update in Steam".
 - Steam from Flatpak or Snap is left alone: add KytyLink by hand, with Games, Add a Non-Steam Game.
-- On a Steam Frame, where Steam cannot be closed, it asks Steam to take KytyLink as it runs.
+- On a Steam Frame the install file does it. Steam cannot be closed there, so it is asked to take KytyLink as it runs; an entry from an older folder is kept, and starts the new one from then on, as long as that folder is there.
 
 The pictures alone are in [packages/steam-art](packages/steam-art), and in the folders for Windows and the Steam Frame: right-click KytyLink in the library, Manage, Set custom artwork
 (`library.png`); on its page, right-click the background (`hero.png`) and then the name (`logo.png`). `header.png` is for the wide tile.
@@ -112,7 +121,7 @@ with the settings for it, and **Library**, which leads to the other pages. Escap
 
 **Library**: a game in the focus shows its own background. One that says "Missing" has its files on a drive that is not there. While a game starts, "Back" leads to the other pages, and the app still goes to
 the game when it is there. A game that runs already, whoever has started it, is the first in the library: press it, and **Play** shows it (**Continue** if you
-have seen it before), **Close game** ends it. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
+have seen it before), **Play as Player 2** lets you join whoever plays at the machine, **Watch** shows it without playing, **Close game** ends it. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
 unpairing the machine deletes them.
 
 **To disconnect**: press the name of the machine at the top right, or **Disconnect** beside it under Systems or in the panel over a game. A game that runs goes on, and the app stays disconnected until you pick a machine.
@@ -122,10 +131,22 @@ unpairing the machine deletes them.
 **Controllers**: one at the device with the app is one of Kyty's, with its own kind, buttons, touchpad and gyro. Vibration, light and trigger effects come back to it, and on a DualSense
 also its fine haptics and its speaker, where the system lets the app do that. "Xbox pad" in the settings takes the controller as Steam Input gives it.
 
+**Fine haptics on a Steam Controller** (2026), only with `--grip-haptics`: on its two grips you feel what the title does with a DualSense's, by the cable, by its receiver (the Puck), and on Windows by Bluetooth;
+not on a Quest. **Not tried with a real controller yet**: it follows what others have measured, and that is why it is off by itself, and the controller vibrates simply. So it does too when it does not take the haptics,
+and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Settings, Controllers, as for a controller there. Of two controllers on one receiver only one gets it.
+
+**A Steam Controller** (2015, 2026) or a Steam Deck's own controls work without Steam too, by SDL's drivers; not tried with real ones yet. If something is in the way, **Controllers** in the settings says it.
+"No access", on Linux: the system does not let you open it, which two rules for udev allow ([what to do](packages/linux/HOWTO.md#a-steam-controller-without-steam)). "Steam runs": Steam may use it at
+the same time and press keys with it. Close Steam, or start KytyLink from Steam.
+
+**Player 1 or 2**: a game that you start, and one that you go to with **Play**, has you as player 1: your first controller has that place at once, and whoever had it gets it back when you leave.
+With **Play as Player 2** player 1 stays as it is; it is grey while somebody is player 2 ("Taken") and in a VR game. More controllers join with their PS button.
+With **Watch** you only look on: your controllers take no place, and the machine keeps its sound, HDR and frame rate. To join, press Share and Options together, or the PS button, and Kyty asks who plays; or choose Play. Not in a VR game.
+
 **Keyboard and mouse** are a controller too: W A S D and the mouse are the sticks, the mouse's buttons R2 and L2, Space, C, R and F are Cross, Circle, Square and Triangle.
 
-**In a headset** the ray of either controller works the pages. While a game runs, both grips and Menu open the panel. On controllers with a single menu button, that button with the left stick
-pressed is the PS button, with the right stick pressed Share. A game that is not in VR hangs before you as a screen.
+**In a headset** the ray of either controller works the pages, and you see the controllers there as the headset shows them; games show their own hands. While a game runs, both grips and Menu open the panel. On controllers with a single menu button, that button with the left stick
+pressed opens Kyty's menu, with the right stick pressed it is Share. A game that is not in VR hangs before you as a screen.
 
 ## Settings
 
@@ -133,21 +154,25 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 
 | Row | |
 |---|---|
-| Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad |
+| Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad. Beside it, what is in the way of a [Steam Controller](#play) |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
-| Bitrate * | the most that pictures may take: Automatic, 50, 100, 200, 400, 600 or 800 Mbit/s |
-| HDR * | Automatic or Off. Grey when the screen has no HDR |
+| Bitrate * | the most that pictures may take: Automatic, 50, 100, 200, 300, 400, 600 or 800 Mbit/s. At first 400 on a Steam Frame and a Quest, [for their Wi-Fi](#network), and Automatic on a PC |
+| HDR * | Automatic or Off. Grey when the screen has no HDR; in a headset it says why: "SDR headset", or "Headset refuses" |
 | Full colour * | On or Off: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0" beside it: [it does not run now](#full-colour). Not in a headset |
-| Brightness *, Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
+| Brightness * | for an HDR game that is shown in SDR, and for a VR game in a headset, which has a value of its own. Grey otherwise |
+| Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
 | Sound | always here in this version |
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
 | Connection warning | On or Off: "Weak network" at the edge of the picture, [while it is so](#how-well-it-runs). Not in a headset |
-| Eye tracking | only in a headset that has it |
+| Eye tracking | when a headset that has it was used |
 | Add to Steam, Report, Quit | |
 
 **Tone mapping** says what becomes of all that is brighter than an SDR screen. Natural is like Kyty on an SDR TV, Highlights keeps more of what is in bright places, Contrast is stronger.
+
+**In a headset** a game's picture has the light and the colours of the screen that it was made for: gamma 2.2, as on a TV, and for a VR game the colours of the PS VR2's display. No headset has shown it to us yet. If a
+game looks too dark in shadows or its colours too strong, tell us, with the headset's name; `KYTYLINK_PANEL=0` in the app's environment shows it as before.
 
 ### HDR
 
@@ -155,6 +180,14 @@ The app shows the game's own HDR picture when the game is in HDR, HDR is switche
 System, Display. On Linux the desktop or gamescope has to offer HDR to the app. The panel then says "HDR" beside the picture's size.
 
 Everybody else gets SDR, which Kyty makes of it. The TV keeps its own picture either way.
+
+#### HDR in a headset
+
+**Not tried on a real HDR headset: none is known whose software offers it.** With a made-up one it works. By itself, and with the row HDR on Automatic, the app shows its pictures in HDR when the headset's software takes images in
+BT.2020 with PQ (OpenXR's `XR_SONY_swapchain_color_space`). `report.txt` says each time whether it does, and if it does not, why. What it gives:
+- An HDR game on its plane comes as it is, up to its own brightest.
+- A VR game gets the brightness that it was made for: its brightest is put at 265 nits, about what a PS VR2 shows, and Brightness moves that between 133 and 530. It gets **no brighter highlights** than it has: such a game ends its picture at a PS VR2's brightest itself.
+- No headset can say how bright its display goes; that is not in OpenXR.
 
 While an HDR game is seen in HDR on a Windows PC, the game is told how bright that PC's screen goes, in place of what was adjusted for the TV. Many games ask only when they start: connect the app,
 then restart the game from Kyty's menu.
@@ -176,7 +209,7 @@ The app's panel has these, for the last second:
 
 | | |
 |---|---|
-| Good, Weak, No connection | Weak: more than 2 % of the data was lost, more than one picture in 20 had holes or did not come, or the network carries less than half of what the size asks for |
+| Good, Weak, No connection | Weak: more than 2 % of the data was lost, more than one picture in 20 had holes that can be seen or was not sent, more than half of them lacked some piece, or the network leaves a picture less than 30 % of what its size asks for: from there on small letters fray |
 | Picture, Asked | its size, "HDR" if it is that, "4:4:4" or, when full colour is on and does not run, "4:2:0", and the size that was asked for if that is another one |
 | Frames | pictures shown |
 | Delay | from the game's picture being ready in Kyty to the screen being given it. What the controller, the game and the screen take is not in it |
@@ -184,7 +217,8 @@ The app's panel has these, for the last second:
 | Lost | data that had to be sent again or was missing |
 
 **"Weak network"** in the upper right corner of the game's picture comes when three of the last five seconds were weak, or had many pictures that came late on the way, and goes after five good
-ones. A game that stutters by itself, loads or stands still does not bring it, and neither does a bitrate that you have set.
+ones. A game that stutters by itself, loads or stands still does not bring it, and neither does a bitrate that you have set, nor a network that carries less than was asked while the picture still
+looks good.
 
 Kyty's performance overlay (F2 there, or Monitoring in its menu) says more while an app is connected: the delay in parts, pictures dropped and why, and **Limit**, which is what keeps it from being
 smooth: Game, Network or Device.
@@ -192,7 +226,8 @@ smooth: Game, Network or Device.
 ## Network
 
 - **Home network only.** Kyty listens at its addresses in the home network and at no other. Do not open the ports to the internet.
-- **What goes over it**: the list of games with their pictures, picture, sound, Kyty's menu and what the controllers do, between the two devices only. The app calls nobody else: no account, no updates, no statistics.
+- **What goes over it**: the list of games with their pictures, picture, sound, Kyty's menu and what the controllers do, between the two devices only. The app calls nobody else: no account, no updates, no statistics. (The install file of the Steam Frame fetches the
+  package from the page of releases, once.)
 - **Always encrypted**, with no switch to turn that off. Others in the network can see that the two talk and how much, and the name of the machine with Kyty.
   [Who can connect, and what others can see](docs/SECURITY.md)
 - **Firewall of the machine with Kyty**: let in TCP 47800, for the connection, and UDP 5353, for being found. Without the second one, type the address. The pictures take a UDP port of their own that
@@ -212,7 +247,7 @@ smooth: Game, Network or Device.
 | 3840x2160 | 498 |
 
 The app asks for the size of its screen. Settings, Picture size takes a smaller one. Settings, Bitrate sets a ceiling. When that is too low for the size, there are fewer pictures instead
-of worse ones: 3840x2160 at 50 Mbit/s has 30 a second.
+of worse ones: 3840x2160 at 50 Mbit/s has 30 a second. A game that makes fewer than the screen shows has more for each.
 
 **Measured**, with a test program and made-up pictures of 4800x2040, 60 a second, the machine with Kyty on a cable:
 
@@ -222,6 +257,21 @@ of worse ones: 3840x2160 at 50 Mbit/s has 30 a second.
 | a Steam Frame on Wi-Fi, 5 times 40 s | 99.4 % (worst 99.2) | 12.2 / 16.7 ms | 418: each picture had 60 % of the bytes that were asked for |
 
 About 10 ms of that are on purpose: a picture is not sent in one burst. No other Wi-Fi was measured.
+
+**What Bitrate does on a Steam Frame's Wi-Fi** (5 GHz, 80 MHz), with the same program. Here the sender was another PC, on a cable of 2.5 Gbit/s, and not the machine with Kyty. Each row is the mean of three
+times 18 s, and the Wi-Fi's own ups and downs are as large as most of the differences: a small series.
+
+| Pictures | Bitrate | Whole in time | Half within / 99 % within / the latest | Mbit/s |
+|---|---|---|---|---|
+| 1920x1080 in 4:4:4, 120 a second | 300 | 99.3 % | 7.8 / 10.6 / 17 ms | 300 |
+| | 400 | 98.9 % | 7.2 / 10.6 / 16 ms | 342 |
+| | Automatic | 99.0 % | 7.2 / 12.3 / 22 ms | 446 |
+| 4000x2040, both eyes, 80 a second | 400 | 99.3 % | 9.9 / 16.6 / 20 ms | 369 |
+| | 500 | 99.5 % | 9.8 / 18.0 / 24 ms | 376 |
+| | Automatic | 99.2 % | 8.8 / 16.7 / 104 ms | 375 |
+
+So in VR no limit brought no more data, and in each of the three times pictures that came 80 to 150 ms late. That is why Bitrate is 400 at first in a headset. It is also enough for full colour at 1920x1080 with
+120 a second, and 300 is not.
 
 ## If it does not connect
 
@@ -306,6 +356,8 @@ Python 3 and nothing else.
 MIT ([LICENSE](LICENSE)). It stands on the work of others:
 
 - [PyroWave](https://github.com/Themaister/pyrowave) by Hans-Kristian Arntzen (Themaister), which codes and unpacks the pictures. Without it there would be no KytyLink.
+- **iafx**, who measured how the grips of the Steam Controller (2026) play a sound, **trzz1214** with [RenHDrum](https://github.com/trzz1214/RenHDrum), where that is written down, and **FamBoy32-dev** with
+  [LiveHaptics](https://github.com/FamBoy32-dev/steam-controller-live-haptics), who found the way to them. Their facts, our code
 - [SDL](https://libsdl.org) for window, controllers and sound, [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut for the pages, [libsodium](https://libsodium.org) by Frank Denis for the
   encryption, [OpenXR](https://www.khronos.org/openxr/) by the Khronos Group for headsets.
 - [Noise](https://noiseprotocol.org) by Trevor Perrin and [CPace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/) by Michel Abdalla, Björn Haase and Julia Hesse, by which the two ends know each
