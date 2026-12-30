@@ -246,11 +246,13 @@ void Backdrop::Ask(AppData& data, For use, PictureSize size) {
 	const auto height = static_cast<int>(size.height);
 	// (Until a larger one is there, the smaller one serves.)
 	if (m_here.asked < width && Count() < MOST) {
-		if (TitlePicture p; data.Picture(m_here.title, Art::Background, width, height, p) && IsUsable(p)) {
-			Fit(p, size, false);
-			LetGo(m_here.picture, true);
-			m_here.picture = NewTexture(p);
-			m_here.asked   = width;
+		if (TitlePicture p; data.Picture(m_here.title, Art::Background, width, height, p)) {
+			m_here.asked = width;
+			if (IsUsable(p)) {
+				Fit(p, size, false);
+				LetGo(m_here.picture, true);
+				m_here.picture = NewTexture(p);
+			}
 		}
 	}
 	const auto wants = [&](int asked) { return asked == 0 || (asked < width && use != For::Start); }; // (nothing changes in the middle of a start)

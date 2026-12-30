@@ -5070,6 +5070,16 @@ void ThePictureOfAStart() {
 		v.Frames(60);
 		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), BEHIND) && v.pages.Behind().Count() == 1);
 	}
+	g_where = "a background of no use";
+	{
+		OwnArt data;
+		ready(data);
+		data.width  = 1920;
+		data.height = 60;
+		Viewer v(data, 640, 400);
+		v.Frames(60);
+		CHECK(data.Asked(" background ") == 1 && v.pages.Behind().Here().picture == nullptr);
+	}
 	g_where = "the list says only later that there is a pic1";
 	{
 		OwnArt data;
