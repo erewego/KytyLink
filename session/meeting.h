@@ -56,6 +56,7 @@ struct AppCan {
 	bool                 eyes          = false; // it follows them
 	uint8_t              pads          = 0;     // so many at once
 	uint8_t              player        = 1;     // that its player has chosen to be: 1 or 2; 0: he only watches
+	uint32_t             choice        = 0;     // another number each time that he has chosen that; 0: he has not, or the app does not say it
 	uint32_t             ceiling_kbit  = 0;     // for the pictures; 0: none
 	SdrLook              look          = {};
 	std::optional<ScreenLight> light   = {}; // of its screen, if that shows HDR and says it

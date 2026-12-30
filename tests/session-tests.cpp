@@ -532,6 +532,15 @@ void Settling() {
 		CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, players, out))) == players);
 	}
 	// One that this host has not offered is 1: an app that says it all the same does not get what nobody here has thought of.
+	{ // Which choice it is: an app that has made none says nothing of it, as one that does not know it.
+		GreetingReader r;
+		for (const uint32_t choice: {0u, 1u, UINT32_MAX}) {
+			AppCan c, back;
+			c.choice           = choice;
+			const auto message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
+			CHECK(ReadAppGreeting(message, ANY, back) && back.choice == choice && r.Read(message) && r.Has(Capability::Choice) == (choice != 0));
+		}
+	}
 	const auto among = [&](const HostPlayers& players, uint8_t number) {
 		AppCan c = deck, back;
 		c.player = number;
@@ -2031,8 +2040,13 @@ void WhichPlayer() {
 	app.Disconnect();
 	CHECK(Until(3 * SECOND, [&] { return emulator.host.Status().connection == 0; }) && emulator.host.Status().app.player == 1);
 
-	app.Connect(emulator.relay.Door(), Secret(), {.player = 0});
-	CHECK(Connected(app) && is(0));
+	// The same one chosen again is a new choice, and the emulator hears of it. Said again without one it is none.
+	app.Connect(emulator.relay.Door(), Secret(), {.player = 0, .choice = 1});
+	CHECK(Connected(app) && is(0) && emulator.host.Status().app.choice == 1);
+	const uint32_t chosen = emulator.told;
+	app.Wish({.player = 0, .choice = 2});
+	CHECK(Until(SECOND, [&] { return emulator.told == chosen + 1; }) && is(0) && emulator.host.Status().app.choice == 2);
+
 	// Which player the app has become, the emulator says: at first nobody knows.
 	CHECK(!app.Status().player);
 	for (const uint8_t player: {uint8_t {0}, uint8_t {2}, uint8_t {1}, uint8_t {0}, uint8_t {2}}) {

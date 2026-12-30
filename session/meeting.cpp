@@ -60,6 +60,9 @@ size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
 	if (can.player != 1) {
 		w.Number(Capability::Player, can.player);
 	}
+	if (can.choice != 0) {
+		w.Number(Capability::Choice, can.choice);
+	}
 	w.Number(Capability::Head, can.head ? 1 : 0);
 	w.Number(Capability::Eyes, can.eyes ? 1 : 0);
 	w.Number(Capability::TwoEyes, can.two_eyes ? 1 : 0);
@@ -106,6 +109,7 @@ bool ReadAppGreeting(std::span<const uint8_t> message, const HostPlayers& player
 	can.pads          = static_cast<uint8_t>(std::min<uint32_t>(Number(r, Capability::Pads, 0), MAX_PADS));
 	const uint64_t player = r.Number(Capability::Player, 1);
 	can.player            = player <= 2 && players.Has(static_cast<uint8_t>(player)) ? static_cast<uint8_t>(player) : uint8_t {1};
+	can.choice            = static_cast<uint32_t>(r.Number(Capability::Choice, 0));
 	can.ceiling_kbit  = CheckedCeiling(r.Number(Capability::Ceiling, 0));
 	const SdrLook usual;
 	can.look = Checked({Number(r, Capability::SdrWhite, usual.white_nits), static_cast<ToneMapping>(std::min<uint32_t>(Number(r, Capability::Tone, 0), UINT16_MAX))});
