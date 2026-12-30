@@ -404,6 +404,40 @@ void TwoSurfaces() {
 	CHECK(Until([&] { return desk.Last(0).touches[0].down && desk.Last(0).touches[0].x == 32768 && desk.Last(0).touches[1].down && desk.Last(0).touches[1].x == 65535; }));
 }
 
+// Both of Valve's pads that have two: each is half of the title's one, and either can press it.
+void Clicks() {
+	for (const uint16_t product: {0x1205, 0x1302}) {
+		Desk             desk;
+		const VirtualPad pad({.maker = VALVE, .product = product, .name = "Two that can be pressed", .surfaces = 2, .fingers = 1});
+		CHECK(Until([&] { return desk.Is(0); }));
+		Rest();
+		const auto is = [&](bool held, uint8_t presses) {
+			return Until([&] {
+				const PadState s = desk.Last(0);
+				return s.IsHeld(PadButton::Touchpad) == held && s.presses[static_cast<size_t>(PadButton::Touchpad)] == presses;
+			});
+		};
+		pad.Touch(1, 0, true, 0.5f, 0.5f);
+		pad.Button(SDL_GAMEPAD_BUTTON_MISC2, true); // the right one
+		CHECK(is(true, 1) && desk.Last(0).touches[1].down && desk.Last(0).touches[1].x == 49151 && !desk.Last(0).IsHeld(PadButton::Misc2));
+		pad.Button(SDL_GAMEPAD_BUTTON_TOUCHPAD, true);
+		pad.Button(SDL_GAMEPAD_BUTTON_MISC2, false);
+		Rest();
+		CHECK(is(true, 1)); // as long as either is pressed
+		pad.Button(SDL_GAMEPAD_BUTTON_TOUCHPAD, false);
+		CHECK(is(false, 1));
+		pad.Button(SDL_GAMEPAD_BUTTON_TOUCHPAD, true);
+		CHECK(is(true, 2));
+		CHECK(desk.Last(0).presses[static_cast<size_t>(PadButton::Misc2)] == 0);
+	}
+	Desk             desk; // another maker's extra button stays what it is
+	const VirtualPad pad({.product = 0x0b13, .name = "Two touchpads", .surfaces = 2, .fingers = 1});
+	CHECK(Until([&] { return desk.Is(0); }));
+	Rest();
+	pad.Button(SDL_GAMEPAD_BUTTON_MISC2, true);
+	CHECK(Until([&] { return desk.Last(0).IsHeld(PadButton::Misc2); }) && !desk.Last(0).IsHeld(PadButton::Touchpad));
+}
+
 void ChordAndKeys() {
 	Desk desk;
 	PushKey(SDL_SCANCODE_ESCAPE, true);
@@ -1282,6 +1316,7 @@ int main(int argc, char** argv) {
 	Many();
 	States();
 	TwoSurfaces();
+	Clicks();
 	ChordAndKeys();
 	SteamInput();
 	NotFromSteam();

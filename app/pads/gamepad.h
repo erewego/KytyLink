@@ -70,6 +70,7 @@ private:
 	MotionWatch                           m_motion_watch;
 	bool                                  m_tells_motion = true;
 	int                                   m_surfaces = 0; // touchpads
+	std::array<bool, 2>                   m_clicked  = {}; // of two of them
 	PadState::Motion                      m_motion;
 	std::optional<DualSenseEffects>       m_dualsense; // it takes its reports
 	Motors                                m_turns;

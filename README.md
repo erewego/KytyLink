@@ -133,7 +133,7 @@ unpairing the machine deletes them.
 **To quit**: Settings, Quit, or Escape (Circle) under Systems. The game goes on in Kyty.
 
 **Controllers**: one at the device with the app is one of Kyty's, with its own kind, buttons, touchpad and gyro. Vibration, light and trigger effects come back to it, and on a DualSense
-also its fine haptics and its speaker, where the system lets the app do that. "Xbox pad" in the settings takes the controller as Steam Input gives it.
+also its fine haptics and its speaker, where the system lets the app do that. The two trackpads of a Steam Deck or a Steam Controller (2026) are the left and the right half of the touchpad, and either can be pressed. "Xbox pad" in the settings takes the controller as Steam Input gives it.
 
 **Fine haptics on a Steam Controller** (2026), only with `--grip-haptics`: on its two grips you feel what the title does with a DualSense's, by the cable, by its receiver (the Puck), and on Windows by Bluetooth;
 not on a Quest. **Not tried with a real controller yet**: it follows what others have measured, and that is why it is off by itself, and the controller vibrates simply. So it does too when it does not take the haptics,

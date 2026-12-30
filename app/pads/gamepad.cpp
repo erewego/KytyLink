@@ -118,7 +118,15 @@ void Gamepad::FollowMotion(uint64_t now_us, MotionWatch::Need need, MotionSwitch
 
 void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 	switch (e.kind) {
-		case PadEvent::Kind::Button: to.Button(static_cast<PadButton>(e.code), e.down); break;
+		case PadEvent::Kind::Button:
+			// With two of them each half of a title's one can be pressed: SDL has the left one's as "touchpad" and the right one's as "misc2" (the Deck, and Valve's controller of 2026).
+			if (const auto b = static_cast<PadButton>(e.code); m_surfaces == 2 && Seen().maker == VALVE && (b == PadButton::Touchpad || b == PadButton::Misc2)) {
+				m_clicked[b == PadButton::Touchpad ? 0 : 1] = e.down;
+				to.Button(PadButton::Touchpad, m_clicked[0] || m_clicked[1]);
+			} else {
+				to.Button(b, e.down);
+			}
+			break;
 		case PadEvent::Kind::Touch:
 			// Two of them side by side, one for each thumb, are the two halves of a title's one.
 			if (m_surfaces < 2) {
@@ -150,7 +158,7 @@ void Gamepad::Moved(const std::array<float, 3>& values, PadForTitle& to) {
 
 void Gamepad::LookAtAll(PadForTitle& to) {
 	for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
-		to.Button(static_cast<PadButton>(b), SDL_GetGamepadButton(m_pad, static_cast<SDL_GamepadButton>(b)));
+		Take({.kind = PadEvent::Kind::Button, .down = SDL_GetGamepadButton(m_pad, static_cast<SDL_GamepadButton>(b)), .code = static_cast<uint16_t>(b)}, to);
 	}
 	for (int surface = 0; surface < m_surfaces; surface++) {
 		for (int finger = 0; finger < SDL_GetNumGamepadTouchpadFingers(m_pad, surface); finger++) {
