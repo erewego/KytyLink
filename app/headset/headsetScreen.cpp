@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace KytyLink {
@@ -81,6 +82,7 @@ public:
 
 	Found Find(Error& error) override { return m_runtime.Is() || m_runtime.Begin(error) ? Found::Yes : m_runtime.IsAway() ? Found::NotNow : Found::No; }
 	void WaitForOne() override { m_waits = true; }
+	void PretendTook(uint32_t unpack_us, uint32_t draw_us) override { m_pretend_took = {unpack_us, draw_us}; }
 
 
 	bool Begin(SDL_Window* window, PlayerFeed& feed, Error& error) override;
@@ -141,6 +143,8 @@ private:
 	PlayerFeed*   m_feed   = nullptr;
 	ReportFile*   m_report = nullptr;
 	Sleeper       m_sleeper;
+
+	std::optional<std::pair<uint32_t, uint32_t>> m_pretend_took;
 
 	bool          m_waits   = false;
 	bool          m_is_lost = false;
@@ -448,7 +452,8 @@ bool HeadsetVulkan::ReadyEyes() {
 void HeadsetVulkan::FollowTime() {
 	const uint32_t refresh = static_cast<uint32_t>(SECOND_US * 1000 / std::max(m_headset.Rate(), 1000u));
 	const uint32_t before  = m_eye_size.Eighths();
-	if (m_eye_size.Took(m_figures.decode_us, m_figures.draw_us, refresh, NowUs()) && m_report != nullptr) {
+	const auto [unpack_us, draw_us] = m_pretend_took.value_or(std::pair(m_figures.decode_us, m_figures.draw_us));
+	if (m_eye_size.Took(unpack_us, draw_us, refresh, NowUs()) && m_report != nullptr) {
 		const auto ms = [](uint32_t us) { return static_cast<double>(us) / 1000; };
 		m_report->Line("the eyes are drawn at %u %% of the headset's size and not at %u: at that one it took %.2f ms to unpack and %.2f to draw, of %.2f", m_eye_size.Eighths() * 100 / EyeSize::OWN,
 		               before * 100 / EyeSize::OWN, ms(m_eye_size.UnpackUs()), ms(m_eye_size.DrawUs()), ms(refresh));

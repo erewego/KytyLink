@@ -424,6 +424,7 @@ struct Stage {
 
 	explicit Stage(MadeUpCoder& c, const MadeUpHeadset::Wish& wish = {}, ReportFile* report = nullptr): coder(c), headset(wish) {
 		screen->Use(report, g_folder);
+		screen->PretendTook(40000, 60000); // a processor that draws, and has other work as well, takes now less and now more: time for the largest eyes at 2 Hz, and for none at 20
 		begun = screen->Begin(nullptr, feed, error);
 		if (!begun) {
 			std::printf("the headset does not begin: %s\n", error.Text());
