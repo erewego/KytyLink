@@ -6,11 +6,15 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_thread.h>
+#include <SDL3/SDL_version.h>
 
 #include <algorithm>
 #include <utility>
 
 namespace KytyLink {
+
+// An older one, from a folder that was given for it (FETCHCONTENT_SOURCE_DIR_SDL3), builds just as well, and then a Steam Controller of 2026 has no gyro when Steam runs beside the app.
+static_assert(SDL_VERSION_ATLEAST(3, 4, 22), "SDL is older than cmake/sdl3.cmake says");
 
 void SdlPads::BeforeSdl() {
 	// (over what Steam has put into the environment)
