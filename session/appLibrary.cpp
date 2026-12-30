@@ -529,7 +529,8 @@ bool AppLibrary::AskForArt(Line& line) {
 			next       = {++m_asked, wish->name};
 		}
 		m_on_way.push_back(next);
-		const ArtAsk ask = {.number = next.number, .title = next.name.title, .kind = next.name.kind, .size = next.name.size};
+		// (An icon is small, and drawn: its letters and edges stay as they are.)
+		const ArtAsk ask = {.number = next.number, .title = next.name.title, .kind = next.name.kind, .size = next.name.size, .jpeg = next.name.kind != ArtKind::Icon};
 		if (!line.Say(std::span<const uint8_t>(m_out).first(WriteArtAsk(ask, m_out)))) {
 			return false;
 		}
@@ -598,7 +599,7 @@ void AppLibrary::RunArt() {
 			asked.stamp   = come.asked;
 			lock.unlock();
 			TitlePicture picture;
-			const bool   right = UnpackPng(come.bytes, MostOf(come.name.kind, come.name.size), come.size, picture);
+			const bool   right = UnpackArt(come.bytes, MostOf(come.name.kind, come.name.size), come.size, picture);
 			if (right && !of.empty()) {
 				m_kept.Store(of, come.name, come.bytes);
 			}
@@ -613,7 +614,7 @@ void AppLibrary::RunArt() {
 			std::vector<uint8_t> bytes;
 			TitlePicture         picture;
 			const bool           there = !of.empty() && m_kept.Read(of, name, bytes);
-			const bool           right = there && UnpackPng(bytes, MostOf(name.kind, name.size), std::nullopt, picture);
+			const bool           right = there && UnpackArt(bytes, MostOf(name.kind, name.size), std::nullopt, picture);
 			if (there && !right) {
 				m_kept.Remove(of, name);
 			}

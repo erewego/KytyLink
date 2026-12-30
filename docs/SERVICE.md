@@ -311,7 +311,7 @@ While it waits the service is to take less than 20 MB and nothing of the graphic
 **The app's**: `session/appLibrary.*` (the connection), `session/keptArt.*` (the pictures on the disk), and `app/window/pagesData.*`, which joins library and session. `tests/library-tests.cpp` has a host that says also what no right one would, `tests/window-tests.cpp` goes through the rules above with
 a made-up library, and `window_tests library MADE_UP_SERVICE` does it all with the whole app and a real service: with the keys, a pad and a pointer.
 
-Pictures: kept as `art/<mark>/<title>-<kind>-<size>-<stamp>.png` beside the settings, never under a name that the host has made up but for the id, which `IsTitleId` has seen. The mark is that of the system's lasting key (`MarkOf`), 16 digits: `SystemInfo::id` can be an address, which is
+Pictures: kept as `art/<mark>/<title>-<kind>-<size>-<stamp>.png` or `.jpg` beside the settings, never under a name that the host has made up but for the id, which `IsTitleId` has seen. The mark is that of the system's lasting key (`MarkOf`), 16 digits: `SystemInfo::id` can be an address, which is
 no name for a folder on Windows and another one tomorrow. Of a system that is seen by a secret nothing is kept. Unpairing deletes them.
 
 **The emulator's**, as Kyty has it: `src/link_service/` is the service, `kyty_emulator --link-service`; `src/graphics/presentation/link/` the title's end, and the pairing for both; `tools/kytyps5-native/kytyps5-run.sh` starts a title; `tools/kytyps5-native/kytyps5-link.py` is the switch, the unit and the list; the

@@ -84,6 +84,41 @@ std::vector<uint8_t> Png(int width, int height, uint64_t number, SDL_PixelFormat
 	return png;
 }
 
+// 32 * 24 pixels: on the left one column blue, the next red, and so on, on the right grey. The first keeps the colour of each pixel, as the service writes them; in the second four pixels share one, and it comes in
+// several passes.
+constexpr std::array<uint8_t, 428> JPEG_FULL = {
+	255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0, 67, 0, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2,
+	2, 2, 2, 2, 4, 3, 2, 2, 2, 2, 5, 4, 4, 3, 4, 6, 5, 6, 6, 6, 5, 6, 6, 6, 7, 9, 8, 6, 7, 9, 7, 6, 6, 8, 11, 8,
+	9, 10, 10, 10, 10, 10, 6, 8, 11, 12, 11, 10, 12, 9, 10, 10, 10, 255, 219, 0, 67, 1, 2, 2, 2, 2, 2, 2, 5, 3, 3, 5, 10, 7, 6, 7,
+	10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
+	10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 255, 192, 0, 17, 8, 0, 24, 0, 32, 3, 1, 17, 0, 2, 17, 1, 3, 17, 1, 255, 196, 0,
+	23, 0, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 9, 10, 255, 196, 0, 27, 16, 0, 1, 4, 3, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 5, 8, 67, 69, 129, 132, 197, 255, 196, 0, 21, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 8, 255, 196, 0, 24, 17, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 69, 133, 198, 255, 218, 0, 12, 3, 1, 0, 2,
+	17, 3, 17, 0, 63, 0, 159, 168, 117, 218, 124, 114, 140, 115, 152, 178, 217, 149, 130, 156, 85, 126, 76, 16, 235, 180, 248, 225, 206, 98, 203, 102, 20, 226, 171, 242,
+	101, 36, 111, 240, 96, 156, 201, 60, 120, 27, 252, 24, 0, 207, 218, 29, 118, 159, 28, 163, 28, 230, 44, 182, 101, 96, 167, 21, 95, 147, 4, 58, 237, 62, 56, 115,
+	152, 178, 217, 133, 56, 170, 252, 153, 73, 27, 252, 24, 39, 50, 79, 30, 6, 255, 0, 6, 0, 51, 246, 135, 93, 167, 199, 40, 199, 57, 139, 45, 153, 88, 41, 197,
+	87, 228, 193, 14, 187, 79, 142, 28, 230, 44, 182, 97, 78, 42, 191, 38, 82, 70, 255, 0, 6, 9, 204, 147, 199, 129, 191, 193, 128, 15, 255, 217,
+};
+constexpr std::array<uint8_t, 573> JPEG_HALF = {
+	255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0, 67, 0, 6, 4, 5, 6, 5, 4, 6, 6, 5, 6, 7,
+	7, 6, 8, 10, 16, 10, 10, 9, 9, 10, 20, 14, 15, 12, 16, 23, 20, 24, 24, 23, 20, 22, 22, 26, 29, 37, 31, 26, 27, 35, 28, 22, 22, 32, 44, 32,
+	35, 38, 39, 41, 42, 41, 25, 31, 45, 48, 45, 40, 48, 37, 40, 41, 40, 255, 219, 0, 67, 1, 7, 7, 7, 10, 8, 10, 19, 10, 10, 19, 40, 26, 22, 26,
+	40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+	40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 255, 194, 0, 17, 8, 0, 24, 0, 32, 3, 1, 34, 0, 2, 17, 1, 3, 17, 1, 255, 196, 0,
+	22, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 7, 255, 196, 0, 20, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 5, 255, 218, 0, 12, 3, 1, 0, 2, 16, 3, 16, 0, 0, 1, 148, 10, 51, 97, 77, 51, 76, 88, 217, 72, 81, 155, 10, 96, 177,
+	191, 255, 196, 0, 22, 16, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 255, 218, 0, 8, 1, 1, 0, 1, 5, 2, 136,
+	206, 206, 136, 206, 206, 136, 206, 206, 255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 255, 218, 0, 8, 1, 3,
+	1, 1, 63, 1, 31, 255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 255, 218, 0, 8, 1, 2, 1, 1, 63,
+	1, 31, 255, 196, 0, 24, 16, 0, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 81, 240, 0, 16, 255, 218, 0, 8, 1, 1, 0, 6,
+	63, 2, 18, 194, 93, 18, 194, 93, 18, 194, 93, 255, 196, 0, 22, 16, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 65, 193, 255,
+	218, 0, 8, 1, 1, 0, 1, 63, 33, 205, 205, 132, 51, 115, 97, 12, 220, 216, 67, 255, 218, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 0, 16, 2, 128, 32,
+	255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 255, 218, 0, 8, 1, 3, 1, 1, 63, 16, 31, 255, 196, 0,
+	20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 255, 218, 0, 8, 1, 2, 1, 1, 63, 16, 31, 255, 196, 0, 20, 16, 1,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 255, 218, 0, 8, 1, 1, 0, 1, 63, 16, 74, 160, 170, 10, 160, 255, 217,
+};
+
 class Folder {
 public:
 	Folder(): path(fs::temp_directory_path() / ("kytylink-library-" + std::to_string(NowUs()) + "-" + std::to_string(s_count++))) { fs::create_directories(path); }
@@ -541,12 +576,13 @@ void Pictures() {
 		CHECK(Until([&] { return HasList(library, 4); }));
 		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && picture.width == 256 && picture.height == 256);
 		TitlePicture right;
-		CHECK(UnpackPng(Png(256, 256, 100), {256, 256}, {}, right) && picture.rgba == right.rgba && !right.rgba.empty());
+		CHECK(UnpackArt(Png(256, 256, 100), {256, 256}, {}, right) && picture.rgba == right.rgba && !right.rgba.empty());
 		CHECK(Get(library, first(), ArtKind::Icon, 300, picture) && picture.width == 512);
 		CHECK(Get(library, first(), ArtKind::Background, 1280, picture) && picture.width == 1920); // (1280 high is more than the small one has)
 		CHECK(Until([&] { library.Status(); return library.Picture(first(), ArtKind::Background, 1280, 720, picture); }) && picture.width == 1280 && picture.height == 720);
 		CHECK(Get(library, first(), ArtKind::Logo, 1920, picture) && picture.width == 1920);
 		CHECK(library.Asked() == 5 && folder.Files() == 5);
+		host.With([&] { CHECK(std::ranges::all_of(host.arts, [](const ArtAsk& a) { return a.jpeg == (a.kind != ArtKind::Icon); })); }); // (this one has only PNG all the same)
 		// This host does not know the picture of the start, and is not asked for it.
 		CHECK(library.Titles()[0].art[3] == 0 && Never(library, first(), ArtKind::Start) && library.Asked() == 5);
 		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && library.Asked() == 5); // from the disk
@@ -556,7 +592,7 @@ void Pictures() {
 		next[0].art = {9999, 1100, 2100};
 		host.SayList(2, next);
 		CHECK(Until([&] { return library.Status().titles != 0 && library.Titles()[0].art[0] == 9999; }));
-		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && UnpackPng(Png(256, 256, 9999), {256, 256}, {}, right) && picture.rgba == right.rgba && library.Asked() == 6 && folder.Files() == 5);
+		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && UnpackArt(Png(256, 256, 9999), {256, 256}, {}, right) && picture.rgba == right.rgba && library.Asked() == 6 && folder.Files() == 5);
 	}
 	{ // One that knows it, and has it for one of the two. It is kept as the others are.
 		const Folder of_its_own;
@@ -761,24 +797,106 @@ void Unpacking() {
 	TitlePicture picture;
 	for (const auto format: {SDL_PIXELFORMAT_RGBA32, SDL_PIXELFORMAT_RGB24, SDL_PIXELFORMAT_BGRA32}) {
 		const auto png = Png(40, 20, 3, format);
-		CHECK(UnpackPng(png, {40, 20}, PictureSize {40, 20}, picture) && picture.width == 40 && picture.height == 20 && picture.rgba.size() == 40 * 20 * 4 && picture.rgba[3] == 255);
-		CHECK(!UnpackPng(png, {39, 20}, {}, picture) && !UnpackPng(png, {40, 19}, {}, picture) && !UnpackPng(png, {99, 99}, PictureSize {20, 40}, picture) && picture.rgba.empty());
+		CHECK(UnpackArt(png, {40, 20}, PictureSize {40, 20}, picture) && picture.width == 40 && picture.height == 20 && picture.rgba.size() == 40 * 20 * 4 && picture.rgba[3] == 255);
+		CHECK(!UnpackArt(png, {39, 20}, {}, picture) && !UnpackArt(png, {40, 19}, {}, picture) && !UnpackArt(png, {99, 99}, PictureSize {20, 40}, picture) && picture.rgba.empty());
 	}
 	// Broken in every way: it says no, or gives a picture of the size that stands at its beginning.
 	const auto   whole = Png(40, 20, 3);
 	std::mt19937 random(9);
 	for (size_t i = 0; i < whole.size(); i++) {
-		CHECK(!UnpackPng(std::span(whole).first(i), {40, 20}, {}, picture) || picture.rgba.size() == 40 * 20 * 4);
+		CHECK(!UnpackArt(std::span(whole).first(i), {40, 20}, {}, picture) || picture.rgba.size() == 40 * 20 * 4);
 	}
 	for (int i = 0; i < 3000; i++) {
 		auto broken = whole;
 		for (auto n = 1 + random() % 4; n > 0; n--) {
 			broken[random() % broken.size()] = static_cast<uint8_t>(random());
 		}
-		if (UnpackPng(broken, {64, 64}, {}, picture)) {
+		if (UnpackArt(broken, {64, 64}, {}, picture)) {
 			CHECK(picture.width <= 64 && picture.height <= 64 && picture.rgba.size() == static_cast<size_t>(picture.width) * static_cast<size_t>(picture.height) * 4);
 		}
 	}
+}
+
+void UnpackingJpeg() {
+	TitlePicture picture;
+	const auto   is_about = [&](int x, int y, std::array<int, 3> colour) {
+		const uint8_t* at = picture.rgba.data() + (static_cast<size_t>(y) * 32 + static_cast<size_t>(x)) * 4;
+		return std::abs(at[0] - colour[0]) < 12 && std::abs(at[1] - colour[1]) < 12 && std::abs(at[2] - colour[2]) < 12 && at[3] == 255;
+	};
+	CHECK(UnpackArt(JPEG_FULL, {32, 24}, PictureSize {32, 24}, picture) && picture.width == 32 && picture.height == 24 && picture.rgba.size() == 32 * 24 * 4);
+	CHECK(is_about(4, 4, {20, 20, 230}) && is_about(5, 4, {230, 20, 20}) && is_about(20, 23, {140, 140, 140})); // no colour is shared with its neighbours on the way
+	CHECK(UnpackArt(JPEG_HALF, {32, 24}, {}, picture) && is_about(20, 4, {140, 140, 140}));
+	for (const std::span<const uint8_t> whole: {std::span<const uint8_t>(JPEG_FULL), std::span<const uint8_t>(JPEG_HALF)}) {
+		CHECK(!UnpackArt(whole, {31, 24}, {}, picture) && !UnpackArt(whole, {32, 23}, {}, picture) && !UnpackArt(whole, {99, 99}, PictureSize {24, 32}, picture) && picture.rgba.empty());
+		for (size_t i = 0; i < whole.size(); i++) { // cut: always no
+			CHECK(!UnpackArt(whole.first(i), {32, 24}, {}, picture) && picture.rgba.empty());
+		}
+		std::mt19937 random(11);
+		for (int i = 0; i < 20000; i++) { // broken
+			std::vector<uint8_t> broken(whole.begin(), whole.end());
+			for (auto n = 1 + random() % 4; n > 0; n--) {
+				broken[2 + random() % (broken.size() - 4)] = static_cast<uint8_t>(random());
+			}
+			CHECK(!UnpackArt(broken, {64, 64}, {}, picture) || (picture.width <= 64 && picture.height <= 64 && picture.rgba.size() == static_cast<size_t>(picture.width) * static_cast<size_t>(picture.height) * 4));
+		}
+	}
+	// Its size said twice, first a small one: what comes of it is never larger than the first.
+	std::vector<uint8_t> twice(JPEG_FULL.begin(), JPEG_FULL.end());
+	const auto           frame = std::ranges::search(twice, std::array<uint8_t, 2> {0xFF, 0xC0}).begin();
+	std::vector<uint8_t> other(frame, frame + 19);
+	other[6] = 8, other[8] = 8;
+	twice.insert(frame, other.begin(), other.end());
+	CHECK(!UnpackArt(twice, {32, 24}, PictureSize {32, 24}, picture) && (!UnpackArt(twice, {32, 24}, {}, picture) || (picture.width == 8 && picture.height == 8)));
+}
+
+// The larger pictures may come as JPEG, also a layer in which nothing is clear, and are kept as that.
+void PicturesAsJpeg() {
+	const Keys   keys;
+	const Folder folder;
+	TitlePicture picture, right;
+	const auto   title = Id("MADE10000");
+	CHECK(UnpackArt(JPEG_HALF, {32, 24}, {}, right));
+	auto titles   = Titles(1);
+	titles[0].art = {100, 1100, 2100, 3100};
+	const auto answers = [](bool broken) {
+		return [broken](Line& line, const ArtAsk& ask) {
+			auto bytes = ask.jpeg ? std::vector<uint8_t>(JPEG_HALF.begin(), JPEG_HALF.end()) : Png(32, 24, 1);
+			if (broken) {
+				bytes.resize(bytes.size() / 2);
+			}
+			Host::SayArt(line, {.number = ask.number, .coding = ask.jpeg ? ArtCoding::Jpeg : ArtCoding::Png, .width = 32, .height = 24, .bytes = static_cast<uint32_t>(bytes.size()), .stamp = 7}, bytes);
+		};
+	};
+	{
+		Host host(keys);
+		host.titles = titles;
+		host.art    = answers(true);
+		AppLibrary library;
+		library.Connect(host.At(), keys.OfApp(), folder.path);
+		CHECK(Until([&] { return HasList(library, 1); }));
+		for (const auto kind: {ArtKind::Icon, ArtKind::Background, ArtKind::Logo, ArtKind::Start}) {
+			CHECK(Never(library, title, kind));
+		}
+		CHECK(library.Asked() == 4 && folder.Files() == 0 && library.Status().link == LinkStep::Connected);
+	}
+	for (auto& stamp: titles[0].art) {
+		stamp = 7;
+	}
+	Host host(keys);
+	host.titles = titles;
+	host.art    = answers(false);
+	for (const uint32_t asked: {4u, 0u}) { // the second time from the disk
+		AppLibrary library;
+		library.Connect(host.At(), keys.OfApp(), folder.path);
+		CHECK(Until([&] { return HasList(library, 1); }));
+		CHECK(Get(library, title, ArtKind::Icon, 200, picture) && picture.rgba != right.rgba);
+		for (const auto kind: {ArtKind::Background, ArtKind::Logo, ArtKind::Start}) {
+			CHECK(Get(library, title, kind, 1920, picture) && picture.width == 32 && picture.rgba == right.rgba);
+		}
+		CHECK(library.Asked() == asked && folder.Files() == 4);
+	}
+	const auto of = KeptArt::FolderOf(folder.path, keys.host.Shown());
+	CHECK(fs::exists(of / "MADE10000-start-large-0000000000000007.jpg") && fs::exists(of / "MADE10000-icon-small-0000000000000007.png"));
 }
 
 void KeptOnTheDisk() {
@@ -787,13 +905,13 @@ void KeptOnTheDisk() {
 			for (const auto size: {ArtSize::Small, ArtSize::Large}) {
 				for (const uint64_t stamp: {uint64_t {1}, ~uint64_t {0}, uint64_t {0x1234567890abcdef}}) {
 					const ArtName name = {Id(title), kind, size, stamp};
-					CHECK(NameOf(FileOf(name)) == name);
+					CHECK(NameOf(FileOf(name)) == name && NameOf(FileOf(name, ArtCoding::Jpeg)) == name);
 				}
 			}
 		}
 	}
 	CHECK(FileOf({Id("MADE10000"), ArtKind::Icon, ArtSize::Small, 255}) == "MADE10000-icon-small-00000000000000ff.png");
-	for (const char* none: {"", ".png", "MADE10000.png", "MADE10000-icon-small-ff.png", "MADE10000-icon-small-00000000000000fg.png", "MADE10000-icon-00000000000000ff.png", "-icon-small-00000000000000ff.png",
+	for (const char* none: {"", ".png", ".jpg", "MADE10000-icon-small-00000000000000ff.gif", "MADE10000.png", "MADE10000-icon-small-ff.png", "MADE10000-icon-small-00000000000000fg.png", "MADE10000-icon-00000000000000ff.png", "-icon-small-00000000000000ff.png",
 	                        "MADE 10000-icon-small-00000000000000ff.png", "MADE10000-icon-small-00000000000000ff.png.new", "../x-icon-small-00000000000000ff.png",
 	                        "123456789012345678901234567890123-icon-small-00000000000000ff.png"}) {
 		CHECK(!NameOf(none));
@@ -870,7 +988,9 @@ int main(int argc, char** argv) {
 		{"pictures that do not come", PicturesThatDoNotCome},
 		{"whose turn it is", WhoseTurnItIs},
 		{"what cannot be", WhatCannotBe},
+		{"pictures as JPEG", PicturesAsJpeg},
 		{"unpacking", Unpacking},
+		{"unpacking JPEG", UnpackingJpeg},
 		{"kept on the disk", KeptOnTheDisk},
 		{"300 titles", ManyTitles},
 	};
