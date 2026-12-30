@@ -4385,6 +4385,7 @@ void BackgroundsAreBounded() {
 	g_where     = "a window that becomes larger";
 	data.width  = 1280;
 	data.height = 720;
+	v.Send(Kind::Move, Direction::Right); // (one that was of no use is not asked for again)
 	v.Frames(60);
 	CHECK(v.pages.Behind().Count() == 1);
 	const size_t before = data.Asked("1920x1080");
