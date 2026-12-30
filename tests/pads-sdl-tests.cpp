@@ -1062,6 +1062,25 @@ void GripReceivers() {
 	CHECK(grips.Failed(0) == GripFault::Refused);
 	set(1, 2, "a/2");
 	CHECK(can(1) && ports->Opened() == 3 && grips.Can(2) && !grips.Can(0));
+	// One that hangs still has its thread. Nobody waits for that either.
+	set(0, 5, "b/2");
+	Rest();
+	CHECK(!grips.Can(0) && grips.Failed(0) == GripFault::None);
+	const auto hang = [&](bool it_does) {
+		const std::lock_guard lock(ports->mutex);
+		for (const std::shared_ptr<MadeUpPorts::One>& one: ports->all) {
+			one->hangs = it_does && one->path == "b/1";
+		}
+	};
+	hang(true);
+	for (int at = 0; grips.Failed(2) == GripFault::None && at < static_cast<int>(PAD_WAVEFORM_FORMAT.rate) * 5;) {
+		grips.Play(2, NowUs(), PAD_WAVEFORM_FORMAT, ToneOf(PAD_WAVEFORM_FORMAT, 100, at));
+		SDL_Delay(5);
+	}
+	CHECK(grips.Failed(2) == GripFault::Slow);
+	set(0, 5, "b/2");
+	CHECK(can(0) && ports->Opened() == 4);
+	hang(false);
 	grips.End();
 }
 
