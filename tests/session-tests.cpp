@@ -2139,7 +2139,7 @@ void FineColours() {
 	offer.eyes_height = 800;
 	Rig rig(offer);
 	rig.app.Connect(rig.relay.Door(), Secret(), {.two_eyes = true});
-	CHECK(Connected(rig.app));
+	CHECK(Connected(rig.app) && Until(SECOND, [&] { return rig.host.Status().connection != 0; }));
 	MadeUpPictures pictures;
 	const auto     came = [&](bool fine) { // so many bits has the next picture there, which the host has made with 10
 		uint32_t   bits = 0;
