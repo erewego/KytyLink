@@ -52,6 +52,7 @@ struct AppCan {
 	bool                 hdr           = false;
 	bool                 two_eyes      = false;
 	bool                 sound         = false;
+	uint8_t              sound_channels = 2;    // that its device plays: 2, 6 or 8
 	bool                 head          = false;
 	bool                 eyes          = false; // it follows them
 	bool                 fine          = false; // it unpacks more than 8 bits a colour of an SDR picture and can show them
@@ -67,7 +68,7 @@ struct AppCan {
 size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out);
 // `players`: those that this host has; another one counts as 1.
 bool   ReadAppGreeting(std::span<const uint8_t> message, const HostPlayers& players, AppCan& can);
-// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, full colour, rate, ceiling, look, light, player, fine and choice count.
+// Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, full colour, rate, ceiling, look, light, player, fine, choice and sound channels count.
 bool   IsGreeting(std::span<const uint8_t> message);
 
 // What the title gives. The host may change it at any time (HostSession::Offer), but for the sound.

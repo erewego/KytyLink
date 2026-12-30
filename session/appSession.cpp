@@ -94,6 +94,7 @@ void AppSession::TakeWish(AppCan& can) {
 	can.player       = m_wish.player;
 	can.fine         = m_wish.fine;
 	can.choice       = m_wish.choice;
+	can.sound_channels = CheckedSoundChannels(m_wish.sound_channels);
 	can.light        = m_wish.hdr && m_wish.light && IsRight(*m_wish.light) ? m_wish.light : std::nullopt;
 }
 
@@ -504,7 +505,7 @@ void AppSession::Datagrams() {
 		const uint64_t now       = NowUs();
 		if (something && m_media->Receive(now, [&](const Opened& opened) {
 			    const auto& h = opened.header;
-			    if (h.channel == Channel::Picture || (h.channel == Channel::Sound && h.kind == static_cast<uint8_t>(SoundKind::Piece))) {
+			    if (h.channel == Channel::Picture || (h.channel == Channel::Sound && (h.kind == static_cast<uint8_t>(SoundKind::Piece) || h.kind == static_cast<uint8_t>(SoundKind::Surround)))) {
 				    m_feed.Receive(now, opened);
 			    } else {
 				    m_pads.Receive(now, opened);

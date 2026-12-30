@@ -368,7 +368,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 		return false;
 	}
 	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)
-	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.fine != app.fine || now.choice != app.choice;
+	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.fine != app.fine || now.choice != app.choice || now.sound_channels != app.sound_channels;
 	if (now.full_colour != app.full_colour || now.ceiling_kbit != app.ceiling_kbit) {
 		const std::lock_guard lock(mutex);
 		full_colour.Begin();
@@ -382,6 +382,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	app.player       = now.player;
 	app.fine         = now.fine;
 	app.choice       = now.choice;
+	app.sound_channels = now.sound_channels;
 	return other;
 }
 
@@ -433,8 +434,10 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			status.app.player       = app.player;
 			status.app.fine         = app.fine;
 			status.app.choice       = app.choice;
+			status.app.sound_channels = app.sound_channels;
 		}
 		if (wants_other) {
+			sound.Takes(app.sound_channels);
 			pictures.Change(app.look, app.fine);
 		}
 		Agreement next;
@@ -514,7 +517,7 @@ void HostSession::Inside::Connection() {
 		}
 		overlay.Begin();
 		pads.Begin(*media);
-		sound.Begin(*media, agreed.sound);
+		sound.Begin(*media, agreed.sound, app.sound_channels);
 		pictures.Begin(number, *media, agreed, CeilingBytes(app), app.look, app.fine);
 		TryFullColour();
 		media_over = false;
@@ -786,8 +789,12 @@ PictureSent HostSession::SendPicture(uint64_t now_us, const PictureWanted& wante
 	return m_inside->pictures.Send(now_us, wanted, facts, tables, coded, replaced);
 }
 
-void HostSession::SendSound(std::span<const uint8_t> samples) {
-	m_inside->sound.Send(samples);
+uint8_t HostSession::SoundChannels() const {
+	return m_inside->sound.Channels();
+}
+
+void HostSession::SendSound(std::span<const uint8_t> samples, uint8_t channels) {
+	m_inside->sound.Send(samples, channels);
 }
 
 OverlayTaken HostSession::SetOverlay(const OverlayPicture& picture) {

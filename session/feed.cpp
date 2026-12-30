@@ -354,14 +354,19 @@ Feed::Figures Feed::TakeFigures(uint64_t now_us) {
 
 bool Feed::TakeSound(uint64_t now_us, SoundToPlay& piece) {
 	const std::lock_guard lock(m_sound_mutex);
-	const size_t          bytes = size_t {m_format.frames} * m_format.channels * 2;
+	const size_t          agreed = size_t {m_format.frames} * m_format.channels * 2;
 	for (SoundPiece one; m_sound && m_sound->Take(now_us, one);) {
-		if (one.bytes.size() != bytes) { // not what was agreed on
+		SoundFormat  format = m_format;
+		const size_t bytes  = one.bytes.size();
+		if (one.surround != 0) { // it says itself what it is
+			format.channels = one.surround;
+			format.frames   = static_cast<uint16_t>(bytes / (size_t {one.surround} * 2));
+		} else if (bytes != agreed) { // not what was agreed on
 			continue;
 		}
 		std::memcpy(m_playing.data(), one.bytes.data(), bytes); // the next one may arrive in its place
 		m_sound_gaps += one.missing != 0 ? 1 : 0;
-		piece = {.number = one.number, .missing = one.missing, .format = m_format, .at_us = one.at_us, .bytes = std::span(m_playing).first(bytes)};
+		piece = {.number = one.number, .missing = one.missing, .format = format, .at_us = one.at_us, .bytes = std::span(m_playing).first(bytes)};
 		return true;
 	}
 	return false;

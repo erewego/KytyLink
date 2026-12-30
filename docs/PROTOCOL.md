@@ -172,8 +172,8 @@ counts. In the tables below a star means that it has to be there, and "each" so 
 A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
 so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9, 10, 21 and 24, and nothing in it has to be there.
 
-Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine, Choice and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
-screen, or what the player has just set. It is whole all the same. A host that does not know this skips it, and an older one keeps to the first PictureRate. Pictures that were on their way
+Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine, Choice, SoundChannels and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
+screen or its sound to another output, or what the player has just set. It is whole all the same. A host that does not know this skips it, and an older one keeps to the first PictureRate. Pictures that were on their way
 then are still as before, and the app takes them.
 
 | Id | Name | What |
@@ -203,6 +203,7 @@ then are still as before, and the app takes them.
 | 22 | Fine | not 0: the app unpacks SDR pictures with more than 8 bits a colour into planes that keep them, and shows them so. Not there: the host codes them from 8, and does not write entry 12 of the facts |
 | 23 | Choice | from the app: another number, up to 4 bytes, each time that its player has chosen Player. So one that is chosen again counts as well: he may have become another since. The same number is the same choice, also after a lost connection. Not there: only another Player is a new choice |
 | 24 | Watch | from the host, not 0: it knows 0 in Player. One without it may take that for 1, so an app says 0 to no such host |
+| 25 | SoundChannels | from the app: its sound device has so many loudspeakers, 6 or 8, and the title's sound may come for them (Sound, kind 2). More than 8 is 8, 7 is 6, fewer than 6 are 2. Not there, in a later greeting too: 2 |
 
 **The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
 is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here, and 0 only to one with Watch, in a later greeting too; when its player wants that of another host, it closes with NoneShared.
@@ -618,6 +619,12 @@ inwards, up, down, and the distance from the middle to an eye in metres.
 
 Kind 1, the title's: number of the piece from 1 (4), its size (2), the size of the one before (2), the piece, and the one before once more: so one that is lost
 is not heard. The host sends 2.5 ms in each.
+
+Kind 2, the title's in more than two channels, only for an app that has said SoundChannels, and never more of them than it said last: as kind 1, with one byte more before the piece: how many
+channels, 6 or 8. Samples of 16 bits (Pcm16), in the rate that the Agreement says, the channels in turn: front left, front right, centre, LFE, then with 6 left and right behind the
+listener, with 8 back left, back right, side left, side right. The LFE is as loud as the title gives it, and nobody has added the 10 dB that a receiver may. How many frames there are, the size says; the
+host sends 40, for two such pieces have to fit into a datagram. One where the size does not fit the channels is refused. Both kinds are numbered together. The host may go from one to the other
+at any time without another Agreement, which speaks of kind 1 alone; the first datagram after that has no piece before it.
 
 Kind 16 + pad is what a pad's two actuators do as a sound of two channels, 32 + pad its speaker, 48 + pad its microphone (from the app). Silence is not sent. 2
 bytes with the size of the entries, then:
