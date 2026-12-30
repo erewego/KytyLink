@@ -32,6 +32,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef __linux__
@@ -1209,6 +1210,14 @@ public:
 			between->Begin(host.Door(0));
 		}
 	}
+	~Stage() {
+		m_ends = true;
+		if (m_plays.joinable()) {
+			m_plays.join();
+		}
+	}
+	Stage(const Stage&)            = delete;
+	Stage& operator=(const Stage&) = delete;
 	// False: there is no graphics card to test with.
 	bool Begin() {
 		if (!m_coder.Begin()) {
@@ -1224,6 +1233,15 @@ public:
 			std::printf("the window: %s\n", error.Text());
 			return false;
 		}
+		// A title's sound goes on evenly while the app here draws, which takes a tenth of a second when a processor does it.
+		m_plays = std::thread([this] {
+			static constexpr std::array<uint8_t, 480> PIECE = {};
+			Sleeper                                   sleeper;
+			for (uint64_t at = NowUs(); !m_ends; at += 2500) {
+				sleeper.Until(at);
+				host.SendSound(PIECE);
+			}
+		});
 		int             n    = 0;
 		SDL_JoystickID* pads = SDL_GetJoysticks(&n);
 		SDL_free(pads);
@@ -1245,10 +1263,6 @@ public:
 			auto facts  = made.facts;
 			facts.frame = ++m_frame;
 			sent += host.SendPicture(now, wanted, facts, {}, {bytes, places, made.coarse}) == PictureSent::Yes ? 1 : 0;
-		}
-		m_sound_at = m_sound_at != 0 ? m_sound_at : now;
-		for (static constexpr std::array<uint8_t, 480> PIECE = {}; m_sound_at <= now; m_sound_at += 2500) {
-			host.SendSound(PIECE);
 		}
 		pad = {};
 		for (uint8_t i = 0; i < MAX_PADS && pad.plugged == 0; i++) {
@@ -1283,7 +1297,8 @@ private:
 	MadeUpCoder                m_coder;
 	std::vector<MadeUpPicture> m_pictures;
 	uint32_t                   m_frame    = 0;
-	uint64_t                   m_sound_at = 0;
+	std::atomic<bool>          m_ends     = false;
+	std::thread                m_plays;
 };
 
 // What is said of full colour at the start counts for that start alone.
@@ -1431,7 +1446,7 @@ bool Whole(const SessionSecret& secret) {
 		s.For(300000); // held for so long
 		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
 		s.For(100000);
-		CHECK(s.window.TitleHasPads() && s.Presses(PadButton::South) == 1 && s.window.Pictures().taken > shown + 10);
+		CHECK(s.window.TitleHasPads() && s.Presses(PadButton::South) == 1 && s.Until([&] { return s.window.Pictures().taken > shown + 10; })); // (as fast as it draws)
 		tap(SDL_GAMEPAD_BUTTON_SOUTH);
 		CHECK(s.Presses(PadButton::South) == 2);
 
@@ -1502,7 +1517,7 @@ bool Whole(const SessionSecret& secret) {
 		mutes(false);
 		CHECK(s.Until([&] { return loud() == 1; }, SECOND_US / 5));
 		s.window.PretendFront(true);
-		s.For(100000);
+		CHECK(s.Until([&] { return s.window.TitleHasPads(); }, SECOND_US)); // the second picture after it, at the soonest
 		const auto after = s.window.Sound();
 		CHECK(after.waiting_ms < 150 && s.host.Status().connection == status.connection && s.host.Status().app == status.app && s.window.TitleHasPads());
 	}
