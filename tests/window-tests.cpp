@@ -667,6 +667,9 @@ void TheLibrary() {
 		s.Picture();
 		// Only to watch: the same connection, and what comes back goes on watching.
 		now.watch = true;
+		now.second = PlaceTwo::NotOffered; // (nobody has said whether it is one for the headset)
+		CHECK(!s.Now(now).watch);
+		now.second = PlaceTwo::Free;
 		CHECK(s.Now(now).watch && !s.Now(runs(Runs::Running, 5, "MADE1", true)).watch && s.Now(now).watch);
 		s.data.Play(0);
 		s.Follow();

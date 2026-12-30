@@ -403,7 +403,7 @@ void PagesData::ShowStep(const LibraryStatus& library, const SessionStatus& stat
 	m_state.step         = StepOf(now.step);
 	m_state.title        = now.title.data();
 	m_state.second       = SecondOf(now.second);
-	m_state.watch        = now.watch;
+	m_state.watch        = now.watch && now.second != PlaceTwo::NotOffered; // (that one says too whether it is in VR)
 	const Shown shown    = {m_state.system, now.run, now.title};
 	m_shown              = ShowsTitle() && now.run == m_run ? shown : m_shown;
 	m_state.title_seen   = m_shown == shown;
