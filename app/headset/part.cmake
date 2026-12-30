@@ -30,6 +30,7 @@ add_library(kytylink_headset STATIC
 	app/headset/runtime.cpp app/headset/runtime.h
 	app/headset/shownLight.h
 	app/headset/speedCheck.cpp app/headset/speedCheck.h
+	app/headset/trackpad.cpp app/headset/trackpad.h
 	app/headset/trueRate.cpp app/headset/trueRate.h
 	app/headset/xrCalls.cpp app/headset/xrCalls.h app/headset/xrLoader.cpp
 	app/headset/xrStart.cpp app/headset/xrStart.h)
@@ -39,7 +40,7 @@ target_compile_options(kytylink_headset PRIVATE
 
 if (PROJECT_IS_TOP_LEVEL)
 	# A headset that is not there: OpenXR's calls, answered within the program.
-	add_library(made_up_headset STATIC tests/made-up-headset.cpp tests/made-up-headset.h tests/made-up-model.cpp tests/made-up-model.h)
+	add_library(made_up_headset STATIC tests/made-up-headset.cpp tests/made-up-headset.h tests/made-up-model.cpp tests/made-up-model.h tests/openxr-places.h)
 	target_include_directories(made_up_headset PUBLIC tests)
 	target_link_libraries(made_up_headset PUBLIC kytylink_headset volk SDL3::SDL3-static)
 	add_executable(model_tests tests/model-tests.cpp tests/pads-check.h tests/some-of-them.h)

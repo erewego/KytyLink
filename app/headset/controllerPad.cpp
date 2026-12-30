@@ -111,7 +111,7 @@ void ControllerPad::Press(uint32_t held, const ControllersNow& now, std::vector<
 		auto& e = events.emplace_back();
 		e.kind  = kind;
 		e.by    = By::Pad;
-		e.pad   = now.Has(PadButton::Up) ? PadLook::Steam : PadLook::Xbox;
+		e.pad   = now.Has(PadButton::Up) ? PadLook::Steam : now.shapes ? PadLook::PlayStation : PadLook::Xbox;
 		e.down  = (held & Bit(b)) != 0;
 		return e;
 	};

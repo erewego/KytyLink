@@ -245,7 +245,8 @@ the player allows.
 
 Parts of a headset's controllers, from the lowest bit on: 0 trigger, 1 grip, 2 bumper, 3 stick, 4 A, 5 B, 6 X, 7 Y, 8 up, 9 down, 10 left, 11 right, 12 Menu, 13 View, 14 thumb rest,
 15 trackpad. An app that does not say 8 to 10 is an older one. Controllers without a bumper have their grips stand in for the shoulder buttons: these are then held in the state
-and not among the buttons of 8.
+and not among the buttons of 8. A trackpad that stands in for a stick or for buttons is those: they are among the buttons of 8 and in the state, and 15 tells that a finger is on it. What
+stands for what on each kind: README.md, "Controllers of other headsets".
 
 ### PadGone
 

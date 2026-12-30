@@ -12,6 +12,10 @@ namespace {
 
 constexpr std::array<const char*, 2> HANDS = {"/user/hand/left", "/user/hand/right"};
 
+// Of a number that is pressed or not, for grips that tell how hard and for a hand that is around one.
+constexpr float PRESSED = 0.5f;
+constexpr float LET_GO  = 0.4f;
+
 constexpr float    OTHER_STRENGTH = 0.04f; // less than that is no news for a motor
 constexpr uint64_t AGAIN_US       = 24000;
 
@@ -229,6 +233,15 @@ std::optional<float> HandControls::ReadNumber(HandAct act, size_t hand) const {
 	return std::isfinite(state.currentState) ? std::clamp(state.currentState, 0.0f, 1.0f) : 0.0f;
 }
 
+std::array<float, 2> HandControls::ReadStick(HandAct act, size_t hand) const {
+	const XrActionStateGetInfo which {XR_TYPE_ACTION_STATE_GET_INFO, nullptr, ActionOf(act), m_hands[hand]};
+	XrActionStateVector2f      state {XR_TYPE_ACTION_STATE_VECTOR2F};
+	if (XR_FAILED(m_runtime->Calls().GetActionStateVector2f(m_session, &which, &state)) || state.isActive != XR_TRUE || !std::isfinite(state.currentState.x) || !std::isfinite(state.currentState.y)) {
+		return {};
+	}
+	return {std::clamp(state.currentState.x, -1.0f, 1.0f), std::clamp(state.currentState.y, -1.0f, 1.0f)};
+}
+
 // Buttons and what is touched. What a controller does not have is not active.
 void HandControls::ReadParts(size_t i, ControllersNow& now) const {
 	auto& hand = now.hands[i];
@@ -249,14 +262,61 @@ void HandControls::ReadParts(size_t i, ControllersNow& now) const {
 		}
 		const bool     sided = action.button == PadButton::LeftShoulder || action.button == PadButton::LeftStick;
 		const uint32_t bit   = 1u << (static_cast<uint32_t>(action.button) + (sided && i == RIGHT ? 1 : 0));
-		hand.has |= action.act != HandAct::SqueezePress ? bit : 0;
+		if (action.act != HandAct::SqueezePress) {
+			hand.has |= bit;
+		} else if (hand.grip_is == GripKind::Unknown) {
+			hand.grip_is = GripKind::Click;
+		}
 		now.held |= on ? bit : 0;
 	}
 }
 
+// After the parts: it needs to know whether a finger is on it.
+void HandControls::ReadTrackpad(size_t i, XrTime time, ControllersNow& now) {
+	const auto* const rule  = m_kinds[i]->trackpad;
+	const auto        press = rule != nullptr ? ReadNumber(HandAct::TrackpadPress, i) : std::nullopt;
+	if (!press) {
+		return;
+	}
+	auto&      hand  = now.hands[i];
+	const auto at    = ReadStick(HandAct::Trackpad, i);
+	const bool feels = (hand.feels & PART_TRACKPAD) != 0;
+	const auto is    = m_trackpads[i].Take(*rule, i, {.on = (feels ? (hand.felt & PART_TRACKPAD) != 0 : at != std::array<float, 2> {}) || *press > 0, .x = at[0], .y = at[1], .press = *press}, time);
+	const auto bit   = [](PadButton b) { return b == NO_BUTTON ? 0u : 1u << static_cast<uint32_t>(b); };
+	hand.has |= bit(rule->middle_is[i]) | bit(rule->lower_is[i]) | bit(rule->upper_is[i]);
+	now.held |= bit(is.button);
+	if (rule->stick) {
+		hand.stick_x = is.stick_x;
+		hand.stick_y = is.stick_y;
+	}
+}
+
+void HandControls::ReadHand(size_t i, XrTime time, ControllersNow& now) {
+	auto& hand   = now.hands[i];
+	hand.trigger = ReadNumber(HandAct::Trigger, i).value_or(0);
+	if (const auto squeeze = ReadNumber(HandAct::Squeeze, i)) {
+		const auto second = ReadNumber(HandAct::SecondStage, i);
+		hand.squeeze      = *squeeze;
+		hand.second       = second.value_or(0);
+		hand.grip_is      = second ? GripKind::TwoStages : GripKind::Value;
+		m_pressed[i]      = m_kinds[i]->presses_grip && *squeeze >= (m_pressed[i] ? LET_GO : PRESSED);
+		now.held |= m_pressed[i] ? 1u << (static_cast<uint32_t>(PadButton::LeftShoulder) + (i == RIGHT ? 1 : 0)) : 0;
+	}
+	const auto stick = ReadStick(HandAct::Stick, i);
+	hand.stick_x     = stick[0];
+	hand.stick_y     = stick[1];
+	ReadParts(i, now);
+	if (const auto closed = ReadNumber(HandAct::Closed, i)) {
+		m_closed[i] = *closed >= (m_closed[i] ? LET_GO : PRESSED);
+		hand.feels |= PART_GRIP;
+		hand.felt |= m_closed[i] ? uint32_t {PART_GRIP} : 0;
+	}
+	ReadTrackpad(i, time, now);
+}
+
 // Once for each kind: what its grip tells.
 void HandControls::NoteGrip(size_t hand, const ControllersNow::Hand& now) {
-	if (now.grip_is == GripKind::Unknown || m_profile.empty() || std::ranges::find(m_noted, m_profile) != m_noted.end()) {
+	if (now.grip_is == GripKind::Unknown || now.grip_is == GripKind::Click || m_profile.empty() || std::ranges::find(m_noted, m_profile) != m_noted.end()) {
 		return;
 	}
 	auto& notes = m_notes[hand];
@@ -276,6 +336,8 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 	Sight                   sight;
 	const auto              note = [&](size_t hand, HeadsetFacts::Grip grip) { facts.See(hand == LEFT ? HeadsetFacts::Device::Left : HeadsetFacts::Device::Right, grip, sight, seat, time); };
 	if (!focused || xr.SyncActions(m_session, &sync) != XR_SUCCESS) {
+		m_trackpads = {};
+		m_pressed = m_closed = {};
 		for (size_t i = 0; i < 2; i++) {
 			Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
 			note(i, HeadsetFacts::Grip::Unasked);
@@ -284,40 +346,31 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 	}
 	uint32_t seen = 0;
 	for (size_t i = 0; i < 2; i++) {
-		auto&                hand = now.hands[i];
-		XrActionStateGetInfo which {XR_TYPE_ACTION_STATE_GET_INFO, nullptr, ActionOf(HandAct::Grip), m_hands[i]};
-		XrActionStatePose    there {XR_TYPE_ACTION_STATE_POSE};
-		if (XR_FAILED(xr.GetActionStatePose(m_session, &which, &there)) || there.isActive != XR_TRUE) {
+		const XrActionStateGetInfo which {XR_TYPE_ACTION_STATE_GET_INFO, nullptr, ActionOf(HandAct::Grip), m_hands[i]};
+		XrActionStatePose          there {XR_TYPE_ACTION_STATE_POSE};
+		now.hands[i].there = XR_SUCCEEDED(xr.GetActionStatePose(m_session, &which, &there)) && there.isActive == XR_TRUE;
+		seen |= now.hands[i].there ? 1u << i : 0;
+	}
+	if (seen != m_seen || m_ask) { // before the rest is read, which goes by their kind
+		m_seen = seen;
+		AskProfile(facts);
+	}
+	now.profile = m_profile;
+	for (size_t i = 0; i < 2; i++) {
+		auto& hand = now.hands[i];
+		if (!hand.there) {
+			m_trackpads[i] = {};
+			m_pressed[i] = m_closed[i] = false;
 			Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
 			note(i, HeadsetFacts::Grip::Missing);
 			continue;
 		}
-		seen |= 1u << i;
-		hand.there   = true;
-		hand.trigger = ReadNumber(HandAct::Trigger, i).value_or(0);
-		if (const auto squeeze = ReadNumber(HandAct::Squeeze, i)) {
-			const auto second = ReadNumber(HandAct::SecondStage, i);
-			hand.squeeze      = *squeeze;
-			hand.second       = second.value_or(0);
-			hand.grip_is      = second ? GripKind::TwoStages : GripKind::Value;
-		}
-		which.action = ActionOf(HandAct::Stick);
-		XrActionStateVector2f stick {XR_TYPE_ACTION_STATE_VECTOR2F};
-		if (XR_SUCCEEDED(xr.GetActionStateVector2f(m_session, &which, &stick)) && stick.isActive == XR_TRUE && std::isfinite(stick.currentState.x) &&
-		    std::isfinite(stick.currentState.y)) {
-			hand.stick_x = std::clamp(stick.currentState.x, -1.0f, 1.0f);
-			hand.stick_y = std::clamp(stick.currentState.y, -1.0f, 1.0f);
-		}
-		ReadParts(i, now);
+		now.shapes = now.shapes || m_kinds[i]->shapes;
+		ReadHand(i, time, now);
 		hand.grip = Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
 		hand.sure = hand.grip && (sight.flags & TRACKED) == TRACKED;
 		hand.aim  = Locate(xr, m_aims[i], seat, time, PLACED);
 		note(i, HeadsetFacts::Grip::There);
-	}
-	if (seen != m_seen || m_ask) {
-		m_seen = seen;
-		AskProfile(facts);
-		now.profile = m_profile;
 	}
 	for (size_t i = 0; i < 2; i++) {
 		NoteGrip(i, now.hands[i]);
@@ -344,10 +397,21 @@ void HandControls::AskProfile(HeadsetFacts& facts) {
 	const auto right = ProfileOf(RIGHT);
 	facts.Profile(HeadsetFacts::Device::Left, left);
 	facts.Profile(HeadsetFacts::Device::Right, right);
+	for (size_t i = 0; i < 2; i++) {
+		const auto& kind = KindOf(i == LEFT ? left : right, m_runtime->Name());
+		if (m_kinds[i] != &kind) {
+			m_kinds[i]     = &kind;
+			m_trackpads[i] = {};
+			m_pressed[i] = m_closed[i] = false;
+		}
+	}
 	const auto& name = right.empty() ? left : right;
 	if (!name.empty() && m_profile != name) {
 		m_profile = name;
 		m_notes   = {};
+		if (const auto* const called = m_kinds[right.empty() ? LEFT : RIGHT]->called; called != nullptr) {
+			m_news.push_back(m_profile + ": " + called);
+		}
 	}
 }
 
@@ -370,7 +434,7 @@ void HandControls::Shake(const std::array<float, 2>& strengths, uint64_t now_us)
 		m_driven_at[i] = now_us;
 		XrHapticVibration shake {XR_TYPE_HAPTIC_VIBRATION};
 		shake.duration  = XrDuration {turn.us} * 1000;
-		shake.frequency = XR_FREQUENCY_UNSPECIFIED;
+		shake.frequency = m_kinds[i]->shake_hz > 0 ? m_kinds[i]->shake_hz : XR_FREQUENCY_UNSPECIFIED;
 		shake.amplitude = std::min(turn.strength, 1.0f);
 		xr.ApplyHapticFeedback(m_session, &where, reinterpret_cast<const XrHapticBaseHeader*>(&shake));
 	}

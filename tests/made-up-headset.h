@@ -27,7 +27,8 @@ public:
 		bool        knows_worn   = true;
 		bool        knows_room   = true;
 		bool        finds_room   = true;  // false: it has one, and does not know where that is
-		bool        knows_frame  = true;  // the Steam Frame's own controllers
+		std::vector<std::string> has_not = {};       // extensions of controllers that it lacks; it has those of all kinds in openxr-places.h
+		std::vector<std::string> knows_no_kind = {}; // controllers that it refuses, by their profiles
 		std::vector<std::string> knows_not = {}; // places of its controllers that it refuses, by their ends: "/touch"
 		uint32_t    eye_width    = 1024;
 		uint32_t    eye_height   = 1024;
@@ -38,6 +39,7 @@ public:
 		XrFovf      left         = {-0.94f, 0.70f, 0.78f, -0.78f}; // the right eye mirrors it
 		float       eyes_apart   = 0.064f;
 		float       turned_out   = 0;     // each display to its side, in radians
+		std::string called       = "Made-up headset"; // its name
 		std::string controllers  = "/interaction_profiles/valve/frame_controller_valve";
 		std::vector<float> rates = {};    // that the app can ask for, as a standalone one's; it begins with the first, unless it goes as fast as it can. None: it cannot
 		float       stuck_at     = 0; // its display has this rate, whatever it says; 0: the one that it says
@@ -81,6 +83,8 @@ public:
 	void Hold(size_t hand, const std::optional<KytyLink::Pose>& pose); // none: that controller is off
 	void Set(const std::string& input, float value);                   // as in "right/input/a/click"
 	void Stick(size_t hand, float x, float y);
+	void Finger(size_t hand, float x, float y); // on the trackpad; it does not say that it is felt there
+	void Controllers(const std::string& profile, const std::string& left = {}); // others are in the hands now; `left`: and another kind there
 	void Gaze(const std::optional<KytyLink::Vector3>& direction); // as the head sees it
 	// The models of its controllers. At first each hand has one of made-up-model.h, whose origin is at the grip.
 	void   Model(size_t hand, std::vector<uint8_t> file, const KytyLink::Pose& at = {}); // another file from now on, and where its origin is, as the grip sees it. Empty: it has none
@@ -150,6 +154,7 @@ public:
 		size_t hand     = 0;
 		float  strength = 0; // 0: it was stopped
 		float  ms       = 0;
+		float  hz       = 0; // 0: as the runtime likes
 	};
 	std::vector<Shake> TakeShakes(); // since the last call
 

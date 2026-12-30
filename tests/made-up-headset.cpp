@@ -4,6 +4,7 @@
 #include "made-up-headset.h"
 
 #include "made-up-model.h"
+#include "openxr-places.h"
 #include "transport/sleeper.h"
 
 #include <algorithm>
@@ -75,32 +76,11 @@ struct Shown {
 	bool                                            is_quad = false;
 };
 
-constexpr const char* FRAME_CONTROLLERS = "XR_VALVE_frame_controller_interaction";
-
-// What the profiles have (OpenXR's registry; the first one from Valve's description of these controllers).
-const std::map<std::string, std::array<std::set<std::string>, 2>>& Profiles() {
-	static const std::set<std::string> COMMON = {"input/trigger/value", "input/trigger/touch", "input/squeeze/value", "input/thumbstick", "input/thumbstick/click", "input/thumbstick/touch",
-	                                             "input/grip/pose", "input/aim/pose", "output/haptic"};
-	// `parts` can be pressed and feel a finger; `more` is as it stands there.
-	const auto with = [](const std::set<std::string>& parts, std::set<std::string> more) {
-		more.insert(COMMON.begin(), COMMON.end());
-		for (const auto& part: parts) {
-			more.insert({"input/" + part + "/click", "input/" + part + "/touch"});
-		}
-		return more;
-	};
-	const auto frame = [&](std::set<std::string> parts) {
-		parts.insert({"trigger", "squeeze", "bumper"});
-		return with(parts, {});
-	};
-	static const std::array<std::set<std::string>, 2> TOUCH = {with({"x", "y"}, {"input/menu/click", "input/thumbrest/touch"}), with({"a", "b"}, {"input/thumbrest/touch"})};
-	const std::set<std::string> simple = {"input/select/click", "input/menu/click", "input/grip/pose", "input/aim/pose", "output/haptic"};
-	static const std::map<std::string, std::array<std::set<std::string>, 2>> ALL = {
-	    {"/interaction_profiles/valve/frame_controller_valve", {frame({"view", "dpad_up", "dpad_down", "dpad_left", "dpad_right"}), frame({"menu", "a", "b", "x", "y"})}},
-	    {"/interaction_profiles/oculus/touch_controller", TOUCH},
-	    {"/interaction_profiles/meta/touch_controller_plus", TOUCH},
-	    {"/interaction_profiles/khr/simple_controller", {simple, simple}}};
-	return ALL;
+// Nothing: there are no such controllers.
+const OpenXrKind* KindOf(const std::string& profile) {
+	const auto& all = OpenXrKinds();
+	const auto  at  = std::ranges::find_if(all, [&](const OpenXrKind& k) { return k.profile == profile; });
+	return at != all.end() ? &*at : nullptr;
 }
 
 float ToLight(float c) {
@@ -153,6 +133,7 @@ struct Pixels {
 
 struct MadeUpHeadset::Parts {
 	Wish                                     wish;
+	std::string                              left_ones; // what the left hand has, if that is another kind
 	std::vector<std::string>                 broken;
 	std::vector<std::string>                 paths = {""}; // XrPath is a place in it
 	std::map<std::string, float>             inputs;
@@ -295,6 +276,7 @@ struct MadeUpHeadset::Parts {
 		Rule(there, std::string("no such ") + what);
 		return there ? p : nullptr;
 	}
+	[[nodiscard]] const std::string& In(size_t hand) const { return hand == 0 && !left_ones.empty() ? left_ones : wish.controllers; }
 	std::string BoundTo(XrAction action, size_t hand);
 	Pixels      Read(const Chain& chain, uint32_t image, uint32_t layer, bool nits = false) const;
 	void        Forget(Chain& chain);
@@ -323,7 +305,7 @@ uint32_t MemoryFor(uint32_t bits, VkMemoryPropertyFlags need) {
 
 // Where this action is on the controllers that are in the hands; empty: nowhere.
 std::string MadeUpHeadset::Parts::BoundTo(XrAction action, size_t hand) {
-	for (const auto& b: bindings[wish.controllers]) {
+	for (const auto& b: bindings[In(hand)]) {
 		if (b.action == action && paths[b.binding].starts_with(SIDES[hand])) {
 			return paths[b.binding];
 		}
@@ -436,9 +418,12 @@ XrResult FillList(const std::vector<T>& all, uint32_t room, uint32_t* count, T* 
 }
 
 std::vector<const char*> Offered() {
-	std::vector<const char*> all = {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, "XR_EXT_of_no_use"};
-	if (g->wish.knows_frame) {
-		all.push_back(FRAME_CONTROLLERS);
+	std::vector<const char*> all = {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, "XR_EXT_of_no_use"};
+	for (const auto& kind: OpenXrKinds()) {
+		if (kind.extension != nullptr && std::ranges::find(g->wish.has_not, kind.extension) == g->wish.has_not.end() &&
+		    std::ranges::none_of(all, [&](const char* name) { return std::strcmp(name, kind.extension) == 0; })) {
+			all.push_back(kind.extension);
+		}
 	}
 	if (g->wish.follows_eyes) {
 		all.push_back(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
@@ -560,7 +545,7 @@ XRAPI_ATTR XrResult XRAPI_CALL GetSystem(XrInstance, const XrSystemGetInfo* info
 
 XRAPI_ATTR XrResult XRAPI_CALL GetSystemProperties(XrInstance, XrSystemId, XrSystemProperties* out) {
 	RULE(out->type == XR_TYPE_SYSTEM_PROPERTIES, "type of XrSystemProperties");
-	std::strcpy(out->systemName, "Made-up headset");
+	std::strcpy(out->systemName, g->wish.called.c_str());
 	out->graphicsProperties = {8192, 8192, 16};
 	for (auto* next = static_cast<XrBaseOutStructure*>(out->next); next != nullptr; next = next->next) {
 		if (next->type == XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT) {
@@ -832,17 +817,18 @@ XRAPI_ATTR XrResult XRAPI_CALL SuggestInteractionProfileBindings(XrInstance, con
 	if (profile == "/interaction_profiles/ext/eye_gaze_interaction") {
 		return g->paths.at(all[0].binding) == "/user/eyes_ext/input/gaze_ext/pose" ? XR_SUCCESS : XR_ERROR_PATH_UNSUPPORTED;
 	}
-	const auto known = Profiles().find(profile);
-	if (known == Profiles().end()) {
+	const auto* const known = KindOf(profile);
+	if (known == nullptr || std::ranges::find(g->wish.knows_no_kind, profile) != g->wish.knows_no_kind.end()) {
 		return XR_ERROR_PATH_UNSUPPORTED;
 	}
-	RULE(profile.find("/valve/frame") == std::string::npos || std::ranges::find(g->extensions, FRAME_CONTROLLERS) != g->extensions.end(), "controllers without their extension");
+	RULE(known->extension == nullptr || std::ranges::find(g->extensions, known->extension) != g->extensions.end(), "controllers without their extension");
+	const std::array<std::set<std::string>, 2> places = {known->Of(0), known->Of(1)};
 	for (const auto& b: all) {
 		const auto&  path = g->paths.at(b.binding);
 		const size_t hand = path.starts_with(SIDES[0]) ? 0 : 1;
 		const auto   place = path.starts_with(SIDES[hand]) ? path.substr(std::strlen(SIDES[hand])) : "";
 		g->Of(g->actions, b.action, "action");
-		RULE(known->second[hand].contains(place), "a place that these controllers do not have: " + path);
+		RULE(places[hand].contains(place), "a place that these controllers do not have: " + path);
 		if (std::ranges::any_of(g->wish.knows_not, [&](const std::string& end) { return place.ends_with(end); })) {
 			return XR_ERROR_PATH_UNSUPPORTED;
 		}
@@ -860,7 +846,7 @@ XRAPI_ATTR XrResult XRAPI_CALL AttachSessionActionSets(XrSession, const XrSessio
 XRAPI_ATTR XrResult XRAPI_CALL GetCurrentInteractionProfile(XrSession, XrPath hand, XrInteractionProfileState* out) {
 	const size_t i          = g->paths.at(hand) == "/user/hand/left" ? 0 : 1;
 	out->interactionProfile = XR_NULL_PATH;
-	return g->hands[i] ? StringToPath(XR_NULL_HANDLE, g->wish.controllers.c_str(), &out->interactionProfile) : XR_SUCCESS;
+	return g->hands[i] ? StringToPath(XR_NULL_HANDLE, g->In(i).c_str(), &out->interactionProfile) : XR_SUCCESS;
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL SyncActions(XrSession, const XrActionsSyncInfo* info) {
@@ -917,7 +903,7 @@ size_t HandOf(const XrHapticActionInfo* info) {
 XRAPI_ATTR XrResult XRAPI_CALL ApplyHapticFeedback(XrSession, const XrHapticActionInfo* info, const XrHapticBaseHeader* what) {
 	const auto& shake = reinterpret_cast<const XrHapticVibration&>(*what);
 	RULE(shake.type == XR_TYPE_HAPTIC_VIBRATION && shake.amplitude >= 0 && shake.amplitude <= 1 && shake.duration > 0, "a shake that cannot be");
-	g->shakes.push_back({HandOf(info), shake.amplitude, static_cast<float>(shake.duration) / 1e6f});
+	g->shakes.push_back({HandOf(info), shake.amplitude, static_cast<float>(shake.duration) / 1e6f, shake.frequency});
 	return XR_SUCCESS;
 }
 
@@ -1491,6 +1477,17 @@ void MadeUpHeadset::Set(const std::string& input, float value) {
 void MadeUpHeadset::Stick(size_t hand, float x, float y) {
 	m->inputs[std::string(SIDES[hand]) + "input/thumbstick/x"] = x;
 	m->inputs[std::string(SIDES[hand]) + "input/thumbstick/y"] = y;
+}
+
+void MadeUpHeadset::Finger(size_t hand, float x, float y) {
+	m->inputs[std::string(SIDES[hand]) + "input/trackpad/x"] = x;
+	m->inputs[std::string(SIDES[hand]) + "input/trackpad/y"] = y;
+}
+
+void MadeUpHeadset::Controllers(const std::string& profile, const std::string& left) {
+	m->wish.controllers = profile;
+	m->left_ones        = left;
+	m->Tell(XrEventDataInteractionProfileChanged {XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED, nullptr, reinterpret_cast<XrSession>(&m->session)});
 }
 
 void MadeUpHeadset::Gaze(const std::optional<Vector3>& direction) {
