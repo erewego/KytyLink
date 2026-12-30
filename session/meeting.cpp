@@ -2,6 +2,7 @@
 
 #include "protocol/pads.h"
 #include "protocol/pictureMessages.h"
+#include "protocol/sound.h"
 
 #include <algorithm>
 #include <sodium.h>
@@ -56,6 +57,9 @@ size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
 	if (can.sound) {
 		w.List(Capability::SoundFormats, SOUNDS);
 	}
+	if (can.sound && can.sound_channels > 2) { // (one with two says nothing, as one of before)
+		w.Number(Capability::SoundChannels, can.sound_channels);
+	}
 	w.Number(Capability::Pads, can.pads);
 	if (can.player != 1) {
 		w.Number(Capability::Player, can.player);
@@ -106,6 +110,7 @@ bool ReadAppGreeting(std::span<const uint8_t> message, const HostPlayers& player
 	can.sdr           = Has(r, Capability::Colours, static_cast<uint16_t>(Colour::Sdr709));
 	can.hdr           = Has(r, Capability::Colours, static_cast<uint16_t>(Colour::Hdr10));
 	can.sound         = Has(r, Capability::SoundFormats, static_cast<uint16_t>(SoundCoding::Pcm16));
+	can.sound_channels = can.sound ? CheckedSoundChannels(r.Number(Capability::SoundChannels, 2)) : uint8_t {2};
 	can.two_eyes      = Number(r, Capability::TwoEyes, 0) != 0;
 	can.head          = Number(r, Capability::Head, 0) != 0;
 	can.eyes          = Number(r, Capability::Eyes, 0) != 0;

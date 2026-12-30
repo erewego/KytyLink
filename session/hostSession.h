@@ -120,8 +120,12 @@ public:
 	PictureSent SendPicture(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,
 	                        const CoderOutput& coded, Replaced* replaced = nullptr);
 
-	// The title's sound as it was offered, as much of it as there is.
-	void SendSound(std::span<const uint8_t> samples);
+	// How many channels of sound the app takes now: 2, or 6 or 8 when its device has so many loudspeakers; 0: nobody hears anything. It may be another number at any time. The
+	// sound's thread may ask each time: it waits for nothing.
+	[[nodiscard]] uint8_t SoundChannels() const;
+	// The title's sound as it was offered, as much of it as there is. With `channels` 6 or 8 it is in the order of protocol/sound.h and in the rate of the offer; no more of them
+	// than SoundChannels, and it can be another number each time. An emulator that always gives two has nothing to do with this.
+	void SendSound(std::span<const uint8_t> samples, uint8_t channels = 2);
 
 	// The menu. When another app has come, the whole of it is asked for (OverlayTaken::Whole).
 	OverlayTaken SetOverlay(const OverlayPicture& picture);

@@ -453,7 +453,7 @@ void Numbers(const Document& d) {
 		     {IS(Capability, Padding), IS(Capability, Name), IS(Capability, Codecs), IS(Capability, Colours), IS(Capability, PictureWidth), IS(Capability, PictureHeight),
 		      IS(Capability, PictureRate), IS(Capability, PicturePieces), IS(Capability, PictureBytes), IS(Capability, SoundFormats), IS(Capability, Pads), IS(Capability, Head),
 		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone), IS(Capability, Light),
-		      IS(Capability, Player), IS(Capability, Fine), IS(Capability, Choice), IS(Capability, Watch)});
+		      IS(Capability, Player), IS(Capability, Fine), IS(Capability, Choice), IS(Capability, Watch), IS(Capability, SoundChannels)});
 	}
 	same("numbers", d.numbers, 0, 1,
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
@@ -485,7 +485,7 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 
 // Both greetings, and without which entries of the app's there is no picture.
 void Greetings(const Document& d) {
-	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .head = true,
+	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .sound_channels = 8, .head = true,
 	            .eyes = true, .fine = true, .pads = 16, .player = 2, .choice = 1, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
 	can.instance.fill(1);
 	SetText(can.name, "App");

@@ -42,6 +42,7 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 | What | Tried | Not tried yet |
 |---|---|---|
 | Add to Steam, on a PC or a Steam Deck | with a made-up Steam folder, on Windows and Linux | a real Steam |
+| 5.1 and 7.1 sound | by its tests, into a file | real loudspeakers, and a headset that makes a room of them |
 | Player 2, and Watch | by its tests | two people with a real game |
 | VR controllers other than the Steam Frame's, also a PS VR2's on a PC | by its tests, with made-up ones | [every one of them](#controllers-of-other-headsets) |
 | The games list, starting and closing | by its tests, with a made-up service, made-up games and 300 of them | the real Kyty |
@@ -272,7 +273,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Full colour * | On or Off: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0" beside it: [it does not run now](#full-colour). Not in a headset |
 | Brightness * | for an HDR game that is shown in SDR, and for a VR game in a headset, which has a value of its own. Grey otherwise |
 | Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
-| Sound | always here in this version |
+| Sound | always here in this version. In 5.1 or 7.1 where the device's sound output has that and the machine with Kyty gives it; else, and with `--stereo`, in stereo |
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
 | Connection warning | On or Off: "Weak network" at the edge of the picture, [while it is so](#how-well-it-runs). Not in a headset |
 | Eye tracking | when a headset that has it was used |

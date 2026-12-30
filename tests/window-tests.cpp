@@ -113,6 +113,7 @@ void TheOptions() {
 		CHECK(ReadOptions(static_cast<int>(words.size()), words.data(), o) && !o.plain);
 	}
 	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == true && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
+	CHECK(Reads({}, o) && !o.stereo && Reads({"--stereo"}, o) && o.stereo && !o.plain);
 	CHECK(Reads({"--window"}, o) && !o.plain_vibration && !o.grip_haptics && Reads({"--plain-vibration"}, o) && o.plain_vibration && !o.grip_haptics);
 	CHECK(Reads({"--grip-haptics"}, o) && o.grip_haptics && !o.plain_vibration);
 	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));

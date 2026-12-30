@@ -29,6 +29,7 @@ struct PlayerCan {
 	bool     two_eyes     = false;
 	bool     fine         = false; // SDR pictures with more than 8 bits a colour are unpacked and shown so
 	bool     sound        = true;
+	uint8_t  sound_channels = 2; // loudspeakers of the sound device: 2, 6 or 8
 	uint32_t ceiling_kbit = 0; // for the pictures; 0: none
 	SdrLook  look         = {};
 	uint8_t  player       = 1; // that the player wants to be: 1 or 2 (SystemNow::second), or 0: none, he only watches (SystemNow::watch)
@@ -58,7 +59,7 @@ struct PictureToShow {
 struct SoundToPlay {
 	uint32_t                 number  = 0;
 	uint32_t                 missing = 0; // so many pieces of this size before it never came: the player fills the gap
-	SoundFormat              format;      // may change from one connection to the next
+	SoundFormat              format;      // may change from one piece to the next; more than two channels are in the order of protocol/sound.h
 	uint64_t                 at_us = 0;   // when it came. Playing it at a steady distance from that is the player's
 	std::span<const uint8_t> bytes;       // until the next call
 };

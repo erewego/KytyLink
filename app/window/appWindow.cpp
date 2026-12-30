@@ -861,9 +861,9 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	if (status.link == LinkStep::Connected) {
 		const auto& f     = status.figures;
 		const auto  sound = m_sound->Figures();
-		m_report.Line("%u pictures/s of %ux%u%s%s, delay %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %.2f ms, %.2f at most; sound: %llu pieces missing, ran dry %u times", f.frames_per_second,
+		m_report.Line("%u pictures/s of %ux%u%s%s, delay %u ms, %u Mbit/s, lost %u.%u %%; unpacked in %.2f ms, %.2f at most; sound: %llu pieces missing, ran dry %u times%s", f.frames_per_second,
 		              f.shown.width, f.shown.height, status.agreed.eyes ? " for both eyes" : "", IsFullColour(status.agreed.codec) ? " in 4:4:4" : "", f.delay_ms, f.mbit_per_second, f.lost_per_mille / 10, f.lost_per_mille % 10,
-		              ms(m_unpack_count != 0 ? m_unpack_us / m_unpack_count : 0), ms(m_unpack_most), n(sound.missing), sound.dry);
+		              ms(m_unpack_count != 0 ? m_unpack_us / m_unpack_count : 0), ms(m_unpack_most), n(sound.missing), sound.dry, sound.channels == 8 ? ", in 7.1" : sound.channels == 6 ? ", in 5.1" : "");
 	}
 	const std::string heat = ThisSystem::Heat();
 	m_report.Line("in all %llu pictures shown, %llu with holes, %llu refused; %llu frames drawn in %.2f ms%s%s", n(screen.pictures), n(screen.holes), n(screen.refused), n(screen.frames),
@@ -1000,6 +1000,13 @@ bool AppWindow::LookAround(Error& error) {
 PlayerCan AppWindow::Can() {
 	PlayerCan can = m_screen->Can();
 	can.sound     = m_plays;
+	if (m_plays && m_sound != nullptr) {
+		const uint8_t speakers = m_sound->Speakers(NowUs());
+		can.sound_channels     = m_options.stereo ? uint8_t {2} : speakers;
+		if (speakers != std::exchange(m_speakers, speakers)) {
+			Say("the sound's output is %s%s", speakers == 8 ? "7.1" : speakers == 6 ? "5.1" : "stereo", speakers != 2 && m_options.stereo ? ", and the title's sound comes in stereo as was asked" : "");
+		}
+	}
 	if (can.hdr && m_headset == nullptr && m_window != nullptr) {
 		// Asked again when it is another screen, or the system has other numbers for it: these are SDL's, from the same place, and cost nothing.
 		const auto  display = SDL_GetDisplayForWindow(m_window);

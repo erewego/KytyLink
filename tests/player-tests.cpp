@@ -349,6 +349,91 @@ void SoundWithoutClicks() {
 	CHECK(std::all_of(some.begin(), some.end(), [](float x) { return std::isfinite(x) && std::fabs(x) <= 1.0f; }) && store.WaitingMs() < 800);
 }
 
+// Several channels, each with a tone of its own; some of it never comes, and in between it is stereo.
+void SoundInSeveral() {
+	constexpr std::array<double, 8> HZ = {440, 550, 660, 110, 770, 880, 990, 1100};
+	std::array<std::vector<float>, 8> said;
+	SoundStore                        store;
+	std::vector<float>                some;
+	uint64_t                          at = 0;
+	const auto                        run = [&](uint32_t channels, uint32_t frames, double seconds, uint32_t lose) {
+		uint32_t missing = 0;
+		for (uint32_t n = 0; n * frames < seconds * 48000; n++, at += frames) {
+			if (lose != 0 && n % lose == lose - 1) {
+				missing++;
+			} else {
+				std::vector<uint8_t> piece;
+				for (uint32_t i = 0; i < frames; i++) {
+					for (uint32_t c = 0; c < channels; c++) {
+						const auto v = static_cast<uint16_t>(Tone {.hz = HZ[c]}.At(at + i));
+						piece.push_back(static_cast<uint8_t>(v));
+						piece.push_back(static_cast<uint8_t>(v >> 8u));
+					}
+				}
+				CHECK(store.Put({.channels = static_cast<uint8_t>(channels), .frames = static_cast<uint16_t>(frames)}, missing, piece) && store.Channels() == channels);
+				missing = 0;
+			}
+			some.assign(size_t {frames} * channels, 9.0f);
+			store.Take(some);
+			for (uint32_t i = 0; i < frames; i++) {
+				for (uint32_t c = 0; c < 8; c++) {
+					for (int side = 0; side < 2; side++) { // (Bend looks at every second one)
+						said[c].push_back(c < channels ? some[size_t {i} * channels + c] : 0.0f);
+					}
+				}
+			}
+		}
+	};
+	const auto bends = [&](size_t channels) {
+		double worst = 0;
+		for (size_t c = 0; c < channels; c++) {
+			worst = std::max(worst, Tone {.hz = HZ[c]}.Bend(said[c]) * HZ[c] / 440); // (STEP is for 440 Hz. In shares of its own, a tone that turns round bends the less the higher it is)
+		}
+		return worst;
+	};
+	run(8, 40, 3, 0);
+	for (size_t c = 0; c < 8; c++) { // each where it belongs: nothing but its own tone is in it
+		CHECK(Rest(Tone {.hz = HZ[c]}, said[c], 24000) < -60);
+	}
+	run(8, 40, 3, 50);
+	CHECK(store.Missing() == 71 && store.Dry() == 0 && bends(8) < STEP); // (the last of the 72 is not known yet)
+	std::printf("8 channels, 2 %% missing: largest bend %.2f\n", bends(8));
+	run(2, 120, 1, 0);
+	run(6, 40, 1, 0);
+	run(8, 40, 1, 0);
+	run(2, 120, 1, 0);
+	std::printf("then 2, 6, 8, 2: largest bend in front %.2f\n", bends(2)); // (the others stop where they are: there is no place for them any more)
+	CHECK(bends(2) < STEP && store.Dry() == 0 && store.Cut() == 0);
+	// No later than two: with the same steps of the network and the sound card, the first two channels are to the bit what they are alone.
+	SoundStore           two, eight;
+	std::vector<float>   of_two, of_eight;
+	std::vector<uint8_t> pieces[2];
+	for (uint32_t n = 0; n < 6000; n++) { // 5 s
+		for (int k = 0; k < 2; k++) {
+			pieces[k].clear();
+			for (uint32_t i = 0; i < 40 * (k == 0 ? 2u : 8u); i++) {
+				const uint32_t channel = i % (k == 0 ? 2 : 8);
+				const auto     v       = static_cast<uint16_t>(Tone {.hz = HZ[channel]}.At(uint64_t {n} * 40 + i / (k == 0 ? 2 : 8)));
+				pieces[k].push_back(static_cast<uint8_t>(v));
+				pieces[k].push_back(static_cast<uint8_t>(v >> 8u));
+			}
+		}
+		CHECK(two.Put({.channels = 2, .frames = 40}, n % 50 == 49, pieces[0]) && eight.Put({.channels = 8, .frames = 40}, n % 50 == 49, pieces[1]));
+		if (n % 26 == 25) { // the card takes what has come, in larger steps
+			of_two.assign(size_t {1024} * 2, 0);
+			of_eight.assign(size_t {1024} * 8, 0);
+			two.Take(of_two);
+			eight.Take(of_eight);
+			bool same = two.WaitingMs() == eight.WaitingMs();
+			for (size_t i = 0; i < 1024; i++) {
+				same = same && of_two[i * 2] == of_eight[i * 8] && of_two[i * 2 + 1] == of_eight[i * 8 + 1];
+			}
+			CHECK(same);
+		}
+	}
+	CHECK(!store.Put({.rate = 96000, .channels = 8}, 0, std::vector<uint8_t>(640)) && store.Put({.rate = 48000, .channels = 5}, 0, std::vector<uint8_t>(640)) && store.Channels() == 2);
+}
+
 // The real way through SDL, with its driver that plays nothing at the right pace.
 void SoundThroughSdl() {
 	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
@@ -450,6 +535,7 @@ int main(int, char**) {
 	SoundFollows();
 	SoundIsClean();
 	SoundWithoutClicks();
+	SoundInSeveral();
 	SoundThroughSdl();
 	Keys();
 	Metadata();

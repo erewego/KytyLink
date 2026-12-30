@@ -15,7 +15,7 @@ namespace KytyLink {
 // speed follows it by at most half a percent, by a filter that adds nothing that can be heard. Whatever has to be done to the sound, a piece that never
 // came, a store that is empty or too full, is done without a click.
 //
-// Two channels out, in the rate that comes in. Memory is asked for once, in the constructor: sound's thread must not wait for any.
+// Out come two channels, or 6 or 8 when so many come in, in the same order and rate. Memory is asked for once, in the constructor: sound's thread must not wait for any.
 class SoundStore {
 public:
 	static constexpr float    TARGET_MS     = 40.0f;  // what is to be waiting
@@ -30,11 +30,12 @@ public:
 
 	// False: not a sound that can be played. `missing` pieces of the same size before it never came.
 	bool Put(const SoundFormat& format, uint32_t missing, std::span<const uint8_t> piece);
-	// Left and right in turn. Silence as long as there is nothing.
+	// Channels() in turn. Silence as long as there is nothing.
 	void Take(std::span<float> out);
 	void Silent(bool silent) { m_silent = silent; } // it goes on unheard
 
 	[[nodiscard]] uint32_t Rate() const { return m_rate; } // 0: nothing has come yet
+	[[nodiscard]] uint32_t Channels() const { return m_channels; } // of what Take gives. Only Put changes it
 	[[nodiscard]] float    WaitingMs() const { return m_level; } // on average
 	[[nodiscard]] uint64_t Pieces() const { return m_pieces; }
 	[[nodiscard]] uint64_t Missing() const { return m_missing; }
@@ -43,17 +44,15 @@ public:
 	[[nodiscard]] float    Loud() const { return m_loud; }
 
 private:
-	static constexpr size_t   FRAMES = 131072; // of the ring: two thirds of a second at the highest rate
+	static constexpr uint32_t MOST_CHANNELS = 8;
+	static constexpr size_t   SAMPLES = 262144; // of the ring: two thirds of a second with two channels at the highest rate, or with 8 at 48000. No more than that is taken
 	static constexpr uint32_t TAPS   = 32;
 	static constexpr uint32_t PHASES = 256;
 	static constexpr uint32_t FADE   = 240; // frames, 5 ms at 48000
 
-	struct Frame {
-		float left  = 0;
-		float right = 0;
-	};
+	using Frame = std::array<float, MOST_CHANNELS>; // the first m_channels of it. The first two are left and right however many there are
 
-	void                 Begin(uint32_t rate);
+	void                 Begin(uint32_t rate, uint32_t channels);
 	void                 Stop(); // to play
 	void                 Fill(uint32_t frames, std::span<const uint8_t> piece, uint32_t channels);
 	void                 LookAtLevel(uint32_t frames);
@@ -62,9 +61,11 @@ private:
 	[[nodiscard]] float  Ms(uint64_t frames) const { return static_cast<float>(frames) * 1000.0f / static_cast<float>(m_rate); }
 	[[nodiscard]] uint64_t Frames(float ms) const { return static_cast<uint64_t>(ms * static_cast<float>(m_rate) / 1000.0f); }
 	[[nodiscard]] uint64_t Waiting() const { return m_end > m_at ? m_end - m_at : 0; }
-	Frame&               Slot(uint64_t frame) { return m_ring[frame % FRAMES]; }
+	[[nodiscard]] float* Slot(uint64_t frame) { return &m_ring[frame % m_frames * m_channels]; }
 
-	std::vector<Frame>       m_ring;
+	std::vector<float>       m_ring;
+	uint32_t                 m_channels = 2;
+	size_t                   m_frames   = SAMPLES / 2; // of the ring
 	std::vector<float>       m_shares; // (PHASES + 1) * TAPS
 	std::array<Frame, size_t {FADE} * 2> m_said = {}; // the last ones given out, for an end without a click. Twice, because it may play again during it
 	uint64_t                 m_said_count = 0;

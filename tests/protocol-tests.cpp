@@ -1085,6 +1085,50 @@ void Sounds() {
 		}
 		CHECK(at.Take(350, got) && got.at_us == 100 && at.Take(350, got) && got.number == 2 && got.at_us == 300 && at.Take(350, got) && got.at_us == 300);
 	}
+	{ // More than two channels: each piece says it, also the one before it; and from one kind to the other nothing is mended wrong.
+		SoundSender                                      from;
+		SoundReceiver                                    at(0);
+		Opened                                           opened;
+		const std::vector<uint8_t>                       plain(480, 1), six(size_t {SURROUND_FRAMES} * 6 * 2, 6), eight(size_t {SURROUND_FRAMES} * 8 * 2, 8);
+		const auto                                       sends = [&](const std::vector<uint8_t>& piece, uint8_t surround, bool arrives) {
+			CHECK(app.Open(std::span<uint8_t>(buffer).first(from.Send(piece, host, buffer, surround)), opened));
+			CHECK(opened.header.kind == (surround != 0 ? 2 : 1)); // one of 0.1 throws 2 away
+			if (arrives) {
+				at.Receive(0, opened);
+			}
+		};
+		sends(plain, 0, true);
+		sends(eight, 8, true);
+		sends(eight, 8, false); // mended
+		sends(eight, 8, true);
+		sends(six, 6, false); // there is no datagram that has it with it
+		sends(plain, 0, true);
+		sends(plain, 0, true);
+		std::string said;
+		for (SoundPiece piece; at.Take(0, piece);) {
+			said += std::string(piece.missing, '-') + static_cast<char>('0' + piece.surround);
+			CHECK(piece.bytes.size() == (piece.surround == 8 ? 640u : 480u) && piece.bytes[0] == (piece.surround == 0 ? 1 : piece.surround));
+		}
+		CHECK(said == "0888-00" && at.Counts().mended == 1 && at.Counts().refused == 0);
+		// As much sound is kept as with two channels.
+		for (int i = 0; i < 200; i++) {
+			sends(eight, 8, true);
+		}
+		CHECK(at.Waiting() == SoundReceiver::SURROUND_PIECES && at.Take(0, got) && got.missing == 200 - SoundReceiver::SURROUND_PIECES);
+		const auto refused = [&](uint8_t surround, size_t size, size_t before) {
+			SoundReceiver one(0);
+			ByteWriter    w(DatagramEnd::BodyOf(buffer));
+			w.U32(5);
+			w.U16(static_cast<uint16_t>(size));
+			w.U16(static_cast<uint16_t>(before));
+			w.U8(surround);
+			w.Bytes(std::vector<uint8_t>(size + before));
+			CHECK(app.Open(std::span<uint8_t>(buffer).first(host.Seal(Channel::Sound, 2, buffer, w.Written())), opened));
+			one.Receive(0, opened);
+			return one.Counts().refused == 1 && !one.Take(0, got);
+		};
+		CHECK(!refused(8, 640, 640) && !refused(6, 480, 0) && refused(8, 630, 0) && refused(8, 640, 8) && refused(2, 640, 0) && refused(0, 640, 0) && refused(7, 560, 0) && refused(255, 510, 0));
+	}
 
 	// Another sender, a number that is wrong once, a receiver that comes late, a long gap: each begins anew with nothing missing.
 	SoundReceiver other(0);

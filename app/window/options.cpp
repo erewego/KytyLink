@@ -38,6 +38,7 @@ const char USAGE[] = "kytylink [...]\n"
                      "  --full-colour W    on or off, whatever the settings page says, until it is changed there\n"
                      "  --grip-haptics     a title's fine haptics on the grips of a Steam Controller (2026). For trying: nobody has done it with a real one yet\n"
                      "  --plain-vibration  a Steam Controller vibrates simply, without the fine haptics on its grips, whatever else is said\n"
+                     "  --stereo           sound in two channels, also with a 5.1 or 7.1 output\n"
                      "  --log FILE         writes there what happens, and each second how it goes\n"
                      "  --report FOLDER    for report.txt, which is written at each start; if not said, the app's own. With --hidden there is none\n"
                      "\n"
@@ -92,6 +93,10 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 		}
 		if (word == "--plain-vibration") {
 			options.plain_vibration = true;
+			continue;
+		}
+		if (word == "--stereo") {
+			options.stereo = true;
 			continue;
 		}
 		if (word == "--hidden") {

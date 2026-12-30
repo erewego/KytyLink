@@ -179,6 +179,7 @@ private:
 	bool     m_front    = true;  // for a window that is hidden or none: as if it were in front
 	bool     m_front_said = true; // while the title was seen
 	bool     m_silent   = false; // the sound is
+	uint8_t  m_speakers = 2;     // of the sound output, as it was said last
 	uint64_t m_alone_at = 0;     // m_alone, since when; 0: not
 	uint64_t m_front_at = 0;     // and the window in front
 	uint64_t m_end_at   = 0;     // 0: until it is closed

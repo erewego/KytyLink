@@ -22,6 +22,7 @@ add_library(kytylink_player STATIC
 	app/player/hdrScreen.cpp app/player/hdrScreen.h
 	app/player/knownPicture.cpp app/player/knownPicture.h
 	app/player/layer.cpp app/player/layer.h
+	app/player/loudspeakers.h
 	app/player/menuPicture.cpp app/player/menuPicture.h
 	app/player/pagesDrawing.cpp app/player/pagesDrawing.h
 	app/player/pictureDecoder.cpp app/player/pictureDecoder.h
@@ -45,6 +46,11 @@ if (PROJECT_IS_TOP_LEVEL)
 	# Without a graphics card: sums and sound. SDL's drivers that show and play nothing.
 	add_executable(player_tests tests/player-tests.cpp)
 	target_link_libraries(player_tests PRIVATE kytylink_player volk SDL3::SDL3-static)
+	# Sound in 5.1 and 7.1 from a title to the sound card, with both ends of the session.
+	add_executable(surround_tests tests/surround-tests.cpp tests/relay.h)
+	target_link_libraries(surround_tests PRIVATE kytylink_player kytylink_app_session SDL3::SDL3-static)
+	target_compile_options(surround_tests PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
+	add_test(NAME surround_tests COMMAND surround_tests)
 	# With one, into memory and into a window that is not shown. Nothing to test with: skipped.
 	add_executable(screen_tests tests/screen-tests.cpp tests/by-fragment.h tests/own-name.h)
 	target_link_libraries(screen_tests PRIVATE kytylink_player pyrowave_c made_up_video imgui roboto SDL3::SDL3-static)
