@@ -2,16 +2,16 @@
 
 namespace KytyLink {
 
-VkResult GpuImage::Make(const Gpu& gpu, uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage) {
+VkResult GpuImage::Make(const Gpu& gpu, uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, uint32_t levels, VkSampleCountFlagBits samples) {
 	Release();
 	m_device = gpu.Device();
 	VkImageCreateInfo image {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 	image.imageType   = VK_IMAGE_TYPE_2D;
 	image.format      = format;
 	image.extent      = {width, height, 1};
-	image.mipLevels   = 1;
+	image.mipLevels   = levels;
 	image.arrayLayers = 1;
-	image.samples     = VK_SAMPLE_COUNT_1_BIT;
+	image.samples     = samples;
 	image.usage       = usage;
 	VkResult r        = vkCreateImage(m_device, &image, nullptr, &m_image);
 	if (r != VK_SUCCESS) {
@@ -21,12 +21,17 @@ VkResult GpuImage::Make(const Gpu& gpu, uint32_t width, uint32_t height, VkForma
 	VkMemoryRequirements need;
 	vkGetImageMemoryRequirements(m_device, m_image, &need);
 	const VkMemoryDedicatedAllocateInfo alone {VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, nullptr, m_image, VK_NULL_HANDLE};
-	const VkMemoryAllocateInfo memory {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &alone, need.size, gpu.MemoryType(need.memoryTypeBits, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
+	uint32_t type = (usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT) != 0 ? gpu.MemoryType(need.memoryTypeBits, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) : UINT32_MAX;
+	type          = type != UINT32_MAX ? type : gpu.MemoryType(need.memoryTypeBits, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+	const VkMemoryAllocateInfo memory {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &alone, need.size, type};
 	VkImageViewCreateInfo view {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
 	view.image            = m_image;
 	view.viewType         = VK_IMAGE_VIEW_TYPE_2D;
 	view.format           = format;
-	view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+	view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1};
+	if (format == VK_FORMAT_D16_UNORM) { // the only depth that anything here has
+		view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+	}
 	if ((r = vkAllocateMemory(m_device, &memory, nullptr, &m_memory)) != VK_SUCCESS || (r = vkBindImageMemory(m_device, m_image, m_memory, 0)) != VK_SUCCESS ||
 	    (r = vkCreateImageView(m_device, &view, nullptr, &m_view)) != VK_SUCCESS) {
 		Release();
