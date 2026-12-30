@@ -83,6 +83,7 @@ public:
 
 	const AppState& State() override { return m_state; }
 	bool            Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) override;
+	bool            Lacks(const std::string& title, Art kind, int width, int height) override;
 
 	void FindAt(const std::string& address) override;
 	void AskForCode(const std::string& system) override;

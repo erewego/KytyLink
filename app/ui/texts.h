@@ -16,13 +16,13 @@ enum class Text : uint8_t {
 	// Code
 	CodeOnTv, Checking, WrongCode, WaitAMinute, TooManyTries, Ok, Erase,
 	// Library
-	NoTitles, WatchOnly, Vr, FilesAway, DesktopMode, Running, Starting, Loading, Closing, Continue, Close,
+	NoTitles, WatchOnly, TvOnly, Vr, FilesAway, DesktopMode, Running, Starting, Loading, Closing, Continue, Close,
 	// Settings
 	Controllers, Direct, SteamInput, AsXboxPad, NoAccess, SteamToo, PictureSize, Automatic, Now, Hdr, Sdr, SdrHeadset, HdrRefused, FullColour, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
 	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, OutsideSteam, NoControllers, NotWritten,
 	FullScreen, MuteBehind, ConnectionWarning,
 	// Questions
-	CloseGame, CloseThis, QuitThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair, PlayAsOne, PlayAsTwo, Watch, Taken, VrGame,
+	CloseGame, QuitThis, Switch, Closes, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair, PlayerOne, PlayerTwo, Watch, Taken, VrGame, Player, Watching, RunningInVr,
 	// Problems
 	NotFound, SystemChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Crashed, GameCrashed, GameClosed, GameStopped, NotClosed, Again, PairAgain, SmallerPicture,
 	// Panel

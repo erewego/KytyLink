@@ -23,7 +23,11 @@ struct Rect {
 	[[nodiscard]] Rect  Inside(float by) const { return {x + by, y + by, w - 2 * by, h - 2 * by}; }
 };
 
-enum class Look : uint8_t { Label, Note, Name, Head, Tab, Card, Tile, Row, Arrow, Button, Key, Cell, Panel, Shade, Spinner, Picture, Dot, Figure, Mark, Cross, System };
+enum class Look : uint8_t { Label, Note, Name, Head, Tab, Card, Tile, Row, Arrow, Button, Key, Cell, Panel, Shade, Spinner, Picture, Dot, Figure, Mark, Cross, System,
+	TitleCard, // behind a question about a title: its picture above, which goes over into the card
+	Logo,      // the title's, on that; its name as long as there is none
+	Choice,    // a button there: `note` stands in it, below the text
+};
 
 // What pressing it does.
 enum class Act : uint8_t {

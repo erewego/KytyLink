@@ -253,8 +253,8 @@ void Messages(const Document& d) {
 	SetText(id, "MADE00001");
 	Message(d, "Enter", ControlKind::Enter, [](auto out) { return WriteEnter({.instance = {1}}, out); }, [](auto in) { Enter e; return ReadEnter(in, e); });
 	Message(d, "Library", ControlKind::Library, [](auto out) { return WriteLibraryHead({1, 2}, out); }, [](auto in) { LibraryHead h; return ReadLibraryHead(in, h); });
-	Message(d, "Title", ControlKind::Title, [&](auto out) { return WriteTitleFacts({.list = 1, .id = id, .screen = true}, out); }, [](auto in) { TitleFacts f; return ReadTitleFacts(in, f); });
-	const SystemNow now {.step = RunStep::Running, .run = 1, .title = id, .second = PlaceTwo::Free, .watch = true, .last = SystemNow::Last {.run = 1, .title = id}};
+	Message(d, "Title", ControlKind::Title, [&](auto out) { return WriteTitleFacts({.list = 1, .id = id, .screen = true, .art = {1, 2, 3, 4}}, out); }, [](auto in) { TitleFacts f; return ReadTitleFacts(in, f); });
+	const SystemNow now {.step = RunStep::Running, .run = 1, .title = id, .second = PlaceTwo::Free, .watch = true, .alone = true, .last = SystemNow::Last {.run = 1, .title = id}};
 	Message(d, "Now", ControlKind::Now, [&](auto out) { return WriteSystemNow(now, out); }, [](auto in) { SystemNow n; return ReadSystemNow(in, n); });
 	Message(d, "Start", ControlKind::Start, [&](auto out) { return WriteStartAsk({.number = 1, .title = id}, out); }, [](auto in) { StartAsk a; return ReadStartAsk(in, a); });
 	Message(d, "CloseTitle", ControlKind::CloseTitle, [](auto out) { return WriteCloseAsk({1, 2, true}, out); }, [](auto in) { CloseAsk a; return ReadCloseAsk(in, a); });
@@ -464,7 +464,7 @@ void Numbers(const Document& d) {
 	      IS(RunEnd, Unknown), IS(RunEnd, Quit), IS(RunEnd, Asked), IS(RunEnd, Crashed), IS(RunEnd, OutOfMemory), IS(RunEnd, NotStarted), IS(RunEnd, Stopped),
 	      IS(PlaceTwo, Free), IS(PlaceTwo, Taken), IS(PlaceTwo, InVr), IS(TitleFiles, Here), IS(TitleFiles, Away), IS(PlayOn, AsSet), IS(PlayOn, OnScreen), IS(PlayOn, InHeadset),
 	      IS(RunAnswer, Accepted), IS(RunAnswer, NotAllowed), IS(RunAnswer, NotListed), IS(RunAnswer, OtherRun), IS(RunAnswer, NotYet), IS(RunAnswer, NoFiles), IS(RunAnswer, NoScreen),
-	      IS(RunAnswer, Failed), IS(ArtKind, Icon), IS(ArtKind, Background), IS(ArtKind, Logo), IS(ArtSize, Small), IS(ArtSize, Large), IS(ArtLack, Comes), IS(ArtLack, NoArt),
+	      IS(RunAnswer, Failed), IS(ArtKind, Icon), IS(ArtKind, Background), IS(ArtKind, Logo), IS(ArtKind, Start), IS(ArtSize, Small), IS(ArtSize, Large), IS(ArtLack, Comes), IS(ArtLack, NoArt),
 	      IS(ArtLack, ArtLater), IS(ArtCoding, Png), IS(ArtCoding, Jpeg)});
 #undef IS
 	// One more reason than those would be read as itself.

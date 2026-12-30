@@ -1,4 +1,6 @@
-// Every page as a PNG at the sizes that matter, drawn without a window: ui_pictures <folder> [part of a name]
+// Every page as a PNG at the sizes that matter, drawn without a window: ui_pictures <folder> [part of a name] [folder with pictures of one's own]
+// The last: what is there of <title>-icon.png, -background, -logo and -start, and <title>-name.txt, is taken instead of what is made up for MADE10000
+// and so on; of a title with any such file, what is missing is nowhere.
 #include "app/ui/installPage.h"
 #include "app/ui/pages.h"
 
@@ -9,7 +11,10 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_surface.h>
 
+#include <cstddef>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <string>
@@ -18,6 +23,42 @@
 using namespace KytyLink;
 
 namespace {
+struct OwnPictures: MadeUpData {
+	std::filesystem::path folder; // empty: none
+
+	static const char* EndOf(Art kind) { return kind == Art::Icon ? "-icon.png" : kind == Art::Background ? "-background.png" : kind == Art::Logo ? "-logo.png" : "-start.png"; }
+	bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) override {
+		if (folder.empty() || !std::filesystem::exists(folder / (title + "-name.txt"))) {
+			return MadeUpData::Picture(title, kind, width, height, picture);
+		}
+		SDL_Surface* const file  = SDL_LoadPNG((folder / (title + EndOf(kind))).string().c_str());
+		SDL_Surface* const plain = file != nullptr ? SDL_ConvertSurface(file, SDL_PIXELFORMAT_RGBA32) : nullptr;
+		if (plain != nullptr) {
+			const auto* const from = static_cast<const uint8_t*>(plain->pixels);
+			picture                = {.width = plain->w, .height = plain->h, .rgba = {}};
+			for (int y = 0; y < plain->h; y++) {
+				picture.rgba.insert(picture.rgba.end(), from + static_cast<ptrdiff_t>(y) * plain->pitch, from + static_cast<ptrdiff_t>(y) * plain->pitch + static_cast<ptrdiff_t>(plain->w) * 4);
+			}
+		}
+		SDL_DestroySurface(plain);
+		SDL_DestroySurface(file);
+		return plain != nullptr;
+	}
+	bool Lacks(const std::string& title, Art kind, int width, int height) override {
+		if (folder.empty() || !std::filesystem::exists(folder / (title + "-name.txt"))) {
+			return MadeUpData::Lacks(title, kind, width, height);
+		}
+		return !std::filesystem::exists(folder / (title + EndOf(kind)));
+	}
+	void Names() {
+		for (auto& t: state.titles) {
+			if (std::ifstream file(folder / (t.id + "-name.txt")); !folder.empty() && file) {
+				std::getline(file, t.name);
+			}
+		}
+	}
+};
+
 class Player {
 public:
 	Player(MadeUpData& data, int width, int height): m_data(data), m_pages(data), m_width(width), m_height(height) {
@@ -190,9 +231,13 @@ const std::vector<Scene> SCENES = {
 	{"library-running-press-two", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.second = SecondPlace::Free; }, [](Player& p) { p.Press(); p.Move(Direction::Down); }},
 	{"library-running-press-watch", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.second = SecondPlace::Free; d.state.watch = true; }, [](Player& p) { p.Press(); }},
 	{"library-running-press-watch-vr", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.second = SecondPlace::VrGame; d.state.watch = true; }, [](Player& p) { p.Press(); }},
-	{"library-running-press-watched", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.second = SecondPlace::Taken; d.state.watch = d.state.title_seen = true; d.state.player = 0; }, [](Player& p) { p.Press(); }},
+	{"library-running-press-watched", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.second = SecondPlace::Taken; d.state.watch = d.state.title_seen = true; d.state.player = 0; d.state.told_player = uint8_t {0}; }, [](Player& p) { p.Press(); }},
+	{"library-running-press-player", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.second = SecondPlace::Taken; d.state.watch = d.state.title_seen = d.state.second_is_ours = true; d.state.player = 2; d.state.told_player = uint8_t {2}; }, [](Player& p) { p.Press(); }},
+	{"library-running-press-guest", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.second = SecondPlace::Free; d.state.may_start = false; }, [](Player& p) { p.Press(); }},
+	{"library-running-press-long", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.titles[0].name = "The Long Way Home from the Island of Forgotten Lighthouses: Complete Edition with the Diary of the Keeper's Daughter"; d.pictures = false; }, [](Player& p) { p.Press(); }},
 	{"library-running-press-taken", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.second = SecondPlace::Taken; }, [](Player& p) { p.Press(); }},
 	{"library-running-press-vr", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.headset = true; d.state.second = SecondPlace::VrGame; }, [](Player& p) { p.Press(); }},
+	{"library-running-press-tv", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.tv_only = true; }, [](Player& p) { p.Press(); }},
 	{"library-running-press-seen", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.title_seen = true; }, [](Player& p) { p.Press(); }, By::Pointer},
 	{"library-loading-press", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Loading); }, [](Player& p) { p.Press(); }, By::Keys},
 	{"library-running-long", [](MadeUpData& d) { d.Connected(15); d.state.step = TitleStep::Running; d.state.title = "MADE10001"; }, {}, By::Keys},
@@ -211,6 +256,9 @@ const std::vector<Scene> SCENES = {
 	{"library-pointer", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); }, [](Player& p) { p.Point(0.4f, 0.7f); }, By::Pointer},
 	{"start-how", [](MadeUpData& d) { d.Connected(15); d.state.headset = true; }, START_VR},
 	{"starting", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Press(); }},
+	{"starting-no-start", [](MadeUpData& d) { d.Connected(15); d.start = false; }, [](Player& p) { p.Press(); }},
+	{"starting-no-layer", [](MadeUpData& d) { d.Connected(15); d.layer = MadeUpData::Layer::None; }, [](Player& p) { p.Press(); }},
+	{"starting-whole-layer", [](MadeUpData& d) { d.Connected(15); d.layer = MadeUpData::Layer::Whole; }, [](Player& p) { p.Press(); }},
 	{"starting-dark", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Move(Direction::Right); p.Press(); }, By::Keys},
 	{"starting-busy", [](MadeUpData& d) { d.Connected(15); d.state.titles[2].vr = false; }, [](Player& p) { p.Move(Direction::Right, 2); p.Press(); }, By::Pad, PadLook::PlayStation},
 	{"starting-no-background", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Move(Direction::Right, 3); p.Press(); }},
@@ -267,7 +315,7 @@ int main(int argc, char** argv) {
 	NoErrorWindows();
 	SDL_SetHintWithPriority(SDL_HINT_ASSERT, "abort", SDL_HINT_OVERRIDE); // SDL has a window of its own for that
 	if (argc < 2) {
-		std::fprintf(stderr, "ui_pictures <folder> [part of a name]\n");
+		std::fprintf(stderr, "ui_pictures <folder> [part of a name] [folder with pictures of one's own]\n");
 		return 2;
 	}
 	int failed = 0;
@@ -277,8 +325,10 @@ int main(int argc, char** argv) {
 			if ((argc > 2 && name.find(argv[2]) == std::string::npos) || (!all && name != "library-running" && name != "code" && name != "library-pointer" && name != "library" && name != "starting")) {
 				continue;
 			}
-			MadeUpData data;
+			OwnPictures data;
+			data.folder = argc > 3 ? argv[3] : "";
 			s.before(data);
+			data.Names();
 			Player player(data, width, height);
 			player.by  = s.by;
 			player.pad = s.pad;

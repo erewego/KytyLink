@@ -31,7 +31,7 @@ public:
 	void Disc(float x, float y, float radius, ImU32 colour);
 	void Ring(float x, float y, float radius, ImU32 colour, float thick);
 	// Whole, in the middle of the rectangle.
-	void Image(const Rect& r, ImTextureRef texture, float width, float height, float round, ImU32 colour);
+	void Image(const Rect& r, ImTextureRef texture, float width, float height, float round, ImU32 colour, ImDrawFlags corners = ImDrawFlags_RoundCornersAll);
 	void Picture(const Rect& r, ImTextureRef texture, ImU32 colour); // as large as the rectangle, which may be larger than the page
 	void Blend(const Rect& r, const std::array<ImU32, 4>& corners);  // from the upper left one with the clock
 	void Mark(const Rect& r);                                        // the app's own

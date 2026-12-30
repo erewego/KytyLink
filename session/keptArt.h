@@ -30,12 +30,12 @@ PictureSize MostOf(ArtKind kind, ArtSize size);
 // What the page has to be given for a place of this size.
 ArtSize     SizeFor(ArtKind kind, int width, int height);
 
-// "<title>-<kind>-<size>-<stamp>.png". Of all that is in it only the id is the host's own word, and that is letters, digits, - and _.
-std::string            FileOf(const ArtName& name);
+// "<title>-<kind>-<size>-<stamp>", and .png or .jpg behind it. Of all that is in it only the id is the host's own word, and that is letters, digits, - and _.
+std::string            FileOf(const ArtName& name, ArtCoding coding = ArtCoding::Png);
 std::optional<ArtName> NameOf(const std::string& file); // nothing: it is none of these
 
-// Unpacks a PNG. It has to have the size that was said, if one was, and no more than `most`: that is looked at before anything is unpacked. False: it is of no use.
-bool UnpackPng(std::span<const uint8_t> bytes, PictureSize most, std::optional<PictureSize> said, TitlePicture& picture);
+// Unpacks a PNG or a JPEG, whichever its bytes are. It has to have the size that was said, if one was, and no more than `most`: that is looked at before anything is unpacked. False: it is of no use.
+bool UnpackArt(std::span<const uint8_t> bytes, PictureSize most, std::optional<PictureSize> said, TitlePicture& picture);
 
 // The pictures that the app keeps of the systems, so that each comes over the network once: `folder`/<mark of the system's lasting key>/FileOf. Beyond `most` bytes in all, those go first that
 // were not looked at for longest. One thread; the disk is slow.

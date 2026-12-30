@@ -162,13 +162,31 @@ bool AppLibrary::CloseTitle(uint32_t run, bool outside) {
 	return run != 0 && Send({.start = {}, .close = CloseAsk {.run = run, .outside = outside}});
 }
 
-bool AppLibrary::Picture(const TitleId& title, ArtKind kind, int width, int height, TitlePicture& picture) {
+std::optional<ArtName> AppLibrary::NameOfArt(const TitleId& title, ArtKind kind, int width, int height) const {
 	const auto at = std::ranges::lower_bound(m_shown_order, title, {}, [&](size_t i) { return m_shown_titles[i].id; });
 	const auto k  = static_cast<size_t>(kind) - 1;
 	if (at == m_shown_order.end() || m_shown_titles[*at].id != title || k >= ART_KINDS || m_shown_titles[*at].art[k] == 0) {
+		return {};
+	}
+	return ArtName {.title = title, .kind = kind, .size = SizeFor(kind, width, height), .stamp = m_shown_titles[*at].art[k]};
+}
+
+bool AppLibrary::Lacks(const TitleId& title, ArtKind kind, int width, int height) {
+	const auto name = NameOfArt(title, kind, width, height);
+	if (!name) {
+		return m_shown.titles != 0; // (before a list is there nothing is certain)
+	}
+	const std::lock_guard lock(m_mutex);
+	const Wish* const     wish = Find(*name);
+	return wish != nullptr && wish->step == Step::None;
+}
+
+bool AppLibrary::Picture(const TitleId& title, ArtKind kind, int width, int height, TitlePicture& picture) {
+	const auto known = NameOfArt(title, kind, width, height);
+	if (!known) {
 		return false;
 	}
-	const ArtName  name = {.title = title, .kind = kind, .size = SizeFor(kind, width, height), .stamp = m_shown_titles[*at].art[k]};
+	const ArtName& name = *known;
 	const uint64_t now  = NowUs();
 	bool           wake = false;
 	bool           here = false;
@@ -529,7 +547,8 @@ bool AppLibrary::AskForArt(Line& line) {
 			next       = {++m_asked, wish->name};
 		}
 		m_on_way.push_back(next);
-		const ArtAsk ask = {.number = next.number, .title = next.name.title, .kind = next.name.kind, .size = next.name.size};
+		// (An icon is small, and drawn: its letters and edges stay as they are.)
+		const ArtAsk ask = {.number = next.number, .title = next.name.title, .kind = next.name.kind, .size = next.name.size, .jpeg = next.name.kind != ArtKind::Icon};
 		if (!line.Say(std::span<const uint8_t>(m_out).first(WriteArtAsk(ask, m_out)))) {
 			return false;
 		}
@@ -598,7 +617,7 @@ void AppLibrary::RunArt() {
 			asked.stamp   = come.asked;
 			lock.unlock();
 			TitlePicture picture;
-			const bool   right = UnpackPng(come.bytes, MostOf(come.name.kind, come.name.size), come.size, picture);
+			const bool   right = UnpackArt(come.bytes, MostOf(come.name.kind, come.name.size), come.size, picture);
 			if (right && !of.empty()) {
 				m_kept.Store(of, come.name, come.bytes);
 			}
@@ -613,7 +632,7 @@ void AppLibrary::RunArt() {
 			std::vector<uint8_t> bytes;
 			TitlePicture         picture;
 			const bool           there = !of.empty() && m_kept.Read(of, name, bytes);
-			const bool           right = there && UnpackPng(bytes, MostOf(name.kind, name.size), std::nullopt, picture);
+			const bool           right = there && UnpackArt(bytes, MostOf(name.kind, name.size), std::nullopt, picture);
 			if (there && !right) {
 				m_kept.Remove(of, name);
 			}

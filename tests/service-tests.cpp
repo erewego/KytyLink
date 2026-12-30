@@ -125,11 +125,12 @@ public:
 	std::function<std::optional<Ended>()>                           ended   = [] { return std::nullopt; };
 	std::function<void(int)>                                        outside = [](int) {};
 	std::function<std::optional<Begun>()>                           begins  = [] { return std::nullopt; };
+	std::function<std::optional<Begun>()>                           alone   = [] { return std::nullopt; };
 	std::vector<PublicKey>                                          may_not;
 	std::vector<std::string>                                        log;
 	std::function<void()>                                           meanwhile;   // happens while Start is being called, and without the mutex
 	TitleId                                                         before = {}; // of the last start
-	std::atomic<uint32_t>                                           started {0}, asked {0}, begun {0}, ended_outside {0};
+	std::atomic<uint32_t>                                           started {0}, asked {0}, begun {0}, looked {0}, ended_outside {0};
 	std::function<ArtLack(ArtCopy&)>                                art; // none: MadeUpTitles
 
 	template <typename Do>
@@ -158,6 +159,11 @@ public:
 		begun++;
 		const std::lock_guard lock(mutex);
 		return begins();
+	}
+	std::optional<Begun> Alone() override {
+		looked++;
+		const std::lock_guard lock(mutex);
+		return alone();
 	}
 	void EndFromOutside(const TitleId&, int process) override {
 		ended_outside++;
@@ -1266,6 +1272,86 @@ void NoAnswer() {
 	CHECK(app.Sees(RunStep::Nothing));
 }
 
+// One that runs at the system and never attaches: apps see that it runs, and close it, by the same rules as any other.
+void RunsAlone() {
+	System       system(3);
+	ServiceTimes times = QUICK;
+	times.closes_us    = SECOND;
+	system.Run(times);
+	const auto runs = [&](const char* id, bool goes = true) { // and ends when it is ended from outside
+		system.titles.With([&, id, goes] {
+			system.titles.alone   = [id] { return TitlesHere::Begun {.title = IdOf(id)}; };
+			system.titles.ended   = [] { return std::nullopt; };
+			system.titles.outside = [&, goes](int process) {
+				CHECK(process == -1);
+				if (goes) {
+					system.titles.alone = [] { return std::nullopt; };
+					system.titles.ended = [] { return TitlesHere::Ended {.why = RunEnd::Stopped}; };
+				}
+			};
+		});
+	};
+	runs("MADE00002");
+	Pause(1200 * MS);
+	CHECK(system.titles.looked == 0); // for nobody
+	App app;
+	CHECK(app.Enter(system.door) && app.HasList() && app.Sees(RunStep::Running) && app.now->alone && !app.now->takes_app && app.now->title == IdOf("MADE00002") &&
+	      std::strcmp(app.now->name.data(), "Made-up 2") == 0 && !app.now->last);
+	uint32_t run = app.now->run;
+	{ // Who wants to see it all the same reads why not.
+		App viewer;
+		CHECK(viewer.Greet(system.door) && viewer.Until(SECOND, [&] { return viewer.closed; }) && viewer.word.reason == CloseReason::Other && std::string_view(viewer.word.text.data()) == "TV only");
+	}
+	CHECK(app.CloseTitle(run + 1) == RunAnswer::OtherRun && app.CloseTitle(run, true) == RunAnswer::NotYet && system.titles.ended_outside == 0);
+	CHECK(app.CloseTitle(run) == RunAnswer::Accepted && app.Ended(RunEnd::Asked) && app.now->step == RunStep::Nothing && app.now->last->run == run && system.titles.ended_outside == 1);
+
+	// Another one in its place, which begins when it is gone. It is one of them, too: the start keeps its run.
+	runs("MADE00002");
+	CHECK(app.Sees(RunStep::Running) && app.now->alone && app.now->run == run + 1 && !app.now->last);
+	system.titles.With([&] {
+		system.titles.starts = [&](const TitleId& id, PlayOn, LibraryText&) {
+			system.titles.alone = [id] { return TitlesHere::Begun {.title = id}; };
+			system.titles.ended = [] { return std::nullopt; };
+			return RunAnswer::Accepted;
+		};
+	});
+	CHECK(app.Start("MADE00003") == RunAnswer::OtherRun && app.Start("MADE00003", run + 1) == RunAnswer::Accepted);
+	CHECK(app.Until(4 * SECOND, [&] { return app.now->run == run + 2 && app.now->step == RunStep::Running; }) && app.now->alone && app.now->title == IdOf("MADE00003"));
+	system.titles.With([&] { CHECK(system.titles.before == IdOf("MADE00002")); });
+
+	// It does not go: as with any other the player is asked, and then it is ended once more.
+	runs("MADE00003", false);
+	run += 2;
+	CHECK(app.CloseTitle(run) == RunAnswer::Accepted && app.Sees(RunStep::Closing) && app.Sees(RunStep::NoAnswer) && app.now->alone && system.titles.ended_outside == 3);
+	runs("MADE00003");
+	CHECK(app.CloseTitle(run, true) == RunAnswer::Accepted && app.Ended(RunEnd::Stopped) && system.titles.ended_outside == 4);
+
+	// It ends by itself: why, the emulator says.
+	runs("MADE00001");
+	CHECK(app.Sees(RunStep::Running) && app.now->alone);
+	system.titles.With([&] {
+		system.titles.alone = [] { return std::nullopt; };
+		system.titles.ended = [] { return TitlesHere::Ended {.why = RunEnd::Quit}; };
+	});
+	CHECK(app.Ended(RunEnd::Quit) && app.now->step == RunStep::Nothing);
+
+	// Without an app nobody is asked, and nothing of it is kept.
+	runs("MADE00001");
+	CHECK(app.Sees(RunStep::Running));
+	run      = app.now->run;
+	app.line = std::make_unique<Line>();
+	CHECK(Until(3 * SECOND, [&] { return system.service.Status().now.step == RunStep::Nothing; }));
+	const uint32_t looked = system.titles.looked;
+	Pause(1200 * MS);
+	CHECK(system.titles.looked == looked);
+	{ // one that takes part comes meanwhile
+		Title title(system.Socket(), "MADE00002");
+		title.Shows(RunStep::Running);
+		App late;
+		CHECK(late.Enter(system.door) && late.Sees(RunStep::Running) && !late.now->alone && late.now->title == IdOf("MADE00002"));
+	}
+}
+
 // ---- Who may what
 
 void Rights() {
@@ -1356,15 +1442,17 @@ void Pictures() {
 	CHECK(done(5) && app.art[0].head.width == 256 && app.art[0].head.stamp == 1 && app.art[1].head.width == 1920 && app.art[1].head.bytes > 6000000);
 	CHECK(app.art[2].head.lack == ArtLack::NoArt && app.art[3].head.lack == ArtLack::NoArt && app.art[4].head.lack == ArtLack::NoArt);
 	app.art.clear();
+	CHECK(app.AskArt(6, "MADE00001", ArtKind::Start) && app.AskArt(7, "MADE00003", ArtKind::Start) && done(2) && app.art[0].head.width == 1280 && app.art[0].head.stamp == 4 && app.art[1].head.lack == ArtLack::NoArt);
+	app.art.clear();
 	// More questions than may wait: each has its answer, in their order, and what goes on is not held up.
 	system.titles.With([&] { system.titles.art = [](TitlesHere::ArtCopy&) { Pause(20 * MS); return ArtLack::NoArt; }; });
-	for (uint32_t i = 6; i < 106; i++) {
+	for (uint32_t i = 8; i < 108; i++) {
 		CHECK(app.AskArt(i, "MADE00001"));
 	}
 	CHECK(done(100));
 	uint32_t later = 0;
 	for (uint32_t i = 0; i < 100 && i < app.art.size(); i++) {
-		CHECK(app.art[i].head.number == 6 + i);
+		CHECK(app.art[i].head.number == 8 + i);
 		later += app.art[i].head.lack == ArtLack::ArtLater ? 1 : 0;
 	}
 	CHECK(later >= 60 && later <= 84);
@@ -1914,6 +2002,7 @@ int main(int argc, char** argv) {
 	run("screen rights", ScreenRights);
 	run("fail", StartsThatFail);
 	run("no answer", NoAnswer);
+	run("alone", RunsAlone);
 	run("rights", Rights);
 	run("left", LeftAtTitle);
 	run("list", ListChanges);

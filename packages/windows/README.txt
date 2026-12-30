@@ -43,7 +43,7 @@ The one of 2026 can also play a game's fine haptics on its grips. Nobody has
 tried that with a real one yet, so it is off: "kytylink.exe --grip-haptics"
 switches it on for that start. Please say how it was.
 
-VR: while SteamVR runs, a VR game that you start with "In VR" goes into the
+VR: while SteamVR runs, a VR game that you start with "Play in VR" goes into the
 headset, and the app is back in its window when the game ends. No real headset
 has been tried with Windows yet. "kytylink.exe --headset" has all of the app in
 the headset, "kytylink.exe --window" nothing, "kytylink.exe --help" says what

@@ -8,7 +8,7 @@ list(APPEND session_targets kytylink_app_library)
 
 if (PROJECT_IS_TOP_LEVEL)
 	add_executable(library_tests tests/library-tests.cpp tests/some-of-them.h tests/pads-check.h)
-	target_link_libraries(library_tests PRIVATE kytylink_app_library SDL3::SDL3-static)
+	target_link_libraries(library_tests PRIVATE kytylink_app_library ui_test_parts SDL3::SDL3-static) # (the pages, for what they make of the pictures)
 	target_compile_options(library_tests PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
 	kytylink_test_in_parts(library_tests 4)
 	if (TARGET window_tests AND TARGET made_up_service) # the whole app and a service, each a program of its own

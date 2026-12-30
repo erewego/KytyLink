@@ -81,9 +81,10 @@ private:
 	struct Choice {
 		Text text;
 		bool enabled = true;
-		Text why     = Text::None; // beside it: why it is grey
-		bool ends    = false;      // its row: the next one is under it
+		Text why     = Text::None; // on a card, in the button: why it is grey
 	};
+	// What the line on a card begins with.
+	enum class Begins : uint8_t { Plain, Dot, Turning };
 	enum class Tone : uint8_t { Asks, Waits, Fault };
 	struct Place {
 		uint64_t what  = 0; // of its key and its rect
@@ -110,8 +111,11 @@ private:
 	void     AddPictureSettings(float& y, const Rect& column);
 	void     BuildQuestion();
 	void     BuildStarting();
-	void     Ask(std::string_view head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, Text advice = Text::None, std::string_view more = {}); // the first choice has the focus
-	void     Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, Text advice = Text::None, std::string_view more = {}) { Ask(std::string_view(Say(head)), note, std::move(choices), tone, advice, more); }
+	// About a title: its picture and its logo, a line, and a row of buttons. The first choice has the focus, and keeps it while it is grey: the others are no better for whoever presses twice.
+	// `main`: it is what the player came for. `apart`: the last one lies away from the others. Of the line `rest` is always seen whole.
+	void     AskAbout(const std::string& title, Begins begins, std::string_view line, std::string_view rest, std::vector<Choice> choices, bool main, bool apart);
+	void     Ask(std::string_view head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, std::string_view more = {}); // the first choice has the focus
+	void     Ask(Text head, std::string_view note, std::vector<Choice> choices, Tone tone = Tone::Asks, std::string_view more = {}) { Ask(std::string_view(Say(head)), note, std::move(choices), tone, more); }
 	Tiles    PlaceTiles(const Rect& column, float first, int count);
 	Element& Add(Look look, const Rect& rect, std::string_view text = {});
 	Element& Add(Look look, const Rect& rect, Text text) { return Add(look, rect, std::string_view(Say(text))); }
@@ -167,8 +171,10 @@ private:
 	// Focus.
 	[[nodiscard]] int  Find(uint64_t key) const;
 	[[nodiscard]] int  Hit(float x, float y) const;
+	[[nodiscard]] bool IsBeside(float x, float y) const; // on the page, and not on the card that is in front of it
 	[[nodiscard]] bool TabOpen(Page page) const;
 	[[nodiscard]] Question QuestionNow() const;
+	[[nodiscard]] std::string CardTitle() const; // the one that the question is about; empty: it is another question
 	void               SetFocus(int element);
 	void               Keep(); // for when the page is seen again
 	void               KeepFocus();
@@ -188,6 +194,9 @@ private:
 	void DrawHelp();
 	void DrawSign();
 	void DrawTile(const Element& e, const Rect& r);
+	void DrawTitleCard(const std::string& title, const Rect& r);
+	[[nodiscard]] Rect LogoSize(float room) const;
+	void DrawLogo(const std::string& title, std::string_view name, const Rect& r);
 	void DrawPicture(const std::string& title, std::string_view name, const Rect& r, bool enabled);
 
 	[[nodiscard]] const AppState&   State() const { return m_data.State(); }
@@ -202,7 +211,7 @@ private:
 	[[nodiscard]] int               PlaysAs() const { return State().title_seen ? State().player : 1; }
 	// Why he cannot be that player now, 0: only watch; Text::None: he can.
 	[[nodiscard]] Text              WhyNot(int player) const;
-	// The ways to the title, in the order of the question: as what he is first, then the others that this system knows.
+	// The ways to the title, in the order of the question: first as the player he is, and as player 1 if he is none; then the others that this system knows.
 	[[nodiscard]] std::vector<int>  Ways() const;
 	// More than one way to it for a player who may not close it.
 	[[nodiscard]] bool              HasChoice() const;

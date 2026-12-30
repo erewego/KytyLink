@@ -141,6 +141,8 @@ void TheData() {
 	CHECK(data.State().link == LinkStep::Connecting && library.to == session.to && library.kept.empty() && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == system);
 	session.status = {.connection = 1, .link = LinkStep::Connected, .figures = {.asked = {2560, 1440}, .shown = {1920, 1080}}};
 	CHECK(follow().step == TitleStep::Loading && data.State().show == Show::Pages && !data.ShowsTitle()); // the window is not black meanwhile
+	library.lacks = false;
+	CHECK(data.Lacks("MADE1", Art::Start, 1280, 720)); // without a service there are none
 	CHECK(data.State().figures.asked == PictureSize {} && data.State().figures.shown.width == 1920);
 	session.status.picture = true;
 	CHECK(follow().step == TitleStep::Running && data.State().show == Show::Nothing && data.ShowsTitle());
@@ -389,6 +391,7 @@ public:
 
 	// What goes on there when the player picks it.
 	explicit Served(const SystemNow& first = {.may_start = true}) {
+		library.lacks   = false;
 		library.missing = false;
 		for (const char* id: {"MADE1", "MADE2", "MADE3"}) {
 			library.titles.push_back({.list = 1, .id = Id(id), .name = MadeUpLibrary::Words((std::string("Name ") + id).c_str()), .vr = std::string_view(id) == "MADE3"});
@@ -396,8 +399,12 @@ public:
 		system = data.AddSystem("192.0.2.7");
 		data.Connect(system);
 		CHECK(Follow().link == LinkStep::Connecting && session.status.link == LinkStep::None);
+		CHECK(!data.Lacks("MADE1", Art::Start, 1280, 720)); // whether there is a library is not known yet
 		library.status = {.service = ServiceIs::There, .link = LinkStep::Connected, .now = first, .titles = 1};
 		Follow();
+		CHECK(!data.Lacks("MADE1", Art::Start, 1280, 720)); // now it is as the library says
+		library.lacks = true;
+		CHECK(data.Lacks("MADE1", Art::Start, 1280, 720));
 	}
 	const AppState& Follow(uint64_t later_us = 16000) {
 		m_now += later_us;
@@ -868,7 +875,16 @@ void TheLibrary() {
 		const uint32_t choice    = s.session.can.choice;
 		now.second               = PlaceTwo::Taken;
 		s.session.status.player  = 2;
-		CHECK(s.Now(now).player == 2 && state.second_is_ours && s.session.can.player == 0);
+		CHECK(!state.told_player); // (nobody has said it until now)
+		CHECK(s.Now(now).player == 2 && state.told_player == 2 && state.second_is_ours && s.session.can.player == 0);
+		// In a VR game there is only one, and that is not said: by the service's word, or by the picture for both eyes.
+		now.second = PlaceTwo::InVr;
+		CHECK(!s.Now(now).told_player);
+		now.second                   = PlaceTwo::Taken;
+		s.session.status.agreed.eyes = true;
+		CHECK(!s.Now(now).told_player);
+		s.session.status.agreed.eyes = false;
+		CHECK(s.Now(now).told_player == 2);
 		s.data.Continue();
 		CHECK(s.Follow().player == 2 && s.session.can.player == 0 && s.session.can.choice == choice);
 		// To watch again is one, though it was the last one too.
@@ -879,7 +895,7 @@ void TheLibrary() {
 		CHECK(!s.Goes() && s.session.can.player == 0 && s.session.can.choice == choice + 1);
 		s.session.status.player = 0;
 		now.second              = PlaceTwo::Free;
-		CHECK(s.Now(now).player == 0 && !state.second_is_ours);
+		CHECK(s.Now(now).player == 0 && state.told_player == 0 && !state.second_is_ours);
 		// Made to leave as player 2: the place is nobody's, or somebody else's by now.
 		s.data.Play(2);
 		s.session.status.player = 2;
@@ -889,9 +905,9 @@ void TheLibrary() {
 		CHECK(s.Now(now).player == 0 && !state.second_is_ours && s.session.can.player == 2);
 		// A system that does not say it: what he has chosen. Without a session it is what he would be again.
 		s.session.status.player.reset();
-		CHECK(s.Follow().player == 2 && state.second_is_ours);
+		CHECK(s.Follow().player == 2 && !state.told_player && state.second_is_ours);
 		s.session.status = {.problem = Problem::Lost, .player = 0};
-		CHECK(s.Follow().player == 2 && !state.second_is_ours);
+		CHECK(s.Follow().player == 2 && !state.told_player && !state.second_is_ours);
 		s.data.DismissProblem();
 		s.data.Continue();
 		s.Follow();
@@ -1022,6 +1038,41 @@ void TheLibrary() {
 		CHECK(s.Follow().problem == Problem::None && s.data.State().link == LinkStep::Connected);
 		s.data.Start("MADE1", false, "");
 		CHECK(s.library.asks.size() == 2);
+	}
+	{ // it runs, and can only be seen at the system: said once to who has started it. It is closed from the library as any other
+		const auto alone = [&](RunStep step, uint32_t run) {
+			SystemNow now = runs(step, run, "MADE2");
+			now.alone     = true;
+			return now;
+		};
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		CHECK(!s.data.State().tv_only);
+		s.Now(alone(Runs::Running, 6));
+		CHECK(s.Says(Problem::TvOnly, "Name MADE2") && !s.Goes() && s.data.State().tv_only && s.data.State().show == Show::Pages);
+		s.data.DismissProblem();
+		s.Follow(60 * SECOND_US);
+		CHECK(s.Says(Problem::None) && !s.Goes() && s.data.State().step == TitleStep::Running && s.data.State().title == "MADE2");
+		s.data.CloseTitle("MADE2");
+		CHECK(s.library.asks.size() == 2 && s.library.asks[1] == (MadeUpLibrary::Ask {.run = 6}));
+		s.Answer(RunAnswer::Accepted);
+		CHECK(s.Now(alone(Runs::Closing, 6)).step == TitleStep::Closing);
+		s.Now(over(7, RunEnd::Asked, "MADE2"));
+		CHECK(s.Says(Problem::None) && s.data.State().step == TitleStep::None && !s.data.State().tv_only);
+		// Somebody has started it there: nothing is said, and nobody is taken to it.
+		Served t(alone(Runs::Running, 5));
+		CHECK(t.Says(Problem::None) && !t.Goes() && t.data.State().tv_only && t.data.State().show == Show::Pages);
+		// Closed here while it still started: nothing is said either.
+		Served u;
+		u.data.Start("MADE2", false, "");
+		u.Answer(RunAnswer::Accepted);
+		u.Now(runs(Runs::Starting, 6, "MADE2"));
+		u.data.CloseTitle("MADE2");
+		u.Answer(RunAnswer::Accepted);
+		u.Now(alone(Runs::Closing, 6));
+		CHECK(u.Says(Problem::None) && !u.Goes());
 	}
 	{ // somebody at the system was quicker, with another title
 		Served s;
@@ -2442,6 +2493,14 @@ void WhatCanHappen(AppWindow& window, std::unique_ptr<TheirService>& service, co
 	CHECK(window.Status().link == LinkStep::None);
 	data.CloseTitle("OTHER00001");
 	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None);
+	hand.For(3200000);
+	data.Start("MADE00012", false, ""); // it runs at the TV alone. That is said, and it is closed from the library
+	CHECK(hand.Until([&] { return state.problem == Problem::TvOnly; }) && state.problem_title == "Made-up: tv-only" && state.step == TitleStep::Running && state.tv_only);
+	data.DismissProblem();
+	CHECK(hand.Until([&] { return window.ThePages().Asked() == Question::None && window.ThePages().Where() == Page::Library && !window.ThePages().Alone(); }) && window.Status().link == LinkStep::None);
+	const auto answer = [](Text text) { return KeyOf(Act::Answer, static_cast<int>(text)); };
+	CHECK(hand.Press(KeyOf(Act::PickRunning)) && hand.Until([&] { return hand.Find(answer(Text::Play)) != nullptr; }) && !hand.Find(answer(Text::Play))->enabled);
+	CHECK(hand.Press(answer(Text::CloseGame)) && hand.Press(answer(Text::Close)) && hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None && !state.tv_only);
 	hand.For(3200000);
 	data.Start("MADE00004", false, ""); // hangs after five seconds
 	CHECK(seen() && hand.Until([&] { return !data.ShowsTitle(); }));

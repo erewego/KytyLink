@@ -1875,9 +1875,12 @@ void Libraries() {
 	Message("enter", Enter {.instance = {1, 2, 3}}, 6, WriteEnter, ReadEnter);
 	Message("library", LibraryHead {.list = 7, .titles = MOST_TITLES}, 6, WriteLibraryHead, ReadLibraryHead);
 	Message("library, empty", LibraryHead {.list = 1}, 6, WriteLibraryHead, ReadLibraryHead);
-	TitleFacts title {.list = 7, .id = IdOf("MADE-00_01"), .last_played_s = 1790000000, .vr = true, .files = TitleFiles::Away, .art = {1, UINT64_MAX, 3}};
+	TitleFacts title {.list = 7, .id = IdOf("MADE-00_01"), .last_played_s = 1790000000, .vr = true, .files = TitleFiles::Away, .art = {1, UINT64_MAX, 3, 4}};
 	SetText(title.name, "Made-up title \xc3\xa9");
 	Message("title", title, 6, WriteTitleFacts, ReadTitleFacts);
+	auto older = title; // a host or an app that does not know the picture of the start
+	older.art[3] = 0;
+	OldAndNew("title", title, older, 6, {9}, WriteTitleFacts, ReadTitleFacts);
 	Message("title, least", TitleFacts {.list = 1, .id = IdOf("1")}, 6, WriteTitleFacts, ReadTitleFacts);
 	Message("title, the system's screen", TitleFacts {.list = 1, .id = IdOf("SCREEN"), .screen = true}, 6, WriteTitleFacts, ReadTitleFacts);
 	SystemNow now {.step = RunStep::Running, .run = 1790000001, .title = title.id, .name = title.name, .headset = true, .takes_app = true, .other_app = true, .may_start = true, .second = PlaceTwo::Taken,
@@ -1886,12 +1889,13 @@ void Libraries() {
 	Message("now", now, 6, WriteSystemNow, ReadSystemNow);
 	Message("now, nothing", SystemNow {.may_start = true}, 6, WriteSystemNow, ReadSystemNow);
 	Message("now, player 2", SystemNow {.step = RunStep::Running, .run = 1, .title = title.id, .second = PlaceTwo::Free, .watch = true}, 6, WriteSystemNow, ReadSystemNow);
+	Message("now, alone", SystemNow {.step = RunStep::Running, .run = 1, .title = title.id, .may_start = true, .alone = true}, 6, WriteSystemNow, ReadSystemNow);
 	Message("start", StartAsk {.number = 3, .title = title.id, .on = PlayOn::InHeadset, .ends = 5}, 6, WriteStartAsk, ReadStartAsk);
 	Message("close title", CloseAsk {.number = 4, .run = 5, .outside = true}, 6, WriteCloseAsk, ReadCloseAsk);
 	RunReply reply {.number = 4, .what = RunAnswer::NoFiles};
 	SetText(reply.text, "Its drive is not there");
 	Message("answer", reply, 6, WriteRunReply, ReadRunReply);
-	Message("art ask", ArtAsk {.number = 9, .title = title.id, .kind = ArtKind::Logo, .size = ArtSize::Large, .jpeg = true}, 6, WriteArtAsk, ReadArtAsk);
+	Message("art ask", ArtAsk {.number = 9, .title = title.id, .kind = ArtKind::Start, .size = ArtSize::Large, .jpeg = true}, 6, WriteArtAsk, ReadArtAsk);
 	Message("art", ArtHead {.number = 9, .coding = ArtCoding::Png, .width = 1920, .height = 1080, .bytes = MOST_ART_BYTES, .stamp = 3}, 6, WriteArtHead, ReadArtHead);
 	Message("art, none", ArtHead {.number = 9, .lack = ArtLack::ArtLater}, 6, WriteArtHead, ReadArtHead);
 
@@ -1972,7 +1976,7 @@ void Libraries() {
 		const auto other = WriteTitleNow({.second = static_cast<PlaceTwo>(4)}, buffer);
 		CHECK(other != 0 && ReadTitleNow(read(other), said) && said.second == PlaceTwo::NotOffered);
 	}
-	CHECK(WriteSystemNow({.second = PlaceTwo::Free}, buffer) == 0 && WriteSystemNow({.watch = true}, buffer) == 0);
+	CHECK(WriteSystemNow({.second = PlaceTwo::Free}, buffer) == 0 && WriteSystemNow({.watch = true}, buffer) == 0 && WriteSystemNow({.alone = true}, buffer) == 0);
 	CHECK(refused([](SystemNow& n) { n.run = 0; }) && refused([](SystemNow& n) { n.title = {}; }) && refused([](SystemNow& n) { n.step = RunStep::Nothing; }) && refused([](SystemNow& n) { n.last->run = 0; }));
 	CHECK(WriteSystemNow({.takes_app = true}, buffer) == 0 && WriteLibraryHead({.list = 1, .titles = MOST_TITLES + 1}, buffer) == 0 && WriteLibraryHead({}, buffer) == 0 && WriteEnter({}, buffer) == 0);
 	CHECK(WriteArtHead({.number = 1, .coding = ArtCoding::Png, .width = 1, .height = 1, .bytes = MOST_ART_BYTES + 1, .stamp = 1}, buffer) == 0 &&

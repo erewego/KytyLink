@@ -86,6 +86,7 @@ const char* NameOf(Problem problem) {
 		case Problem::OutsideSteam: return "Steam has not started it";
 		case Problem::TitleCrashed: return "the title has crashed";
 		case Problem::TitleClosed: return "another device has closed the title";
+		case Problem::TvOnly: return "the title runs, and can only be seen at the system";
 		case Problem::TitleStopped: return "the title was ended from outside";
 		case Problem::NotClosed: return "the title was not closed";
 	}

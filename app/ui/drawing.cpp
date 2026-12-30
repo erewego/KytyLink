@@ -19,9 +19,24 @@ std::string_view FirstLetter(std::string_view name) {
 	return name.substr(0, length);
 }
 
+// Where the whole cut lies, when the logo itself is to lie there.
+Rect WholeLogo(const Backdrop::Side& of, const Rect& logo) {
+	const float w = logo.w / of.logo_solid.w;
+	const float h = logo.h / of.logo_solid.h;
+	return {logo.x - of.logo_solid.x * w, logo.y - of.logo_solid.y * h, w, h};
+}
+
 constexpr float FADE        = 6; // no more than lies below a name at rest
 constexpr ImU32 WHOLE       = IM_COL32_WHITE;
 constexpr ImU32 PICTURE_DIM = IM_COL32(255, 255, 255, 90); // of one that cannot be started
+
+ImU32 Seen(ImU32 colour, float seen) {
+	return (colour & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround(seen * static_cast<float>(colour >> IM_COL32_A_SHIFT))) << IM_COL32_A_SHIFT;
+}
+
+float Soft(float t) {
+	return t * t * (3 - 2 * t);
+}
 } // namespace
 
 void Pages::Draw() {
@@ -127,6 +142,25 @@ void Pages::Draw(const Element& e, bool focused) {
 			}
 			p.Disc(r.x + SYSTEM_DOT, r.CentreY(), 6, ACCENT);
 			p.Write({r.x + SYSTEM_NAME, r.y, r.w - SYSTEM_NAME - SYSTEM_DOT + 2, r.h}, e.text, TEXT_SMALL, WHITE);
+			break;
+		}
+		case Look::TitleCard: DrawTitleCard(e.id, r); break;
+		case Look::Logo: DrawLogo(e.id, e.text, r); break;
+		case Look::Choice: {
+			constexpr float AWAY  = 5; // the line around what has the focus, which is to be seen on the accent too
+			const bool      filled = e.marked && e.enabled;
+			p.Fill(r, filled ? ACCENT : e.enabled ? RAISED : RAISED_DIM, ROUND);
+			if (focused) {
+				p.Outline(r.Inside(-AWAY), WHITE, FOCUS_LINE, ROUND + AWAY);
+			}
+			const ImU32 colour = !e.enabled ? DIM : filled ? ON_ACCENT : WHITE;
+			const Rect  room   = {r.x + 6, r.y, r.w - 12, r.h};
+			if (e.note.empty()) {
+				p.Write(room, e.text, TEXT, colour, Align::Middle);
+			} else {
+				p.Write({room.x, r.y + 5, room.w, 28}, e.text, TEXT, colour, Align::Middle);
+				p.Write({room.x, r.y + 31, room.w, 18}, e.note, TEXT_WITHIN, GREY, Align::Middle);
+			}
 			break;
 		}
 		case Look::Card: {
@@ -261,33 +295,37 @@ void Pages::Draw(const Element& e, bool focused) {
 // The background of the title in focus, over that of the one before, over GROUND. Behind the library it fills the page and is dark; while a title
 // starts, it is seen as it is, but for a soft dark edge at the bottom, where the text stands.
 void Pages::DrawBackdrop() {
-	const float whole = m_whole * m_whole * (3 - 2 * m_whole);
+	const float whole = Soft(m_whole);
 	// Always at the same place, over the whole page: only the dark over it goes and comes. On a page of another shape its edges are cut.
 	const auto  place = [&](float shape) { // width by height
 		const float w = std::max(m_width, m_height * shape);
 		const float h = w / shape;
 		return Rect {(m_width - w) / 2, (m_height - h) / 2, w, h};
 	};
-	const auto clear = [](float seen) { return (WHOLE & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround(seen * 255)) << IM_COL32_A_SHIFT; };
 	for (const auto* side: {&m_backdrop.Before(), &m_backdrop.Here()}) {
 		if (side->picture != nullptr && side->seen > 0) {
-			m_painter.Picture(place(static_cast<float>(side->picture->Width) / static_cast<float>(side->picture->Height)), side->picture->GetTexRef(), clear(side->seen));
+			m_painter.Picture(place(static_cast<float>(side->picture->Width) / static_cast<float>(side->picture->Height)), side->picture->GetTexRef(), Seen(WHOLE, side->seen));
 		}
+	}
+	if (const auto& here = m_backdrop.Here(); here.started != nullptr && here.start_seen > 0) {
+		m_painter.Picture(place(static_cast<float>(here.started->Width) / static_cast<float>(here.started->Height)), here.started->GetTexRef(), Seen(WHOLE, here.start_seen));
 	}
 	if (m_backdrop.IsSeen() && (whole < 1 || m_question == Question::Starting)) {
 		DrawDark(1 - whole);
 	}
-	if (const auto& here = m_backdrop.Here(); here.logo != nullptr && whole > 0) {
-		// Where the title has it. Only what would lie under the text there or beyond the page's edge is moved, by no more than it needs: a logo is there to be read.
+	if (const auto& here = m_backdrop.Here(); here.logo != nullptr && !here.logo_low && whole > 0) {
+		// Where the title has it. Only what would lie beyond the page's edge is moved, by no more than it needs: a logo is there to be read.
 		constexpr float APART = 16;
 		const Rect      layer = place(here.layer_shape);
 		const Rect      room  = {APART, APART, m_width - 2 * APART, m_height - BOTTOM - START_ROOM - 2 * APART};
-		const float     fits  = std::min({1.0f, room.w / (here.logo_at.w * layer.w), room.h / (here.logo_at.h * layer.h)});
-		const float     w     = here.logo_at.w * layer.w * fits;
-		const float     h     = here.logo_at.h * layer.h * fits;
-		const float     x     = std::max(std::min(layer.x + here.logo_at.x * layer.w, room.Right() - w), room.x);
-		const float     y     = std::max(std::min(layer.y + here.logo_at.y * layer.h, room.Bottom() - h), room.y);
-		m_painter.Picture({x, y, w, h}, here.logo->GetTexRef(), clear(whole * here.logo_seen));
+		const Rect      cut   = {layer.x + here.logo_at.x * layer.w, layer.y + here.logo_at.y * layer.h, here.logo_at.w * layer.w, here.logo_at.h * layer.h};
+		const Rect      logo  = {cut.x + here.logo_solid.x * cut.w, cut.y + here.logo_solid.y * cut.h, here.logo_solid.w * cut.w, here.logo_solid.h * cut.h};
+		const float     fits  = std::min({1.0f, room.w / logo.w, room.h / logo.h});
+		const float     w     = logo.w * fits;
+		const float     h     = logo.h * fits;
+		const float     x     = std::max(std::min(logo.x, room.Right() - w), room.x);
+		const float     y     = std::max(std::min(logo.y, room.Bottom() - h), room.y);
+		m_painter.Picture(WholeLogo(here, {x, y, w, h}), here.logo->GetTexRef(), Seen(WHOLE, std::min(whole, here.logo_alone) * here.logo_seen));
 	}
 }
 
@@ -299,13 +337,11 @@ void Pages::DrawDark(float dark) {
 	constexpr float TO    = TOP + 2 * BAND;
 
 	const auto strip = [&](float y0, float y1, float share0, float share1) {
-		const auto  colour = [&](float share) { return (GROUND & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround((1 - share) * 255)) << IM_COL32_A_SHIFT; };
-		const ImU32 above  = colour(share0);
-		const ImU32 below  = colour(share1);
+		const ImU32 above = Seen(GROUND, 1 - share0);
+		const ImU32 below = Seen(GROUND, 1 - share1);
 		m_painter.Blend({0, y0, m_width, y1 - y0}, {above, above, below, below});
 	};
 	const auto library = [&](float share) { return 1 - (1 - share) * dark; };
-	const auto soft    = [](float t) { return t * t * (3 - 2 * t); };
 	const auto over    = [&](float y0, float y1, const auto& share) {
 		for (int i = 0; i < STEPS; i++) {
 			const float t0 = static_cast<float>(i) / STEPS;
@@ -316,17 +352,63 @@ void Pages::DrawDark(float dark) {
 	const float edges = library(EDGES_SHARE);
 	const float names = library(NAMES_SHARE);
 	strip(0, FROM, edges, edges);
-	over(FROM, TO, [&](float t) { return edges + (names - edges) * soft(t); });
+	over(FROM, TO, [&](float t) { return edges + (names - edges) * Soft(t); });
 	if (m_question == Question::Starting) {
-		const float text = m_height - BOTTOM - START_ROOM;
+		const auto& here = m_backdrop.Here(); // (it is to be as dark at the middle of a logo that stands there: CutOut counts on that)
+		const float up   = here.logo_low && here.logo != nullptr ? here.logo_seen * LogoSize(m_width).h / 2 : 0;
+		const float text = m_height - BOTTOM - START_ROOM - up;
 		strip(TO, text - START_FADE, names, names);
-		over(text - START_FADE, text + START_DARK, [&](float t) { return std::min(names, 1 - (1 - EDGES_SHARE) * soft(t)); });
+		over(text - START_FADE, text + START_DARK, [&](float t) { return std::min(names, 1 - (1 - EDGES_SHARE) * Soft(t)); });
 		strip(text + START_DARK, m_height, EDGES_SHARE, EDGES_SHARE);
 		return;
 	}
 	const float end = m_height - (HasHelp() ? BOTTOM : 0);
 	strip(TO, end, names, names);
 	strip(end, m_height, edges, edges);
+}
+
+// The picture is the one that is behind the page: whole, and at the top. Until it is there the card is plain.
+void Pages::DrawTitleCard(const std::string& title, const Rect& r) {
+	constexpr int STEPS = 16;
+	m_painter.Fill(r, PANEL, CARD_ROUND);
+	if (const auto& here = m_backdrop.Here(); here.title == title && here.picture != nullptr && here.seen > 0) {
+		m_painter.Image({r.x, r.y, r.w, CARD_PICTURE}, here.picture->GetTexRef(), static_cast<float>(here.picture->Width), static_cast<float>(here.picture->Height), CARD_ROUND, Seen(WHOLE, here.seen), ImDrawFlags_RoundCornersTop);
+		for (int i = 0; i < STEPS; i++) {
+			const float t0    = static_cast<float>(i) / STEPS;
+			const float t1    = static_cast<float>(i + 1) / STEPS;
+			const ImU32 above = Seen(PANEL, Soft(t0));
+			const ImU32 below = Seen(PANEL, Soft(t1));
+			m_painter.Blend({r.x, r.y + CARD_FADE + (CARD_FADED - CARD_FADE) * t0, r.w, (CARD_FADED - CARD_FADE) / STEPS}, {above, above, below, below});
+		}
+		m_painter.Fill({r.x, r.y + CARD_FADED, r.w, CARD_PICTURE - CARD_FADED + 1}, PANEL);
+	}
+	m_painter.Outline(r, LINE, 1, CARD_ROUND);
+}
+
+// The logo in place of a name, where there is so much room beside it.
+Rect Pages::LogoSize(float room) const {
+	const auto& here  = m_backdrop.Here();
+	const float shape = here.logo_solid.w * static_cast<float>(here.logo->Width) / (here.logo_solid.h * static_cast<float>(here.logo->Height));
+	const float w     = std::min({LOGO_WIDTH, LOGO_HEIGHT * shape, room});
+	return {0, 0, w, w / shape};
+}
+
+// At the lower edge of the rectangle, on its left. While the title starts, its name is in one line and no larger than others have it there.
+void Pages::DrawLogo(const std::string& title, std::string_view name, const Rect& r) {
+	const auto& here     = m_backdrop.Here();
+	const float seen     = here.title == title && here.logo != nullptr ? here.logo_seen : 0;
+	const bool  starting = m_question == Question::Starting;
+	if (seen < 1) {
+		const float size = starting ? TEXT_NAME : TEXT_HEAD;
+		const bool  two  = !starting && m_painter.Width(name, size) > r.w; // lines
+		const float high = starting ? START_NAME : (two ? 2 : 1) * 1.2f * size;
+		m_painter.Write({r.x, r.Bottom() - high, r.w, high}, name, size, Seen(WHITE, 1 - seen), Align::Left, two ? 2 : 1);
+	}
+	if (seen > 0) {
+		const auto [x, y, w, h] = LogoSize(r.w);
+		const float below       = starting ? (START_NAME - 0.6f * TEXT_NAME) / 2 : 0; // the letters of the name end there
+		m_painter.Picture(WholeLogo(here, {r.x, r.Bottom() - below - h, w, h}), here.logo->GetTexRef(), Seen(WHOLE, seen));
+	}
 }
 
 void Pages::DrawPicture(const std::string& title, std::string_view name, const Rect& r, bool enabled) {

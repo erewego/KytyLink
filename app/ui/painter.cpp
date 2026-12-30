@@ -80,13 +80,13 @@ void Painter::Ring(float x, float y, float radius, ImU32 colour, float thick) {
 	m_list->AddCircle(At(x, y), radius * m_scale, colour, 0, thick * m_scale);
 }
 
-void Painter::Image(const Rect& r, ImTextureRef texture, float width, float height, float round, ImU32 colour) {
+void Painter::Image(const Rect& r, ImTextureRef texture, float width, float height, float round, ImU32 colour, ImDrawFlags corners) {
 	const float fit = std::min(r.w / width, r.h / height);
 	const float w   = width * fit;
 	const float h   = height * fit;
 	const float x   = r.x + (r.w - w) / 2;
 	const float y   = r.y + (r.h - h) / 2;
-	m_list->AddImageRounded(texture, At(x, y), At(x + w, y + h), {0, 0}, {1, 1}, colour, round * m_scale);
+	m_list->AddImageRounded(texture, At(x, y), At(x + w, y + h), {0, 0}, {1, 1}, colour, round * m_scale, corners);
 }
 
 void Painter::Picture(const Rect& r, ImTextureRef texture, ImU32 colour) {

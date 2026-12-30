@@ -22,10 +22,10 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::string_view ENDING = ".png";
-constexpr auto             LOOKED = std::chrono::hours(1); // a file that is read more often than that is not marked each time
+constexpr auto LOOKED = std::chrono::hours(1); // a file that is read more often than that is not marked each time
 
-constexpr std::array<std::pair<ArtKind, std::string_view>, 3> KINDS = {{{ArtKind::Icon, "icon"}, {ArtKind::Background, "background"}, {ArtKind::Logo, "logo"}}};
+constexpr std::array<std::pair<ArtKind, std::string_view>, ART_KINDS> KINDS = {{{ArtKind::Icon, "icon"}, {ArtKind::Background, "background"}, {ArtKind::Logo, "logo"}, {ArtKind::Start, "start"}}};
+constexpr std::array<std::pair<ArtCoding, std::string_view>, 2> ENDINGS = {{{ArtCoding::Png, ".png"}, {ArtCoding::Jpeg, ".jpg"}}};
 constexpr std::array<std::pair<ArtSize, std::string_view>, 2> SIZES = {{{ArtSize::Small, "small"}, {ArtSize::Large, "large"}}};
 
 template <typename E, size_t N>
@@ -87,6 +87,56 @@ uint32_t Number(std::span<const uint8_t, 4> bytes) {
 	return uint32_t {bytes[0]} << 24u | uint32_t {bytes[1]} << 16u | uint32_t {bytes[2]} << 8u | bytes[3];
 }
 
+ArtCoding CodingOf(std::span<const uint8_t> bytes) {
+	return bytes.size() > 2 && bytes[0] == 0xFF && bytes[1] == 0xD8 ? ArtCoding::Jpeg : ArtCoding::Png;
+}
+
+// As it stands in the file itself; nothing: it is no such file, or none that is whole at its two ends.
+std::optional<PictureSize> SizeOfPng(std::span<const uint8_t> bytes) {
+	constexpr std::array<uint8_t, 16> BEGINS = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+	if (bytes.size() < BEGINS.size() + 8 || !std::ranges::equal(bytes.first(BEGINS.size()), BEGINS)) {
+		return std::nullopt;
+	}
+	return PictureSize {Number(bytes.subspan<16, 4>()), Number(bytes.subspan<20, 4>())};
+}
+
+std::optional<PictureSize> SizeOfJpeg(std::span<const uint8_t> bytes) {
+	constexpr uint8_t MARK = 0xFF, END = 0xD9, FIRST_FRAME = 0xC0, LAST_FRAME = 0xC2; // a frame of one of the kinds that are unpacked: whole, or in several passes
+	if (bytes.size() < 4 || bytes[bytes.size() - 2] != MARK || bytes.back() != END) { // (one that was cut would be unpacked as far as it goes)
+		return std::nullopt;
+	}
+	for (size_t at = 2; at + 9 <= bytes.size() && bytes[at] == MARK;) { // from one part to the next: a mark, its kind, the size of the rest
+		const uint8_t kind = bytes[at + 1];
+		if (kind == MARK) { // (some are filled up with these)
+			at++;
+			continue;
+		}
+		const auto two = [&](size_t i) { return uint32_t {bytes[at + i]} << 8u | bytes[at + i + 1]; };
+		if (kind >= FIRST_FRAME && kind <= LAST_FRAME) {
+			return PictureSize {.width = two(7), .height = two(5)};
+		}
+		at += 2 + size_t {two(2)};
+	}
+	return std::nullopt;
+}
+
+bool ToRgba(std::span<const uint8_t> bytes, ArtCoding coding, PictureSize size, uint8_t* rgba) {
+	const int width = static_cast<int>(size.width), height = static_cast<int>(size.height), row = width * 4;
+	if (coding == ArtCoding::Jpeg) { // (a file of this kind has no rows: SDL takes the number of its bytes there)
+		return SDL_ConvertPixels(width, height, SDL_PIXELFORMAT_MJPG, bytes.data(), static_cast<int>(bytes.size()), SDL_PIXELFORMAT_RGBA32, rgba, row);
+	}
+	SDL_IOStream* const from     = SDL_IOFromConstMem(bytes.data(), bytes.size());
+	SDL_Surface* const  unpacked = from != nullptr ? SDL_LoadPNG_IO(from, true) : nullptr;
+	SDL_Surface* const  whole    = unpacked != nullptr ? SDL_ConvertSurface(unpacked, SDL_PIXELFORMAT_RGBA32) : nullptr;
+	const bool          right    = whole != nullptr && whole->w == width && whole->h == height;
+	for (int y = 0; right && y < height; y++) {
+		std::memcpy(rgba + static_cast<ptrdiff_t>(y) * row, static_cast<const uint8_t*>(whole->pixels) + static_cast<ptrdiff_t>(y) * whole->pitch, static_cast<size_t>(row));
+	}
+	SDL_DestroySurface(whole);
+	SDL_DestroySurface(unpacked);
+	return right;
+}
+
 } // namespace
 
 PictureSize MostOf(ArtKind kind, ArtSize size) {
@@ -102,20 +152,21 @@ ArtSize SizeFor(ArtKind kind, int width, int height) {
 	return width <= static_cast<int>(small.width) && height <= static_cast<int>(small.height) ? ArtSize::Small : ArtSize::Large;
 }
 
-std::string FileOf(const ArtName& name) {
+std::string FileOf(const ArtName& name, ArtCoding coding) {
 	std::array<char, 17> stamp;
 	std::snprintf(stamp.data(), stamp.size(), "%016llx", static_cast<unsigned long long>(name.stamp));
 	std::string file = name.title.data();
-	file.append("-").append(WordOf(KINDS, name.kind)).append("-").append(WordOf(SIZES, name.size)).append("-").append(stamp.data()).append(ENDING);
+	file.append("-").append(WordOf(KINDS, name.kind)).append("-").append(WordOf(SIZES, name.size)).append("-").append(stamp.data()).append(WordOf(ENDINGS, coding));
 	return file;
 }
 
 std::optional<ArtName> NameOf(const std::string& file) {
-	std::string_view rest = file;
-	if (!rest.ends_with(ENDING)) {
+	std::string_view rest   = file;
+	const auto       ending = std::ranges::find_if(ENDINGS, [&](const auto& e) { return rest.ends_with(e.second); });
+	if (ending == ENDINGS.end()) {
 		return std::nullopt;
 	}
-	rest.remove_suffix(ENDING.size());
+	rest.remove_suffix(ending->second.size());
 	const auto stamp = TakeLast(rest);
 	const auto size  = TakeLast(rest);
 	const auto kind  = TakeLast(rest);
@@ -132,32 +183,19 @@ std::optional<ArtName> NameOf(const std::string& file) {
 	return IsTitleId(name.title) ? std::optional(name) : std::nullopt;
 }
 
-bool UnpackPng(std::span<const uint8_t> bytes, PictureSize most, std::optional<PictureSize> said, TitlePicture& picture) {
-	constexpr std::array<uint8_t, 16> BEGINS = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
-	picture                                  = {};
-	if (bytes.size() < BEGINS.size() + 8 || !std::ranges::equal(bytes.first(BEGINS.size()), BEGINS)) {
+bool UnpackArt(std::span<const uint8_t> bytes, PictureSize most, std::optional<PictureSize> said, TitlePicture& picture) {
+	const auto coding = CodingOf(bytes);
+	const auto size   = bytes.size() > MOST_ART_BYTES ? std::nullopt : coding == ArtCoding::Jpeg ? SizeOfJpeg(bytes) : SizeOfPng(bytes);
+	picture           = {};
+	if (!size || size->width == 0 || size->height == 0 || size->width > most.width || size->height > most.height || (said && *said != *size)) {
 		return false;
 	}
-	const PictureSize size = {Number(bytes.subspan<16, 4>()), Number(bytes.subspan<20, 4>())};
-	if (size.width == 0 || size.height == 0 || size.width > most.width || size.height > most.height || (said && *said != size)) {
+	std::vector<uint8_t> rgba(size_t {size->width} * size->height * 4);
+	if (!ToRgba(bytes, coding, *size, rgba.data())) {
 		return false;
 	}
-	SDL_IOStream* const from     = SDL_IOFromConstMem(bytes.data(), bytes.size());
-	SDL_Surface* const  unpacked = from != nullptr ? SDL_LoadPNG_IO(from, true) : nullptr;
-	SDL_Surface* const  rgba     = unpacked != nullptr ? SDL_ConvertSurface(unpacked, SDL_PIXELFORMAT_RGBA32) : nullptr;
-	const bool          right    = rgba != nullptr && rgba->w == static_cast<int>(size.width) && rgba->h == static_cast<int>(size.height);
-	if (right) {
-		const size_t row = size_t {size.width} * 4;
-		picture.width    = rgba->w;
-		picture.height   = rgba->h;
-		picture.rgba.resize(row * size.height);
-		for (size_t y = 0; y < size.height; y++) {
-			std::memcpy(picture.rgba.data() + y * row, static_cast<const uint8_t*>(rgba->pixels) + y * static_cast<size_t>(rgba->pitch), row);
-		}
-	}
-	SDL_DestroySurface(rgba);
-	SDL_DestroySurface(unpacked);
-	return right;
+	picture = {.width = static_cast<int>(size->width), .height = static_cast<int>(size->height), .rgba = std::move(rgba)};
+	return true;
 }
 
 fs::path KeptArt::FolderOf(const fs::path& folder, const PublicKey& system) {
@@ -165,9 +203,16 @@ fs::path KeptArt::FolderOf(const fs::path& folder, const PublicKey& system) {
 }
 
 bool KeptArt::Read(const fs::path& of, const ArtName& name, std::vector<uint8_t>& bytes) const {
-	const fs::path  file = of / FileOf(name);
 	std::error_code error;
-	const uint64_t  all = fs::file_size(file, error);
+	fs::path        file;
+	uint64_t        all = 0;
+	for (const auto& [coding, ending]: ENDINGS) {
+		file = of / FileOf(name, coding);
+		all  = fs::file_size(file, error);
+		if (!error) {
+			break;
+		}
+	}
 	if (error || all == 0 || all > MOST_ART_BYTES) {
 		return false;
 	}
@@ -186,7 +231,7 @@ bool KeptArt::Read(const fs::path& of, const ArtName& name, std::vector<uint8_t>
 
 void KeptArt::Store(const fs::path& of, const ArtName& name, std::span<const uint8_t> bytes) {
 	const fs::path  folder = of.parent_path();
-	const fs::path  file   = of / FileOf(name);
+	const fs::path  file   = of / FileOf(name, CodingOf(bytes));
 	std::error_code error;
 	fs::create_directories(of, error);
 	std::vector<fs::path> former;
@@ -237,10 +282,12 @@ void KeptArt::MakeRoom(const fs::path& folder) {
 }
 
 void KeptArt::Remove(const fs::path& of, const ArtName& name) {
-	const fs::path  file = of / FileOf(name);
-	std::error_code error;
-	if (const uint64_t gone = fs::file_size(file, error); !error && fs::remove(file, error)) {
-		m_bytes -= std::min(m_bytes, gone);
+	for (const auto& [coding, ending]: ENDINGS) {
+		const fs::path  file = of / FileOf(name, coding);
+		std::error_code error;
+		if (const uint64_t gone = fs::file_size(file, error); !error && fs::remove(file, error)) {
+			m_bytes -= std::min(m_bytes, gone);
+		}
 	}
 }
 

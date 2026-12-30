@@ -83,9 +83,11 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 1. The player picks a system: `TitleLibrary::Connect`. Not there, not paired, busy: as before, by the same words.
 2. No service: `Session::Connect`, as before. `AppState::has_service` is false. Only the title that runs has answered, there is nothing else to choose, and so it is shown at once.
 3. A service: Now, the list, and the page Library, always, also right after pairing. A title that runs is the first there, has the focus and says so; the app does not go to it, whoever has started it. Pressed, it offers two things: to see it, "Play", or "Continue" when this app has shown its picture before in
-   the same run (`AppState::title_seen`), and "Close game", which asks once more. When `SystemNow::second` is there, "Play as Player 2" stands under the first, grey with "Taken" or "VR game"; for one who was player 2 in this run "Continue" goes on so, grey when somebody else is that by now, and "Play as Player 1" stands there. With `SystemNow::watch` "Watch" is the last of these ways, grey in a VR game: picture and sound, and the pads are nobody's.
+   the same run (`AppState::title_seen`), and "Close game", which asks once more. When `SystemNow::second` is there, "Player 2" stands beside the first, grey with "Taken" or "VR game"; for one who was player 2 in this run "Continue" goes on so, grey when somebody else is that by now, and "Player 1" stands there. With `SystemNow::watch` "Watch" is the last of these ways, grey in a VR game: picture and sound, and the pads are nobody's. Who watched is offered "Play", as player 1, and "Watch" goes on as he was. Above the buttons is what the system says he is now (`AppState::told_player`), but for a VR game.
+   This question, and the others about one title (to close it, to close it for another one, a VR game on the screen or in VR), lie on a card with that title's picture and its logo, or its name.
    The start of a title is always for player 1. A device that may not start and close has only the ways to see it, and with one of them a press does it. When the title takes no apps, or has another one (`other_app`), that is said when the player wants to see it, in the words for any connection.
-4. **Start**: the app says Start and shows Starting, Loading. As soon as `takes_app` is true for that run, `Session::Connect` with the address and key that it has. That may be before the title's first picture, and should be: many titles ask
+4. **Start**: the app says Start and shows Starting, Loading, over the title's own picture for that: pic1 with the whole of pic2 over it. Both are asked for while the title is only selected, after its icon and background, and first of all when
+   it is asked about, for the host makes no copies while a title runs. A start does not wait for them: without pic1, and until what there is of the two has come, it shows pic0 and the logo. What is Later is asked for again when the title is over. As soon as `takes_app` is true for that run, `Session::Connect` with the address and key that it has. That may be before the title's first picture, and should be: many titles ask
    only once, at their start, how bright the screen is. The app goes to no other run by itself, neither here nor in 3 (but for "The system's own screen"): when somebody at the system was quicker with another title, the player reads that his was not started, and sees the other one on the page.
 5. **To the pages and back**: the second connection stays, as today. Whoever leaves the picture comes to the page Library, with that title in the focus.
    **Lost while the player looks at it**: when the picture comes back it is shown again. That is no jump, for he has not left. So it is also when the system has put the app away meanwhile, and after "Try again" (`AppData::TryAgain`), if the same title still runs. After "Back", or from the pages, it is not.
@@ -106,10 +108,11 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 | `second` | `SystemNow::second` |
 | `player` | `SessionStatus::player` while the session is there or being looked for: a pad may have joined, or been made to leave. Without it what the player here has chosen for this run (`Play`), 1 until then |
 | `watch` | `SystemNow::watch` |
+| `tv_only` | `SystemNow::alone` |
 | `second_is_ours` | this app is player 2 and its session is there or being looked for |
 | `title_seen` | the picture of the run in Now was here. Without a service always true |
 | `service_away` | the library is not connected, though there was a service |
-| `problem`, `problem_note`, `problem_title` | `last`: Quit is none, and Asked and Stopped are none when it was asked for with this app; Unknown and OutOfMemory are Ended, Asked by another device TitleClosed, Stopped TitleStopped, Crashed TitleCrashed, NotStarted that; with `text`. `RunReply`: NotStarted or NotClosed, with `text` or a word or two for the number. Else as before |
+| `problem`, `problem_note`, `problem_title` | `last`: Quit is none, and Asked and Stopped are none when it was asked for with this app; Unknown and OutOfMemory are Ended, Asked by another device TitleClosed, Stopped TitleStopped, Crashed TitleCrashed, NotStarted that; with `text`. A title that was started here and is `alone` is TvOnly. `RunReply`: NotStarted or NotClosed, with `text` or a word or two for the number. Else as before |
 | `Start(title, in_vr, running)`, `CloseTitle(running)`, `EndTitle(running)` | `ends` and `run`: that of Now at the moment when the player was asked, if its title is `running`; else nothing is sent. `WaitLonger`: CloseTitle again |
 
 ## What goes on
@@ -126,6 +129,9 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 **A title that was started and never attaches**, because it hangs before that or does not take part, keeps its run until `HasEnded` says that it has ended. It is closed as any other: CloseTitle, and with NoAnswer from outside. So nobody has to go to the system for it. When nothing of it is there after the two minutes,
 or after it was ended from outside, it has ended: `HasEnded` may not leave that open, or the run would stay for ever.
 
+**A title that runs without taking part** is on the page like any other that runs, whoever has started it (`TitlesHere::Alone`, asked once a second while an app looks at the library): Running, with `SystemNow::alone`. To see it is grey, "TV only"; to close it is offered to whoever may close titles, and to start another one in its place as well.
+It hears nothing from the service, so CloseTitle ends it from outside at once, and Now says Asked all the same. Whoever has started it with his app is told "TV only", once, and is back on the page. When no app is in the library any more the service forgets it; the next one gets it with a new run.
+
 **Another title attaches than the one that was started**: somebody at the system was quicker. The start is off (NotStarted, with its run), and the one that is there gets a run of its own. When it is there before `TitlesHere::Start` has returned, the start has no answer yet and no app knows its run:
 then the answer is OtherRun, and Now says nothing of it. The player reads the same in both cases, that his was not started. One with `goes_on` is the same title still, whatever its id.
 
@@ -140,7 +146,7 @@ CloseTitle, and Now says so; when it does not answer, the start is off and NoAns
 
 **It waits until the one before is put away.** When a title has ended, its script is still busy: it shows how it ended, or a video, and has Steam come back. For so long `TitlesHere::Start` says NotYet, also in the moment
 between the title's last word and the end of its program, for a start in its place comes right behind that word: the service says with it which title that was. It asks again each second, for 90 seconds at most. The step is Starting
-meanwhile, and the two minutes count from when it was done. When a title runs that does not take part, that is no NotYet but Failed, with a word for the player.
+meanwhile, and the two minutes count from when it was done. When a title runs that does not take part and that the service does not know of yet, that is no NotYet but Failed, with a word for the player.
 
 ## The system's own screen
 
@@ -335,7 +341,7 @@ While it waits the service is to take less than 20 MB and nothing of the graphic
 **The app's**: `session/appLibrary.*` (the connection), `session/keptArt.*` (the pictures on the disk), and `app/window/pagesData.*`, which joins library and session. `tests/library-tests.cpp` has a host that says also what no right one would, `tests/window-tests.cpp` goes through the rules above with
 a made-up library, and `window_tests library MADE_UP_SERVICE` does it all with the whole app and a real service: with the keys, a pad and a pointer.
 
-Pictures: kept as `art/<mark>/<title>-<kind>-<size>-<stamp>.png` beside the settings, never under a name that the host has made up but for the id, which `IsTitleId` has seen. The mark is that of the system's lasting key (`MarkOf`), 16 digits: `SystemInfo::id` can be an address, which is
+Pictures: kept as `art/<mark>/<title>-<kind>-<size>-<stamp>.png` or `.jpg` beside the settings, never under a name that the host has made up but for the id, which `IsTitleId` has seen. The mark is that of the system's lasting key (`MarkOf`), 16 digits: `SystemInfo::id` can be an address, which is
 no name for a folder on Windows and another one tomorrow. Of a system that is seen by a secret nothing is kept. Unpairing deletes them.
 
 **The emulator's**, as Kyty has it: `src/link_service/` is the service, `kyty_emulator --link-service`; `src/graphics/presentation/link/` the title's end, and the pairing for both; `tools/kytyps5-native/kytyps5-run.sh` starts a title; `tools/kytyps5-native/kytyps5-link.py` is the switch, the unit and the list; the
@@ -353,5 +359,5 @@ Decky plugin shows all that. What goes for each:
   system leaves it alone: `Type=simple`, `Restart=always`, `RestartSec=1`, `StartLimitIntervalSec=0` (else five quick ends are the last), `TimeoutStopSec=10`, `NoNewPrivileges=yes`, `MemoryMax=192M`, `TasksMax=32`, `WantedBy=default.target`. The plugin has it, and `kytyps5-run.sh --kytylink on` and `off`.
 - **The list** is written again when titles, names or Steam entries change, and when Decky starts; without the plugin by each `--kytylink on`.
 - **The plugin watches** for as long as Steam's side of it is there, for only that can show a code. The code is shown at once wherever Steam is; each linked device has a switch "Can start games".
-- **Pictures**: `icon0.png`, `pic0.png` and `pic2.png` of `sce_sys`, from the overlay, the folder or the archive. `pic2.png` counts as a logo only when what is in it is one compact block, and is cut to that.
+- **Pictures**: `icon0`, `pic0`, `pic2` and `pic1` of `sce_sys` (Icon, Background, Logo, Start), each a `.png` or a `.dds`, from the overlay, the folder or the archive. `pic2` is sent whole and in its own shape, also when a figure or an opaque picture is in it, in the smaller size when it has too many bytes; there is none only when nothing can be seen in it. What of it is a logo the app decides, and cuts out itself; while the title starts it lays the whole of it over `pic1`.
 - **The service is no title** for whoever looks which one runs: its process is called `KytyLink`.

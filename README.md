@@ -86,7 +86,7 @@ Take one file from the [page of releases](https://github.com/erewego/KytyLink/re
 
 **Meta Quest 3 and 3S** (`quest.apk`): switch on developer mode, then `adb install kytylink-*-quest.apk`. [Step by step](packages/quest/HOWTO.md)
 
-**SteamVR**: install it as for a window. While SteamVR runs, a VR game that is started with "In VR" goes into the headset, and all else is in the window. `--headset` has all of the app in
+**SteamVR**: install it as for a window. While SteamVR runs, a VR game that is started with "Play in VR" goes into the headset, and all else is in the window. `--headset` has all of the app in
 the headset, `--window` nothing. Once you have taken the headset off, Escape or a click in the window brings the app back there; put it on again, and the game goes on in it.
 
 ### In Steam's library
@@ -121,7 +121,7 @@ with the settings for it, and **Library**, which leads to the other pages. Escap
 
 **Library**: a game in the focus shows its own background. One that says "Missing" has its files on a drive that is not there. While a game starts, "Back" leads to the other pages, and the app still goes to
 the game when it is there. A game that runs already, whoever has started it, is the first in the library: press it, and **Play** shows it (**Continue** if you
-have seen it before), **Play as Player 2** lets you join whoever plays at the machine, **Watch** shows it without playing, **Close game** ends it. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
+have seen it before), **Player 2** lets you join whoever plays at the machine, **Watch** shows it without playing, **Close game** ends it. The line above says who you are now: "Player 1", "Player 2" or "Watching". Back, or a press beside the card, leads back to the library. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
 unpairing the machine deletes them.
 
 **To disconnect**: press the name of the machine at the top right, or **Disconnect** beside it under Systems or in the panel over a game. A game that runs goes on, and the app stays disconnected until you pick a machine.
@@ -140,7 +140,7 @@ and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Se
 the same time and press keys with it. Close Steam, or start KytyLink from Steam.
 
 **Player 1 or 2**: a game that you start, and one that you go to with **Play**, has you as player 1: your first controller has that place at once, and whoever had it gets it back when you leave.
-With **Play as Player 2** player 1 stays as it is; it is grey while somebody is player 2 ("Taken") and in a VR game. More controllers join with their PS button.
+With **Player 2** player 1 stays as it is; it is grey while somebody is player 2 ("Taken") and in a VR game. More controllers join with their PS button.
 With **Watch** you only look on: your controllers take no place, and the machine keeps its sound, HDR and frame rate. To join, press Share and Options together, or the PS button, and Kyty asks who plays; or choose Play. Not in a VR game.
 
 **Keyboard and mouse** are a controller too: W A S D and the mouse are the sticks, the mouse's buttons R2 and L2, Space, C, R and F are Cross, Circle, Square and Triangle.

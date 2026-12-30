@@ -25,7 +25,7 @@ inline constexpr size_t   MOST_TITLES    = 1000;
 inline constexpr size_t   MOST_ART_BYTES = size_t {8} << 20u; // of one picture as it is sent
 inline constexpr uint32_t MOST_ART_SIDE  = 1920;
 inline constexpr size_t   ART_PIECE_BYTES = 4064;
-inline constexpr size_t   ART_KINDS       = 3;
+inline constexpr size_t   ART_KINDS       = 4;
 
 // 1 to 32 letters of ASCII, digits, - and _, then zeros. So it can be a file's name at either end, and never a path or an option of a program.
 using TitleId = std::array<char, 33>;
@@ -106,6 +106,7 @@ struct SystemNow {
 	bool        may_start = false; // this device may start and close titles
 	PlaceTwo    second    = PlaceTwo::NotOffered;
 	bool        watch     = false; // an app can only watch it (Capability::Watch), but for InVr
+	bool        alone     = false; // it runs at the system without taking part, and can never be seen from here. It is closed as any other
 
 	// How the last one ended. It stays until the next one is started, so an app has to know the run for one of its own before it says anything to its player.
 	struct Last {
@@ -163,7 +164,9 @@ struct RunReply {
 	bool operator==(const RunReply&) const = default;
 };
 
-enum class ArtKind : uint8_t { Icon = 1, Background = 2, Logo = 3 }; // one that is not known is handed on: the answer to it is NoArt
+// Logo: a layer over Background and Start, whole and as large as they are, clear but for what is on it. Start: what is shown under it while the title starts.
+// One that is not known is handed on: the answer to it is NoArt.
+enum class ArtKind : uint8_t { Icon = 1, Background = 2, Logo = 3, Start = 4 };
 
 // Its shape is the picture's own, and it is never made larger. Two sizes, so that a system keeps no more than two copies of each.
 enum class ArtSize : uint8_t {

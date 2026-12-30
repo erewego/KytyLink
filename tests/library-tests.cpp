@@ -1,6 +1,7 @@
 // The app's end of the library, against a host that the test writes itself: so it can also say what no right one would.
 #include "session/appLibrary.h"
 
+#include "app/ui/pages.h"
 #include "session/line.h"
 #include "transport/codeExchange.h"
 #include "transport/devices.h"
@@ -9,6 +10,8 @@
 
 #include "pads-check.h"
 #include "some-of-them.h"
+#include "ui-made-up-data.h"
+#include "ui-raster.h"
 
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_properties.h>
@@ -64,12 +67,7 @@ void For(uint64_t us) {
 	Until([] { return false; }, us);
 }
 
-// Another picture for each number.
-std::vector<uint8_t> Png(int width, int height, uint64_t number, SDL_PixelFormat format = SDL_PIXELFORMAT_RGBA32) {
-	std::vector<uint8_t> rgba(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
-	for (size_t i = 0; i < rgba.size(); i++) {
-		rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>((i / 4 % 251) * (number % 13 + 1) + number);
-	}
+std::vector<uint8_t> PngOf(int width, int height, std::vector<uint8_t> rgba, SDL_PixelFormat format = SDL_PIXELFORMAT_RGBA32) {
 	SDL_Surface*         plain = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, rgba.data(), width * 4);
 	SDL_Surface*         other = SDL_ConvertSurface(plain, format);
 	SDL_IOStream*        to    = SDL_IOFromDynamicMem();
@@ -83,6 +81,50 @@ std::vector<uint8_t> Png(int width, int height, uint64_t number, SDL_PixelFormat
 	SDL_DestroySurface(plain);
 	return png;
 }
+
+// Another picture for each number.
+std::vector<uint8_t> Png(int width, int height, uint64_t number, SDL_PixelFormat format = SDL_PIXELFORMAT_RGBA32) {
+	std::vector<uint8_t> rgba(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+	for (size_t i = 0; i < rgba.size(); i++) {
+		rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>((i / 4 % 251) * (number % 13 + 1) + number);
+	}
+	return PngOf(width, height, std::move(rgba), format);
+}
+
+// 32 * 24 pixels: on the left one column blue, the next red, and so on, on the right grey. The first keeps the colour of each pixel, as the service writes them; in the second four pixels share one, and it comes in
+// several passes.
+constexpr std::array<uint8_t, 428> JPEG_FULL = {
+	255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0, 67, 0, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2,
+	2, 2, 2, 2, 4, 3, 2, 2, 2, 2, 5, 4, 4, 3, 4, 6, 5, 6, 6, 6, 5, 6, 6, 6, 7, 9, 8, 6, 7, 9, 7, 6, 6, 8, 11, 8,
+	9, 10, 10, 10, 10, 10, 6, 8, 11, 12, 11, 10, 12, 9, 10, 10, 10, 255, 219, 0, 67, 1, 2, 2, 2, 2, 2, 2, 5, 3, 3, 5, 10, 7, 6, 7,
+	10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
+	10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 255, 192, 0, 17, 8, 0, 24, 0, 32, 3, 1, 17, 0, 2, 17, 1, 3, 17, 1, 255, 196, 0,
+	23, 0, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 9, 10, 255, 196, 0, 27, 16, 0, 1, 4, 3, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 5, 8, 67, 69, 129, 132, 197, 255, 196, 0, 21, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 8, 255, 196, 0, 24, 17, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 69, 133, 198, 255, 218, 0, 12, 3, 1, 0, 2,
+	17, 3, 17, 0, 63, 0, 159, 168, 117, 218, 124, 114, 140, 115, 152, 178, 217, 149, 130, 156, 85, 126, 76, 16, 235, 180, 248, 225, 206, 98, 203, 102, 20, 226, 171, 242,
+	101, 36, 111, 240, 96, 156, 201, 60, 120, 27, 252, 24, 0, 207, 218, 29, 118, 159, 28, 163, 28, 230, 44, 182, 101, 96, 167, 21, 95, 147, 4, 58, 237, 62, 56, 115,
+	152, 178, 217, 133, 56, 170, 252, 153, 73, 27, 252, 24, 39, 50, 79, 30, 6, 255, 0, 6, 0, 51, 246, 135, 93, 167, 199, 40, 199, 57, 139, 45, 153, 88, 41, 197,
+	87, 228, 193, 14, 187, 79, 142, 28, 230, 44, 182, 97, 78, 42, 191, 38, 82, 70, 255, 0, 6, 9, 204, 147, 199, 129, 191, 193, 128, 15, 255, 217,
+};
+constexpr std::array<uint8_t, 573> JPEG_HALF = {
+	255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0, 67, 0, 6, 4, 5, 6, 5, 4, 6, 6, 5, 6, 7,
+	7, 6, 8, 10, 16, 10, 10, 9, 9, 10, 20, 14, 15, 12, 16, 23, 20, 24, 24, 23, 20, 22, 22, 26, 29, 37, 31, 26, 27, 35, 28, 22, 22, 32, 44, 32,
+	35, 38, 39, 41, 42, 41, 25, 31, 45, 48, 45, 40, 48, 37, 40, 41, 40, 255, 219, 0, 67, 1, 7, 7, 7, 10, 8, 10, 19, 10, 10, 19, 40, 26, 22, 26,
+	40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+	40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 255, 194, 0, 17, 8, 0, 24, 0, 32, 3, 1, 34, 0, 2, 17, 1, 3, 17, 1, 255, 196, 0,
+	22, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 7, 255, 196, 0, 20, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 5, 255, 218, 0, 12, 3, 1, 0, 2, 16, 3, 16, 0, 0, 1, 148, 10, 51, 97, 77, 51, 76, 88, 217, 72, 81, 155, 10, 96, 177,
+	191, 255, 196, 0, 22, 16, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 255, 218, 0, 8, 1, 1, 0, 1, 5, 2, 136,
+	206, 206, 136, 206, 206, 136, 206, 206, 255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 255, 218, 0, 8, 1, 3,
+	1, 1, 63, 1, 31, 255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 255, 218, 0, 8, 1, 2, 1, 1, 63,
+	1, 31, 255, 196, 0, 24, 16, 0, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 81, 240, 0, 16, 255, 218, 0, 8, 1, 1, 0, 6,
+	63, 2, 18, 194, 93, 18, 194, 93, 18, 194, 93, 255, 196, 0, 22, 16, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 65, 193, 255,
+	218, 0, 8, 1, 1, 0, 1, 63, 33, 205, 205, 132, 51, 115, 97, 12, 220, 216, 67, 255, 218, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 0, 16, 2, 128, 32,
+	255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 255, 218, 0, 8, 1, 3, 1, 1, 63, 16, 31, 255, 196, 0,
+	20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 255, 218, 0, 8, 1, 2, 1, 1, 63, 16, 31, 255, 196, 0, 20, 16, 1,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 255, 218, 0, 8, 1, 1, 0, 1, 63, 16, 74, 160, 170, 10, 160, 255, 217,
+};
 
 class Folder {
 public:
@@ -396,6 +438,7 @@ void AList() {
 	CHECK(Until([&] { return HasList(library, 2); }) && library.Titles()[1].art[0] == 501);
 	host.SayList(3, {});
 	CHECK(Until([&] { return HasList(library, 0); }));
+	CHECK(library.Lacks(Id("MADE10000"), ArtKind::Start, 100, 100)); // an empty list is one too
 
 	// What goes on.
 	host.Say({.step = RunStep::Loading, .run = 5, .title = Id("MADE10001"), .name = Words("One"), .takes_app = true});
@@ -527,7 +570,7 @@ void HowLongItIsLookedFor() {
 	CHECK(Until([&] { return libraries[1].Status().link == LinkStep::None; }, 2 * SECOND_US) && libraries[1].Status().problem == Problem::Lost);
 }
 
-void Pictures() {
+void WhichPictures() {
 	const Keys   keys;
 	const Folder folder;
 	TitlePicture picture;
@@ -541,12 +584,15 @@ void Pictures() {
 		CHECK(Until([&] { return HasList(library, 4); }));
 		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && picture.width == 256 && picture.height == 256);
 		TitlePicture right;
-		CHECK(UnpackPng(Png(256, 256, 100), {256, 256}, {}, right) && picture.rgba == right.rgba && !right.rgba.empty());
+		CHECK(UnpackArt(Png(256, 256, 100), {256, 256}, {}, right) && picture.rgba == right.rgba && !right.rgba.empty());
 		CHECK(Get(library, first(), ArtKind::Icon, 300, picture) && picture.width == 512);
 		CHECK(Get(library, first(), ArtKind::Background, 1280, picture) && picture.width == 1920); // (1280 high is more than the small one has)
 		CHECK(Until([&] { library.Status(); return library.Picture(first(), ArtKind::Background, 1280, 720, picture); }) && picture.width == 1280 && picture.height == 720);
 		CHECK(Get(library, first(), ArtKind::Logo, 1920, picture) && picture.width == 1920);
 		CHECK(library.Asked() == 5 && folder.Files() == 5);
+		host.With([&] { CHECK(std::ranges::all_of(host.arts, [](const ArtAsk& a) { return a.jpeg == (a.kind != ArtKind::Icon); })); }); // (this one has only PNG all the same)
+		// This host does not know the picture of the start, and is not asked for it.
+		CHECK(library.Titles()[0].art[3] == 0 && Never(library, first(), ArtKind::Start) && library.Asked() == 5);
 		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && library.Asked() == 5); // from the disk
 		CHECK(Never(library, Id("MADE10003"), ArtKind::Icon) && Never(library, Id("NOBODY"), ArtKind::Icon) && library.Asked() == 5);
 		// Its picture is another one now: the old file goes.
@@ -554,7 +600,18 @@ void Pictures() {
 		next[0].art = {9999, 1100, 2100};
 		host.SayList(2, next);
 		CHECK(Until([&] { return library.Status().titles != 0 && library.Titles()[0].art[0] == 9999; }));
-		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && UnpackPng(Png(256, 256, 9999), {256, 256}, {}, right) && picture.rgba == right.rgba && library.Asked() == 6 && folder.Files() == 5);
+		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && UnpackArt(Png(256, 256, 9999), {256, 256}, {}, right) && picture.rgba == right.rgba && library.Asked() == 6 && folder.Files() == 5);
+	}
+	{ // One that knows it, and has it for one of the two. It is kept as the others are.
+		const Folder of_its_own;
+		Host         host(keys);
+		host.titles        = Titles(2);
+		host.titles[0].art = {100, 1100, 2100, 3100};
+		AppLibrary library;
+		library.Connect(host.At(), keys.OfApp(), of_its_own.path);
+		CHECK(Until([&] { return HasList(library, 2); }));
+		CHECK(Get(library, first(), ArtKind::Start, 1920, picture) && picture.width == 1920 && Get(library, first(), ArtKind::Start, 1920, picture) && library.Asked() == 1 && of_its_own.Files() == 1);
+		CHECK(Never(library, Id("MADE10001"), ArtKind::Start) && library.Asked() == 1);
 	}
 	// The next start of the app, and the system has another address.
 	{
@@ -621,7 +678,9 @@ void PicturesThatDoNotCome() {
 	};
 	AppLibrary library;
 	library.Connect(host.At(), keys.OfApp(), folder.path);
+	CHECK(!library.Lacks(Id("MADE10002"), ArtKind::Start, 100, 100)); // there is no list yet, and nothing is certain
 	CHECK(Until([&] { return HasList(library, 6); }));
+	CHECK(library.Lacks(Id("MADE99999"), ArtKind::Start, 100, 100));
 	const auto ask_all = [&](uint64_t us) {
 		TitlePicture picture;
 		bool         any = false;
@@ -635,6 +694,9 @@ void PicturesThatDoNotCome() {
 		return any;
 	};
 	CHECK(!ask_all(SECOND_US) && library.Asked() == 6 && IsConnected(library) && folder.Files() == 0); // each once
+	const auto lacks = [&](const char* title, ArtKind kind) { return library.Lacks(Id(title), kind, 100, 100); };
+	CHECK(lacks("MADE10000", ArtKind::Icon) && !lacks("MADE10001", ArtKind::Icon) && lacks("MADE10004", ArtKind::Icon)); // there is none; it may come; it is of no use
+	CHECK(lacks("MADE10000", ArtKind::Start) && !lacks("MADE10000", ArtKind::Background) && lacks("NOBODY", ArtKind::Icon)); // no stamp; nobody has asked; no such title
 	// A title has ended: now there may be memory for the one that was to come later.
 	host.Say({.last = SystemNow::Last {.run = 5, .why = RunEnd::Quit}});
 	CHECK(!ask_all(SECOND_US) && library.Asked() == 7);
@@ -643,6 +705,117 @@ void PicturesThatDoNotCome() {
 	host.Close(CloseReason::Broken);
 	CHECK(Until([&] { return !IsConnected(library); }) && Until([&] { return IsConnected(library); }));
 	CHECK(!ask_all(SECOND_US) && library.Asked() == 8);
+}
+
+// From the network to the page: what comes of the pictures as Kyty's service sends them, the layer whole and in its own shape.
+void OnThePage() {
+	constexpr uint32_t INK    = 0xFFF0F0F0;
+	constexpr uint32_t GROUND = 0xFF602010; // pic1
+	const auto two = [](int width, int height, uint32_t all, uint32_t part) { // `part`: from 0.1 to 0.4 across, from 0.5 to 0.7 down
+		std::vector<uint8_t> rgba;
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				const bool     in = x * 10 >= width && x * 10 < width * 4 && y * 10 >= height * 5 && y * 10 < height * 7;
+				const uint32_t c  = in ? part : all;
+				for (int i = 0; i < 4; i++) {
+					rgba.push_back(static_cast<uint8_t>(c >> (8 * i)));
+				}
+			}
+		}
+		return rgba;
+	};
+	const auto   whole = PngOf(1920, 1080, two(1920, 1080, 0, INK));
+	const auto   small = PngOf(1280, 720, two(1280, 720, 0, INK)); // it was too large to be sent as it was asked for
+	const auto   piece = PngOf(576, 216, std::vector<uint8_t>(size_t {576} * 216 * 4, 240)); // the logo alone, cut out, as an older service sends it
+	const auto   under = PngOf(1920, 1080, two(1920, 1080, GROUND, GROUND));
+	const Keys   keys;
+	const Folder folder;
+	Host         host(keys);
+	host.titles = Titles(5);
+	for (auto& t: host.titles) {
+		t.vr     = false;
+		t.art[3] = t.art[0] + 3000;
+	}
+	host.art = [&](Line& line, const ArtAsk& ask) {
+		const std::string title = ask.title.data();
+		ArtHead           head  = {.number = ask.number, .coding = ArtCoding::Png, .width = 1920, .height = 1080, .stamp = 100};
+		if (ask.kind != ArtKind::Logo && ask.kind != ArtKind::Start) {
+			Host::SayArt(line, {.number = ask.number, .lack = ArtLack::NoArt}, {});
+			return;
+		}
+		std::span<const uint8_t> bytes = under;
+		if (ask.kind == ArtKind::Logo && title == "MADE10004") { // there is nothing on it
+			Host::SayArt(line, {.number = ask.number, .lack = ArtLack::NoArt}, {});
+			return;
+		}
+		if (ask.kind == ArtKind::Logo && title == "MADE10003") { // nothing on it is clear
+			bytes = JPEG_HALF;
+			head  = {.number = ask.number, .coding = ArtCoding::Jpeg, .width = 32, .height = 24, .stamp = 100};
+		} else if (ask.kind == ArtKind::Logo) {
+			bytes       = title == "MADE10000" ? whole : title == "MADE10001" ? small : piece;
+			head.width  = title == "MADE10000" ? 1920 : title == "MADE10001" ? 1280 : 576;
+			head.height = title == "MADE10000" ? 1080 : title == "MADE10001" ? 720 : 216;
+		}
+		head.bytes = static_cast<uint32_t>(bytes.size());
+		Host::SayArt(line, head, bytes);
+	};
+	struct Served: MadeUpData {
+		AppLibrary library;
+		static ArtKind KindOf(Art kind) { return static_cast<ArtKind>(static_cast<int>(kind) + 1); }
+		bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) override { return library.Picture(Id(title), KindOf(kind), width, height, picture); }
+		bool Lacks(const std::string& title, Art kind, int width, int height) override { return library.Lacks(Id(title), KindOf(kind), width, height); }
+	};
+	for (size_t i = 0; i < 5; i++) {
+		Served data;
+		data.library.Connect(host.At(), keys.OfApp(), folder.path);
+		CHECK(Until([&] { return HasList(data.library, 5); }));
+		data.Connected(5);
+		data.state.titles = {data.state.titles[i]}; // so the page is about this one
+		const std::string id    = data.state.titles[0].id;
+		data.state.titles[0].vr = false;
+		Pages pages(data);
+		ImGui::SetCurrentContext(pages.Context());
+		Raster     raster;
+		uint64_t   now   = SECOND_US;
+		const auto frame = [&] {
+			data.library.Status();
+			now += 16000;
+			auto* const drawn = pages.Frame(1920, 1080, now);
+			raster.Textures(drawn);
+			return drawn;
+		};
+		CHECK(Until([&] {
+			frame();
+			return pages.Behind().Title() == id && pages.Behind().Here().start_whole;
+		}));
+		const auto& here = pages.Behind().Here();
+		CHECK((here.logo != nullptr) == (i < 2) && here.start.width == 1920);
+		if (here.logo != nullptr) { // where it lies on the layer
+			const float x = here.logo_at.x + here.logo_solid.x * here.logo_at.w;
+			const float y = here.logo_at.y + here.logo_solid.y * here.logo_at.h;
+			CHECK(std::abs(x - 0.1f) < 0.002f && std::abs(y - 0.5f) < 0.002f && std::abs(here.logo_solid.w * here.logo_at.w - 0.3f) < 0.002f && std::abs(here.logo_solid.h * here.logo_at.h - 0.2f) < 0.002f);
+		}
+		PageEvent press;
+		press.kind = PageEvent::Kind::Press;
+		press.by   = By::Pad;
+		pages.Take(press);
+		for (int f = 0; f < 60; f++) {
+			frame();
+		}
+		CHECK(pages.Asked() == Question::Starting && here.start_seen >= 1);
+		std::vector<uint32_t> drawn;
+		raster.Draw(frame(), 1920, 1080, 0xFF000000, drawn);
+		// (Above the dark edge that the text stands on.)
+		const auto at = [&](float x, float y) { return drawn[static_cast<size_t>(y * 1080) * 1920 + static_cast<size_t>(x * 1920)]; };
+		if (i < 2) {
+			CHECK(at(0.25f, 0.55f) == INK && at(0.25f, 0.3f) == GROUND && at(0.7f, 0.3f) == GROUND);
+		} else if (i == 3) {
+			CHECK(at(0.25f, 0.3f) != GROUND && at(0.7f, 0.3f) != GROUND);
+		} else if (i == 4) {
+			CHECK(at(0.25f, 0.55f) == GROUND && at(0.25f, 0.3f) == GROUND);
+		}
+		ImGui::SetCurrentContext(pages.Context());
+	}
 }
 
 // The title that the player looks at goes before the others, and what nobody wants to see any more is not asked for.
@@ -748,39 +921,121 @@ void Unpacking() {
 	TitlePicture picture;
 	for (const auto format: {SDL_PIXELFORMAT_RGBA32, SDL_PIXELFORMAT_RGB24, SDL_PIXELFORMAT_BGRA32}) {
 		const auto png = Png(40, 20, 3, format);
-		CHECK(UnpackPng(png, {40, 20}, PictureSize {40, 20}, picture) && picture.width == 40 && picture.height == 20 && picture.rgba.size() == 40 * 20 * 4 && picture.rgba[3] == 255);
-		CHECK(!UnpackPng(png, {39, 20}, {}, picture) && !UnpackPng(png, {40, 19}, {}, picture) && !UnpackPng(png, {99, 99}, PictureSize {20, 40}, picture) && picture.rgba.empty());
+		CHECK(UnpackArt(png, {40, 20}, PictureSize {40, 20}, picture) && picture.width == 40 && picture.height == 20 && picture.rgba.size() == 40 * 20 * 4 && picture.rgba[3] == 255);
+		CHECK(!UnpackArt(png, {39, 20}, {}, picture) && !UnpackArt(png, {40, 19}, {}, picture) && !UnpackArt(png, {99, 99}, PictureSize {20, 40}, picture) && picture.rgba.empty());
 	}
 	// Broken in every way: it says no, or gives a picture of the size that stands at its beginning.
 	const auto   whole = Png(40, 20, 3);
 	std::mt19937 random(9);
 	for (size_t i = 0; i < whole.size(); i++) {
-		CHECK(!UnpackPng(std::span(whole).first(i), {40, 20}, {}, picture) || picture.rgba.size() == 40 * 20 * 4);
+		CHECK(!UnpackArt(std::span(whole).first(i), {40, 20}, {}, picture) || picture.rgba.size() == 40 * 20 * 4);
 	}
 	for (int i = 0; i < 3000; i++) {
 		auto broken = whole;
 		for (auto n = 1 + random() % 4; n > 0; n--) {
 			broken[random() % broken.size()] = static_cast<uint8_t>(random());
 		}
-		if (UnpackPng(broken, {64, 64}, {}, picture)) {
+		if (UnpackArt(broken, {64, 64}, {}, picture)) {
 			CHECK(picture.width <= 64 && picture.height <= 64 && picture.rgba.size() == static_cast<size_t>(picture.width) * static_cast<size_t>(picture.height) * 4);
 		}
 	}
 }
 
+void UnpackingJpeg() {
+	TitlePicture picture;
+	const auto   is_about = [&](int x, int y, std::array<int, 3> colour) {
+		const uint8_t* at = picture.rgba.data() + (static_cast<size_t>(y) * 32 + static_cast<size_t>(x)) * 4;
+		return std::abs(at[0] - colour[0]) < 12 && std::abs(at[1] - colour[1]) < 12 && std::abs(at[2] - colour[2]) < 12 && at[3] == 255;
+	};
+	CHECK(UnpackArt(JPEG_FULL, {32, 24}, PictureSize {32, 24}, picture) && picture.width == 32 && picture.height == 24 && picture.rgba.size() == 32 * 24 * 4);
+	CHECK(is_about(4, 4, {20, 20, 230}) && is_about(5, 4, {230, 20, 20}) && is_about(20, 23, {140, 140, 140})); // no colour is shared with its neighbours on the way
+	CHECK(UnpackArt(JPEG_HALF, {32, 24}, {}, picture) && is_about(20, 4, {140, 140, 140}));
+	for (const std::span<const uint8_t> whole: {std::span<const uint8_t>(JPEG_FULL), std::span<const uint8_t>(JPEG_HALF)}) {
+		CHECK(!UnpackArt(whole, {31, 24}, {}, picture) && !UnpackArt(whole, {32, 23}, {}, picture) && !UnpackArt(whole, {99, 99}, PictureSize {24, 32}, picture) && picture.rgba.empty());
+		for (size_t i = 0; i < whole.size(); i++) { // cut: always no
+			CHECK(!UnpackArt(whole.first(i), {32, 24}, {}, picture) && picture.rgba.empty());
+		}
+		std::mt19937 random(11);
+		for (int i = 0; i < 20000; i++) { // broken
+			std::vector<uint8_t> broken(whole.begin(), whole.end());
+			for (auto n = 1 + random() % 4; n > 0; n--) {
+				broken[2 + random() % (broken.size() - 4)] = static_cast<uint8_t>(random());
+			}
+			CHECK(!UnpackArt(broken, {64, 64}, {}, picture) || (picture.width <= 64 && picture.height <= 64 && picture.rgba.size() == static_cast<size_t>(picture.width) * static_cast<size_t>(picture.height) * 4));
+		}
+	}
+	// Its size said twice, first a small one: what comes of it is never larger than the first.
+	std::vector<uint8_t> twice(JPEG_FULL.begin(), JPEG_FULL.end());
+	const auto           frame = std::ranges::search(twice, std::array<uint8_t, 2> {0xFF, 0xC0}).begin();
+	std::vector<uint8_t> other(frame, frame + 19);
+	other[6] = 8, other[8] = 8;
+	twice.insert(frame, other.begin(), other.end());
+	CHECK(!UnpackArt(twice, {32, 24}, PictureSize {32, 24}, picture) && (!UnpackArt(twice, {32, 24}, {}, picture) || (picture.width == 8 && picture.height == 8)));
+}
+
+// The larger pictures may come as JPEG, also a layer in which nothing is clear, and are kept as that.
+void PicturesAsJpeg() {
+	const Keys   keys;
+	const Folder folder;
+	TitlePicture picture, right;
+	const auto   title = Id("MADE10000");
+	CHECK(UnpackArt(JPEG_HALF, {32, 24}, {}, right));
+	auto titles   = Titles(1);
+	titles[0].art = {100, 1100, 2100, 3100};
+	const auto answers = [](bool broken) {
+		return [broken](Line& line, const ArtAsk& ask) {
+			auto bytes = ask.jpeg ? std::vector<uint8_t>(JPEG_HALF.begin(), JPEG_HALF.end()) : Png(32, 24, 1);
+			if (broken) {
+				bytes.resize(bytes.size() / 2);
+			}
+			Host::SayArt(line, {.number = ask.number, .coding = ask.jpeg ? ArtCoding::Jpeg : ArtCoding::Png, .width = 32, .height = 24, .bytes = static_cast<uint32_t>(bytes.size()), .stamp = 7}, bytes);
+		};
+	};
+	{
+		Host host(keys);
+		host.titles = titles;
+		host.art    = answers(true);
+		AppLibrary library;
+		library.Connect(host.At(), keys.OfApp(), folder.path);
+		CHECK(Until([&] { return HasList(library, 1); }));
+		for (const auto kind: {ArtKind::Icon, ArtKind::Background, ArtKind::Logo, ArtKind::Start}) {
+			CHECK(Never(library, title, kind));
+		}
+		CHECK(library.Asked() == 4 && folder.Files() == 0 && library.Status().link == LinkStep::Connected);
+	}
+	for (auto& stamp: titles[0].art) {
+		stamp = 7;
+	}
+	Host host(keys);
+	host.titles = titles;
+	host.art    = answers(false);
+	for (const uint32_t asked: {4u, 0u}) { // the second time from the disk
+		AppLibrary library;
+		library.Connect(host.At(), keys.OfApp(), folder.path);
+		CHECK(Until([&] { return HasList(library, 1); }));
+		CHECK(Get(library, title, ArtKind::Icon, 200, picture) && picture.rgba != right.rgba);
+		for (const auto kind: {ArtKind::Background, ArtKind::Logo, ArtKind::Start}) {
+			CHECK(Get(library, title, kind, 1920, picture) && picture.width == 32 && picture.rgba == right.rgba);
+		}
+		CHECK(library.Asked() == asked && folder.Files() == 4);
+	}
+	const auto of = KeptArt::FolderOf(folder.path, keys.host.Shown());
+	CHECK(fs::exists(of / "MADE10000-start-large-0000000000000007.jpg") && fs::exists(of / "MADE10000-icon-small-0000000000000007.png"));
+}
+
 void KeptOnTheDisk() {
 	for (const char* title: {"MADE10000", "a", "A-b_c-icon-small", "x-icon-small-0000000000000001", "12345678901234567890123456789012"}) {
-		for (const auto kind: {ArtKind::Icon, ArtKind::Background, ArtKind::Logo}) {
+		for (const auto kind: {ArtKind::Icon, ArtKind::Background, ArtKind::Logo, ArtKind::Start}) {
 			for (const auto size: {ArtSize::Small, ArtSize::Large}) {
 				for (const uint64_t stamp: {uint64_t {1}, ~uint64_t {0}, uint64_t {0x1234567890abcdef}}) {
 					const ArtName name = {Id(title), kind, size, stamp};
-					CHECK(NameOf(FileOf(name)) == name);
+					CHECK(NameOf(FileOf(name)) == name && NameOf(FileOf(name, ArtCoding::Jpeg)) == name);
 				}
 			}
 		}
 	}
 	CHECK(FileOf({Id("MADE10000"), ArtKind::Icon, ArtSize::Small, 255}) == "MADE10000-icon-small-00000000000000ff.png");
-	for (const char* none: {"", ".png", "MADE10000.png", "MADE10000-icon-small-ff.png", "MADE10000-icon-small-00000000000000fg.png", "MADE10000-icon-00000000000000ff.png", "-icon-small-00000000000000ff.png",
+	for (const char* none: {"", ".png", ".jpg", "MADE10000-icon-small-00000000000000ff.gif", "MADE10000.png", "MADE10000-icon-small-ff.png", "MADE10000-icon-small-00000000000000fg.png", "MADE10000-icon-00000000000000ff.png", "-icon-small-00000000000000ff.png",
 	                        "MADE 10000-icon-small-00000000000000ff.png", "MADE10000-icon-small-00000000000000ff.png.new", "../x-icon-small-00000000000000ff.png",
 	                        "123456789012345678901234567890123-icon-small-00000000000000ff.png"}) {
 		CHECK(!NameOf(none));
@@ -853,11 +1108,14 @@ int main(int argc, char** argv) {
 		{"without a service", WithoutAService},
 		{"start and close", StartAndClose},
 		{"lost and back", LostAndBack},
-		{"pictures", Pictures},
+		{"pictures", WhichPictures},
 		{"pictures that do not come", PicturesThatDoNotCome},
+		{"on the page", OnThePage},
 		{"whose turn it is", WhoseTurnItIs},
 		{"what cannot be", WhatCannotBe},
+		{"pictures as JPEG", PicturesAsJpeg},
 		{"unpacking", Unpacking},
+		{"unpacking JPEG", UnpackingJpeg},
 		{"kept on the disk", KeptOnTheDisk},
 		{"300 titles", ManyTitles},
 	};

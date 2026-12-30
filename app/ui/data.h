@@ -37,10 +37,10 @@ enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries
 // Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
 // Crashed: this app, the last time. OutsideSteam: Steam has not started this app, and only then do the headset's controllers reach it.
 // Ended (it is not known how, or memory ran out), TitleCrashed, TitleClosed (from another device), TitleStopped (somebody ended it from outside), NotStarted, NotClosed: about the title that
-// AppState::problem_title names. One that the player has ended himself, with this app or in the title, is no problem.
+// AppState::problem_title names. TvOnly: the same, of one that was started here and runs, but cannot be seen from here. One that the player has ended himself, with this app or in the title, is no problem.
 //
 // The others are about AppState::system. While that is connected, they are about the one that AskForCode has named, or that was sought.
-enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed, OutsideSteam };
+enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed, TvOnly, OutsideSteam };
 
 struct TitleInfo {
 	std::string id;
@@ -154,8 +154,10 @@ struct AppState {
 	bool                   may_pair      = true;  // false: this app knows its systems in another way than by codes, and the pages do not offer it
 	TitleStep              step          = TitleStep::None;
 	std::string            title; // the one of `step`
+	bool                   tv_only       = false; // it can only be seen at the system itself. It is closed as any other
 	bool                   title_seen    = false; // this app has shown its picture already, since it was started there
 	int                    player        = 1;     // that the player here is now, however he has become that, or was then and would be again: 1 or 2; 0: he only watches
+	std::optional<uint8_t> told_player   = {};    // that the system says he is now, and the pages name: from 1 on, 0: he only watches. None: it does not say so, or it is a VR game
 	SecondPlace            second        = SecondPlace::None;
 	bool                   watch          = false; // it can be watched only, but for VrGame; false: the system does not know that, and it is not offered
 	bool                   second_is_ours = false; // this app is player 2 now, or on its way back there: then `second` is Taken by it
@@ -184,6 +186,7 @@ enum class Art : uint8_t {
 	Icon,       // icon0: square, 512 * 512. One of another shape is shown whole within a square
 	Background, // pic0: 3840 * 2160 or 1920 * 1080
 	Logo,       // pic2: a layer over the background and as large, clear but for the logo. In some titles nothing is on it
+	Start,      // pic1: what a start shows, with the whole of that layer over it. As large as the background
 };
 
 struct TitlePicture {
@@ -202,6 +205,8 @@ public:
 	// another thread. False: not there yet, or there is none; it is asked for again in the next frame. When it is to be shown much larger than
 	// before, it is asked for once more.
 	virtual bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) = 0;
+	// There is none, for certain. False: it is there or may come, if only when the title that runs is over.
+	virtual bool Lacks(const std::string& title, Art kind, int width, int height) = 0;
 
 	virtual void FindAt(const std::string& address) = 0; // the system there joins `systems`, or Problem::NotFound; `system` is as before
 	virtual void AskForCode(const std::string& system) = 0; // it shows one. A pairing that is there stays until the code was right

@@ -53,6 +53,16 @@ std::string WordsOf(const RunReply& reply) {
 	return {};
 }
 
+ArtKind KindOf(Art kind) {
+	switch (kind) {
+		case Art::Icon: return ArtKind::Icon;
+		case Art::Background: return ArtKind::Background;
+		case Art::Logo: return ArtKind::Logo;
+		case Art::Start: return ArtKind::Start;
+	}
+	return ArtKind::Icon;
+}
+
 TitleId IdOf(const std::string& title) {
 	TitleId id = {};
 	std::copy_n(title.begin(), std::min(title.size(), id.size() - 1), id.begin());
@@ -158,6 +168,8 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	}
 	m_state.player              = status.link != LinkStep::None ? status.player.value_or(m_player) : m_player; // (a pad may have joined or been made to leave since he chose)
 	m_state.second_is_ours      = m_state.player == 2 && status.link != LinkStep::None;
+	const bool vr               = m_state.second == SecondPlace::VrGame || agreed.eyes;
+	m_state.told_player         = status.link != LinkStep::None && !vr ? status.player : std::nullopt;
 	m_state.figures             = status.figures;
 	m_state.figures.full_colour = seen && IsFullColour(agreed.codec);
 	m_state.figures.asked       = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish
@@ -230,6 +242,17 @@ void PagesData::FollowLibrary(const LibraryStatus& library, SessionStatus& statu
 		if (now.run == m_run) {
 			m_run_title = now.title;
 			m_run_name  = NameOf(now.title);
+		}
+		if (now.run == m_run && now.alone) { // it runs, and nothing of it comes here: from now on it is one of the system's, to be closed from the library
+			SendOff(status);
+			m_trouble = m_closed == m_run ? m_trouble : Trouble {Problem::TvOnly, {}, m_run_name};
+			m_watched.reset();
+			m_screen.reset();
+			m_run      = 0;
+			m_ended_at = 0;
+			m_may_go   = false;
+			m_show     = Show::Pages;
+		} else if (now.run == m_run) {
 			m_may_go    = m_may_go || !now.takes_app; // it starts itself again, perhaps
 			if (m_may_go && now.takes_app && !now.other_app && status.link == LinkStep::None && status.problem == Problem::None && !HeadsetFirst(now)) {
 				See(status, m_again || m_seen_run == m_run);
@@ -462,6 +485,7 @@ void PagesData::ShowStep(const LibraryStatus& library, const SessionStatus& stat
 	const SystemNow& now = library.now;
 	m_state.step         = StepOf(now.step);
 	m_state.title        = now.title.data();
+	m_state.tv_only      = now.alone;
 	m_state.second       = SecondOf(now.second);
 	m_state.watch        = now.watch && now.second != PlaceTwo::NotOffered; // (that one says too whether it is in VR)
 	const Shown shown    = {m_state.system, now.run, now.title};
@@ -554,7 +578,15 @@ void PagesData::WaitLonger() {
 
 bool PagesData::Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) {
 	const TitleId id = m_way == Way::Served ? IdOf(title) : TitleId {};
-	return id != TitleId {} && m_library.Picture(id, kind == Art::Icon ? ArtKind::Icon : kind == Art::Background ? ArtKind::Background : ArtKind::Logo, width, height, picture);
+	return id != TitleId {} && m_library.Picture(id, KindOf(kind), width, height, picture);
+}
+
+bool PagesData::Lacks(const std::string& title, Art kind, int width, int height) {
+	if (m_way != Way::Served) {
+		return m_way == Way::Alone; // (until then it is not known whether there is a library)
+	}
+	const TitleId id = IdOf(title);
+	return id == TitleId {} || m_library.Lacks(id, KindOf(kind), width, height);
 }
 
 // ---- What the player wants

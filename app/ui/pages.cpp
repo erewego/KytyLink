@@ -220,9 +220,12 @@ void Pages::Handle(const PageEvent& e) {
 		}
 		if (e.kind == Kind::PointerPress) {
 			const auto* on = hit >= 0 ? &m_elements[static_cast<size_t>(hit)] : nullptr;
-			m_pressed      = on == nullptr ? "on nothing" : IsTooSoon(e) ? "too soon after something else came" : !HasSettled(*on) ? "on what has just come there" : !on->enabled ? "on what is grey" : "taken";
+			const bool beside = on == nullptr && IsBeside(m_px, m_py);
+			m_pressed      = on == nullptr && !beside ? "on nothing" : IsTooSoon(e) ? "too soon after something else came" : beside ? "beside the card" : !HasSettled(*on) ? "on what has just come there" : !on->enabled ? "on what is grey" : "taken";
 			if (std::string_view(m_pressed) == "taken") {
 				Do(Element(*on));
+			} else if (std::string_view(m_pressed) == "beside the card") {
+				GoBack();
 			}
 		}
 		return;
@@ -664,9 +667,12 @@ Text Pages::WhyNot(int player) const {
 }
 
 std::vector<int> Pages::Ways() const {
-	std::vector<int> ways = {PlaysAs()};
+	if (State().tv_only) {
+		return {1};
+	}
+	std::vector<int> ways = {std::max(PlaysAs(), 1)};
 	for (const int player: {1, 2, 0}) {
-		const bool known = player == 1 || (player == 2 ? State().second != SecondPlace::None : State().watch);
+		const bool known = player == 1 || player == PlaysAs() || (player == 2 ? State().second != SecondPlace::None : State().watch);
 		if (player != ways[0] && known) {
 			ways.push_back(player);
 		}
@@ -681,10 +687,11 @@ bool Pages::HasChoice() const {
 
 // Going back to it is no choice: he stays what he is, whatever has made him that.
 void Pages::GoToTitle(Text way) {
-	if (way == Text::Continue) {
+	const bool watches = State().title_seen && State().player == 0;
+	if (way == Text::Continue || (way == Text::Watch && watches)) {
 		m_data.Continue();
 	} else {
-		m_data.Play(way == Text::PlayAsTwo ? 2 : way == Text::Watch ? 0 : 1);
+		m_data.Play(way == Text::PlayerTwo ? 2 : way == Text::Watch ? 0 : 1);
 	}
 }
 
@@ -792,6 +799,16 @@ Question Pages::QuestionNow() const {
 		default: break;
 	}
 	return connected && m_started && m_starts && (s.step == TitleStep::Starting || s.step == TitleStep::Loading) ? Question::Starting : Question::None;
+}
+
+std::string Pages::CardTitle() const {
+	switch (m_question) {
+		case Question::PlayOrClose:
+		case Question::CloseGame: return Running();
+		case Question::CloseFirst:
+		case Question::HowToPlay: return m_picked_title;
+		default: return {};
+	}
 }
 
 // Nothing was found at the address that was typed: no matter which box was the last one.
@@ -958,17 +975,20 @@ void Pages::FollowFocus(int width, int height, float seconds) {
 		m_backdrop.Rest();
 		return;
 	}
-	std::string title = m_backdrop.Wanted();
+	const std::string about = CardTitle();
+	std::string       title = m_backdrop.Wanted();
 	const bool  known = !title.empty() && (FindTitle(title) != nullptr || title == Running());
 	const int   f     = Focus();
 	if (starting) {
 		title = m_started_title;
+	} else if (!about.empty()) {
+		title = about;
 	} else if (const auto* e = f >= 0 ? &m_elements[static_cast<size_t>(f)] : nullptr; m_question == Question::None && e != nullptr && (e->act == Act::PickTitle || e->act == Act::PickRunning)) {
 		title = e->act == Act::PickTitle ? e->id : Running();
 	} else if (!known) {
 		title = FirstTitle();
 	}
-	m_backdrop.Follow(m_data, title, starting, Backdrop::SizeFor(width, height), m_now, seconds);
+	m_backdrop.Follow(m_data, title, starting ? Backdrop::For::Start : !about.empty() ? Backdrop::For::Card : Backdrop::For::Library, {Backdrop::SizeFor(width, height), m_width / m_height, 1 - Style::START_CLEAR / m_height}, m_now, seconds);
 }
 
 std::string Pages::Running() const {
@@ -1015,6 +1035,11 @@ int Pages::Hit(float x, float y) const {
 		}
 	}
 	return -1;
+}
+
+bool Pages::IsBeside(float x, float y) const {
+	const auto card = std::ranges::find(m_elements, Look::TitleCard, &Element::look);
+	return card != m_elements.end() && !card->rect.Holds(x, y) && Rect {0, 0, m_width, m_height}.Holds(x, y);
 }
 
 Rect Pages::Shown(const Element& e) const {

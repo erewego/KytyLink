@@ -52,7 +52,7 @@ game with all of the app in VR (`--headset`). This way to install it was tried t
 On the machine with Kyty, start a game. "Systems" lists what is found in your network. Pick yours, and type the six digits that are on the TV; the code is good for two minutes. That is needed once. If yours
 is not in the list, choose "Address".
 
-**A VR game**: pick it and choose "In VR". The app goes into VR when the game is there, and back into the window when it ends, or when you choose Library in its panel (both grips and Menu). If the pages are not
+**A VR game**: pick it and choose "Play in VR". The app goes into VR when the game is there, and back into the window when it ends, or when you choose Library in its panel (both grips and Menu). If the pages are not
 before you in there, recentre the view in the headset's own menu.
 
 **Only to look on**: for a game that runs already choose "Watch". Your controllers take no place then, and the machine keeps its sound, HDR and frame rate. To join, press View and Menu together, and Kyty asks who plays. Not in a VR game.
