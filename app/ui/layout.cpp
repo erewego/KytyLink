@@ -907,7 +907,14 @@ void Pages::BuildStarting() {
 	const float y     = m_height - Style::BOTTOM - HEIGHT;
 	const float right = m_width - Style::MARGIN - w;
 	const float room  = right - 24 - Style::MARGIN;
-	Add(Look::Name, {Style::MARGIN, y + 10, room, 38}, TitleName(State().title)).top   = true;
+	const Rect  name  = {Style::MARGIN, y + 10, room, Style::START_NAME};
+	if (const auto& here = m_backdrop.Here(); here.logo_low && here.title == State().title) {
+		auto& logo = Add(Look::Logo, {name.x, name.Bottom() - Style::LOGO_HEIGHT, name.w, Style::LOGO_HEIGHT}, TitleName(here.title));
+		logo.top   = true;
+		logo.id    = here.title;
+	} else {
+		Add(Look::Name, name, TitleName(State().title)).top = true;
+	}
 	Add(Look::Spinner, {Style::MARGIN, y + 48, room, 30}, StepText(State().step)).top = true;
 	auto& back = AddAct(Look::Button, {right, y + (HEIGHT - BUTTON) / 2, w, BUTTON}, Text::Back, Act::Answer);
 	back.key   = KeyOf(Act::Answer, static_cast<int>(Text::Back));

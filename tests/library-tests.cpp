@@ -710,11 +710,11 @@ void PicturesThatDoNotCome() {
 void OnThePage() {
 	constexpr uint32_t INK    = 0xFFF0F0F0;
 	constexpr uint32_t GROUND = 0xFF602010; // pic1
-	const auto two = [](int width, int height, uint32_t all, uint32_t part) { // `part`: from 0.1 to 0.4 across, from 0.6 to 0.8 down
+	const auto two = [](int width, int height, uint32_t all, uint32_t part) { // `part`: from 0.1 to 0.4 across, from 0.5 to 0.7 down
 		std::vector<uint8_t> rgba;
 		for (int y = 0; y < height; y++) {
 			for (int x = 0; x < width; x++) {
-				const bool     in = x * 10 >= width && x * 10 < width * 4 && y * 10 >= height * 6 && y * 10 < height * 8;
+				const bool     in = x * 10 >= width && x * 10 < width * 4 && y * 10 >= height * 5 && y * 10 < height * 7;
 				const uint32_t c  = in ? part : all;
 				for (int i = 0; i < 4; i++) {
 					rgba.push_back(static_cast<uint8_t>(c >> (8 * i)));
@@ -792,7 +792,7 @@ void OnThePage() {
 		if (here.logo != nullptr) { // where it lies on the layer
 			const float x = here.logo_at.x + here.logo_solid.x * here.logo_at.w;
 			const float y = here.logo_at.y + here.logo_solid.y * here.logo_at.h;
-			CHECK(std::abs(x - 0.1f) < 0.002f && std::abs(y - 0.6f) < 0.002f && std::abs(here.logo_solid.w * here.logo_at.w - 0.3f) < 0.002f && std::abs(here.logo_solid.h * here.logo_at.h - 0.2f) < 0.002f);
+			CHECK(std::abs(x - 0.1f) < 0.002f && std::abs(y - 0.5f) < 0.002f && std::abs(here.logo_solid.w * here.logo_at.w - 0.3f) < 0.002f && std::abs(here.logo_solid.h * here.logo_at.h - 0.2f) < 0.002f);
 		}
 		PageEvent press;
 		press.kind = PageEvent::Kind::Press;
@@ -807,11 +807,11 @@ void OnThePage() {
 		// (Above the dark edge that the text stands on.)
 		const auto at = [&](float x, float y) { return drawn[static_cast<size_t>(y * 1080) * 1920 + static_cast<size_t>(x * 1920)]; };
 		if (i < 2) {
-			CHECK(at(0.25f, 0.62f) == INK && at(0.25f, 0.3f) == GROUND && at(0.7f, 0.3f) == GROUND);
+			CHECK(at(0.25f, 0.55f) == INK && at(0.25f, 0.3f) == GROUND && at(0.7f, 0.3f) == GROUND);
 		} else if (i == 3) {
 			CHECK(at(0.25f, 0.3f) != GROUND && at(0.7f, 0.3f) != GROUND);
 		} else if (i == 4) {
-			CHECK(at(0.25f, 0.62f) == GROUND && at(0.25f, 0.3f) == GROUND);
+			CHECK(at(0.25f, 0.55f) == GROUND && at(0.25f, 0.3f) == GROUND);
 		}
 		ImGui::SetCurrentContext(pages.Context());
 	}

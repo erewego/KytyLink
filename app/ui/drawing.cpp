@@ -313,8 +313,8 @@ void Pages::DrawBackdrop() {
 	if (m_backdrop.IsSeen() && (whole < 1 || m_question == Question::Starting)) {
 		DrawDark(1 - whole);
 	}
-	if (const auto& here = m_backdrop.Here(); here.logo != nullptr && whole > 0) {
-		// Where the title has it. Only what would lie under the text there or beyond the page's edge is moved, by no more than it needs: a logo is there to be read.
+	if (const auto& here = m_backdrop.Here(); here.logo != nullptr && !here.logo_low && whole > 0) {
+		// Where the title has it. Only what would lie beyond the page's edge is moved, by no more than it needs: a logo is there to be read.
 		constexpr float APART = 16;
 		const Rect      layer = place(here.layer_shape);
 		const Rect      room  = {APART, APART, m_width - 2 * APART, m_height - BOTTOM - START_ROOM - 2 * APART};
@@ -354,7 +354,9 @@ void Pages::DrawDark(float dark) {
 	strip(0, FROM, edges, edges);
 	over(FROM, TO, [&](float t) { return edges + (names - edges) * Soft(t); });
 	if (m_question == Question::Starting) {
-		const float text = m_height - BOTTOM - START_ROOM;
+		const auto& here = m_backdrop.Here(); // (it is to be as dark at the middle of a logo that stands there: CutOut counts on that)
+		const float up   = here.logo_low && here.logo != nullptr ? here.logo_seen * LogoSize(m_width).h / 2 : 0;
+		const float text = m_height - BOTTOM - START_ROOM - up;
 		strip(TO, text - START_FADE, names, names);
 		over(text - START_FADE, text + START_DARK, [&](float t) { return std::min(names, 1 - (1 - EDGES_SHARE) * Soft(t)); });
 		strip(text + START_DARK, m_height, EDGES_SHARE, EDGES_SHARE);
@@ -383,20 +385,29 @@ void Pages::DrawTitleCard(const std::string& title, const Rect& r) {
 	m_painter.Outline(r, LINE, 1, CARD_ROUND);
 }
 
-// At the lower edge of the rectangle, on its left.
+// The logo in place of a name, where there is so much room beside it.
+Rect Pages::LogoSize(float room) const {
+	const auto& here  = m_backdrop.Here();
+	const float shape = here.logo_solid.w * static_cast<float>(here.logo->Width) / (here.logo_solid.h * static_cast<float>(here.logo->Height));
+	const float w     = std::min({LOGO_WIDTH, LOGO_HEIGHT * shape, room});
+	return {0, 0, w, w / shape};
+}
+
+// At the lower edge of the rectangle, on its left. While the title starts, its name is in one line and no larger than others have it there.
 void Pages::DrawLogo(const std::string& title, std::string_view name, const Rect& r) {
-	const auto& here = m_backdrop.Here();
-	const float seen = here.title == title && here.logo != nullptr ? here.logo_seen : 0;
+	const auto& here     = m_backdrop.Here();
+	const float seen     = here.title == title && here.logo != nullptr ? here.logo_seen : 0;
+	const bool  starting = m_question == Question::Starting;
 	if (seen < 1) {
-		const bool  two  = m_painter.Width(name, TEXT_HEAD) > r.w; // lines
-		const float high = (two ? 2 : 1) * 1.2f * TEXT_HEAD;
-		m_painter.Write({r.x, r.Bottom() - high, r.w, high}, name, TEXT_HEAD, Seen(WHITE, 1 - seen), Align::Left, two ? 2 : 1);
+		const float size = starting ? TEXT_NAME : TEXT_HEAD;
+		const bool  two  = !starting && m_painter.Width(name, size) > r.w; // lines
+		const float high = starting ? START_NAME : (two ? 2 : 1) * 1.2f * size;
+		m_painter.Write({r.x, r.Bottom() - high, r.w, high}, name, size, Seen(WHITE, 1 - seen), Align::Left, two ? 2 : 1);
 	}
 	if (seen > 0) {
-		const float shape = here.logo_solid.w * static_cast<float>(here.logo->Width) / (here.logo_solid.h * static_cast<float>(here.logo->Height));
-		const float w     = std::min(LOGO_WIDTH, LOGO_HEIGHT * shape);
-		const float h     = w / shape;
-		m_painter.Picture(WholeLogo(here, {r.x, r.Bottom() - h, w, h}), here.logo->GetTexRef(), Seen(WHOLE, seen));
+		const auto [x, y, w, h] = LogoSize(r.w);
+		const float below       = starting ? (START_NAME - 0.6f * TEXT_NAME) / 2 : 0; // the letters of the name end there
+		m_painter.Picture(WholeLogo(here, {r.x, r.Bottom() - below - h, w, h}), here.logo->GetTexRef(), Seen(WHOLE, seen));
 	}
 }
 

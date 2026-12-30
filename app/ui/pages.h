@@ -195,6 +195,7 @@ private:
 	void DrawSign();
 	void DrawTile(const Element& e, const Rect& r);
 	void DrawTitleCard(const std::string& title, const Rect& r);
+	[[nodiscard]] Rect LogoSize(float room) const;
 	void DrawLogo(const std::string& title, std::string_view name, const Rect& r);
 	void DrawPicture(const std::string& title, std::string_view name, const Rect& r, bool enabled);
 

@@ -4724,6 +4724,11 @@ void AStartShowsThePictureAsItIs() {
 	CHECK(u.pages.Behind().Title() == "MADE10001");
 }
 
+const Element* NameOfAStart(const Pages& pages) {
+	const auto e = std::ranges::find_if(pages.Elements(), [](const Element& one) { return one.look == Look::Name && one.top; });
+	return e == pages.Elements().end() ? nullptr : &*e;
+}
+
 void LogosInsteadOfNames() {
 	// A box of one colour on a clear layer.
 	const auto box = [](float x, float y, float w, float h, uint32_t colour) {
@@ -4858,7 +4863,7 @@ void LogosInsteadOfNames() {
 	g_where = "one that comes late";
 	OwnArt data;
 	bool   there = false;
-	data.logo    = [&](TitlePicture& p) { return there && box(0.1f, 0.6f, 0.3f, 0.2f, GOLD)(p); };
+	data.logo    = [&](TitlePicture& p) { return there && box(0.1f, 0.5f, 0.3f, 0.2f, GOLD)(p); };
 	data.Connected(9);
 	Viewer v(data, 1280, 800);
 	v.Frames(30);
@@ -4877,9 +4882,9 @@ void LogosInsteadOfNames() {
 	const float high = 800; // the layer's
 	const float wide = high * 16 / 9;
 	const float left = (1280 - wide) / 2;
-	CHECK(v.At(drawn, left + 0.12f * wide, 0.62f * high) == GOLD && v.At(drawn, left + 0.08f * wide, 0.62f * high) != GOLD && v.At(drawn, left + 0.12f * wide, 0.58f * high) != GOLD);
+	CHECK(v.At(drawn, left + 0.12f * wide, 0.52f * high) == GOLD && v.At(drawn, left + 0.08f * wide, 0.52f * high) != GOLD && v.At(drawn, left + 0.12f * wide, 0.48f * high) != GOLD);
 	for (const auto [width, height]: SIZES) {
-		g_where = "one near the lower edge is seen whole at " + std::to_string(width) + "x" + std::to_string(height);
+		g_where = "one near the lower edge takes the name's place at " + std::to_string(width) + "x" + std::to_string(height);
 		OwnArt low;
 		low.colour = 0xFF000000;
 		low.logo   = box(0.3f, 0.83f, 0.4f, 0.15f, GOLD);
@@ -4890,9 +4895,8 @@ void LogosInsteadOfNames() {
 		u.Frames(60);
 		const auto  all    = u.Drawn();
 		const auto  gold   = static_cast<double>(std::count(all.begin(), all.end(), GOLD));
-		const float layer  = std::max(static_cast<float>(width), static_cast<float>(height) * 16 / 9);
-		const float across = std::min(0.4f * layer, static_cast<float>(width) - 32 * u.pages.Scale()); // on a narrow page it is as wide as that
-		CHECK(u.pages.Asked() == Question::Starting && std::abs(gold / (across * across * 0.15 / 0.4 * 9 / 16) - 1) < 0.05);
+		const float across = Style::LOGO_WIDTH * u.pages.Scale();
+		CHECK(u.pages.Asked() == Question::Starting && NameOfAStart(u.pages) == nullptr && std::abs(gold / (across * across * 0.15 / 0.4 * 9 / 16) - 1) < 0.05);
 	}
 }
 
@@ -4918,7 +4922,7 @@ void ThePictureOfAStart() {
 	constexpr uint32_t BEHIND = 0xFF30A030; // pic0
 	constexpr uint32_t GROUND = 0xFF803020; // pic1
 	constexpr uint32_t FIGURE = 0xFF20C0E0; // on the layer
-	constexpr Rect     PART   = {0.5f, 0.1f, 0.4f, 0.75f};
+	constexpr Rect     PART   = {0.5f, 0.1f, 0.4f, 0.6f}; // ends above the text
 	const auto         is     = [](uint32_t a, uint32_t b, int off = 2) {
 		for (int i = 0; i < 24; i += 8) {
 			if (std::abs(static_cast<int>(a >> i & 255) - static_cast<int>(b >> i & 255)) > off) {
@@ -5169,34 +5173,6 @@ void ThePictureOfAStart() {
 		v.Frames(40);
 		CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && is(looks(0.3f, 0.3f, v.Drawn()), GROUND));
 	}
-	g_where = "the logo is not there twice";
-	{
-		OwnArt data;
-		ready(data);
-		data.start = Two(1920, 1080, 0xFF000000);
-		data.colour = 0xFF000000;
-		data.logo   = Two(1920, 1080, 0, 0xFFFFFFFF, {0.1f, 0.85f, 0.3f, 0.12f}); // so low that by itself it is moved up
-		Viewer v(data, 640, 360);
-		Looks  looks {v};
-		v.Frames(60);
-		begin(v);
-		for (int i = 0; i < 40; i++) {
-			v.Frames(1);
-			CHECK(v.pages.Behind().Here().logo_alone <= 0);
-		}
-		CHECK(Light(looks(0.2f, 0.7f, v.Drawn())) < 20 && Light(looks(0.2f, 0.88f, v.Drawn())) > Light(looks(0.7f, 0.88f, v.Drawn())));
-		OwnArt without;
-		ready(without);
-		without.start  = {};
-		without.colour = 0xFF000000;
-		without.logo   = data.logo;
-		Viewer alone(without, 640, 360);
-		Looks  there {alone};
-		alone.Frames(60);
-		begin(alone);
-		alone.Frames(60);
-		CHECK(Light(there(0.2f, 0.7f, alone.Drawn())) > 200);
-	}
 	g_where = "a window that becomes larger";
 	{
 		OwnArt data;
@@ -5223,6 +5199,97 @@ void ThePictureOfAStart() {
 		v.Frames(10);
 		CHECK(v.pages.Behind().Count() == 0 && here.start.rgba.empty());
 	}
+}
+
+// A logo that would lie under the text of a start stands in place of the name there, and nowhere else. One that ends above it stays where the title has it.
+void ALowLogo() {
+	const auto light = [](Viewer& v, float x, float y, const std::vector<uint32_t>& drawn) { // at a place of the layer
+		const float w    = static_cast<float>(v.width) / v.pages.Scale();
+		const float h    = static_cast<float>(v.height) / v.pages.Scale();
+		const float wide = std::max(w, h * 16 / 9);
+		return Light(v.At(drawn, (w - wide) / 2 + x * wide, (h - wide * 9 / 16) / 2 + y * wide * 9 / 16));
+	};
+	for (const auto [width, height]: {std::pair {640, 400}, {400, 640}, {860, 360}}) {
+		for (const bool low: {false, true}) {
+			for (const int late: {0, 1, 2}) { // nothing, pic1, there is none
+				g_where = std::string(low ? "a little too low" : "just high enough") + (late == 0 ? "" : late == 1 ? ", with a late pic1" : ", without pic1") + " at " + std::to_string(width) + "x" + std::to_string(height);
+				OwnArt data;
+				data.Connected(5);
+				data.colour = 0xFF000000;
+				bool there  = false;
+				if (late != 2) {
+					data.start = [&, black = Two(1920, 1080, 0xFF000000)](TitlePicture& p) { return there && black(p); };
+				}
+				Viewer v(data, width, height);
+				v.Frames(1);
+				const float page   = static_cast<float>(height) / v.pages.Scale();
+				const float layer  = std::max(1.0f, static_cast<float>(width) / static_cast<float>(height) * 9 / 16); // its height, in pages
+				const float bottom = 0.5f + (0.5f - Style::START_CLEAR / page) / layer + (low ? 0.004f : -0.004f);
+				data.logo          = Two(1920, 1080, 0, 0xFFFFFFFF, {0.52f, bottom - 0.1f, 0.12f, 0.1f});
+				there              = late == 0;
+				v.Frames(60);
+				v.Send(Kind::Press);
+				for (int i = 0; i < (late == 1 ? 60 : 30); i++) {
+					there            = there || (late == 1 && i == 30);
+					v.Frames(1);
+					if (low && i % 3 == 0) { // never at both places
+						const auto drawn = v.Drawn();
+						CHECK(light(v, 0.58f, bottom - 0.05f, drawn) == light(v, 0.5f, bottom - 0.05f, drawn));
+					}
+				}
+				const auto  drawn = v.Drawn();
+				const auto* logo  = Find(v.pages, Look::Logo);
+				CHECK(v.pages.Asked() == Question::Starting && (logo != nullptr) == low && (NameOfAStart(v.pages) != nullptr) == !low);
+				CHECK((light(v, 0.58f, bottom - 0.05f, drawn) > 250) == !low);
+				CHECK(logo == nullptr || (logo->text == data.state.titles[0].name && Light(v.At(drawn, logo->rect.x + 20, logo->rect.Bottom() - 20)) == 3 * 255));
+			}
+		}
+	}
+
+	g_where = "one that comes late: the name stays where it was until then, and is as large";
+	OwnArt data;
+	data.Connected(5);
+	data.colour      = 0xFF000000;
+	bool       there = false;
+	data.logo        = [&, low = Two(1920, 1080, 0, 0xFF404040 | 0xFF00FF00, {0.4f, 0.8f, 0.2f, 0.1f})](TitlePicture& p) { return there && low(p); };
+	Viewer v(data, 1280, 720);
+	v.Frames(60);
+	v.Send(Kind::Press);
+	v.Frames(60);
+	const Rect name    = NameOfAStart(v.pages)->rect;
+	const auto letters = [&] { // where they are
+		const auto drawn = v.Drawn();
+		Rect       all   = {2000, 2000, 0, 0};
+		for (float y = name.y - 60; y < name.Bottom(); y += 1) {
+			for (float x = name.x; x < name.x + 400; x += 1) {
+				if ((v.At(drawn, x, y) & 255) > 120) { // (the logo has less red)
+					all = {std::min(all.x, x), std::min(all.y, y), std::max(all.w, x), std::max(all.h, y)};
+				}
+			}
+		}
+		return std::array {all.x, all.y, all.w, all.h};
+	};
+	const auto before = letters();
+	there             = true;
+	v.Frames(3);
+	const auto after = letters();
+	CHECK(Find(v.pages, Look::Logo) != nullptr && v.pages.Behind().Here().logo_seen < 0.3f && before[0] < 2000);
+	for (size_t i = 0; i < before.size(); i++) {
+		CHECK(std::abs(after[i] - before[i]) <= 1); // (it is already a little fainter)
+	}
+
+	g_where = "one of full height over a white picture";
+	OwnArt white;
+	white.Connected(5);
+	white.start = Two(1920, 1080, 0xFFFFFFFF);
+	white.logo  = Two(1920, 1080, 0, 0xFFFFFFFF, {0.4f, 0.7f, 0.1f, 0.2f});
+	Viewer u(white, 1280, 720);
+	u.Frames(60);
+	u.Send(Kind::Press);
+	u.Frames(60);
+	const auto drawn = u.Drawn();
+	const Rect logo  = Find(u.pages, Look::Logo)->rect;
+	CHECK(static_cast<float>(Light(u.At(drawn, logo.x - 10, logo.CentreY()))) <= 3 * 255 * Style::EDGES_SHARE + 3 * 24); // as dark there as at the edges
 }
 
 // On the card lies the picture that is behind the page, whole, and the title's logo.
@@ -5710,6 +5777,7 @@ int main(int argc, char** argv) {
 		{"backgrounds stand still", BackgroundsStandStill},
 		{"nothing smears", NothingSmears},
 		{"the picture of a start", ThePictureOfAStart},
+		{"a low logo", ALowLogo},
 		{"backgrounds are bounded", BackgroundsAreBounded},
 		{"late pictures move nothing", LatePicturesMoveNothing},
 		{"every text can be read", EveryTextCanBeRead},

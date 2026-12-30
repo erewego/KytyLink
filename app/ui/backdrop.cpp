@@ -249,7 +249,8 @@ size_t Backdrop::Count() const {
 }
 
 // In this order they are asked for: a start may come at any time, and what the host has begun by then it still sends.
-void Backdrop::Ask(AppData& data, For use, PictureSize size) {
+void Backdrop::Ask(AppData& data, For use, const Page& page) {
+	const auto size   = page.size;
 	const auto width  = static_cast<int>(size.width);
 	const auto height = static_cast<int>(size.height);
 	// (Until a larger one is there, the smaller one serves.)
@@ -265,22 +266,23 @@ void Backdrop::Ask(AppData& data, For use, PictureSize size) {
 	}
 	const auto wants = [&](int asked) { return asked == 0 || (asked < width && use != For::Start); }; // (nothing changes in the middle of a start)
 	if (wants(m_here.layer_asked)) {
-		AskForLayer(data, size);
+		AskForLayer(data, page);
 	}
 	const auto layer_settled = [&](int wide) { return m_here.layer_asked >= wide || data.Lacks(m_here.title, Art::Logo, width, height); };
 	if (wants(m_here.start_asked) && (m_here.start_asked == 0 || layer_settled(width))) { // (a larger one takes the place of one that is whole, so not before its layer is there)
 		AskForStart(data, size);
 	}
 	if (!m_here.start_whole && !m_here.start.rgba.empty() && layer_settled(m_here.start_asked)) {
-		if (!m_here.layer.rgba.empty()) {
+		if (!m_here.layer.rgba.empty() && !m_here.logo_low) {
 			Lay(m_here.start, m_here.layer);
-			m_here.layer = {};
 		}
+		m_here.layer       = {};
 		m_here.start_whole = true;
 	}
 }
 
-void Backdrop::AskForLayer(AppData& data, PictureSize size) {
+void Backdrop::AskForLayer(AppData& data, const Page& page) {
+	const auto   size   = page.size;
 	const auto   width  = static_cast<int>(size.width);
 	const auto   height = static_cast<int>(size.height);
 	TitlePicture p;
@@ -296,8 +298,14 @@ void Backdrop::AskForLayer(AppData& data, PictureSize size) {
 	m_here.layer          = lies_there || data.Lacks(m_here.title, Art::Start, width, height) ? TitlePicture {} : p;
 	m_here.layer_shape    = static_cast<float>(p.width) / static_cast<float>(p.height);
 	LetGo(m_here.logo, false);
-	if (CutOut(p, m_here.logo_at, m_here.logo_solid)) {
+	const bool found = CutOut(p, m_here.logo_at, m_here.logo_solid);
+	if (found) {
 		m_here.logo = NewTexture(p);
+	}
+	if (!lies_there) {
+		const float high   = std::max(1.0f, page.shape / m_here.layer_shape); // the layer covers the page, which is 1 high
+		const float bottom = m_here.logo_at.y + m_here.logo_solid.Bottom() * m_here.logo_at.h;
+		m_here.logo_low    = found && 0.5f + (bottom - 0.5f) * high > page.clear;
 	}
 }
 
@@ -322,7 +330,7 @@ void Backdrop::AskForStart(AppData& data, PictureSize size) {
 	m_here.layer = {};
 }
 
-void Backdrop::Follow(AppData& data, const std::string& title, For use, PictureSize size, uint64_t now_us, float seconds) {
+void Backdrop::Follow(AppData& data, const std::string& title, For use, const Page& page, uint64_t now_us, float seconds) {
 	if (title != m_wanted) {
 		m_wanted = title;
 		m_since  = now_us;
@@ -339,7 +347,7 @@ void Backdrop::Follow(AppData& data, const std::string& title, For use, PictureS
 		m_turn         = m_before.title.empty() ? 1.0f : 0.0f;
 	}
 	if (!m_here.title.empty()) {
-		Ask(data, use, size);
+		Ask(data, use, page);
 	}
 	const float step = seconds / FADE;
 	m_turn           = std::min(m_turn + step, 1.0f);
