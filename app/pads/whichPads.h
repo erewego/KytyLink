@@ -21,8 +21,14 @@ struct PadSeen {
 // With Steam running, one pad can be there twice: itself, and as the pad that Steam makes of it. The player's choice decides which of the two is used. One
 // that is there in the other way alone is used too, and says so by its PadWay: better than a pad that does nothing.
 //
-// `in_headset`: the headset's controllers are read there. One of Steam's that does not say what it is may be these, and each press would count twice.
-bool IsUsed(size_t which, std::span<const PadSeen> all, PadWay chosen, bool in_headset = false);
+// What a pad of Steam's counts that does not say what it is.
+enum class Nameless : uint8_t {
+	Full,  // Steam has started the app and gives it such a one for each of the player's
+	Alone, // Steam has not: it belongs to Steam's own pages or to the desktop, and may well say nothing. Only while there is no pad that says what it is
+	Never  // the headset's controllers are read elsewhere: it may be these, and each press would count twice
+};
+
+bool IsUsed(size_t which, std::span<const PadSeen> all, PadWay chosen, Nameless nameless);
 
 } // namespace KytyLink
 

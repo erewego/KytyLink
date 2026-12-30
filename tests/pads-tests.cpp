@@ -149,10 +149,10 @@ void Numbers() {
 void Which() {
 	const PadSeen dualsense {PadWay::Direct, 0x054c, 0x0ce6}, steams {PadWay::SteamInput, 0x054c, 0x0ce6};
 	const PadSeen xbox {PadWay::Direct, 0x045e, 0x0b12}, nameless {PadWay::SteamInput, VALVE, STEAM_VIRTUAL_PAD};
-	const auto    used = [](std::vector<PadSeen> all, PadWay chosen) {
+	const auto    used = [](std::vector<PadSeen> all, PadWay chosen, Nameless of_steam = Nameless::Full) {
         std::string s;
         for (size_t i = 0; i < all.size(); i++) {
-            s += IsUsed(i, all, chosen) ? '1' : '0';
+            s += IsUsed(i, all, chosen, of_steam) ? '1' : '0';
         }
         return s;
 	};
@@ -162,8 +162,13 @@ void Which() {
 	CHECK(used({dualsense, steams, xbox}, PadWay::SteamInput) == "011");
 	CHECK(used({dualsense, xbox, nameless, nameless}, PadWay::Direct) == "1100" && used({dualsense, xbox, nameless, nameless}, PadWay::SteamInput) == "0011");
 	CHECK(used({nameless}, PadWay::Direct) == "1");
+	// Steam runs and has not started the app: what it makes of the pads belongs to its own pages, and says nothing here. It is better than none, and no more.
+	CHECK(used({dualsense, nameless}, PadWay::SteamInput) == "01" && used({dualsense, nameless}, PadWay::SteamInput, Nameless::Alone) == "10");
+	CHECK(used({nameless, dualsense, xbox}, PadWay::SteamInput, Nameless::Alone) == "011" && used({nameless, xbox}, PadWay::Direct, Nameless::Alone) == "01");
+	CHECK(used({nameless, nameless}, PadWay::Direct, Nameless::Alone) == "11" && used({nameless}, PadWay::SteamInput, Nameless::Alone) == "1");
+	CHECK(used({dualsense, steams, nameless}, PadWay::SteamInput, Nameless::Alone) == "010" && used({dualsense, steams, nameless}, PadWay::Direct, Nameless::Alone) == "100");
 	// In a headset one without a name may be the headset's own controllers, which are read there already. It does not stand for a real pad either.
-	const auto in_headset = [](size_t which, std::vector<PadSeen> all, PadWay chosen) { return IsUsed(which, all, chosen, true); };
+	const auto in_headset = [](size_t which, std::vector<PadSeen> all, PadWay chosen) { return IsUsed(which, all, chosen, Nameless::Never); };
 	CHECK(!in_headset(0, {nameless}, PadWay::Direct) && !in_headset(0, {nameless}, PadWay::SteamInput));
 	CHECK(in_headset(0, {dualsense, nameless}, PadWay::SteamInput) && !in_headset(1, {dualsense, nameless}, PadWay::SteamInput));
 	CHECK(!in_headset(0, {dualsense, steams}, PadWay::SteamInput) && in_headset(1, {dualsense, steams}, PadWay::SteamInput));

@@ -466,6 +466,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	}
 	m_report.Step("pads");
 	m_pads = std::make_unique<SdlPads>();
+	m_pads->FromSteam(FindSteam(options.steam).from_it);
 	if (options.hidden) {
 		m_pads->OnlyVirtual();
 	}

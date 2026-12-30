@@ -49,6 +49,8 @@ public:
 	// Before Begin: no pad is opened but those that a test has made up.
 	void               OnlyVirtual() { m_only_virtual = true; }
 	[[nodiscard]] bool IsOnlyVirtual() const { return m_only_virtual; }
+	// Before Begin: Steam has started this app, and its pads are for it (Nameless).
+	void FromSteam(bool is) { m_from_steam = is; }
 
 	// Before Begin: a number that none of these pads gets, for somebody else's. `perhaps`: who may never come, so the pads get the numbers that they would have without him.
 	uint8_t Reserve(bool perhaps = false) {
@@ -97,6 +99,7 @@ private:
 	PadSounds         m_sounds;
 	PadEvents         m_events;
 	bool              m_only_virtual = false;
+	bool              m_from_steam   = false;
 	SDL_Thread*       m_thread = nullptr;
 	PadsLink*         m_link   = nullptr;
 

@@ -155,7 +155,7 @@ void SdlPads::Look() {
 		}
 	}
 	const PadWay chosen = m_settings.controllers == Controllers::Direct ? PadWay::Direct : PadWay::SteamInput;
-	const auto   used   = [&](size_t i) { return IsUsed(i, std::span(seen).first(count), chosen, m_settings.in_headset); };
+	const auto   used   = [&](size_t i) { return IsUsed(i, std::span(seen).first(count), chosen, m_settings.in_headset ? Nameless::Never : m_from_steam ? Nameless::Full : Nameless::Alone); };
 	for (size_t i = 0; i < count; i++) { // first those that go, so that their numbers are free
 		const Seat* seat = Find(m_known[which[i]].id);
 		if (seat != nullptr && !used(i)) {

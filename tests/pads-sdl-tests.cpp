@@ -375,6 +375,9 @@ void ChordAndKeys() {
 
 void SteamInput() {
 	Desk             desk;
+	desk.pads.End();
+	desk.pads.FromSteam(true);
+	CHECK(desk.pads.Begin(desk.link, desk.error));
 	const VirtualPad direct(DUALSENSE);
 	const VirtualPad steams({VALVE, STEAM_VIRTUAL_PAD, "Steam's"});
 	CHECK(Until([&] { return desk.Is(0); }));
@@ -390,6 +393,21 @@ void SteamInput() {
 	SDL_DetachVirtualJoystick(steams.id);
 	desk.pads.Set({.controllers = Controllers::SteamInput});
 	CHECK(Until([&] { return desk.pads.Now().other_way; }) && desk.Count() == 1 && desk.link.Of(0).description->way == PadWay::Direct);
+}
+
+// Steam runs and has not started the app: its pad says nothing here, so it does not take the place of the one that the player holds, though it was chosen.
+void NotFromSteam() {
+	const VirtualPad steams({VALVE, STEAM_VIRTUAL_PAD, "Steam's"});
+	Desk             desk;
+	desk.pads.Set({.controllers = Controllers::SteamInput});
+	CHECK(Until([&] { return desk.Count() == 1; }) && desk.link.Of(0).description->way == PadWay::SteamInput); // better than none
+	{
+		const VirtualPad direct(DUALSENSE);
+		CHECK(Until([&] { return desk.Count() == 1 && desk.Is(1); }) && desk.link.Of(1).description->way == PadWay::Direct && desk.pads.Now().other_way);
+		Rest();
+		CHECK(desk.Count() == 1 && desk.Is(1));
+	}
+	CHECK(Until([&] { return desk.Count() == 1 && desk.Is(0); }));
 }
 
 // All that there is on a Steam Frame, where its own controllers come as a pad of Steam's: it is used, but for the time that they are read in the headset.
@@ -755,6 +773,7 @@ int main(int argc, char** argv) {
 	TwoSurfaces();
 	ChordAndKeys();
 	SteamInput();
+	NotFromSteam();
 	OnlySteams();
 	Effects();
 	Stuck();
