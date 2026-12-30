@@ -79,8 +79,9 @@ void TheOptions() {
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen == true && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(o.face == Face::Automatic && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--window", "--fullscreen"}, o) && o.face == Face::Window && o.fullscreen == true && Reads({"--fullscreen", "--headset"}, o) && o.face == Face::Headset);
+	CHECK(Reads({"--window"}, o) && o.face == Face::Window && o.fullscreen == false);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
-	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == true && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
 	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
 	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));

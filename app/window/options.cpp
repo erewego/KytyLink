@@ -31,7 +31,7 @@ const char USAGE[] = "kytylink [...]\n"
                      "\n"
                      "  --connect ADDRESS  of the host, ADDRESS:PORT or [ADDRESS]:PORT; the port is 47800 if not said\n"
                      "  --window           in a window, a VR game too. If nothing is said, such a game goes into the headset when there is one, and all else is in the window\n"
-                     "  --fullscreen       the window over the whole screen. Without this and --window it opens as the settings page says\n"
+                     "  --fullscreen       the window over the whole screen. Without this it opens as the settings page says, with --window alone in a window\n"
                      "  --headset          all of it in the headset, and waits for it when it is not there yet\n"
                      "  --size WxH         of the window, 1280x720 if not said\n"
                      "  --picture WxH      of the title at most; if not said, what the screen has. Also on the settings page\n"
@@ -55,7 +55,7 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 		const std::string_view word = args[i];
 		if (word == "--window") {
 			options.face       = Face::Window;
-			options.fullscreen = false;
+			options.fullscreen = options.fullscreen.value_or(false); // (a start script may have said the other)
 			continue;
 		}
 		if (word == "--fullscreen") {
