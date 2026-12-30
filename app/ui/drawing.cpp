@@ -263,16 +263,14 @@ void Pages::Draw(const Element& e, bool focused) {
 }
 
 // The background of the title in focus, over that of the one before, over GROUND. Behind the library it fills the page and is dark; while a title
-// starts, it is all there and as it is.
+// starts, it is seen as it is.
 void Pages::DrawBackdrop() {
 	const float whole = m_whole * m_whole * (3 - 2 * m_whole);
-	const float bar   = BOTTOM + START_BAR;
+	// Always at the same place, over the whole page: only the dark over it goes and comes. On a page of another shape its edges are cut.
 	const auto  place = [&](float shape) { // width by height
-		const float inside  = std::min(m_width, (m_height - bar) * shape); // the bar hides nothing of it
-		const float outside = std::max(m_width, m_height * shape);
-		const float w       = outside + (inside - outside) * whole;
-		const float h       = w / shape;
-		return Rect {(m_width - w) / 2, (m_height - bar * whole - h) / 2, w, h};
+		const float w = std::max(m_width, m_height * shape);
+		const float h = w / shape;
+		return Rect {(m_width - w) / 2, (m_height - h) / 2, w, h};
 	};
 	const auto clear = [](float seen) { return (WHOLE & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround(seen * 255)) << IM_COL32_A_SHIFT; };
 	for (const auto* side: {&m_backdrop.Before(), &m_backdrop.Here()}) {
@@ -283,10 +281,17 @@ void Pages::DrawBackdrop() {
 	if (m_backdrop.IsSeen() && whole < 1) {
 		DrawDark(1 - whole);
 	}
-	if (const auto& here = m_backdrop.Here(); here.logo != nullptr && whole > 0) { // where the title has it
-		const Rect layer = place(here.layer_shape);
-		const Rect r     = {layer.x + here.logo_at.x * layer.w, layer.y + here.logo_at.y * layer.h, here.logo_at.w * layer.w, here.logo_at.h * layer.h};
-		m_painter.Picture(r, here.logo->GetTexRef(), clear(whole * here.logo_seen));
+	if (const auto& here = m_backdrop.Here(); here.logo != nullptr && whole > 0) {
+		// Where the title has it. Only what the bar or the page's edge would hide is moved, by no more than it needs: a logo is there to be read.
+		constexpr float APART = 16;
+		const Rect      layer = place(here.layer_shape);
+		const Rect      room  = {APART, APART, m_width - 2 * APART, m_height - BOTTOM - START_BAR - 2 * APART};
+		const float     fits  = std::min({1.0f, room.w / (here.logo_at.w * layer.w), room.h / (here.logo_at.h * layer.h)});
+		const float     w     = here.logo_at.w * layer.w * fits;
+		const float     h     = here.logo_at.h * layer.h * fits;
+		const float     x     = std::max(std::min(layer.x + here.logo_at.x * layer.w, room.Right() - w), room.x);
+		const float     y     = std::max(std::min(layer.y + here.logo_at.y * layer.h, room.Bottom() - h), room.y);
+		m_painter.Picture({x, y, w, h}, here.logo->GetTexRef(), clear(whole * here.logo_seen));
 	}
 }
 

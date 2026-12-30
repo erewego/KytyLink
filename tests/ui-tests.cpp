@@ -3828,6 +3828,63 @@ void BackgroundsAreBounded() {
 	CHECK(data.Asked("background 1920x1080") == 1);
 }
 
+// The background is made for the whole screen. It lies there and stays, also while a title starts: only the dark over it goes.
+void BackgroundsStandStill() {
+	constexpr float ACROSS = 0.45f;
+	constexpr float DOWN   = 0.25f;
+	struct Corner: OwnArt { // white at the upper left, black elsewhere
+		bool Picture(const std::string& title, Art kind, int w, int h, TitlePicture& picture) override {
+			const bool there = OwnArt::Picture(title, kind, w, h, picture);
+			for (size_t i = 0; there && i < picture.rgba.size(); i++) {
+				const auto x = static_cast<float>(i / 4 % static_cast<size_t>(picture.width));
+				const auto y = static_cast<float>(i / 4 / static_cast<size_t>(picture.width));
+				if (i % 4 != 3 && (x >= ACROSS * static_cast<float>(picture.width) || y >= DOWN * static_cast<float>(picture.height))) {
+					picture.rgba[i] = 0;
+				}
+			}
+			return there;
+		}
+	};
+	for (const auto [width, height]: {std::pair {1920, 1080}, {1280, 800}, {2560, 1080}, {1080, 1920}}) {
+		Corner data;
+		data.Connected(3);
+		Viewer      v(data, width, height);
+		const float wide = std::max(static_cast<float>(width), static_cast<float>(height) * 16 / 9);
+		const float high = wide * 9 / 16;
+		const float x    = (static_cast<float>(width) - wide) / 2 + ACROSS * wide;
+		const float y    = (static_cast<float>(height) - high) / 2 + DOWN * high;
+		const auto  lies = [&] { // where white goes over into black along the page's left and upper edge, where nothing else stands
+			const auto drawn = v.Drawn();
+			const auto ends  = [&](int length, size_t step) {
+				const size_t from = static_cast<size_t>(width) * 2 + 2;
+				int          at   = 0;
+				int          most = 0;
+				for (int i = 1; i < length - 2; i++) {
+					const auto red  = [&](int n) { return static_cast<int>(drawn[from + static_cast<size_t>(n) * step] & 255u); };
+					const int  fall = red(i - 1) - red(i);
+					at              = fall > most ? i + 2 : at;
+					most            = std::max(most, fall);
+				}
+				return static_cast<float>(at);
+			};
+			return std::abs(ends(width, 1) - x) <= 1.5f && std::abs(ends(height, static_cast<size_t>(width)) - y) <= 1.5f;
+		};
+		g_where = "in the library at " + std::to_string(width) + "x" + std::to_string(height);
+		v.Frames(60);
+		CHECK(lies());
+		v.Send(Kind::Press);
+		for (int i = 1; i <= 40; i++) {
+			g_where = "a title starts at " + std::to_string(width) + "x" + std::to_string(height) + ", frame " + std::to_string(i);
+			v.Frames(1);
+			CHECK(v.pages.Asked() == Question::Starting && lies());
+		}
+		g_where = "and back at " + std::to_string(width) + "x" + std::to_string(height);
+		v.Send(Kind::Press);
+		v.Frames(2);
+		CHECK(v.pages.Asked() == Question::None && lies());
+	}
+}
+
 // With and without pictures, early or late, everything lies where it lay.
 void LatePicturesMoveNothing() {
 	const auto places = [](const Pages& pages) {
@@ -3975,7 +4032,7 @@ void EveryTextCanBeRead() {
 	CHECK(of.size() == 7);
 }
 
-void AStartShowsThePictureWhole() {
+void AStartShowsThePictureAsItIs() {
 	for (const auto [width, height]: SIZES) {
 		g_where = "starting at " + std::to_string(width) + "x" + std::to_string(height);
 		OwnArt data;
@@ -4000,17 +4057,13 @@ void AStartShowsThePictureWhole() {
 			return 0.0f;
 		}();
 		CHECK(bar > 0.75f * h);
-		const float across = std::min(w, bar * 16 / 9);
-		const float down   = across * 9 / 16;
-		const float top    = (bar - down) / 2;
-		const float bottom = top + down;
-		// Its corners, its middle, and where the tabs and the titles were.
-		for (const float x: {(w - across) / 2 + 2, w / 2, (w + across) / 2 - 2}) {
-			for (const float y: {top + 2, (top + bottom) / 2, bottom - 2}) {
+		// Down to the bar: its edges, its middle, and where the tabs and the titles were.
+		for (const float x: {2.0f, w / 2, w - 2}) {
+			for (const float y: {2.0f, bar / 2, bar - 2}) {
 				CHECK(v.At(drawn, x, y) == data.colour);
 			}
 		}
-		const auto expected = static_cast<double>(across * (bottom - top) * v.pages.Scale() * v.pages.Scale());
+		const auto expected = static_cast<double>(w * bar * v.pages.Scale() * v.pages.Scale());
 		CHECK(std::abs(static_cast<double>(count(drawn)) / expected - 1) < 0.01);
 		g_where = "and back, at once";
 		v.Send(Kind::Press);
@@ -4140,7 +4193,7 @@ void LogosInsteadOfNames() {
 	v.Frames(60);
 	const auto drawn = v.Drawn();
 	CHECK(v.pages.Asked() == Question::Starting);
-	const float high = 800 - Style::BOTTOM - Style::START_BAR; // the layer's
+	const float high = 800; // the layer's
 	const float wide = high * 16 / 9;
 	const float left = (1280 - wide) / 2;
 	CHECK(v.At(drawn, left + 0.12f * wide, 0.62f * high) == GOLD && v.At(drawn, left + 0.08f * wide, 0.62f * high) != GOLD && v.At(drawn, left + 0.12f * wide, 0.58f * high) != GOLD);
@@ -4156,9 +4209,9 @@ void LogosInsteadOfNames() {
 		u.Frames(60);
 		const auto  all    = u.Drawn();
 		const auto  gold   = static_cast<double>(std::count(all.begin(), all.end(), GOLD));
-		const float w      = static_cast<float>(width) / u.pages.Scale();
-		const float across = std::min(w, (static_cast<float>(height) / u.pages.Scale() - Style::BOTTOM - Style::START_BAR) * 16 / 9) * u.pages.Scale();
-		CHECK(u.pages.Asked() == Question::Starting && std::abs(gold / (0.4 * across * 0.15 * across * 9 / 16) - 1) < 0.05);
+		const float layer  = std::max(static_cast<float>(width), static_cast<float>(height) * 16 / 9);
+		const float across = std::min(0.4f * layer, static_cast<float>(width) - 32 * u.pages.Scale()); // on a narrow page it is as wide as that
+		CHECK(u.pages.Asked() == Question::Starting && std::abs(gold / (across * across * 0.15 / 0.4 * 9 / 16) - 1) < 0.05);
 	}
 }
 
@@ -4454,11 +4507,12 @@ int main(int argc, char** argv) {
 		{"Steam Input says what it is", SteamInputSaysWhatItIs},
 		{"how to play", HowToPlay},
 		{"backgrounds follow the focus", BackgroundsFollowTheFocus},
+		{"backgrounds stand still", BackgroundsStandStill},
 		{"nothing smears", NothingSmears},
 		{"backgrounds are bounded", BackgroundsAreBounded},
 		{"late pictures move nothing", LatePicturesMoveNothing},
 		{"every text can be read", EveryTextCanBeRead},
-		{"a start shows the picture whole", AStartShowsThePictureWhole},
+		{"a start shows the picture as it is", AStartShowsThePictureAsItIs},
 		{"logos instead of names", LogosInsteadOfNames},
 		{"the mark of the app", TheMarkOfTheApp},
 		{"everything with each alone", EverythingWithEachAlone},
