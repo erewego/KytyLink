@@ -38,7 +38,8 @@ struct HostSettings {
 	                                                // this and a secret nobody gets in
 	TitleAtService*        service       = nullptr; // begun, and it stays longer. While it has a service apps come from there, and no door is needed, no pairing and no secret (Listen)
 	std::array<char, 64>   name          = {}; // for the app, UTF-8
-	uint8_t                players       = 1;  // 2: the emulator gives an app the place that its player has chosen (AppCan::player), and says in TitleNow::second how that stands
+	HostPlayers            players       = {}; // last 2: the emulator gives an app the place that its player has chosen (AppCan::player), and says in TitleNow::second how that stands.
+	                                           // watch: with 0 it gives none, and nobody at the machine is disturbed (TitleNow::watch)
 	// Called by the session's own threads, so that the emulator does not have to ask again and again, and needs no thread of its own while nobody is there. It has to
 	// return soon, and may not call Begin or End.
 	void (*tell)(void* context, HostNews what) = nullptr;

@@ -104,7 +104,8 @@ bool ReadAppGreeting(std::span<const uint8_t> message, AppCan& can) {
 	can.head          = Number(r, Capability::Head, 0) != 0;
 	can.eyes          = Number(r, Capability::Eyes, 0) != 0;
 	can.pads          = static_cast<uint8_t>(std::min<uint32_t>(Number(r, Capability::Pads, 0), MAX_PADS));
-	can.player        = r.Number(Capability::Player, 1) == 2 ? 2 : 1;
+	const uint64_t player = r.Number(Capability::Player, 1);
+	can.player            = player == 0 || player == 2 ? static_cast<uint8_t>(player) : uint8_t {1};
 	can.ceiling_kbit  = CheckedCeiling(r.Number(Capability::Ceiling, 0));
 	const SdrLook usual;
 	can.look = Checked({Number(r, Capability::SdrWhite, usual.white_nits), static_cast<ToneMapping>(std::min<uint32_t>(Number(r, Capability::Tone, 0), UINT16_MAX))});
@@ -213,21 +214,27 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 	return true;
 }
 
-size_t WriteHostGreeting(std::span<const char> name, uint8_t players, std::span<uint8_t> out) {
+size_t WriteHostGreeting(std::span<const char> name, const HostPlayers& players, std::span<uint8_t> out) {
 	constexpr std::array SOUNDS = {static_cast<uint16_t>(SoundCoding::Pcm16)};
 	GreetingWriter       w(out);
 	w.Text(Capability::Name, name.first(static_cast<size_t>(std::find(name.begin(), name.end(), '\0') - name.begin())));
 	w.List(Capability::SoundFormats, SOUNDS); // of microphones
 	w.Number(Capability::Pads, MAX_PADS);
-	if (players > 1) {
-		w.Number(Capability::Player, players);
+	if (players.last > 1) {
+		w.Number(Capability::Player, players.last);
+	}
+	if (players.watch) {
+		w.Number(Capability::Watch, 1);
 	}
 	return w.Finish();
 }
 
-uint8_t ReadHostPlayers(std::span<const uint8_t> greeting) {
+HostPlayers ReadHostPlayers(std::span<const uint8_t> greeting) {
 	GreetingReader r;
-	return r.Read(greeting) ? static_cast<uint8_t>(std::clamp<uint64_t>(r.Number(Capability::Player, 1), 1, UINT8_MAX)) : uint8_t {1};
+	if (!r.Read(greeting)) {
+		return {};
+	}
+	return {.last = static_cast<uint8_t>(std::clamp<uint64_t>(r.Number(Capability::Player, 1), 1, UINT8_MAX)), .watch = r.Number(Capability::Watch, 0) != 0};
 }
 
 size_t WriteWay(const Address& local, uint16_t port, uint32_t session, std::span<uint8_t> out) {

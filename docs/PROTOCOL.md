@@ -169,7 +169,7 @@ counts. In the tables below a star means that it has to be there, and "each" so 
 ### Greeting
 
 A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
-so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9, 10 and 21, and nothing in it has to be there.
+so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9, 10, 21 and 22, and nothing in it has to be there.
 
 Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
 screen, or what the player has just set. It is whole all the same. A host that does not know this skips it, and an older one keeps to the first PictureRate. Pictures that were on their way
@@ -198,10 +198,12 @@ then are still as before, and the app takes them.
 | 18 | SdrWhite | for SDR that is made of an HDR picture: so many nits of it become the screen's white, 100 to 300; not there: 203 |
 | 19 | Tone | the same: a ToneMapping |
 | 20 | Light | of a screen that shows HDR, 12 bytes: its brightest in a small place, in all of it at once, and its darkest, in ten-thousandths of a nit. Only right with 100 to 10,000 nits, the second no more than the first, and at most 1 nit; else it is as if it were not there |
-| 21 | Player | which player its own wants to be: 2, or 1 with any other number and when it is not there. From the host: the last one that can be asked for; not there: it gives the places by itself, and the app asks for none |
+| 21 | Player | which player its own wants to be: 2, or 0 for none, he only watches; 1 with any other number and when it is not there. From the host: the last one that can be asked for; not there: it gives the places by itself, and the app asks for none |
+| 22 | Watch | from the host, not 0: it knows 0 in Player. One without it may take that for 1, so an app says 0 to no such host |
 
 **The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
 is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here.
+With 0 the app's pads are there and are nobody's: they take no place, and whoever plays at the host goes on as if no app was there. One of them can still join as pads do at the host.
 
 ### Agreement
 
@@ -394,6 +396,7 @@ that draws little. It is only for the app's own display. A host may leave it out
 | 9 | text | its id |
 | 10 | text | a few words more |
 | 11 | 1 | whether this device can be player 2: Free, Taken, or InVr; not there, or another number: the title's host does not know Player |
+| 12 | 1 | 1: this device can only watch, but not with InVr |
 
 ### Start
 

@@ -46,7 +46,7 @@ struct AppCan {
 	bool                 head          = false;
 	bool                 eyes          = false; // it follows them
 	uint8_t              pads          = 0;     // so many at once
-	uint8_t              player        = 1;     // that its player has chosen to be: 1 or 2
+	uint8_t              player        = 1;     // that its player has chosen to be: 1 or 2; 0: he only watches
 	uint32_t             ceiling_kbit  = 0;     // for the pictures; 0: none
 	SdrLook              look          = {};
 	std::optional<ScreenLight> light   = {}; // of its screen, if that shows HDR and says it
@@ -118,9 +118,16 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 // title only wavers.
 uint32_t NextPace(uint32_t pace, uint32_t makes);
 
-// `players`: the last one that an app can ask to be (HostSettings::players).
-size_t  WriteHostGreeting(std::span<const char> name, uint8_t players, std::span<uint8_t> out);
-uint8_t ReadHostPlayers(std::span<const uint8_t> greeting); // 1 also when it does not say it
+// Which players an app can ask to be (HostSettings).
+struct HostPlayers {
+	uint8_t last  = 1;     // 1 also when the host does not say it
+	bool    watch = false; // or none
+
+	[[nodiscard]] bool Has(uint8_t player) const { return player == 0 ? watch : player <= last; }
+	bool               operator==(const HostPlayers&) const = default;
+};
+size_t      WriteHostGreeting(std::span<const char> name, const HostPlayers& players, std::span<uint8_t> out);
+HostPlayers ReadHostPlayers(std::span<const uint8_t> greeting);
 
 // `local`: this end of the connection. The other end needs only the port, since the address that the connection goes to is one that works.
 size_t WriteWay(const Address& local, uint16_t port, uint32_t session, std::span<uint8_t> out);

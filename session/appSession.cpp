@@ -295,9 +295,10 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 			continue;
 		}
 		if (IsGreeting(message)) {
-			if (can.player > ReadHostPlayers(message)) { // (an older one would make this device player 1, or nobody)
-				m_line->Finish(Closing(CloseReason::NoneShared, "No player 2"));
-				return {.final = true, .problem = Problem::NotStarted, .note = "No player 2"};
+			if (!ReadHostPlayers(message).Has(can.player)) { // (an older one would make this device player 1, or nobody)
+				const char* const why = can.player == 0 ? "No watching" : "No player 2";
+				m_line->Finish(Closing(CloseReason::NoneShared, why));
+				return {.final = true, .problem = Problem::NotStarted, .note = why};
 			}
 		} else if (head.kind == static_cast<uint16_t>(ControlKind::Agreement)) {
 			const bool right = ReadAgreement(message, agreed) && (agreed.codec == Codec::PyroWave1 || (can.full_colour && agreed.codec == Codec::PyroWave1Full)) &&

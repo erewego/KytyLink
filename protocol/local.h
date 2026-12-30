@@ -53,6 +53,7 @@ struct TitleNow {
 	bool                    app       = false; // one sees it
 	std::optional<LocalKey> device    = {};    // which: then `app` is true as well. Not there: it came in by a secret
 	PlaceTwo                second    = PlaceTwo::NotOffered;
+	bool                    watch     = false; // as in SystemNow
 
 	bool operator==(const TitleNow&) const = default;
 };

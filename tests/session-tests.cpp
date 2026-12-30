@@ -525,9 +525,12 @@ void Settling() {
 		CHECK(ReadAppGreeting(message, back) && r.Read(message) && r.Has(Capability::Player) == (number != 1));
 		return back.player;
 	};
-	CHECK(player(1) == 1 && player(2) == 2 && player(0) == 1 && player(3) == 1);
+	CHECK(player(1) == 1 && player(2) == 2 && player(0) == 0 && player(3) == 1);
 	const std::array<char, 64> host_name = {"TV"};
-	CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, 1, out))) == 1 && ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, 2, out))) == 2 && ReadHostPlayers({}) == 1);
+	for (const HostPlayers& players: {HostPlayers {}, HostPlayers {.last = 2}, HostPlayers {.last = 2, .watch = true}}) {
+		CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, players, out))) == players);
+	}
+	CHECK(ReadHostPlayers({}) == HostPlayers {} && HostPlayers {}.Has(1) && !HostPlayers {}.Has(0) && !HostPlayers {}.Has(2) && !HostPlayers {.last = 2}.Has(0));
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
@@ -1991,7 +1994,7 @@ void WhichPlayer() {
 	Error error;
 	CHECK(emulator.relay.Listen(error));
 	HostSettings settings = At(Family::V4, emulator.relay.DatagramPort());
-	settings.players      = 2;
+	settings.players      = {.last = 2, .watch = true};
 	settings.tell         = [](void* self, HostNews what) { static_cast<Emulator*>(self)->told += what == HostNews::App ? 1 : 0; };
 	settings.tell_context = &emulator;
 	CHECK(emulator.host.Begin(settings, Offer(), error));
@@ -2006,9 +2009,16 @@ void WhichPlayer() {
 	CHECK(is(1) && Until(SECOND, [&] { return emulator.told == before + 1; }) && emulator.host.Status().connection == 1);
 	app.Wish({.player = 2});
 	CHECK(is(2));
+	// Or none: he only watches.
+	app.Wish({.player = 0});
+	CHECK(is(0));
+	emulator.relay.Vanish();
+	CHECK(Until(10 * SECOND, [&] { return emulator.host.Status().connection == 2; }) && is(0) && Connected(app, 10 * SECOND));
+	app.Wish({.player = 2});
+	CHECK(is(2));
 	// It comes back by itself as what it was.
 	emulator.relay.Vanish();
-	CHECK(Until(10 * SECOND, [&] { return emulator.host.Status().connection == 2; }) && is(2) && Connected(app, 10 * SECOND));
+	CHECK(Until(10 * SECOND, [&] { return emulator.host.Status().connection == 3; }) && is(2) && Connected(app, 10 * SECOND));
 	app.Disconnect();
 	CHECK(Until(3 * SECOND, [&] { return emulator.host.Status().connection == 0; }) && emulator.host.Status().app.player == 1);
 
@@ -2016,8 +2026,19 @@ void WhichPlayer() {
 	Rig rig;
 	rig.app.Connect(rig.relay.Door(), Secret(), {.player = 2});
 	CHECK(Until(5 * SECOND, [&] { return rig.app.Status().problem == Problem::NotStarted; }) && std::strcmp(rig.app.Status().note.data(), "No player 2") == 0 && rig.host.Status().connection == 0);
+	rig.app.Connect(rig.relay.Door(), Secret(), {.player = 0});
+	CHECK(Until(5 * SECOND, [&] { return std::strcmp(rig.app.Status().note.data(), "No watching") == 0; }) && rig.app.Status().problem == Problem::NotStarted && rig.host.Status().connection == 0);
 	rig.Connect();
 	CHECK(Connected(rig.app));
+	{ // One that knows player 2 and no watching would take 0 for "Play".
+		HostSession between;
+		HostSettings two = At(Family::V4);
+		two.players      = {.last = 2};
+		CHECK(between.Begin(two, Offer(), error));
+		AppSession looks("App");
+		looks.Connect(between.Door(0), Secret(), {.player = 0});
+		CHECK(Until(5 * SECOND, [&] { return std::strcmp(looks.Status().note.data(), "No watching") == 0; }) && between.Status().connection == 0);
+	}
 }
 
 // The frame rate that the player sets: the emulator is told, and the pictures follow, in the same connection.
