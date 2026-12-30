@@ -10,7 +10,7 @@ All in the headset. No PC, no developer mode, no password.
 2. There, in the browser, go to the [page of releases](https://github.com/erewego/KytyLink/releases) and download **`install-kytylink-frame.desktop`**. If the browser asks whether to keep it, keep it.
 3. Open the folder Downloads. Firefox puts `.download` behind the file's name: take that off again (F2), so that it ends in `.desktop`.
 4. Open the file. The desktop asks what to do with it, and whether you trust it: **Execute**, then **Continue**. A window says "Installed" and "In Steam". Close it.
-5. Start **KytyLink** from Steam's library, among the non-Steam games. Always from there: only so its window gets the controllers.
+5. Start **KytyLink** from Steam's library, among the non-Steam games. Only so its window gets the controllers. The desktop's menu has it too, and hands it over to Steam.
 
 Leave Steam Input on for it. Its pictures show in Steam after the headset has restarted once.
 
@@ -21,6 +21,7 @@ Leave Steam Input on for it. Its pictures show in Steam after the headset has re
 | "Not downloaded" | the line below it says where to look: the internet, the headset's date, or a new install file |
 | "No answer" | Steam was asked and has not answered. Look in the library. If KytyLink is not there: Steam, Games, **Add a Non-Steam Game to My Library**, KytyLink |
 | "Old entry" | Steam has a KytyLink that is not there any more, or that is not ours to change. Remove it from the library, and open the file again |
+| "Outside Steam" | KytyLink was opened in the desktop, and Steam could not start it instead: so the headset's controllers do nothing in it. Quit it, and start it from Steam's library |
 | "0.2.0 installed" | you have a newer version than this file's. **Cancel** leaves it; **Install older** puts the older one in its place |
 
 **A newer version**: the same steps with the file of that version. Pairing and settings stay, and so does the entry in Steam. If something goes wrong on the way, the version that you have stays as it is.

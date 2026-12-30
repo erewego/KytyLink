@@ -1,6 +1,7 @@
 // "kytylink --install" and "--remove" without their window: a made-up home with made-up packages, and a made-up Steam that runs, as on a Steam Frame.
 #include "app/system/install.h"
 #include "app/system/steamShortcuts.h"
+#include "app/system/throughSteam.h"
 
 #include "pads-check.h"
 
@@ -490,6 +491,111 @@ mv "$list.new" "$list"
 	}
 }
 
+uint64_t g_game  = 0;
+int      g_look  = 0; // so often `started` was asked
+bool     g_marks = false; // a second start could see that the first one waits
+fs::path g_mark;
+int      g_after = 0; // it says yes from this one on; below 0: never
+
+// On a Steam Frame a plain start goes to Steam, and nothing else does; what each condition does alone.
+void HandedOver() {
+	constexpr uint32_t OF_A_REAL_ONE = 2399745370; // and what its Steam calls it in its own log
+	CHECK(SteamGameOf(OF_A_REAL_ONE) == 10306827882910973952u);
+	MadeUpHome h;
+	{
+		auto install = Of(h, "0.1.0");
+		Run(install);
+	}
+	SteamHere good = h.places.steam;
+	good.program   = h.places.App() / "kytylink.sh";
+	good.desktop   = true;
+	good.asked     = h.home / "through";
+	g_mark         = good.asked;
+	good.start     = [](uint64_t game, Error&) {
+		g_asked++;
+		g_game  = game;
+		g_marks = fs::exists(g_mark);
+		return true;
+	};
+	good.started = [](uint64_t game) { return game == g_game && g_after >= 0 && g_look++ >= g_after; };
+	const auto start = [&](const SteamHere& here, bool plain = true) {
+		g_asked = g_look = 0;
+		g_game  = 0;
+		return StartThroughSteam(here, plain, 400'000);
+	};
+	const auto is = [](const ThroughSteam& s, bool given, bool fails, const std::string& why, int asked) { return s.given == given && s.fails == fails && s.why.find(why) != std::string::npos && s.why.empty() == why.empty() && g_asked == asked; };
+
+	g_after = 2;
+	CHECK(is(start(good), true, false, "Steam has started it", 1) && g_game == SteamGameOf(2415919105u) && g_marks && !fs::exists(good.asked));
+	g_after = -1; // it is asked, and nothing comes: the app opens here
+	CHECK(is(start(good), false, true, "has started nothing", 1) && !fs::exists(good.asked));
+	g_after        = 0;
+	SteamHere other = good; // no Steam Frame
+	other.start     = nullptr;
+	CHECK(is(start(other), false, false, "", 0));
+	CHECK(is(start(good, false), false, false, "by hand", 0));
+	other         = good;
+	other.from_it = true;
+	CHECK(is(start(other), false, false, "Steam has started this app", 0));
+	other      = good;
+	other.runs = [] { return false; };
+	CHECK(is(start(other), false, true, "Steam does not run", 0));
+	other.folder.clear();
+	CHECK(is(start(other), false, true, "Steam does not run", 0));
+	other       = good;
+	other.start = [](uint64_t, Error& error) {
+		error.Set("it does not start");
+		return false;
+	};
+	CHECK(is(start(other), false, true, "it does not start", 0) && !fs::exists(good.asked));
+	// While one waits: a second one from the desktop leaves it to that, and what is not from there opens. After a while a mark that was left counts no more.
+	Write(good.asked, "");
+	CHECK(is(start(good), true, false, "another start", 0));
+	other         = good;
+	other.desktop = false;
+	CHECK(is(start(other), false, true, "just now", 0));
+	fs::last_write_time(good.asked, fs::file_time_type::clock::now() - std::chrono::seconds(20));
+	CHECK(is(start(other), true, false, "Steam has started it", 1));
+	const auto list = Read(h.List());
+	Write(h.List(), "");
+	CHECK(is(start(good), false, true, "not in its library", 0));
+	MadeUpHome::Take(h.List(), "/old/kytylink.sh");
+	CHECK(is(start(good), false, true, "from another place", 0));
+	Write(h.List(), list);
+
+	// Who has started this app, by the number in its environment: the desktop hands on its own, and that is not this app's.
+	other         = good;
+	other.desktop = false;
+	CHECK(!HasStarted(other, "") && !HasStarted(other, "0") && HasStarted(other, "1") && !HasStarted(good, "") && !HasStarted(good, "0"));
+	CHECK(!HasStarted(good, "1") && !HasStarted(good, std::to_string(SteamGameOf(2415919106u))) && HasStarted(good, std::to_string(SteamGameOf(2415919105u))) && HasStarted(good, "2415919105"));
+	other         = good;
+	other.from_it = true;
+	CHECK(!HasStarted(other, "1"));
+
+	// The headset's own way: "steam" is told, and starts the app as Steam does, with the number in its environment.
+	other         = good;
+	other.start   = StartBySteam;
+	other.started = RunsBySteam;
+	const std::string path = std::getenv("PATH") != nullptr ? std::getenv("PATH") : "";
+	fs::remove(h.places.App() / "bin/kytylink");
+	fs::copy_file("/proc/self/exe", h.places.App() / "bin/kytylink");
+	for (const char* const says: {"SteamGameId=${1#steam://rungameid/}", "SteamGameId=2415919105", "SteamGameId=0 SteamOverlayGameId=${1#steam://rungameid/}"}) {
+		fs::remove(h.home / "told");
+		Write(h.home / "bin/steam", "#!/bin/sh\nhere=${0%/bin/steam}\necho \"$*\" >> \"$here/told\"\n"s + says + " \"$here/.local/share/kytylink/app/bin/kytylink\" wait &\necho $! > \"$here/pid\"\n");
+		fs::permissions(h.home / "bin/steam", fs::perms::owner_all);
+		setenv("PATH", ((h.home / "bin").string() + ":" + path).c_str(), 1);
+		CHECK(!RunsBySteam(SteamGameOf(2415919105u)));
+		const auto real = StartThroughSteam(other, true, 5'000'000);
+		CHECK(real.given && Read(h.home / "told") == "steam://rungameid/" + std::to_string(SteamGameOf(2415919105u)) + "\n");
+		CHECK(RunsBySteam(SteamGameOf(2415919105u)) && !RunsBySteam(SteamGameOf(2415919106u)));
+		if (const int pid = std::atoi(Read(h.home / "pid").c_str()); pid > 1) {
+			kill(pid, SIGKILL);
+		}
+		usleep(100000);
+	}
+	setenv("PATH", path.c_str(), 1);
+}
+
 void Removed() {
 	for (const bool all: {false, true}) {
 		MadeUpHome h;
@@ -543,6 +649,7 @@ int main(int argc, char** argv) {
 	WithoutExchange();
 	OlderOverNewer();
 	AsAFrameDoesIt();
+	HandedOver();
 	Removed();
 	return Result();
 }

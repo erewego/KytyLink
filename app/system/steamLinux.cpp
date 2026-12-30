@@ -1,5 +1,6 @@
 #include "app/system/steamLibrary.h"
 #include "app/system/thisSystem.h"
+#include "app/system/throughSteam.h"
 #include "transport/ownFile.h"
 
 #include <SDL3/SDL_error.h>
@@ -71,6 +72,19 @@ bool SteamRuns() {
 	return false;
 }
 
+// An address of Steam's own, for the Steam that runs.
+bool Tell(const std::string& address, Error& error) {
+	for (const char* const by: {"steam", "xdg-open"}) { // (SteamOS itself does it by the second one, which needs a desktop)
+		const char* const words[] = {by, address.c_str(), nullptr};
+		if (SDL_Process* steam = SDL_CreateProcess(words, false); steam != nullptr) {
+			SDL_DestroyProcess(steam); // (it goes on: it hands the address over)
+			return true;
+		}
+	}
+	error.Set("\"steam\" does not start");
+	return false;
+}
+
 bool Never() {
 	return false;
 }
@@ -120,15 +134,11 @@ bool AskSteam(const SteamHere& here, Error& error) {
 			address += code.data();
 		}
 	}
-	for (const char* const by: {"steam", "xdg-open"}) { // (SteamOS itself does it by the second one, which needs a desktop)
-		const char* const words[] = {by, address.c_str(), nullptr};
-		if (SDL_Process* steam = SDL_CreateProcess(words, false); steam != nullptr) {
-			SDL_DestroyProcess(steam); // (it goes on: it hands the address to the Steam that runs)
-			return true;
-		}
-	}
-	error.Set("\"steam\" does not start");
-	return false;
+	return Tell(address, error);
+}
+
+bool StartBySteam(uint64_t game, Error& error) {
+	return Tell("steam://rungameid/" + std::to_string(game), error);
 }
 
 // What a link of ours has taken the place of.
@@ -261,6 +271,12 @@ SteamHere FindSteam(const std::filesystem::path& instead) {
 		here.lead   = LeadOn;
 		here.marker = "/tmp/addnonsteamgamefile";
 		here.own    = ThisSystem::OwnFolder();
+		here.desktop = Told("KDE_FULL_SESSION") == "true"; // (Plasma sets it for its session)
+		here.from_it = here.from_it && HasStarted(here, id);
+		here.start   = StartBySteam;
+		here.started = RunsBySteam;
+		const std::string runs = Told("XDG_RUNTIME_DIR");
+		here.asked             = !runs.empty() && IsOwnFolder(runs) ? std::filesystem::path(runs) / "kytylink-through-steam" : std::filesystem::path();
 	}
 	return here;
 }

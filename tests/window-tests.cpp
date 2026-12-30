@@ -81,6 +81,10 @@ void TheOptions() {
 	CHECK(Reads({"--window", "--fullscreen"}, o) && o.face == Face::Window && o.fullscreen == true && Reads({"--fullscreen", "--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && o.task == Task::Play && !Reads({"--steam"}, o));
 	CHECK(Reads({"--install", "--hidden"}, o) && o.task == Task::Install && o.hidden && Reads({"--fullscreen", "--remove"}, o) && o.task == Task::Remove && Reads({}, o) && o.task == Task::Play);
+	CHECK(Reads({}, o) && o.plain && Reads({"--fullscreen"}, o) && o.plain); // what may be handed over to Steam: nothing that was said by hand
+	for (const auto& words: std::initializer_list<std::vector<const char*>> {{"--window"}, {"--headset"}, {"--hidden"}, {"--fullscreen", "--headset"}, {"--fullscreen", "--hidden"}, {"--connect", "192.0.2.7"}, {"--log", "l"}, {"--install"}, {"--fullscreen", "--remove"}, {"--seconds", "1"}}) {
+		CHECK(ReadOptions(static_cast<int>(words.size()), words.data(), o) && !o.plain);
+	}
 	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
 	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
 	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
@@ -1322,6 +1326,25 @@ void SaidOfFullColour() {
 	}
 }
 
+// Steam was to start it, and has not (app/system/throughSteam.h): the report says why, and the page says it where the player has to know.
+void OutsideSteam() {
+	for (const bool matters: {false, true}) {
+		const OwnFolder folder({});
+		Error           error;
+		Options         o = Hidden("", "");
+		o.keys            = folder.path;
+		o.report          = folder.path;
+		o.not_by_steam    = "a reason";
+		o.no_controllers  = matters;
+		AppWindow window;
+		CHECK(window.Begin(o, error) && window.Step(error) && window.Data().State().problem == (matters ? Problem::OutsideSteam : Problem::None));
+		window.End();
+		std::ifstream     file(folder.path / "report.txt");
+		const std::string report {std::istreambuf_iterator<char>(file), {}};
+		CHECK(report.find("not started through Steam: a reason") != std::string::npos);
+	}
+}
+
 // How the window opens, and what changes it then. A hidden one is not seen in either way, but SDL knows how it would be.
 void FullScreen() {
 	for (const bool set: {false, true}) {
@@ -2335,6 +2358,7 @@ int main(int argc, char** argv) {
 	InSteam();
 	FullScreen();
 	SaidOfFullColour();
+	OutsideSteam();
 	WeakNetwork(secret);
 	std::filesystem::remove(SECRET_FILE);
 	Paired();

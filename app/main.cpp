@@ -1,6 +1,7 @@
 #include "app/system/thisSystem.h"
 #include "app/window/appWindow.h"
 #ifdef KYTYLINK_INSTALLS
+#include "app/system/throughSteam.h"
 #include "app/window/installWindow.h"
 #endif
 
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -52,6 +54,13 @@ int main(int argc, char** argv) {
 #ifdef KYTYLINK_INSTALLS
 	if (options.task != Task::Play) {
 		return RunInstall(options);
+	}
+	if (auto steam = StartThroughSteam(FindSteam(options.steam), options.plain); steam.given) {
+		std::printf("%s\n", steam.why.c_str());
+		return 0;
+	} else {
+		options.not_by_steam   = std::move(steam.why);
+		options.no_controllers = steam.fails;
 	}
 #else
 	if (options.task != Task::Play) {

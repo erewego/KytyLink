@@ -235,6 +235,7 @@ const std::vector<Scene> SCENES = {
 	{"error-system-gone", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Lose(); }},
 	{"error-lost", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Lost; }, {}},
 	{"error-ended", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::Ended; d.state.problem_title = "Harbour Lights"; d.state.problem_note = "Out of memory"; }, {}},
+	{"outside-steam", [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::OutsideSteam; }, {}},
 	{"error-game-crashed", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::TitleCrashed; d.state.problem_title = "Harbour Lights"; }, {}},
 	{"error-game-closed", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::TitleClosed; d.state.problem_title = "Harbour Lights"; }, {}, By::Keys},
 	{"error-not-started", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::NotStarted; d.state.problem_title = "Rook"; d.state.problem_note = "Another game runs"; }, {}},

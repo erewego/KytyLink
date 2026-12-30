@@ -122,6 +122,7 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 			return false;
 		}
 	}
+	options.plain = count == 0 || (count == 1 && std::string_view(args[0]) == "--fullscreen");
 	return options.secret.empty() || options.keys.empty();
 }
 

@@ -142,6 +142,7 @@ Text ProblemText(Problem problem) {
 		case Problem::TitleClosed: return Text::GameClosed;
 		case Problem::TitleStopped: return Text::GameStopped;
 		case Problem::NotClosed: return Text::NotClosed;
+		case Problem::OutsideSteam: return Text::OutsideSteam;
 	}
 	return Text::None;
 }
@@ -900,6 +901,10 @@ void Pages::BuildQuestion() {
 			const bool        both  = !which.empty() && !s.problem_note.empty();
 			if (s.problem == Problem::NotFound && box != nullptr && box->paired) {
 				Ask(Text::NotFound, BoxName(about), std::move(choices), Tone::Fault, Text::None, s.problem_note.empty() ? std::string_view(Say(Text::OffPerhaps)) : std::string_view(s.problem_note));
+				break;
+			}
+			if (s.problem == Problem::OutsideSteam) {
+				Ask(Text::OutsideSteam, Say(Text::NoControllers), std::move(choices), Tone::Fault);
 				break;
 			}
 			Ask(paired ? ProblemText(s.problem) : Text::NotPaired, both || (of_title && s.problem_note.empty()) ? which : !s.problem_note.empty() ? s.problem_note : BoxName(about), std::move(choices), Tone::Fault,

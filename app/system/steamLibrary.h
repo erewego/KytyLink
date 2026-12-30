@@ -27,6 +27,11 @@ struct SteamHere {
 	// The same Steam, when it has an entry already that starts `old`, another copy of this app: nobody can change it, and asked again Steam would make a second one. So a link at `old` leads here
 	// from then on, and what was there lies beside it. Only where the folder of `old` is still there. Null: there is no such way.
 	bool (*lead)(const std::string& old, const SteamHere& here, Error& error) = nullptr;
+	// Where this app is to be started by Steam (throughSteam.h): asks it to start the entry that it calls `game`, and says whether an app runs that it has started so. Null: it does not matter.
+	bool (*start)(uint64_t game, Error& error) = nullptr;
+	bool (*started)(uint64_t game)             = nullptr;
+	bool                  desktop              = false; // it was started in a desktop that lies within Steam's screen
+	std::filesystem::path asked;                        // a file that is there while a start waits for Steam. Empty: not remembered
 };
 
 // `instead`: a folder in place of the player's Steam, for a test. Nothing counts as running there.
