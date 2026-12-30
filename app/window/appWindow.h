@@ -108,6 +108,7 @@ private:
 	bool      LookAround(Error& error);
 	void      PaintWindow();
 	void      FollowPointer(bool title);
+	void      ShowPicture();
 	PlayerCan Can();
 	void      TakeEvents();
 	void      ShareOut(uint64_t now_us);

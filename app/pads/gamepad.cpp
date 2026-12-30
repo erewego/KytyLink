@@ -136,12 +136,12 @@ void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 			}
 			break;
 		case PadEvent::Kind::Gyro:
-			m_motion.at_us = e.at_us;
+			m_motion.at_us = static_cast<uint32_t>(e.at_us);
 			m_motion.gyro  = {e.x, e.y, e.z};
 			Moved(m_motion.gyro, to);
 			break;
 		case PadEvent::Kind::Acceleration:
-			m_motion.at_us        = e.at_us;
+			m_motion.at_us        = static_cast<uint32_t>(e.at_us);
 			m_motion.acceleration = {e.x, e.y, e.z};
 			Moved(m_motion.acceleration, to);
 			break;

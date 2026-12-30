@@ -1,5 +1,6 @@
 // The pads' parts one by one, with the time from the test and without SDL's pads or sound.
 #include "app/pads/dualSense.h"
+#include "app/pads/fingerMouse.h"
 #include "app/pads/gamepad.h"
 #include "app/pads/gripStream.h"
 #include "app/pads/keyboardPad.h"
@@ -8,6 +9,7 @@
 #include "app/pads/padForTitle.h"
 #include "app/pads/padNumbers.h"
 #include "app/pads/pieceBuffer.h"
+#include "app/pads/screenFingers.h"
 #include "app/pads/soundPlaces.h"
 #include "app/pads/steamPads.h"
 #include "app/pads/whichPads.h"
@@ -909,6 +911,195 @@ void MotionIsOff() {
 	CHECK(std::all_of(report.begin() + 6, report.end(), [](uint8_t b) { return b == 0; }) && MotionReport(false)[4] == 0);
 }
 
+// What gamescope makes of a finger, and what a mouse does.
+void FingerOrMouse() {
+	using Is = FingerMouse::Is;
+	constexpr uint64_t MS = 1000;
+	FingerMouse mouse;
+	uint64_t    now   = 5000 * MS;
+	const auto  moved = [&](float x, float y, bool held = false) { return mouse.Moved(x, y, held, now); };
+	const auto  left  = [&](bool down, float x, float y) { return mouse.Button(true, down, x, y, now); };
+	const auto  tap   = [&](float x, float y) { // it jumps and is down at once
+		now += 700 * MS;
+		CHECK(moved(x, y) == Is::Mouse);
+		const bool finger = left(true, x, y) == Is::Begins;
+		now += 80 * MS;
+		CHECK(left(false, x, y) == (finger ? Is::Ends : Is::Mouse));
+		return finger;
+	};
+	CHECK(!tap(0.5f, 0.5f)); // not where nobody makes a mouse of fingers
+	mouse.Begin(true);
+	CHECK(tap(0.5f, 0.5f) && tap(0.2f, 0.8f) && tap(0.205f, 0.8f)); // the last: near the one before
+	now += 300 * MS;
+	CHECK(left(true, 0.205f, 0.8f) == Is::Begins && left(false, 0.205f, 0.8f) == Is::Ends); // at the very same place nothing moves
+	now += 300 * MS; // a swipe
+	CHECK(moved(0.5f, 0.5f) == Is::Mouse && left(true, 0.5f, 0.5f) == Is::Begins);
+	for (float x = 0.5f; x < 0.9f; x += 0.1f, now += 8 * MS) {
+		CHECK(moved(x, 0.4f, true) == Is::Moves);
+	}
+	CHECK(left(false, 0.9f, 0.4f) == Is::Ends);
+	now += 300 * MS;
+	CHECK(moved(0.1f, 0.1f) == Is::Mouse); // the loop fetches the button one frame later
+	now += 17 * MS;
+	CHECK(left(true, 0.1f, 0.1f) == Is::Begins && moved(0.3f, 0.1f, false) == Is::Gone); // and never sees it end
+	CHECK(left(false, 0.3f, 0.1f) == Is::Mouse);
+
+	// A mouse, also after a finger: it is on its way there.
+	for (float x = 0.1f; x < 0.5f; x += 0.05f, now += 8 * MS) {
+		CHECK(moved(x, 0.3f) == Is::Mouse);
+	}
+	CHECK(left(true, 0.5f, 0.3f) == Is::Mouse && moved(0.6f, 0.3f, true) == Is::Mouse && left(false, 0.6f, 0.3f) == Is::Mouse);
+	now += 2000 * MS; // it rests, and is pressed
+	CHECK(left(true, 0.6f, 0.3f) == Is::Mouse && left(false, 0.6f, 0.3f) == Is::Mouse);
+	now += 2000 * MS; // the hand shakes as it does
+	CHECK(moved(0.602f, 0.3f) == Is::Mouse && left(true, 0.602f, 0.3f) == Is::Mouse && left(false, 0.602f, 0.3f) == Is::Mouse);
+	now += 2000 * MS; // one quick step, and pressed when it is there
+	CHECK(moved(0.8f, 0.3f) == Is::Mouse);
+	now += 200 * MS;
+	CHECK(left(true, 0.8f, 0.3f) == Is::Mouse && left(false, 0.8f, 0.3f) == Is::Mouse);
+	now += 2000 * MS;
+	CHECK(moved(0.2f, 0.3f) == Is::Mouse && mouse.Button(false, true, 0.2f, 0.3f, now) == Is::Mouse); // no finger has a right button
+	CHECK(tap(0.7f, 0.7f)); // and a finger after a mouse
+}
+
+// The title's picture is the touch pad.
+void ScreenIsTouchPad() {
+	using Phase = ScreenFingers::Phase;
+	constexpr uint64_t MS = 1000;
+	const ScreenFingers::Picture WIDE {0, 0.05f, 1, 0.9f}; // 16:9 on 16:10
+	PadForTitle   pad;
+	ScreenFingers fingers;
+	uint64_t      now   = 1000 * MS;
+	const auto    take  = [&](Phase phase, uint32_t id, float x, float y) { fingers.Take(phase, id, x, y, WIDE, now, pad); };
+	const auto    touch = [&](size_t i) { return pad.State().touches[i]; };
+	const auto    held  = [&] { return pad.State().IsHeld(PadButton::Touchpad); };
+	const auto    count = [&] { return pad.State().presses[static_cast<size_t>(PadButton::Touchpad)]; };
+	take(Phase::Down, 1, 0.5f, 0.5f);
+	CHECK(!touch(0).down && !fingers.IsUsed()); // the title does not have the pad
+	pad.ToTitle(true);
+	take(Phase::Moves, 1, 0.6f, 0.5f);
+	CHECK(!touch(0).down); // nor this finger, which was down before
+
+	take(Phase::Down, 1, 0.25f, 0.275f); // a tap: a touch at once, and the press when it goes up
+	CHECK(touch(0).down && touch(0).x == 16384 && touch(0).y == 16384 && !held());
+	now += 90 * MS;
+	take(Phase::Moves, 1, 0.255f, 0.275f);
+	take(Phase::Up, 1, 0.255f, 0.275f);
+	CHECK(held() && touch(0).down && count() == 1);
+	now += 99 * MS;
+	fingers.Tick(now, pad);
+	CHECK(held() && touch(0).down);
+	now += MS;
+	fingers.Tick(now, pad);
+	CHECK(!held() && !touch(0).down && touch(0).count == 1 && !fingers.IsUsed());
+
+	take(Phase::Down, 1, 0.2f, 0.5f); // a swipe, out of the picture
+	take(Phase::Moves, 1, 0.8f, 0.5f);
+	CHECK(touch(0).x == 52428 && touch(0).y == 32768);
+	take(Phase::Moves, 1, 0.8f, 0.99f);
+	CHECK(touch(0).down && touch(0).y == 65535);
+	take(Phase::Moves, 1, 0.2f, 0.5f); // and back to where it began
+	take(Phase::Up, 1, 0.2f, 0.5f);
+	CHECK(!touch(0).down && !held() && count() == 1 && touch(0).count == 2);
+	const auto wait = [&](uint64_t ms) {
+		now += ms * MS;
+		fingers.Tick(now, pad);
+	};
+	take(Phase::Down, 1, 0.5f, 0.5f); // one that begins to move just in time, and then rests
+	wait(499);
+	take(Phase::Moves, 1, 0.53f, 0.5f);
+	wait(5000);
+	take(Phase::Up, 1, 0.53f, 0.5f);
+	CHECK(!touch(0).down && !held() && count() == 1);
+	take(Phase::Down, 1, 0.5f, 0.5f); // two, and only one of them moves
+	take(Phase::Down, 2, 0.8f, 0.5f);
+	take(Phase::Moves, 2, 0.6f, 0.5f);
+	wait(1000);
+	take(Phase::Up, 2, 0.6f, 0.5f);
+	wait(1000);
+	take(Phase::Up, 1, 0.5f, 0.5f);
+	CHECK(!touch(0).down && !touch(1).down && !held() && count() == 1);
+	take(Phase::Down, 1, 0.5f, 0.5f); // one that the system takes away
+	take(Phase::Gone, 1, 0.5f, 0.5f);
+	CHECK(!touch(0).down && !held() && count() == 1);
+	take(Phase::Down, 1, 0.5f, 0.02f); // one on the bar, that goes on to the picture
+	take(Phase::Moves, 1, 0.5f, 0.5f);
+	CHECK(!touch(0).down);
+
+	take(Phase::Down, 1, 0.1f, 0.5f); // two taps, faster than the press lasts
+	take(Phase::Up, 1, 0.1f, 0.5f);
+	now += 40 * MS;
+	take(Phase::Down, 1, 0.1f, 0.5f);
+	CHECK(!held() && touch(0).down);
+	take(Phase::Up, 1, 0.1f, 0.5f);
+	CHECK(held() && count() == 3);
+	now += 100 * MS;
+	fingers.Tick(now, pad);
+
+	take(Phase::Down, 7, 0.1f, 0.5f); // two fingers, and a third
+	take(Phase::Down, 8, 0.9f, 0.5f);
+	take(Phase::Down, 9, 0.5f, 0.5f);
+	CHECK(touch(0).down && touch(0).x == 6554 && touch(1).down && touch(1).x == 58982);
+	take(Phase::Moves, 9, 0.7f, 0.5f);
+	take(Phase::Moves, 8, 0.7f, 0.5f);
+	CHECK(touch(0).x == 6554 && touch(1).x == 45875);
+	pad.ToTitle(false); // the panel opens
+	CHECK(!touch(0).down && !touch(1).down);
+	fingers.LetGo(pad);
+	pad.ToTitle(true);
+	take(Phase::Moves, 8, 0.6f, 0.5f);
+	take(Phase::Up, 7, 0.1f, 0.5f);
+	CHECK(!touch(0).down && !touch(1).down && !held() && !fingers.IsUsed());
+
+	const auto before = count(); // one that stays presses, for as long as it is down
+	take(Phase::Down, 1, 0.5f, 0.5f);
+	take(Phase::Moves, 1, 0.51f, 0.5f); // (no hand is quite still)
+	wait(499);
+	CHECK(!held());
+	wait(1);
+	CHECK(held() && touch(0).down);
+	take(Phase::Moves, 1, 0.8f, 0.5f);
+	wait(10000);
+	CHECK(held() && touch(0).x == 52428);
+	take(Phase::Down, 2, 0.2f, 0.5f); // another one beside it changes nothing
+	take(Phase::Moves, 2, 0.4f, 0.5f);
+	take(Phase::Up, 2, 0.4f, 0.5f);
+	CHECK(held() && touch(0).down);
+	take(Phase::Up, 1, 0.8f, 0.5f);
+	CHECK(!held() && !touch(0).down && count() == static_cast<uint8_t>(before + 1) && !fingers.IsUsed());
+	take(Phase::Down, 1, 0.5f, 0.5f);
+	wait(500);
+	CHECK(held());
+	pad.ToTitle(false); // the panel opens on it
+	fingers.LetGo(pad);
+	CHECK(!held());
+	pad.ToTitle(true);
+	wait(1000);
+	CHECK(!held() && !touch(0).down);
+
+	// Beside the pad's own: whoever came first has the place.
+	pad.Touch(0, true, 1000, 1000);
+	take(Phase::Down, 1, 0.5f, 0.5f);
+	CHECK(touch(0).x == 1000 && touch(1).down && touch(1).x == 32768);
+	pad.Touch(1, true, 60000, 60000);
+	CHECK(touch(1).x == 32768);
+	take(Phase::Up, 1, 0.5f, 0.5f);
+	pad.Button(PadButton::Touchpad, true); // both press it
+	now += 100 * MS;
+	fingers.Tick(now, pad);
+	CHECK(held() && !touch(1).down);
+	pad.Button(PadButton::Touchpad, false);
+	pad.Touch(1, true, 60000, 50000); // it has been down all the time
+	CHECK(!held() && !touch(1).down);
+	pad.Touch(1, false, 0, 0);
+	pad.Touch(1, true, 60000, 60000);
+	take(Phase::Down, 1, 0.5f, 0.5f); // both are taken
+	CHECK(touch(0).x == 1000 && touch(1).x == 60000 && !fingers.IsUsed());
+
+	fingers.Take(Phase::Down, 1, 0.5f, 0.5f, {}, now, pad); // no picture
+	CHECK(!fingers.IsUsed());
+}
+
 } // namespace
 
 int main() {
@@ -916,6 +1107,8 @@ int main() {
 	WhatTheTitleSees();
 	Chord();
 	MotionIsOff();
+	FingerOrMouse();
+	ScreenIsTouchPad();
 	Numbers();
 	Which();
 	Turning();

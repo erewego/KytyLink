@@ -1261,6 +1261,102 @@ void MotionThatIsOff() {
 	}
 }
 
+// Fingers on the title's picture, as SDL has them and as the mouse that gamescope makes of one.
+void FingersOnTheScreen() {
+	MadeUpPlaces   places;
+	MadeUpPadsLink link;
+	SdlPads        pads(places);
+	Error          error;
+	pads.HidFolders("made-up, and not there", "made-up, and not there");
+	pads.FingersAsMouse(true);
+	pads.Shows({.width = 1000, .height = 500, .picture = {0, 0, 1, 1}});
+	link.Connect();
+	pads.ToTitle(true);
+	CHECK(pads.Begin(link, error));
+	const auto last = [&](uint8_t pad) {
+		const auto states = link.Of(pad).states;
+		return states.empty() ? PadState {} : states.back();
+	};
+	const auto is = [&](uint8_t pad, bool down, uint16_t x, uint8_t presses, bool held) {
+		return Until([&] {
+			const PadState s = last(pad);
+			return s.touches[0].down == down && (!down || s.touches[0].x == x) && s.presses[static_cast<size_t>(PadButton::Touchpad)] == presses && s.IsHeld(PadButton::Touchpad) == held;
+		});
+	};
+	const auto can   = [&](uint8_t pad) { return link.Of(pad).description && (link.Of(pad).description->can & PAD_TOUCHPAD) != 0; };
+	const auto mouse = [](Uint32 type, float x, float y, bool held) {
+		SDL_Event e = {};
+		e.type      = type;
+		if (type == SDL_EVENT_MOUSE_MOTION) {
+			e.motion.x     = x;
+			e.motion.y     = y;
+			e.motion.state = held ? SDL_BUTTON_LMASK : 0;
+		} else {
+			e.button.button = SDL_BUTTON_LEFT;
+			e.button.down   = held;
+			e.button.x      = x;
+			e.button.y      = y;
+		}
+		SDL_PushEvent(&e);
+	};
+	const auto finger = [](Uint32 type, SDL_FingerID id, float x, float y) {
+		SDL_Event e        = {};
+		e.type             = type;
+		e.tfinger.touchID  = 5;
+		e.tfinger.fingerID = id;
+		e.tfinger.x        = x;
+		e.tfinger.y        = y;
+		SDL_PushEvent(&e);
+	};
+	const VirtualPad xbox(XBOX);
+	CHECK(Until([&] { return link.Of(0).description.has_value(); }));
+	const VirtualPad dualsense(DUALSENSE);
+	CHECK(Until([&] { return link.Of(1).description.has_value(); }) && !can(0));
+	Rest();
+
+	mouse(SDL_EVENT_MOUSE_MOTION, 250, 250, false); // a finger of gamescope's: the first pad's, for none was used yet
+	mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, 250, 250, true);
+	CHECK(is(0, true, 16384, 0, false) && Until([&] { return can(0); })); // it can have been touched from now on, or the host would not look at it
+	mouse(SDL_EVENT_MOUSE_BUTTON_UP, 250, 250, false);
+	CHECK(is(0, true, 16384, 1, true) && is(0, false, 0, 1, false));
+	dualsense.Button(SDL_GAMEPAD_BUTTON_SOUTH, true); // now this one is in the player's hands
+	CHECK(Until([&] { return last(1).IsHeld(PadButton::South); }));
+	SDL_Delay(150);
+	mouse(SDL_EVENT_MOUSE_MOTION, 500, 250, false);
+	mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, 500, 250, true);
+	mouse(SDL_EVENT_MOUSE_MOTION, 750, 250, true);
+	CHECK(is(1, true, 49151, 0, false) && !last(0).touches[0].down);
+	mouse(SDL_EVENT_MOUSE_BUTTON_UP, 750, 250, false);
+	CHECK(is(1, false, 0, 0, false)); // it was a swipe
+
+	for (int x = 500; x < 600; x += 10) { // a mouse is nothing to a title that has a pad, as before
+		mouse(SDL_EVENT_MOUSE_MOTION, static_cast<float>(x), 250, false);
+	}
+	mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, 600, 250, true);
+	mouse(SDL_EVENT_MOUSE_BUTTON_UP, 600, 250, false);
+	Rest();
+	CHECK(is(1, false, 0, 0, false) && last(1).touches[0].count == 1);
+
+	finger(SDL_EVENT_FINGER_DOWN, 3, 0.25f, 0.5f); // SDL's own, two of them
+	finger(SDL_EVENT_FINGER_DOWN, 4, 0.75f, 0.5f);
+	CHECK(is(1, true, 16384, 0, false) && Until([&] { return last(1).touches[1].down && last(1).touches[1].x == 49151; }));
+	pads.ToTitle(false); // the panel opens, or something of Steam's
+	CHECK(is(1, false, 0, 0, false) && Until([&] { return !last(1).touches[1].down; }));
+	pads.ToTitle(true);
+	Rest();
+	finger(SDL_EVENT_FINGER_MOTION, 3, 0.3f, 0.5f);
+	finger(SDL_EVENT_FINGER_UP, 3, 0.3f, 0.5f);
+	finger(SDL_EVENT_FINGER_UP, 4, 0.75f, 0.5f);
+	Rest();
+	CHECK(is(1, false, 0, 0, false)); // whoever was down then is nobody
+	pads.Shows({});                   // the player only looks on
+	Rest();
+	finger(SDL_EVENT_FINGER_DOWN, 3, 0.25f, 0.5f);
+	finger(SDL_EVENT_FINGER_UP, 3, 0.25f, 0.5f);
+	Rest();
+	CHECK(is(1, false, 0, 0, false));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1323,6 +1419,7 @@ int main(int argc, char** argv) {
 	NoRight();
 	OnlySteams();
 	MotionThatIsOff();
+	FingersOnTheScreen();
 	Effects();
 	GripHaptics();
 	GripReceivers();

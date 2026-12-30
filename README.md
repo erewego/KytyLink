@@ -135,6 +135,11 @@ unpairing the machine deletes them.
 **Controllers**: one at the device with the app is one of Kyty's, with its own kind, buttons, touchpad and gyro. Vibration, light and trigger effects come back to it, and on a DualSense
 also its fine haptics and its speaker, where the system lets the app do that. The two trackpads of a Steam Deck or a Steam Controller (2026) are the left and the right half of the touchpad, and either can be pressed. "Xbox pad" in the settings takes the controller as Steam Input gives it.
 
+**A touch screen** (a Steam Deck's, a tablet's) is the controller's touchpad while you play: the place on the picture is the place on the touchpad, a swipe is a swipe, and a tap presses it there. A finger that stays where it came down for half a second holds it pressed until you lift it. That needs a controller, and goes to
+the one you pressed last. One finger works by itself; for two on a Steam Deck choose the command "Touchscreen Native Support" in the game's layout in Steam. A controller without a touchpad has one from the first time a finger was on
+the screen, and its View button is then no longer the touchpad's press, as Kyty makes it for such a controller; to the title it is once taken out and
+put in again at that moment. Not with **Watch** and not in a VR game.
+
 **Fine haptics on a Steam Controller** (2026), only with `--grip-haptics`: on its two grips you feel what the title does with a DualSense's, by the cable, by its receiver (the Puck), and on Windows by Bluetooth;
 not on a Quest. **Not tried with a real controller yet**: it follows what others have measured, and that is why it is off by itself, and the controller vibrates simply. So it does too when it does not take the haptics,
 and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Settings, Controllers, as for a controller there. Of two controllers on one receiver only one gets it.

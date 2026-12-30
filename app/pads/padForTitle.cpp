@@ -14,9 +14,31 @@ void PadForTitle::Button(PadButton b, bool down) {
 		return;
 	}
 	// What was not given to the title when it was pressed is not there for it, so letting it go changes nothing.
-	if (!down || m_to_title) {
+	if (b == PadButton::Touchpad && m_screen_press) {
+		m_given = down;
+	} else if (!down || m_to_title) {
 		m_state.Set(b, down);
 	}
+}
+
+bool PadForTitle::ScreenTouch(size_t finger, bool down, uint16_t x, uint16_t y) {
+	if (finger >= m_by_screen.size() || !m_to_title || (!m_by_screen[finger] && (!down || m_state.touches[finger].down))) {
+		return false;
+	}
+	m_by_screen[finger] = down;
+	m_state.SetTouch(finger, down, x, y);
+	return true;
+}
+
+void PadForTitle::ScreenPress(bool down) {
+	if (down == m_screen_press || !m_to_title) {
+		return;
+	}
+	m_screen_press = down;
+	if (down) {
+		m_given = m_state.IsHeld(PadButton::Touchpad);
+	}
+	m_state.Set(PadButton::Touchpad, down || m_given);
 }
 
 void PadForTitle::Touch(size_t finger, bool down, uint16_t x, uint16_t y) {
@@ -25,7 +47,7 @@ void PadForTitle::Touch(size_t finger, bool down, uint16_t x, uint16_t y) {
 	}
 	const bool begins = down && !m_touched[finger];
 	m_touched[finger] = down;
-	if (m_state.touches[finger].down || (begins && m_to_title)) {
+	if (!m_by_screen[finger] && (m_state.touches[finger].down || (begins && m_to_title))) {
 		m_state.SetTouch(finger, down, x, y);
 	}
 }
@@ -58,6 +80,8 @@ void PadForTitle::ToTitle(bool to_title) {
 	for (size_t i = 0; i < m_state.touches.size(); i++) {
 		m_state.SetTouch(i, false, m_state.touches[i].x, m_state.touches[i].y);
 	}
+	m_by_screen    = {};
+	m_screen_press = false;
 	m_state.motion.reset();
 	m_trigger_waits = {true, true};
 	Sticks(m_sticks);
@@ -69,6 +93,8 @@ void PadForTitle::Restart() {
 	m_state            = {};
 	m_state.battery    = battery;
 	m_trigger_waits    = {true, true};
+	m_by_screen        = {};
+	m_screen_press     = false;
 	Sticks(m_sticks);
 	Triggers(m_triggers);
 }

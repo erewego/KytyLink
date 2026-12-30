@@ -61,6 +61,11 @@ PadsNow SdlPads::Now() {
 	return m_now;
 }
 
+void SdlPads::Shows(const Window& window) {
+	const std::lock_guard lock(m_mutex);
+	m_window_wanted = window;
+}
+
 int SdlPads::Run(void* self) {
 	static_cast<SdlPads*>(self)->Work();
 	return 0;
@@ -90,6 +95,7 @@ void SdlPads::Tick(uint64_t now_us) {
 		const std::lock_guard lock(m_mutex);
 		look       = look || m_wanted.controllers != m_settings.controllers || m_wanted.in_headset != m_settings.in_headset;
 		m_settings = m_wanted;
+		m_window   = m_window_wanted;
 	}
 	FollowConnection();
 	// The window's loop does this too, but it stands still while the window is moved.
@@ -110,7 +116,11 @@ void SdlPads::Tick(uint64_t now_us) {
 		seat.title.ToTitle(m_shows);
 	}
 	m_keyboard.ToTitle(m_shows);
+	if (!m_shows || lost || m_seats[m_fingers_on].pad == nullptr) { // (of the events that are missing one may be a finger that went up)
+		m_fingers.LetGo(m_seats[m_fingers_on].title);
+	}
 	Hear(events);
+	m_fingers.Tick(now_us, m_seats[m_fingers_on].title);
 	for (uint8_t i = 0; i < MAX_PADS; i++) {
 		if (m_seats[i].pad != nullptr) {
 			if (lost) {
@@ -180,6 +190,10 @@ void SdlPads::Look() {
 	for (uint8_t i = 0; i < MAX_PADS; i++) {
 		if (Seat& seat = m_seats[i]; seat.pad != nullptr) {
 			seat.is = seat.pad->Describe(i, m_shows && m_connection != 0);
+			// To a host a pad without one has none, whatever is said of its state. Not before a finger was on the screen: Kyty makes the View button of such a pad the touch pad's press, and that ends with it.
+			if (m_screen_used) {
+				seat.is.can |= PAD_TOUCHPAD;
+			}
 			seat.title.Has(seat.pad->Battery());
 		}
 	}
@@ -264,6 +278,7 @@ void SdlPads::Hear(std::span<const PadEvent> events) {
 			case Kind::Gyro:
 			case Kind::Acceleration:
 				if (Seat* seat = Find(e.pad); seat != nullptr) {
+					m_pressed_last = e.kind == Kind::Button && e.down ? static_cast<uint8_t>(seat - m_seats.data()) : m_pressed_last;
 					seat->pad->Take(e, seat->title);
 				}
 				break;
@@ -274,19 +289,52 @@ void SdlPads::Hear(std::span<const PadEvent> events) {
 					m_keyboard.Key(key, e.down);
 				}
 				break;
+			case Kind::Finger: HearFinger(static_cast<ScreenFingers::Phase>(e.code), e.pad, e.x, e.y); break;
 			case Kind::MouseButton:
 				if (alone) {
 					m_keyboard.MouseButton(static_cast<uint8_t>(e.code), e.down);
+				} else {
+					HearMouse(e);
 				}
 				break;
 			case Kind::MouseMoved:
 				if (alone) {
 					m_keyboard.MouseMoved(e.x, e.y);
+				} else {
+					HearMouse(e);
 				}
 				break;
 			case Kind::SoundsChanged: m_sounds.DevicesChanged(); break;
 			case Kind::PadsChanged: break;
 		}
+	}
+}
+
+void SdlPads::HearMouse(const PadEvent& e) {
+	using Is          = FingerMouse::Is;
+	using Phase       = ScreenFingers::Phase;
+	const bool  moved = e.kind == PadEvent::Kind::MouseMoved;
+	const float x     = (moved ? e.at_x : e.x) / std::max(m_window.width, 1.0f);
+	const float y     = (moved ? e.at_y : e.y) / std::max(m_window.height, 1.0f);
+	const Is    is    = moved ? m_finger_mouse.Moved(x, y, e.down, e.at_us) : m_finger_mouse.Button(e.code == SDL_BUTTON_LEFT, e.down, x, y, e.at_us);
+	if (is != Is::Mouse) {
+		HearFinger(is == Is::Begins ? Phase::Down : is == Is::Moves ? Phase::Moves : is == Is::Ends ? Phase::Up : Phase::Gone, 1, x, y);
+	}
+}
+
+void SdlPads::HearFinger(ScreenFingers::Phase phase, uint32_t finger, float x, float y) {
+	if (phase == ScreenFingers::Phase::Down && !std::exchange(m_screen_used, true)) {
+		m_look_at = 0; // the pads can do more now
+	}
+	if (!m_shows) {
+		return;
+	}
+	if (phase == ScreenFingers::Phase::Down && !m_fingers.IsUsed()) { // all fingers are the same pad's
+		const auto first = std::ranges::find_if(m_seats, [](const Seat& s) { return s.pad != nullptr; });
+		m_fingers_on     = m_seats[m_pressed_last].pad != nullptr || first == m_seats.end() ? m_pressed_last : static_cast<uint8_t>(first - m_seats.begin());
+	}
+	if (Seat& seat = m_seats[m_fingers_on]; seat.pad != nullptr) {
+		m_fingers.Take(phase, finger, x, y, m_window.picture, NowUs(), seat.title);
 	}
 }
 
@@ -296,6 +344,7 @@ void SdlPads::FollowConnection() {
 		return;
 	}
 	m_connection = connection;
+	m_fingers.LetGo(m_seats[m_fingers_on].title);
 	for (Seat& seat: m_seats) {
 		seat.told.reset();
 		seat.sent.reset();

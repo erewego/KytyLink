@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_APP_PADS_SDLPADS_H_
 #define KYTYLINK_APP_PADS_SDLPADS_H_
 
+#include "app/pads/fingerMouse.h"
 #include "app/pads/gamepad.h"
 #include "app/pads/gripSounds.h"
 #include "app/pads/keyboardPad.h"
@@ -8,6 +9,7 @@
 #include "app/pads/padForTitle.h"
 #include "app/pads/padNumbers.h"
 #include "app/pads/padSounds.h"
+#include "app/pads/screenFingers.h"
 #include "app/pads/soundPlaces.h"
 #include "app/pads/steamPads.h"
 #include "app/pads/whichPads.h"
@@ -63,6 +65,17 @@ public:
 	[[nodiscard]] bool IsOnlyVirtual() const { return m_only_virtual; }
 	// Before Begin: Steam has started this app, and its pads are for it (Nameless).
 	void FromSteam(bool is) { m_from_steam = is; }
+	// Before Begin: the system makes a mouse of the fingers on the screen (FingerMouse).
+	void FingersAsMouse(bool may) { m_finger_mouse.Begin(may); }
+	// Any time: the window's width and height in its mouse's measure, and where the title's picture is in it, for fingers on it. No picture: they are nothing to the title.
+	struct Window {
+		float                  width  = 0;
+		float                  height = 0;
+		ScreenFingers::Picture picture;
+
+		bool operator==(const Window&) const = default;
+	};
+	void Shows(const Window& window);
 	// Before Begin: the file for GripMark.
 	void KeepGripMark(const std::filesystem::path& file) { m_mark->Open(file); }
 	// Before Begin, for a test: how a pad's motion sensor is switched.
@@ -107,6 +120,8 @@ private:
 	void       Tick(uint64_t now_us);
 	void       Look();
 	void       Hear(std::span<const PadEvent> events);
+	void       HearMouse(const PadEvent& e);
+	void       HearFinger(ScreenFingers::Phase phase, uint32_t finger, float x, float y);
 	void       FollowConnection();
 	void       Serve(uint8_t number, uint64_t now_us);
 	void       ServeKeyboard(uint64_t now_us);
@@ -133,8 +148,9 @@ private:
 	std::atomic<bool> m_end      = false;
 	std::atomic<bool> m_to_title = false;
 	std::atomic<bool> m_chord    = false;
-	std::mutex        m_mutex; // for these two
+	std::mutex        m_mutex; // for these three
 	PadSettings       m_wanted;
+	Window            m_window_wanted;
 	PadsNow           m_now;
 
 	// The thread's own.
@@ -149,6 +165,12 @@ private:
 	std::array<Known, 64>       m_known;
 	KeyboardPad                 m_keyboard;
 	std::optional<uint8_t>      m_keyboard_number;
+	Window                      m_window;
+	FingerMouse                 m_finger_mouse;
+	ScreenFingers               m_fingers;
+	uint8_t                     m_fingers_on   = 0;     // the pad that has them, and
+	uint8_t                     m_pressed_last = 0;     // that a button was pressed on last: it is in the player's hands
+	bool                        m_screen_used  = false; // a finger was on the screen, so it is one for fingers
 };
 
 } // namespace KytyLink

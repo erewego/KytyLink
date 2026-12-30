@@ -21,6 +21,9 @@ class PadForTitle {
 public:
 	void Button(PadButton b, bool down);
 	void Touch(size_t finger, bool down, uint16_t x, uint16_t y);
+	// The same touch pad from the screen (ScreenFingers). Of a finger of either, whoever came first has the place until he goes up. False: it is taken, or the title does not have the pad.
+	bool ScreenTouch(size_t finger, bool down, uint16_t x, uint16_t y);
+	void ScreenPress(bool down);
 	void Sticks(const std::array<int16_t, 4>& sticks);
 	void Triggers(const std::array<uint16_t, 2>& triggers);
 	void Moved(const PadState::Motion& motion);
@@ -45,6 +48,9 @@ private:
 	bool                    m_chord         = false;
 	uint32_t                m_down          = 0; // on the pad itself, as all that follows
 	std::array<bool, 2>     m_touched       = {};
+	std::array<bool, 2>     m_by_screen     = {}; // the place is the screen's
+	bool                    m_screen_press  = false;
+	bool                    m_given         = false; // when that began the title had the touch pad pressed already
 	std::array<int16_t, 4>  m_sticks        = {};
 	std::array<uint16_t, 2> m_triggers      = {};
 	std::array<bool, 2>     m_trigger_waits = {}; // until it is let go

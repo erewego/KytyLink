@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_APP_UI_SDLEVENTS_H_
 #define KYTYLINK_APP_UI_SDLEVENTS_H_
 
+#include "app/pads/fingerMouse.h"
 #include "app/ui/events.h"
 
 #include <SDL3/SDL_events.h>
@@ -14,6 +15,7 @@ class SdlEvents {
 public:
 	// Width and height: SDL_GetWindowSize, the measure of its mouse.
 	void Take(const SDL_Event& e, int width, int height, std::vector<PageEvent>& out);
+	void FingersAsMouse(bool may) { m_finger_mouse.Begin(may); } // the system makes a mouse of them
 
 private:
 	struct Pad {
@@ -31,9 +33,11 @@ private:
 	void TakeKey(const SDL_KeyboardEvent& e, std::vector<PageEvent>& out);
 	void TakeButton(const SDL_GamepadButtonEvent& e, std::vector<PageEvent>& out);
 	void TakeStick(const SDL_GamepadAxisEvent& e, std::vector<PageEvent>& out);
-	void TakeFinger(const SDL_TouchFingerEvent& e, std::vector<PageEvent>& out);
+	void TakeFinger(Uint32 type, SDL_FingerID finger, float x, float y, std::vector<PageEvent>& out);
+	bool TakeAsFinger(FingerMouse::Is is, float x, float y, std::vector<PageEvent>& out); // false: a mouse did that
 
 	std::vector<Pad> m_pads;
+	FingerMouse      m_finger_mouse;
 	SDL_FingerID     m_finger = 0; // the one that is down; 0: none
 	bool             m_drags  = false;
 	float            m_down_x = 0;

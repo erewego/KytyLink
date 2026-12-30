@@ -1,6 +1,9 @@
 #include "app/pads/padEvents.h"
 
+#include "app/pads/screenFingers.h"
+
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_touch.h>
 
 #include <utility>
@@ -63,7 +66,7 @@ bool PadEvents::Watch(void* self, SDL_Event* event) {
 			}
 			e.kind  = event->gsensor.sensor == SDL_SENSOR_GYRO ? Kind::Gyro : Kind::Acceleration;
 			e.pad   = event->gsensor.which;
-			e.at_us = static_cast<uint32_t>((event->gsensor.sensor_timestamp != 0 ? event->gsensor.sensor_timestamp : event->gsensor.timestamp) / 1000);
+			e.at_us = (event->gsensor.sensor_timestamp != 0 ? event->gsensor.sensor_timestamp : event->gsensor.timestamp) / 1000;
 			e.x     = event->gsensor.data[0];
 			e.y     = event->gsensor.data[1];
 			e.z     = event->gsensor.data[2];
@@ -86,6 +89,9 @@ bool PadEvents::Watch(void* self, SDL_Event* event) {
 			e.kind = Kind::MouseButton;
 			e.code = event->button.button;
 			e.down = event->button.down;
+			e.x     = event->button.x;
+			e.y     = event->button.y;
+			e.at_us = event->button.timestamp / 1000;
 			break;
 		case SDL_EVENT_MOUSE_MOTION:
 			if (event->motion.which == SDL_TOUCH_MOUSEID) {
@@ -94,7 +100,29 @@ bool PadEvents::Watch(void* self, SDL_Event* event) {
 			e.kind = Kind::MouseMoved;
 			e.x    = event->motion.xrel;
 			e.y    = event->motion.yrel;
+			e.at_x  = event->motion.x;
+			e.at_y  = event->motion.y;
+			e.down  = (event->motion.state & SDL_BUTTON_LMASK) != 0;
+			e.at_us = event->motion.timestamp / 1000;
 			break;
+		case SDL_EVENT_FINGER_DOWN:
+		case SDL_EVENT_FINGER_MOTION:
+		case SDL_EVENT_FINGER_UP:
+		case SDL_EVENT_FINGER_CANCELED: {
+			using Phase = ScreenFingers::Phase;
+			if (event->tfinger.touchID == SDL_MOUSE_TOUCHID) {
+				return true;
+			}
+			const auto type  = event->type;
+			const auto phase = type == SDL_EVENT_FINGER_DOWN ? Phase::Down : type == SDL_EVENT_FINGER_MOTION ? Phase::Moves : type == SDL_EVENT_FINGER_UP ? Phase::Up : Phase::Gone;
+			e.kind  = Kind::Finger;
+			e.pad   = static_cast<uint32_t>(event->tfinger.fingerID);
+			e.code  = static_cast<uint16_t>(phase);
+			e.x     = event->tfinger.x;
+			e.y     = event->tfinger.y;
+			e.at_us = event->tfinger.timestamp / 1000;
+			break;
+		}
 		case SDL_EVENT_GAMEPAD_ADDED:
 		case SDL_EVENT_GAMEPAD_REMOVED:
 		case SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED: e.kind = Kind::PadsChanged; break;
