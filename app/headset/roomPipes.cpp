@@ -118,6 +118,10 @@ void RoomPipes::End() {
 	m_gpu     = nullptr;
 }
 
+std::span<const uint32_t> RoomPipes::TitleShader() {
+	return EYE_FRAG;
+}
+
 VkResult RoomPipes::Make(VkPipeline& pipeline, std::span<const uint32_t> code, VkFormat format) {
 	VkDevice       device = m_gpu->Device();
 	VkShaderModule shader = VK_NULL_HANDLE;
@@ -160,6 +164,8 @@ VkResult RoomPipes::SetTitle(const PictureFacts& f, std::span<const uint8_t> tab
 	m_title.coded  = {static_cast<float>(f.coded_width), static_cast<float>(f.coded_height)};
 	m_title.part   = {static_cast<float>(flat ? f.flat_width : f.eye_width), static_cast<float>(flat ? f.flat_height : f.eye_height)};
 	m_finest       = m_title.part;
+	m_eyes         = !flat;
+	m_is_hdr       = f.colour == Colour::Hdr10;
 	m_fine         = f.colour == Colour::Sdr709 && planes[0].Format() == VK_FORMAT_R16_UNORM;
 	if (places != 0) {
 		m_finest[0] *= FinestOf(tables.first(size_t {f.columns} * 2)); // (of the left eye: both are drawn alike)
@@ -205,10 +211,12 @@ void RoomPipes::DrawTitle(const HeadsetImage& to) {
 		push.made      = {static_cast<float>(to.UsedWidth()), static_cast<float>(to.UsedHeight())};
 		push.left      = static_cast<float>(eye) * m_title.part[0];
 		push.first     = static_cast<int32_t>(eye) * (m_title.columns + m_title.rows);
-		push.curve     = m_curve;
-		push.noise     = m_fine || m_curve != 1 ? static_cast<float>(1 + m_drawn % NOISES) : 0;
+		push.hdr       = (m_is_hdr ? 1 : 0) | (to.IsHdr() ? 2 : 0);
+		push.curve     = to.IsHdr() || m_is_hdr ? 1 : CurveOf(m_steps); // (what is HDR already is as bright as it says)
+		push.nits      = NitsOf(m_eyes, m_steps);
+		push.noise     = m_fine || push.curve != 1 || to.IsHdr() ? static_cast<float>(1 + m_drawn % NOISES) : 0;
 		push.way       = push.made == push.part && push.columns == 0 ? Way::PixelForPixel : m_sharp ? Way::Sharp : Way::Plain;
-		Draw(TITLE, TITLE_SET, &push, sizeof(push), to, eye);
+		Draw(to.IsHdr() ? TITLE_HDR : TITLE, TITLE_SET, &push, sizeof(push), to, eye);
 	}
 	m_drawn++;
 }

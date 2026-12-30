@@ -12,6 +12,15 @@ inline float CurveOf(int steps) {
 	return std::exp2(static_cast<float>(-steps) / 10);
 }
 
+// The same where the headset shows HDR, and each number has its nits. A picture that a title made for a PS VR2 ends at that panel's brightest: about 265 nits to the eye (a published
+// measurement, 2023; Sony names no number). It is put there and no higher: there is no light in it that would belong above. An SDR picture on its plane has white where
+// ITU-R BT.2408 has it beside HDR. Five steps up are twice as much.
+inline constexpr float VR_PEAK_NITS   = 265;
+inline constexpr float SDR_WHITE_NITS = 203;
+inline float NitsOf(bool eyes, int steps) {
+	return (eyes ? VR_PEAK_NITS : SDR_WHITE_NITS) * std::exp2(static_cast<float>(steps) / 5);
+}
+
 } // namespace KytyLink
 
 #endif // KYTYLINK_APP_HEADSET_SHOWNLIGHT_H_

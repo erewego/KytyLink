@@ -46,6 +46,8 @@ struct Chain {
 	uint32_t                    height = 0;
 	uint32_t                    layers = 0;
 	VkFormat                    format = VK_FORMAT_UNDEFINED;
+	bool                        pq     = false;
+	float                       told   = 0; // nits
 	std::vector<VkImage>        images;
 	std::vector<VkDeviceMemory> memory;
 	uint32_t                    next  = 0;
@@ -96,6 +98,11 @@ float ToLight(float c) {
 uint8_t ToByte(float light) {
 	const float c = std::clamp(light, 0.0f, 1.0f);
 	return static_cast<uint8_t>(std::lround(255 * (c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1 / 2.4f) - 0.055f)));
+}
+
+float FromPq(float pq) { // nits
+	const float p = std::pow(std::clamp(pq, 0.0f, 1.0f), 1 / 78.84375f);
+	return 10000 * std::pow(std::max(p - 0.8359375f, 0.0f) / (18.8515625f - 18.6875f * p), 1 / 0.1593017578125f);
 }
 
 float FromHalf(uint16_t half) {
@@ -245,7 +252,7 @@ struct MadeUpHeadset::Parts {
 		return there ? p : nullptr;
 	}
 	std::string BoundTo(XrAction action, size_t hand);
-	Pixels      Read(const Chain& chain, uint32_t image, uint32_t layer) const;
+	Pixels      Read(const Chain& chain, uint32_t image, uint32_t layer, bool nits = false) const;
 	void        Forget(Chain& chain);
 };
 
@@ -292,7 +299,7 @@ void MadeUpHeadset::Parts::Forget(Chain& chain) {
 }
 
 // In the queue's own time: the test is in the same thread as the app.
-Pixels MadeUpHeadset::Parts::Read(const Chain& chain, uint32_t image, uint32_t layer) const {
+Pixels MadeUpHeadset::Parts::Read(const Chain& chain, uint32_t image, uint32_t layer, bool nits) const {
 	VkQueue queue = VK_NULL_HANDLE;
 	vkGetDeviceQueue(device, family, 0, &queue);
 	vkQueueWaitIdle(queue);
@@ -347,7 +354,14 @@ Pixels MadeUpHeadset::Parts::Read(const Chain& chain, uint32_t image, uint32_t l
 		light[i] = ToLight(static_cast<float>(i) / 255);
 	}
 	const bool blue_first = chain.format == VK_FORMAT_B8G8R8A8_SRGB;
-	for (size_t i = 0; i < out.light.size(); i++) {
+	const auto* const ten = static_cast<const uint32_t*>(mapped);
+	for (size_t i = 0; chain.pq && i < out.light.size(); i++) {
+		const Colour4 n = {FromPq(static_cast<float>(ten[i] & 1023u) / 1023), FromPq(static_cast<float>(ten[i] >> 10u & 1023u) / 1023), FromPq(static_cast<float>(ten[i] >> 20u & 1023u) / 1023), 1};
+		// As light of BT.709, of which 1 is the brightest that a VR title has: so the eye sees the same as without HDR.
+		out.light[i] = nits ? n : Colour4 {(1.660491f * n[0] - 0.587641f * n[1] - 0.072850f * n[2]) / 265, (-0.124550f * n[0] + 1.132900f * n[1] - 0.008349f * n[2]) / 265,
+		                                   (-0.018151f * n[0] - 0.100579f * n[1] + 1.118730f * n[2]) / 265, 1};
+	}
+	for (size_t i = 0; !chain.pq && i < out.light.size(); i++) {
 		for (size_t k = 0; k < 4; k++) {
 			const size_t from = i * 4 + (blue_first && k < 3 ? 2 - k : k);
 			out.light[i][k]   = large ? FromHalf(half[from]) : k == 3 ? static_cast<float>(small[from]) / 255 : light[small[from]];
@@ -395,6 +409,7 @@ std::vector<const char*> Offered() {
 	}
 	if (!g->wish.spaces.empty()) {
 		all.push_back(XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+		all.push_back(XR_SONY_HDR_METADATA_EXTENSION_NAME);
 	}
 	if (g->wish.has_levels) {
 		all.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
@@ -801,13 +816,28 @@ XRAPI_ATTR XrResult XRAPI_CALL EnumerateColorSpacesSONY(XrSession, const XrColor
 	return FillList(all, room, count, out);
 }
 
+XRAPI_ATTR XrResult XRAPI_CALL SetHdrMetadataSONY(XrSwapchain handle, const XrHdrMetadataSONY* about) {
+	Chain* const chain = g->Of(g->chains, handle, "swapchain");
+	RULE(chain != nullptr && chain->pq && about->type == XR_TYPE_HDR_METADATA_SONY && about->maxLuminance > 0 && about->maxLuminance <= 10000 && about->minLuminance >= 0, "HDR metadata that cannot be");
+	chain->told = about->maxContentLightLevel;
+	return XR_SUCCESS;
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL SetColorSpaceFB(XrSession, const XrColorSpaceFB space) {
 	g->colours = space;
 	return XR_SUCCESS;
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL CreateSwapchain(XrSession, const XrSwapchainCreateInfo* info, XrSwapchain* out) {
-	RULE(info->format == g->wish.format && info->sampleCount == 1 && info->faceCount == 1 && info->mipCount == 1 && info->arraySize >= 1 && info->width >= 1 && info->height >= 1 &&
+	const auto* const as    = static_cast<const XrSwapchainCreateInfoColorSpaceSONY*>(info->next);
+	const bool        known = as != nullptr && as->type == XR_TYPE_SWAPCHAIN_CREATE_INFO_COLOR_SPACE_SONY && info->format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 &&
+	                   std::ranges::find(g->wish.spaces, static_cast<int>(as->colorSpace)) != g->wish.spaces.end() &&
+	                   std::ranges::find(g->extensions, XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) != g->extensions.end();
+	RULE(as == nullptr || known, "a colour space that was not offered");
+	if (known && g->wish.refuses_spaces) {
+		return XR_ERROR_VALIDATION_FAILURE;
+	}
+	RULE((known || info->format == g->wish.format) && info->sampleCount == 1 && info->faceCount == 1 && info->mipCount == 1 && info->arraySize >= 1 && info->width >= 1 && info->height >= 1 &&
 	         info->width <= 8192 && info->height <= 8192,
 	     "a swapchain that cannot be");
 	if (info->width > g->wish.most_room) {
@@ -818,6 +848,7 @@ XRAPI_ATTR XrResult XRAPI_CALL CreateSwapchain(XrSession, const XrSwapchainCreat
 	chain.height = info->height;
 	chain.layers = info->arraySize;
 	chain.format = static_cast<VkFormat>(info->format);
+	chain.pq     = known && as->colorSpace == XR_COLOR_SPACE_BT2020_PQ_SONY;
 	for (uint32_t i = 0; i < IMAGES; i++) {
 		VkImageCreateInfo image {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 		image.imageType   = VK_IMAGE_TYPE_2D;
@@ -1281,6 +1312,28 @@ float MadeUpHeadset::Rate() const {
 
 const std::vector<float>& MadeUpHeadset::Asked() const {
 	return m->asked;
+}
+
+void MadeUpHeadset::Offers(const std::vector<int>& spaces) {
+	m->wish.spaces = spaces;
+}
+
+std::optional<std::array<float, 3>> MadeUpHeadset::Nits(size_t eye, float across, float down) {
+	if (m->shown.empty()) {
+		return std::nullopt;
+	}
+	const auto& one   = m->shown.front();
+	const auto& part  = one.is_quad ? one.quad.subImage : one.views[eye].subImage;
+	const auto& chain = *reinterpret_cast<const Chain*>(part.swapchain);
+	if (!chain.pq) {
+		return std::nullopt;
+	}
+	const auto c = Part(m->Read(chain, static_cast<uint32_t>(chain.given), part.imageArrayIndex, true), part.imageRect).At(across, down);
+	return std::array {c[0], c[1], c[2]};
+}
+
+float MadeUpHeadset::ToldNits() const {
+	return m->shown.empty() ? 0 : reinterpret_cast<const Chain*>((m->shown.front().is_quad ? m->shown.front().quad.subImage : m->shown.front().views[0].subImage).swapchain)->told;
 }
 
 int MadeUpHeadset::Colours() const {

@@ -4,7 +4,9 @@
 #include "app/headset/xrCalls.h"
 #include "app/player/gpu.h"
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace KytyLink {
@@ -25,7 +27,10 @@ public:
 	static VkFormat FormatOf(const std::vector<int64_t>& all);
 
 	// What was there goes first, unless it is just like that. No frame may be out.
-	XrResult Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers = 1);
+	// `space`: how the runtime is to read its numbers (XR_SONY_swapchain_color_space); without it, by the format, as OpenXR has it.
+	XrResult Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers = 1, std::optional<XrColorSpaceSONY> space = {});
+	// How bright what is in it goes, in nits, for a runtime that wants to know (XR_SONY_hdr_metadata). 0: not known. Only for one with a `space`.
+	void     Tell(float peak, float frame, float least);
 	void     Release(); // before the session and the graphics card
 
 	// Only so much of the next image is drawn into, from its upper left corner, and shown. At most all of it, which it is without a word.
@@ -35,6 +40,7 @@ public:
 	XrResult Give(); // after the frame that draws into it went out
 
 	[[nodiscard]] bool                  Shown() const { return m_given; } // there is something in it
+	[[nodiscard]] bool                  IsHdr() const { return m_space == XR_COLOR_SPACE_BT2020_PQ_SONY; }
 	[[nodiscard]] uint32_t              Width() const { return m_width; }
 	[[nodiscard]] uint32_t              Height() const { return m_height; }
 	[[nodiscard]] uint32_t              UsedWidth() const { return m_used.width; }
@@ -52,6 +58,9 @@ private:
 	XrSwapchain                            m_chain  = XR_NULL_HANDLE;
 	std::vector<XrSwapchainImageVulkanKHR> m_images;
 	std::vector<VkImageView>               m_views; // for each image one of each layer
+	VkFormat                               m_format = VK_FORMAT_UNDEFINED;
+	std::optional<XrColorSpaceSONY>        m_space;
+	std::array<float, 3>                   m_told   = {};
 	uint32_t                               m_width  = 0;
 	uint32_t                               m_height = 0;
 	uint32_t                               m_layers = 0;

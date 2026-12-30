@@ -40,8 +40,8 @@ VkFormat HeadsetImage::FormatOf(const std::vector<int64_t>& all) {
 	return VK_FORMAT_UNDEFINED;
 }
 
-XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers) {
-	if (m_chain != XR_NULL_HANDLE && m_width == width && m_height == height && m_layers == layers) {
+XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers, std::optional<XrColorSpaceSONY> space) {
+	if (m_chain != XR_NULL_HANDLE && m_format == format && m_space == space && m_width == width && m_height == height && m_layers == layers) {
 		return XR_SUCCESS;
 	}
 	Release();
@@ -56,6 +56,11 @@ XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& g
 	info.faceCount   = 1;
 	info.arraySize   = layers;
 	info.mipCount    = 1;
+	XrSwapchainCreateInfoColorSpaceSONY as {XR_TYPE_SWAPCHAIN_CREATE_INFO_COLOR_SPACE_SONY};
+	if (space) {
+		as.colorSpace = *space;
+		info.next     = &as;
+	}
 	uint32_t count   = 0;
 	XrResult r       = calls.CreateSwapchain(session, &info, &m_chain);
 	if (XR_FAILED(r)) {
@@ -88,6 +93,8 @@ XrResult HeadsetImage::Fit(const XrCalls& calls, XrSession session, const Gpu& g
 	m_width  = width;
 	m_height = height;
 	m_layers = layers;
+	m_format = format;
+	m_space  = space;
 	m_used   = {width, height};
 	return XR_SUCCESS;
 }
@@ -107,7 +114,23 @@ void HeadsetImage::Release() {
 	}
 	m_width = m_height = m_layers = m_at = 0;
 	m_used = m_shown                      = {};
+	m_format                              = VK_FORMAT_UNDEFINED;
+	m_space.reset();
+	m_told = {};
 	m_ours = m_ready = m_given = false;
+}
+
+void HeadsetImage::Tell(float peak, float frame, float least) {
+	const std::array<float, 3> now = {peak, frame, least};
+	if (m_chain == XR_NULL_HANDLE || !m_space || m_calls->SetHdrMetadataSONY == nullptr || now == m_told) {
+		return;
+	}
+	XrHdrMetadataSONY about {XR_TYPE_HDR_METADATA_SONY}; // (which colours the display had that it was made on nobody says: 0)
+	about.maxLuminance = about.maxContentLightLevel = peak;
+	about.minLuminance                              = least;
+	about.maxFrameAverageLightLevel                 = frame;
+	(void)m_calls->SetHdrMetadataSONY(m_chain, &about); // (a hint: the picture is right without it)
+	m_told = now;
 }
 
 bool HeadsetImage::Take(XrResult& result) {

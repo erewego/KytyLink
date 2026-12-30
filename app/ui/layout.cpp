@@ -661,7 +661,7 @@ void Pages::AddPictureSettings(float& y, const Rect& column) {
 		           less ? std::string(Say(Text::Now)) + " " + Number((s.screen_rate + 500) / 1000, "/s") : std::string(), true);
 	}
 	AddSetting(y, column, SETTING_BITRATE, Text::Bitrate, s.settings.most_mbit == 0 ? std::string(Say(Text::Automatic)) : Number(s.settings.most_mbit, " Mbit/s"), "", false);
-	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), s.headset && !s.screen_hdr ? Say(Text::SdrHeadset) : "", false, s.screen_hdr);
+	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), s.headset && !s.screen_hdr ? Say(s.figures.hdr_refused ? Text::HdrRefused : Text::SdrHeadset) : "", false, s.screen_hdr);
 	if (!s.headset) {
 		const bool other = s.settings.full_colour && s.link == LinkStep::Connected && s.figures.shown.width != 0 && !s.figures.full_colour;
 		AddSetting(y, column, SETTING_FULL_COLOUR, Text::FullColour, Say(s.settings.full_colour ? Text::On : Text::Off), other ? std::string(Say(Text::Now)) + " 4:2:0" : std::string(), true);

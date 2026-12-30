@@ -15,7 +15,7 @@ namespace {
 // Those of the list that the runtime has are asked for.
 constexpr std::array OF_USE = {XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME, XR_EXT_USER_PRESENCE_EXTENSION_NAME, FRAME_CONTROLLERS,
                                XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME, XR_FB_COLOR_SPACE_EXTENSION_NAME,
-                               XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME};
+                               XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME, XR_SONY_HDR_METADATA_EXTENSION_NAME};
 
 constexpr uint32_t LEAST_EYE = 256; // a runtime that says less does not mean it
 

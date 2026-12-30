@@ -778,8 +778,10 @@ void Colours(MadeUpCoder& coder) {
 	int  named = 0;
 	auto text  = ReportOf(coder, {}, &named);
 	const auto says = [&](const char* what) { return text.find(what) != std::string::npos; };
+	CHECK(says("HDR: none: the headset's software has no XR_SONY_swapchain_color_space"));
 	CHECK(says("the headset's software offers ") && says(" XR_EXT_of_no_use") && says("kinds of images: 37 43 126; used: 43") && !says("colour spaces") && !says("own colours") && named == -1);
 	text = ReportOf(coder, {.names_colours = true, .spaces = {0, 2}}, &named);
+	CHECK(says("HDR: none: the headset takes no image in BT.2020 with PQ"));
 	CHECK(says("kinds of images: 37 43 126 64; used: 43") && says("images of kind 43: 0") && says("images of kind 64: 0 2") && says("the display's own colours: 5") && named == -1);
 }
 
@@ -894,6 +896,115 @@ void Brighter(MadeUpCoder& coder) {
 	CHECK(less[0] < 0.6 && less[3] > 254.4 && less[1] < 12 && less[2] < 98);
 	(void)seen(0);
 	CHECK(s.headset.See(0, 300, 300).rgba == as_it_is);
+}
+
+// ---- HDR, by a headset's software that has it. (None that has it is known: this one is made up.)
+
+constexpr std::array<uint8_t, 12> FIELDS = {255, 255, 255, 128, 128, 128, 255, 0, 0, 0, 0, 0}; // white, grey, red, black, beside each other
+void ShowFields(Stage& s, bool eyes) {
+	const uint32_t       across = eyes ? 2 * EYE : EYE;
+	std::vector<uint8_t> rgba(size_t {across} * EYE * 4);
+	for (size_t i = 0; i < rgba.size(); i++) {
+		rgba[i] = i % 4 == 3 ? 255 : FIELDS[i / 4 % EYE * 4 / EYE * 3 + i % 4];
+	}
+	PictureFacts facts {.coded_width = across, .coded_height = EYE};
+	(eyes ? facts.eye_width : facts.flat_width)   = EYE;
+	(eyes ? facts.eye_height : facts.flat_height) = EYE;
+	facts.lenses                                  = eyes ? std::optional(LENSES) : std::nullopt;
+	MadeUpPicture picture;
+	CHECK(s.coder.Code(rgba, facts, {}, size_t {across} * EYE / 8, picture));
+	picture.facts.head = s.look.state.head;
+	s.feed.Put(picture);
+	s.Steps(2);
+}
+void ShowPq(Stage& s) { // flat, of 0, 100, 1000 and 4000 nits
+	std::vector<uint16_t> rgb(size_t {EYE} * EYE * 3);
+	for (size_t i = 0; i < rgb.size(); i++) {
+		rgb[i] = std::array<uint16_t, 4> {0, 520, 769, 923}[i / 3 % EYE * 4 / EYE];
+	}
+	MadeUpPicture picture;
+	CHECK(s.coder.CodeTen(rgb, {.colour = Colour::Hdr10, .coded_width = EYE, .coded_height = EYE, .flat_width = EYE, .flat_height = EYE}, size_t {EYE} * EYE / 4, picture));
+	s.feed.Put(picture);
+	s.Steps(2);
+}
+
+void Hdr(MadeUpCoder& coder) {
+	const std::vector<int> PQ    = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY};
+	const auto             about = [](float is, float want, float off = 0.02f) { return std::abs(is - want) <= want * off + 0.02f; };
+	const auto             seen  = [](Stage& s) { return s.headset.See(0, 400, 400); };
+	Seen                   plain;
+	{
+		Stage s(coder);
+		s.Steps(3);
+		ShowFields(s, true);
+		plain = seen(s);
+		CHECK(!s.headset.Nits(0, 0.1f, 0.5f) && !s.screen->Can().hdr && !s.screen->Figures().hdr && !s.screen->Figures().hdr_refused);
+	}
+	{ // It offers it: what the title drew is seen the same, now with its nits; brighter by the player's steps, and never above what they say.
+		Stage s(coder, {.spaces = PQ});
+		s.Steps(3);
+		CHECK(s.screen->Can().hdr && !s.screen->Can().light);
+		ShowFields(s, true);
+		const auto white = s.headset.Nits(0, 0.125f, 0.5f), grey = s.headset.Nits(1, 0.375f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f), black = s.headset.Nits(0, 0.875f, 0.5f);
+		CHECK(white && about((*white)[0], 265) && about((*white)[2], 265) && about((*grey)[1], 265 * 0.2158f) && (*black)[1] < 0.1f);
+		CHECK(about((*red)[0], 265 * 0.6274f) && about((*red)[1], 265 * 0.0691f, 0.05f) && about(s.headset.ToldNits(), 265) && s.screen->Figures().hdr);
+		std::printf("a VR title in HDR: white %.1f nits, grey %.1f; as without HDR by %.1f dB\n", (*white)[0], (*grey)[1], Alike(seen(s), plain));
+		CHECK(Alike(seen(s), plain) > 45);
+		s.screen->Set({.brightness = 5});
+		s.Steps(2);
+		CHECK(about((*s.headset.Nits(0, 0.125f, 0.5f))[0], 530) && about(s.headset.ToldNits(), 530));
+		s.screen->Set({.brightness = 0});
+		ShowFields(s, false);
+		CHECK(about((*s.headset.Nits(0, 0.125f, 0.5f))[0], 203)); // an SDR picture on its plane
+		ShowPq(s);
+		CHECK(about((*s.headset.Nits(0, 0.375f, 0.5f))[1], 100) && about((*s.headset.Nits(0, 0.625f, 0.5f))[1], 1000) && about((*s.headset.Nits(0, 0.875f, 0.5f))[1], 4000)); // as it came
+		// The player does not want it, then does.
+		ShowFields(s, true);
+		s.screen->Set({.hdr = false});
+		s.Steps(3);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Figures().hdr);
+		s.screen->Set({});
+		s.Steps(3);
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() && s.screen->Figures().hdr && s.headset.Broken().empty());
+	}
+	{ // It refuses halfway: the same picture as without, at once, and it is said.
+		Stage s(coder, {.spaces = PQ, .refuses_spaces = true});
+		s.Steps(3);
+		CHECK(s.screen->Can().hdr);
+		ShowFields(s, true);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Can().hdr && s.screen->Figures().hdr_refused && !s.screen->Figures().hdr && s.screen->Figures().refused == 0);
+		s.Steps(5);
+		CHECK(s.headset.Broken().empty());
+	}
+	{ // It loses it in the middle: its software ends, and comes back without. A flat title's PQ that still comes is made SDR here. Then it has it again.
+		Stage s(coder, {.spaces = PQ});
+		s.Steps(3);
+		ShowFields(s, true);
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value());
+		for (const auto& spaces: {std::vector<int> {}, PQ}) {
+			const uint32_t sessions = s.headset.Sessions();
+			s.headset.Offers(spaces);
+			s.headset.Lose();
+			s.Step();
+			CHECK(s.Until([&] { return s.headset.Sessions() == sessions + 1 && s.headset.Layers().size() == 1; }, 4 * SECOND_US));
+			s.Steps(2);
+			CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() == !spaces.empty() && s.screen->Can().hdr == !spaces.empty() && s.screen->Figures().hdr == !spaces.empty() && !s.screen->Figures().hdr_refused);
+			CHECK(Alike(seen(s), plain) > 45);
+			if (spaces.empty()) {
+				ShowPq(s);
+				const auto flat = s.headset.See(0, 400, 400);
+				const auto        at   = [&](float across) { return s.headset.Find(0, {(across - 0.5f) * 3.2f, 1.65f, -2.5f})[0]; }; // (it hangs there, 3.2 m wide)
+				const auto* const dark = flat.At(at(0.375f), 0.5f);
+				const auto* const top  = flat.At(at(0.625f), 0.5f);
+				std::printf("PQ that still comes when HDR is lost: 100 and 1000 nits are seen as %d and %d\n", dark[1], top[1]);
+				CHECK(!s.headset.Nits(0, 0.375f, 0.5f) && dark[1] > 150 && dark[1] < 220 && top[1] > 240);
+				ShowFields(s, true);
+			}
+		}
+		CHECK(s.headset.Broken().empty());
+	}
+	const auto text = ReportOf(coder, {.spaces = PQ, .refuses_spaces = true});
+	CHECK(text.find("HDR: the headset takes images of kind 64 in BT.2020 with PQ") != std::string::npos);
 }
 
 // ---- How sharp it is
@@ -2506,6 +2617,7 @@ int main(int argc, char** argv) {
 		Colours(coder);
 		Fine(coder);
 		Brighter(coder);
+		Hdr(coder);
 		Menu(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);
@@ -2513,6 +2625,7 @@ int main(int argc, char** argv) {
 		Colours(coder);
 		Fine(coder);
 		Brighter(coder);
+		Hdr(coder);
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();
 		Seats(coder);

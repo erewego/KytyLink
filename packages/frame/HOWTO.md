@@ -38,7 +38,8 @@ before you in there, recentre the view in the headset's own menu.
 
 `./kytylink.sh --headset` has all of it in VR, `--window` never goes there, `--help` says what else there is. To quit: Settings > Quit. The game goes on.
 
-VR shows games in SDR; Brightness and Tone mapping in the settings are for those that are in HDR.
+The Frame has no HDR, so games are shown in SDR, and the row HDR says "SDR headset". (HDR in a headset is built for one whose software offers it, and was **not tried on a real HDR headset**.) Brightness in the settings
+is for VR games and for those that are in HDR, Tone mapping for the latter.
 
 Bitrate is 400 Mbit/s at first: over the Frame's Wi-Fi more brought no more, and some pictures came late. If the picture stutters, try 300 or 200; with faster Wi-Fi, 600 or Automatic. What you choose stays.
 

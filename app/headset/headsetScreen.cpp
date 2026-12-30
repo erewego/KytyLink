@@ -2,6 +2,7 @@
 
 #include "app/headset/eyeSize.h"
 #include "app/headset/handControls.h"
+#include "app/headset/hdrWay.h"
 #include "app/headset/headset.h"
 #include "app/headset/headsetImage.h"
 #include "app/headset/roomPipes.h"
@@ -117,7 +118,7 @@ public:
 	[[nodiscard]] ScreenFigures Figures() const override { return m_figures; }
 	bool                        Pixels(std::vector<uint8_t>&, uint32_t&, uint32_t&) override { return false; } // they are the runtime's
 	bool                        HdrPixels(std::vector<uint16_t>&, uint32_t&, uint32_t&) override { return false; }
-	void                        PretendHdr(bool) override {} // it is SDR
+	void                        PretendHdr(bool) override {} // (tests/made-up-headset.h has one)
 	void                        PretendLost() override { m_gpu.PretendLost(); }
 
 private:
@@ -140,6 +141,9 @@ private:
 	VkResult TakeMenu();
 	bool     MakeRoomForPages(const ImDrawData& pages);
 	bool     Ready(HeadsetImage& image, uint32_t width, uint32_t height, uint32_t layers = 1);
+	bool     ReadyTitle(HeadsetImage& image, uint32_t width, uint32_t height, uint32_t layers);
+	void     TellLight(HeadsetImage& image) const;
+	void     RefuseHdr(const std::string& why);
 	void     DrawPages(ImDrawData& pages);
 	void     Compose(bool title, bool pages);
 
@@ -161,6 +165,7 @@ private:
 
 	Gpu            m_gpu; // before all that lives on it, so that it ends after them
 	Headset        m_headset;
+	HdrWay         m_hdr;
 	RoomPipes      m_pipes;
 	ScreenWish     m_wish;
 	EyeSize        m_eye_size;
@@ -250,6 +255,8 @@ bool HeadsetVulkan::Start(Error& error) {
 		error.Set("Headset unsuited");
 		return false;
 	}
+	m_hdr.Look(m_runtime.Calls(), m_headset.Session(), m_runtime.Has(XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME), formats);
+	m_report != nullptr ? m_report->Line("HDR: %s", m_hdr.Says().c_str()) : void();
 	m_choice.Begin(m_gpu);
 	m_figures.looks = m_choice.Looks();
 	m_decoder.Begin(m_gpu);
@@ -258,6 +265,14 @@ bool HeadsetVulkan::Start(Error& error) {
 	if (const VkResult r = m_pipes.Begin(m_gpu, m_format); r != VK_SUCCESS) {
 		SayResult(error, "No GPU memory", r);
 		return false;
+	}
+	if (m_hdr.Is()) {
+		if (const VkResult r = m_pipes.AlsoHdr(m_hdr.Format()); r == VK_ERROR_DEVICE_LOST) {
+			SayResult(error, "Graphics card", r);
+			return false;
+		} else if (r != VK_SUCCESS) {
+			RefuseHdr("the graphics card does not draw into it");
+		}
 	}
 	const auto eyes = WishForEyes();
 	m_most_eighths  = eyes.eighths;
@@ -347,6 +362,8 @@ void HeadsetVulkan::Stop() {
 	m_headset.End();
 	m_gpu.End();
 	m_holds = m_due = m_decoded = m_shows_title = m_menu_due = false;
+	m_hdr                 = {};
+	m_figures.hdr_refused = false;
 	m_menu_step                                              = 0;
 	m_printed                                                = 0;
 }
@@ -430,7 +447,7 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 }
 
 void HeadsetVulkan::Set(const ScreenWish& wish) {
-	if (wish.brightness != m_wish.brightness) {
+	if (wish.brightness != m_wish.brightness || wish.hdr != m_wish.hdr) {
 		m_pipes.Brighter(wish.brightness);
 		m_undecoded = m_picture != nullptr; // the one that is seen now, too: the title may stand still
 	}
@@ -451,6 +468,7 @@ float HeadsetVulkan::EyeAcross(float tangent) const {
 PlayerCan HeadsetVulkan::Can() {
 	PlayerCan can;
 	can.two_eyes = true;
+	can.hdr      = m_hdr.Is(); // a flat title that is HDR then comes so. (How bright the display goes it does not say: can.light stays empty)
 	can.rate     = m_headset.MostRate() != 0 ? m_headset.MostRate() : m_headset.Rate() != 0 ? m_headset.Rate() : ANY_RATE;
 	if (!m_runtime.Is()) {
 		return can;
@@ -492,12 +510,44 @@ bool HeadsetVulkan::Ready(HeadsetImage& image, uint32_t width, uint32_t height, 
 	return XR_SUCCEEDED(r) && image.Take(r);
 }
 
+// The same for the title's picture, which goes out in HDR where the headset and the player want it.
+bool HeadsetVulkan::ReadyTitle(HeadsetImage& image, uint32_t width, uint32_t height, uint32_t layers) {
+	if (!m_hdr.Is() || !m_wish.hdr) {
+		return Ready(image, width, height, layers);
+	}
+	XrResult r = image.Fit(m_runtime.Calls(), m_headset.Session(), m_gpu, m_hdr.Format(), std::min(width, m_runtime.MostWidth()), std::min(height, m_runtime.MostHeight()), layers, HdrWay::SPACE);
+	if (XR_SUCCEEDED(r)) {
+		TellLight(image);
+		return image.Take(r);
+	}
+	if (r == XR_ERROR_SESSION_LOST || r == XR_ERROR_INSTANCE_LOST || (r == XR_ERROR_OUT_OF_MEMORY && layers == 2 && m_most_eighths > EyeSize::OWN)) {
+		return false; // (that is not about HDR; smaller images are tried first)
+	}
+	RefuseHdr(m_runtime.Calls().Name(m_runtime.Instance(), r));
+	return Ready(image, width, height, layers);
+}
+
+void HeadsetVulkan::TellLight(HeadsetImage& image) const {
+	const auto& f = m_picture->facts;
+	if (f.colour != Colour::Hdr10) {
+		image.Tell(NitsOf(f.flat_width == 0, m_wish.brightness), 0, 0);
+	} else if (m_wish.title_light) {
+		image.Tell(m_wish.title_light->Peak(), m_wish.title_light->Frame(), m_wish.title_light->Least());
+	}
+}
+
+void HeadsetVulkan::RefuseHdr(const std::string& why) {
+	m_hdr.Refuse(why);
+	m_figures.hdr_refused = true;
+	m_report != nullptr ? m_report->Line("HDR: %s", m_hdr.Says().c_str()) : void();
+}
+
 // The images are made once, in the largest size that they may get, and as much of them is used as there is time for: another size then costs nothing.
 bool HeadsetVulkan::ReadyEyes() {
 	const auto width  = [this](uint32_t eighths) { return std::min({m_runtime.EyeWidth() * eighths / EyeSize::OWN, m_runtime.MostWidth(), MOST_EYE}) & EVEN_EYE; };
 	const auto height = [this](uint32_t eighths) { return std::min({m_runtime.EyeHeight() * eighths / EyeSize::OWN, m_runtime.MostHeight(), MOST_EYE}) & EVEN_EYE; };
 	const auto finest = [](float pixels) { return (static_cast<uint32_t>(pixels) + ~EVEN_EYE) & EVEN_EYE; };
-	if (!Ready(m_eyes, width(m_most_eighths), height(m_most_eighths), 2)) {
+	if (!ReadyTitle(m_eyes, width(m_most_eighths), height(m_most_eighths), 2)) {
 		if (m_eyes.Width() == 0 && m_most_eighths > EyeSize::OWN) { // there are none: smaller ones may still have room
 			m_most_eighths = EyeSize::OWN;
 			m_eye_size.Begin(EyeSize::OWN);
@@ -551,7 +601,7 @@ VkResult HeadsetVulkan::TakeTitle() {
 	if (f.bits > USUAL_BITS && !std::exchange(m_said_fine, true) && m_report != nullptr) {
 		m_report->Line("the title's pictures have %u bits a colour, unpacked with %s", f.bits, m_decoder.Planes()[0].Format() == VK_FORMAT_R16_UNORM ? "16; what the headset's images cannot hold is dithered" : "8");
 	}
-	m_draws_title = f.flat_width != 0 ? Ready(m_flat, f.flat_width, f.flat_height)
+	m_draws_title = f.flat_width != 0 ? ReadyTitle(m_flat, f.flat_width, f.flat_height, 1)
 	                                  : ReadyEyes();
 	return VK_SUCCESS;
 }
@@ -700,6 +750,10 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 			m_figures.eyes_height = to.UsedHeight();
 		}
 		m_holds = true;
+		if (const bool hdr = to.IsHdr(); hdr != std::exchange(m_figures.hdr, hdr) && m_report != nullptr) {
+			m_report->Line(hdr ? "HDR: the title is shown in it; the brightest of a VR title is put at %.0f nits. How bright the display goes no headset says" : "HDR: the title is shown without it",
+			               static_cast<double>(NitsOf(true, m_wish.brightness)));
+		}
 		m_figures.pictures++;
 		m_figures.holes += m_picture->missing != 0 ? 1 : 0;
 		if (r == VK_SUCCESS) {

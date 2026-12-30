@@ -44,6 +44,7 @@ public:
 		bool        names_colours = false; // it asks which colours the pictures are made for, as a Quest does
 		// The colour spaces that it says for images of A2B10G10R10 (XR_SONY_swapchain_color_space), and that it has such images. None: it knows nothing of that.
 		std::vector<int> spaces = {};
+		bool        refuses_spaces = false; // but makes no image in any of them
 		bool        has_levels   = false; // it takes hints how fast it is to be
 	};
 
@@ -100,6 +101,10 @@ public:
 	[[nodiscard]] uint32_t           Drawn() const; // images that were given to it so far
 	[[nodiscard]] float              Rate() const;  // that was asked for last, or the first
 	[[nodiscard]] const std::vector<float>& Asked() const; // all wishes for a rate; 0: it is to have the one that it likes
+	void                             Offers(const std::vector<int>& spaces); // Wish::spaces, from its next start on
+	// Of the title's picture, at a place in it from 0 to 1: nits, by BT.2020. Nothing: it is not in PQ.
+	std::optional<std::array<float, 3>> Nits(size_t eye, float across, float down);
+	[[nodiscard]] float              ToldNits() const; // how bright the title's picture was said to go; 0: nobody said it
 	[[nodiscard]] int                Colours() const; // that the pictures were said to be made for; -1: nobody did
 	[[nodiscard]] int                Level() const; // the last hint for the graphics card; -1: none came
 	void                             Says(uint32_t hz); // from now on its display is as fast as that

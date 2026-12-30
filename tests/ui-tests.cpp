@@ -1480,6 +1480,10 @@ void SettingsValues() {
 		p.data.state.screen_hdr = false;
 		p.Settle();
 		CHECK(!p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note == "SDR headset");
+		p.data.state.figures.hdr_refused = true;
+		p.Settle();
+		CHECK(!p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note == "Headset refuses");
+		p.data.state.figures.hdr_refused = false;
 		p.data.state.screen_hdr = true;
 		p.Settle();
 		CHECK(p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note.empty());

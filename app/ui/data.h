@@ -106,7 +106,8 @@ struct Figures {
 	uint32_t    mbit_per_second   = 0;
 	uint32_t    lost_per_mille    = 0;
 	uint32_t    second            = 0;     // of the connection that they are of; 0: there was none yet
-	bool        hdr               = false; // the title's picture is, and is shown so
+	bool        hdr               = false; // the title's picture is, and is shown so. In a headset: it is shown in HDR
+	bool        hdr_refused       = false; // the headset offered it, and then did not take it
 	bool        full_colour       = false; // it comes in 4:4:4
 	Weakness    weakness          = {};    // None: `quality` is Good
 };

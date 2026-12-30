@@ -19,6 +19,8 @@ public:
 	~RoomPipes() { End(); }
 
 	VkResult Begin(Gpu& gpu, VkFormat format);
+	// The title's picture may also go into images like these, in HDR (HdrWay).
+	VkResult AlsoHdr(VkFormat format) { return Make(m_pipes[TITLE_HDR], TitleShader(), format); }
 	void     End();
 
 	// Of the planes that the decoder made. Before the frame begins, and no other may be out: the tables are written into memory that it reads.
@@ -30,7 +32,7 @@ public:
 	void DrawTitle(const HeadsetImage& to); // one layer: the flat picture; two: the eyes. As much of it as is used
 	// With the filter of the window, or as it was before: four looks at each pixel, whatever falls on it. A picture of the very size is never changed.
 	void Sharp(bool is) { m_sharp = is; }
-	void Brighter(int steps) { m_curve = CurveOf(steps); } // shownLight.h
+	void Brighter(int steps) { m_steps = steps; } // shownLight.h
 	// Of the picture that was set: so many pixels an even one has that is as fine all over as this one is where it is finest.
 	[[nodiscard]] float FinestWidth() const { return m_finest[0]; }
 	[[nodiscard]] float FinestHeight() const { return m_finest[1]; }
@@ -43,7 +45,7 @@ public:
 	static uint32_t StepFor(uint32_t width, float headset_pixels);
 
 private:
-	enum Pipe : size_t { TITLE, PICTURE, RAY, PIPES };
+	enum Pipe : size_t { TITLE, TITLE_HDR, PICTURE, RAY, PIPES };
 	enum Set : size_t { TITLE_SET, MENU_SET, PAGES_SET, SETS };
 
 	enum class Way : int32_t { PixelForPixel, Plain, Sharp };
@@ -60,8 +62,11 @@ private:
 		Way                  way     = Way::PixelForPixel;
 		float                noise   = 0;
 		float                curve   = 1;
+		int32_t              hdr     = 0; // 1: the title's numbers are PQ, 2: those of the image that is drawn on
+		float                nits    = 0; // of 1.0 of an SDR picture, in HDR
 	};
 
+	static std::span<const uint32_t> TitleShader();
 	VkResult Make(VkPipeline& pipeline, std::span<const uint32_t> code, VkFormat format);
 	void     Write(size_t set, uint32_t binding, VkImageView view);
 	void     Draw(Pipe pipe, size_t set, const void* push, uint32_t bytes, const HeadsetImage& to, uint32_t layer);
@@ -77,7 +82,9 @@ private:
 	GpuBuffer                         m_tables;
 	TitlePush                         m_title;
 	std::array<float, 2>              m_finest = {};
-	float                             m_curve  = 1;
+	int                               m_steps  = 0;
+	bool                              m_is_hdr = false; // the title's picture
+	bool                              m_eyes   = false;
 	uint32_t                          m_drawn  = 0; // titles' pictures
 	bool                              m_sharp  = true;
 	bool                              m_fine   = false; // the planes are finer than the headset's images

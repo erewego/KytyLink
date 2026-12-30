@@ -71,6 +71,9 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
   What a picture is, its facts say, each for itself. `Session::Wish` tells the host when the screen has become another; what comes in PQ all the same is turned into SDR here.
   How bright and dark the window's screen goes (`ThisSystem::LightOf`, on Windows) goes to the host, which gives it to the title in place of what was adjusted for the TV. What the title was told
   last comes back (`Agreement::title_light`) and is handed to the screen as HDR metadata; when it has not asked, nothing is.
+- HDR in a headset: `app/headset/hdrWay.h` says which way a runtime can offer it and what the registry has; only the title's picture goes that way, the menu and the pages stay SDR and the runtime mixes them. How bright
+  a picture becomes is in `app/headset/shownLight.h` alone. Offered and then refused, or gone after the headset's software came back: the same picture without it at once, PQ that still comes is made SDR, the row and
+  the report say so. **Not tried on a real HDR headset.**
 - What is pressed goes to one of two: to the title while `Pages::Alone()`, and then the pages do not even get the events; else to the pages. From them to the title it takes
   50 ms, because the pads' thread hears of a press later than the window.
 - PyroWave does not divide a block, and in nearly every picture a few packets of the coarse part are larger than a datagram. `HostPictures` cuts them, the facts say which

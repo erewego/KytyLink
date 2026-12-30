@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "../../player/shaders/shown.glsl"
 // One eye of the title's picture, or its flat one, from the planes that the decoder made. A title that draws foveated squeezes the edges of its eyes; the
 // tables say for each column and row of the even picture where it lies in the eye. What is drawn on takes light and keeps it as the screen's numbers itself.
 //
@@ -20,6 +22,8 @@ layout(push_constant) uniform Push {
 	int   way;     // RoomPipes::Way
 	float noise;   // which pattern, from 1 on; 0: none
 	float curve;   // the numbers to this power; 1: as they are
+	int   hdr;     // 1: the picture's numbers are PQ, 2: those of what is drawn on
+	float nits;    // of 1.0 of an SDR picture, in HDR
 };
 const int PIXEL_FOR_PIXEL = 0, PLAIN = 1, SHARP = 2;
 layout(location = 0) out vec4 result;
@@ -84,6 +88,13 @@ vec3 Noise() {
 }
 void main() {
 	vec3 sum = way == SHARP ? Sharp() : way == PLAIN ? Plain() : Coloured(Bright(gl_FragCoord.xy), gl_FragCoord.xy);
+	if ((hdr & 2) != 0) { // it keeps PQ's numbers as they are written, in 10 bits or finer
+		vec3 pq = (hdr & 1) != 0 ? sum : SdrOnHdr(sum, nits);
+		if (noise > 0.0) pq += Noise() / 1023.0;
+		result = vec4(clamp(pq, 0.0, 1.0), 1.0);
+		return;
+	}
+	if ((hdr & 1) != 0) sum = HdrOnSdr(clamp(sum, 0.0, 1.0));
 	if (curve != 1.0) sum = pow(clamp(sum, 0.0, 1.0), vec3(curve));
 	if (noise > 0.0) sum += Noise() / 255.0;
 	sum    = clamp(sum, 0.0, 1.0);

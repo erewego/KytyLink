@@ -613,7 +613,8 @@ bool AppWindow::Step(Error& error) {
 	}
 	m_session->Watched(m_data->ShowsTitle() && !m_rests && (m_headset != nullptr ? m_worn_now : m_window == nullptr || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) == 0));
 	auto status        = m_session->Status();
-	status.figures.hdr = m_screen->Figures().hdr;
+	status.figures.hdr         = m_screen->Figures().hdr;
+	status.figures.hdr_refused = m_screen->Figures().hdr_refused;
 	m_feed->Agreed(status.agreed, now);
 	if (m_headset == nullptr && status.agreed.title_light != m_screen_wish.title_light) {
 		m_screen_wish.title_light = status.agreed.title_light;
@@ -623,6 +624,8 @@ bool AppWindow::Step(Error& error) {
 	m_data->Follow(status, Can(), now);
 	if (m_headset != nullptr) {
 		const auto& state         = m_data->State();
+		m_screen_wish.hdr         = state.settings.hdr;
+		m_screen_wish.title_light = status.agreed.title_light;
 		m_screen_wish.brightness = state.brightens_here ? state.settings.brightness : 0;
 		m_headset->Set(m_screen_wish);
 	}
