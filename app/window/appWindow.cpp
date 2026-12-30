@@ -91,6 +91,16 @@ const char* NameOf(Problem problem) {
 	return "none";
 }
 
+const char* NameOf(GripFault why) {
+	switch (why) {
+		case GripFault::None: break;
+		case GripFault::NotOpened: return ", a Steam Controller vibrates simply: the system does not open it a second time";
+		case GripFault::NotIt: return ", a Steam Controller vibrates simply: it does not say that it knows the reports for its grips";
+		case GripFault::Refused: return ", a Steam Controller vibrates simply: its grips did not take what was sent";
+	}
+	return "";
+}
+
 void SetFromSdl(Error& error, const char* what) {
 	std::array<char, 150> text;
 	std::snprintf(text.data(), text.size(), "%s: %s", what, SDL_GetError());
@@ -1014,7 +1024,7 @@ void AppWindow::Report(uint64_t now_us) {
 		m_pads_now = pads;
 		Say("%u pads%s%s%s%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
 		           pads.needs_cable ? ", a DualSense without its cable" : "", pads.no_right ? ", a Steam Controller that this user may not open" : "",
-		           pads.grips != 0 ? ", fine haptics on a Steam Controller's grips" : "", pads.no_grips ? ", a Steam Controller whose grips did not take them: simple vibration" : "");
+		           pads.grips != 0 ? ", fine haptics on a Steam Controller's grips" : "", NameOf(pads.no_grips));
 	}
 	if (screen.lost != m_lost) {
 		m_lost = screen.lost;

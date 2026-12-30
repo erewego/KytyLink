@@ -174,9 +174,11 @@ public:
 		bool                              takes = true;
 	};
 
-	std::unique_ptr<GripPort> Open(const std::string&) override {
+	std::unique_ptr<GripPort> Open(const GripPlace& place, GripFault& why) override {
 		const std::lock_guard lock(mutex);
-		if (!opens) {
+		asked = place;
+		why   = fault;
+		if (fault != GripFault::None) {
 			return nullptr;
 		}
 		all.push_back(std::make_shared<One>());
@@ -192,7 +194,8 @@ public:
 	}
 
 	std::mutex                        mutex;
-	bool                              opens = true;
+	GripFault                         fault = GripFault::None;
+	GripPlace                         asked; // the last one
 	std::vector<std::shared_ptr<One>> all;
 
 private:
@@ -805,7 +808,7 @@ void GripHaptics() {
 		Desk        desk(true, ports);
 		CHECK(Until([&] { return (can(desk, 0) & PAD_WAVEFORM) != 0; }));
 		CHECK((can(desk, 0) & (PAD_SPEAKER | PAD_HAPTICS | PAD_HEADPHONES)) == 0 && (can(desk, 0) & (PAD_MOTORS | PAD_TOUCHPAD | PAD_GYRO)) == (PAD_MOTORS | PAD_TOUCHPAD | PAD_GYRO));
-		CHECK(Until([&] { return desk.pads.Now().grips == 1; }) && !desk.pads.Now().no_grips);
+		CHECK(Until([&] { return desk.pads.Now().grips == 1; }) && desk.pads.Now().no_grips == GripFault::None);
 		Rest();
 		CHECK(ports.Opened() == 1 && ports.Count(0, 0x86) == 0 && ports.Count(0, 0x88) == 0); // nothing before there is something to feel
 		// Simple vibration goes its usual way while nothing plays, waits for the time of the sound, and comes back.
@@ -854,18 +857,19 @@ void GripHaptics() {
 			ports.all[0]->takes = false;
 		}
 		play(desk, 0, 10);
-		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS; }) && Until([&] { return desk.pads.Now().no_grips; }));
+		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS; }) && Until([&] { return desk.pads.Now().no_grips == GripFault::Refused; }));
 		desk.link.Put(0, PadEffects {.haptics = {{{1, 50}, {}}}});
 		CHECK(Until([&] { return pad.Turns() == Motors {65535, 0}; }));
 		Rest();
 		CHECK(ports.Opened() == 1 && ports.Count(0, 0x86) + ports.Count(0, 0x88) == GripStream::MOST_REFUSED);
 	}
-	{ // It cannot be opened a second time.
+	for (const GripFault fault: {GripFault::NotOpened, GripFault::NotIt}) { // It cannot be opened a second time, or is another device then.
 		MadeUpPorts ports;
-		ports.opens = false;
+		ports.fault = fault;
 		const VirtualPad pad(BY_CABLE);
 		Desk             desk(true, ports);
-		CHECK(Until([&] { return desk.pads.Now().no_grips; }) && (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS);
+		CHECK(Until([&] { return desk.pads.Now().no_grips == fault; }) && (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS);
+		CHECK(ports.asked.maker == VALVE && ports.asked.product == BY_CABLE.product && ports.Opened() == 0);
 	}
 	{ // Two on one receiver, which has not the time for both: the second one vibrates simply. One on a cable does not count.
 		MadeUpPorts      ports;

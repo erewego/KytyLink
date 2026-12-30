@@ -19,6 +19,20 @@ struct SDL_Thread;
 
 namespace KytyLink {
 
+// Why a controller's grips do not play, though they should.
+enum class GripFault : uint8_t {
+	None,
+	NotOpened, // the system did not open it a second time
+	NotIt,     // what was opened is another device, or one that does not know these reports
+	Refused    // it did not take them
+};
+
+struct GripPlace {
+	std::string path; // SDL_GetGamepadPath's
+	uint16_t    maker   = 0;
+	uint16_t    product = 0;
+};
+
 // A way to one controller's reports, beside SDL's own. One thread.
 class GripPort {
 public:
@@ -32,12 +46,13 @@ class GripPorts {
 public:
 	virtual ~GripPorts() = default;
 
-	virtual std::unique_ptr<GripPort> Open(const std::string& path) = 0; // SDL_GetGamepadPath's. Null: it cannot. Any thread
+	// Null: it cannot, and `why` says it. Nothing was sent then. Any thread.
+	virtual std::unique_ptr<GripPort> Open(const GripPlace& place, GripFault& why) = 0;
 };
 
 class SystemGripPorts final: public GripPorts {
 public:
-	std::unique_ptr<GripPort> Open(const std::string& path) override;
+	std::unique_ptr<GripPort> Open(const GripPlace& place, GripFault& why) override;
 };
 
 // The waveforms that Valve's controllers of 2026 play with their grips (GripStream says more). Each has a thread of its own, because a report takes up to some milliseconds until it is gone,
@@ -54,23 +69,23 @@ public:
 	explicit GripSounds(GripPorts& ports): m_ports(ports) {}
 	~GripSounds() { End(); }
 
-	void               Set(uint8_t number, const Wish& wish);
-	[[nodiscard]] bool Can(uint8_t number) const; // it plays a waveform. False also when that did not work, until the pad comes anew
-	[[nodiscard]] bool Failed(uint8_t number) const;
-	[[nodiscard]] bool Plays(uint8_t number) const; // now
-	void               Play(uint8_t number, uint64_t now_us, const SoundFormat& format, std::span<const uint8_t> piece);
-	void               Silent(uint8_t number);
-	void               End(); // each is switched off before it
+	void                    Set(uint8_t number, const Wish& wish);
+	[[nodiscard]] bool      Can(uint8_t number) const; // it plays a waveform. False also when that did not work, until the pad comes anew
+	[[nodiscard]] GripFault Failed(uint8_t number) const;
+	[[nodiscard]] bool      Plays(uint8_t number) const; // now
+	void                    Play(uint8_t number, uint64_t now_us, const SoundFormat& format, std::span<const uint8_t> piece);
+	void                    Silent(uint8_t number);
+	void                    End(); // each is switched off before it
 
 private:
 	struct Hand {
-		Hand(GripPorts& from, std::string at, GripFormat format): ports(from), path(std::move(at)), stream(format) {}
+		Hand(GripPorts& from, GripPlace at, GripFormat format): ports(from), place(std::move(at)), stream(format) {}
 
 		GripPorts&              ports;
-		const std::string       path;
+		const GripPlace         place;
 		GripStream              stream;
 		std::atomic<bool>       open   = false;
-		std::atomic<bool>       failed = false;
+		std::atomic<GripFault>  failed = GripFault::None;
 		std::atomic<bool>       done   = false;
 		std::mutex              mutex; // for these
 		std::condition_variable news;

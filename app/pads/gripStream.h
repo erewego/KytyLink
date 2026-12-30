@@ -31,6 +31,8 @@ struct GripFormat {
 std::optional<GripFormat> GripFormatOf(uint16_t maker, uint16_t product, bool windows);
 // All controllers of one receiver share 250 reports a second, and one of them needs 129.
 bool IsGripReceiver(uint16_t maker, uint16_t product);
+// Whether a device has reports of both numbers, by what it says of itself (its report descriptor; HID 1.11, 6.2.2).
+bool KnowsGripReports(std::span<const uint8_t> descriptor);
 
 uint8_t MuLaw(float x); // G.711; -1 to 1
 

@@ -32,7 +32,7 @@ struct PadsNow {
 	bool     needs_cable = false; // a DualSense is there by Bluetooth: without waveform, speaker and microphone
 	bool     steam_pad   = false; // one of Valve's own controllers is used directly
 	uint32_t grips       = 0;     // Steam Controllers that feel a title's haptics as they are
-	bool     no_grips    = false; // one of them cannot, though it should: it was not to be opened a second time, or did not take the reports
+	GripFault no_grips   = GripFault::None; // one of them does not, though it should
 	bool     no_right    = false; // one of them is there and the system does not let this user open it (MayNotOpenSteamPad), and none is used
 	bool     keyboard    = false; // keyboard and mouse are a pad now: the window should hold the mouse while the title is shown
 

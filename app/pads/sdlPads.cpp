@@ -189,7 +189,7 @@ void SdlPads::Say(PadWay chosen) {
 		const Seat& seat = m_seats[i];
 		if (seat.pad != nullptr) {
 			now.grips += m_grips.Can(i) ? 1 : 0;
-			now.no_grips = now.no_grips || m_grips.Failed(i);
+			now.no_grips = now.no_grips != GripFault::None ? now.no_grips : m_grips.Failed(i);
 			now.pads++;
 			now.other_way   = now.other_way || seat.is.way != chosen;
 			if (const PadSeen what = seat.pad->Seen(); what.maker == VALVE) {

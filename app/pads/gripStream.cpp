@@ -52,6 +52,22 @@ bool IsGripReceiver(uint16_t maker, uint16_t product) {
 	return maker == VALVE && product == RECEIVER;
 }
 
+// It is a row of items: one byte, whose lowest two bits say how much belongs to it, and that. Only a "report id" counts, and not a value that looks like one.
+bool KnowsGripReports(std::span<const uint8_t> descriptor) {
+	constexpr uint8_t REPORT_ID = 0x84, LONG = 0xfe;
+	bool              switches = false, sounds = false;
+	for (size_t at = 0; at + 1 < descriptor.size();) {
+		const uint8_t item = descriptor[at], first = descriptor[at + 1];
+		const size_t  size = (item & 3) == 3 ? 4 : item & 3;
+		if ((item & 0xfc) == REPORT_ID && size != 0) {
+			switches = switches || first == SWITCH;
+			sounds   = sounds || first == SOUND;
+		}
+		at += item == LONG ? size_t {3} + first : 1 + size;
+	}
+	return switches && sounds;
+}
+
 // Sign, three bits for the octave, four for the place in it, and all of them turned round.
 uint8_t MuLaw(float x) {
 	constexpr int BIAS = 132, MOST = 32635;

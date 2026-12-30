@@ -6,6 +6,7 @@
 #include <SDL3/SDL_thread.h>
 
 #include <algorithm>
+#include <array>
 #include <new>
 #include <utility>
 
@@ -36,11 +37,21 @@ private:
 	SDL_hid_device* m_device;
 };
 
+// Between SDL's look at the system and ours the path can have become another device's, and of one controller there are several, keyboard and mouse among them. So nothing is sent before this.
+bool IsIt(SDL_hid_device* device, const GripPlace& place) {
+	const SDL_hid_device_info* is = SDL_hid_get_device_info(device);
+	std::array<uint8_t, 4096>  descriptor; // (none is longer)
+	const int                  size = SDL_hid_get_report_descriptor(device, descriptor.data(), descriptor.size());
+	return is != nullptr && is->vendor_id == place.maker && is->product_id == place.product && size > 0 &&
+	       KnowsGripReports(std::span<const uint8_t>(descriptor).first(std::min(static_cast<size_t>(size), descriptor.size())));
+}
+
 } // namespace
 
-std::unique_ptr<GripPort> SystemGripPorts::Open(const std::string& path) {
-	SDL_hid_device*           device = path.empty() ? nullptr : SDL_hid_open_path(path.c_str());
-	std::unique_ptr<GripPort> port(device != nullptr ? new (std::nothrow) HidPort(device) : nullptr);
+std::unique_ptr<GripPort> SystemGripPorts::Open(const GripPlace& place, GripFault& why) {
+	SDL_hid_device* device = place.path.empty() ? nullptr : SDL_hid_open_path(place.path.c_str());
+	why                    = device == nullptr ? GripFault::NotOpened : IsIt(device, place) ? GripFault::None : GripFault::NotIt;
+	std::unique_ptr<GripPort> port(why == GripFault::None ? new (std::nothrow) HidPort(device) : nullptr);
 	if (port == nullptr && device != nullptr) {
 		SDL_hid_close(device);
 	}
@@ -65,7 +76,7 @@ void GripSounds::Set(uint8_t number, const Wish& wish) {
 		return;
 	}
 	seat.pad = wish.pad;
-	std::unique_ptr<Hand> hand(new (std::nothrow) Hand(m_ports, wish.path, *format));
+	std::unique_ptr<Hand> hand(new (std::nothrow) Hand(m_ports, {wish.path, wish.maker, wish.product}, *format));
 	if (hand != nullptr) {
 		hand->thread = SDL_CreateThread(Run, "grips", hand.get());
 		seat.hand    = hand->thread != nullptr ? std::move(hand) : nullptr;
@@ -74,12 +85,12 @@ void GripSounds::Set(uint8_t number, const Wish& wish) {
 
 bool GripSounds::Can(uint8_t number) const {
 	const Hand* hand = m_seats[number].hand.get();
-	return hand != nullptr && hand->open && !hand->failed;
+	return hand != nullptr && hand->open && Failed(number) == GripFault::None;
 }
 
-bool GripSounds::Failed(uint8_t number) const {
+GripFault GripSounds::Failed(uint8_t number) const {
 	const Hand* hand = m_seats[number].hand.get();
-	return hand != nullptr && hand->failed;
+	return hand != nullptr ? hand->failed.load() : GripFault::None;
 }
 
 bool GripSounds::Plays(uint8_t number) const {
@@ -141,9 +152,10 @@ int GripSounds::Run(void* hand) {
 }
 
 void GripSounds::Work(Hand& hand) {
-	const auto port = hand.ports.Open(hand.path);
+	GripFault  why  = GripFault::None;
+	const auto port = hand.ports.Open(hand.place, why);
 	if (port == nullptr) {
-		hand.failed = true;
+		hand.failed = why == GripFault::None ? GripFault::NotOpened : why;
 		return;
 	}
 	hand.open = true;
@@ -159,13 +171,15 @@ void GripSounds::Work(Hand& hand) {
 			hand.stream.Wrote(now, well);
 			continue;
 		}
-		hand.failed = hand.failed || hand.stream.IsBroken();
+		if (hand.stream.IsBroken()) {
+			hand.failed = GripFault::Refused;
+		}
 		if (at_us != GripStream::NEVER) {
 			now = sleeper.Until(at_us);
 			continue;
 		}
 		std::unique_lock lock(hand.mutex);
-		if (hand.ends || hand.failed) {
+		if (hand.ends || hand.failed != GripFault::None) {
 			return;
 		}
 		hand.news.wait(lock, [&] { return hand.look; });

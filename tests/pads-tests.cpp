@@ -594,6 +594,24 @@ void WhoHasGrips() {
 	CHECK(!GripFormatOf(0x054c, 0x1302, true) && IsGripReceiver(VALVE, 0x1304) && !IsGripReceiver(VALVE, 0x1302) && !IsGripReceiver(0x054c, 0x1304));
 }
 
+// What a device says of itself, cut down to what matters here: "report id" is 0x85 and the number.
+void WhoKnowsTheReports() {
+	using Bytes = std::vector<uint8_t>;
+	const Bytes both {0x06, 0x00, 0xff, 0x09, 0x01, 0xa1, 0x01, 0x85, 0x80, 0x95, 0x09, 0x91, 0x02, 0x85, 0x86, 0x95, 0x03, 0x91, 0x02, 0x85, 0x88, 0x95, 0x3f, 0x91, 0x02, 0xc0};
+	CHECK(KnowsGripReports(both));
+	for (const size_t at: {size_t {14}, size_t {20}}) { // without the one or the other
+		Bytes one = both;
+		one[at]   = 0x81;
+		CHECK(!KnowsGripReports(one));
+	}
+	// A keyboard; values that look like both; one that ends in the middle; nothing.
+	CHECK(!KnowsGripReports(Bytes {0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x95, 0x08, 0x81, 0x02, 0xc0}));
+	CHECK(!KnowsGripReports(Bytes {0x27, 0x85, 0x86, 0x85, 0x88, 0x26, 0x85, 0x86, 0x26, 0x85, 0x88, 0xfe, 0x04, 0x00, 0x85, 0x86, 0x85, 0x88}));
+	CHECK(!KnowsGripReports(std::span(both).first(20)) && !KnowsGripReports({}) && !KnowsGripReports(Bytes {0xfe}) && !KnowsGripReports(Bytes {0x85}));
+	// After an item of the long kind they count again.
+	CHECK(KnowsGripReports(Bytes {0xfe, 0x01, 0x00, 0x85, 0x85, 0x86, 0x85, 0x88}));
+}
+
 void GripsPlay() {
 	for (const GripFormat& format: {BY_CABLE, BY_RECEIVER}) {
 		Grip g(format);
@@ -814,6 +832,7 @@ int main() {
 	Pieces();
 	MuLawCodes();
 	WhoHasGrips();
+	WhoKnowsTheReports();
 	GripsPlay();
 	GripsHoldNothing();
 	GripsKeepOn();
