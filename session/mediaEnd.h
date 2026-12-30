@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_SESSION_MEDIAEND_H_
 #define KYTYLINK_SESSION_MEDIAEND_H_
 
+#include "protocol/clock.h"
 #include "transport/datagramBatch.h"
 #include "transport/datagramWay.h"
 #include "transport/pathSize.h"
@@ -65,12 +66,16 @@ public:
 		bool  heard = false;
 		for (uint32_t round = 0; round < MOST_ROUNDS; round++) {
 			m_socket.Receive(m_in, ignored);
+			if (const uint64_t dropped = m_socket.Counts().dropped; std::exchange(m_dropped, dropped) != dropped) {
+				m_arrivals.RanOver(now_us);
+			}
 			for (size_t i = 0; i < m_in.Count(); i++) {
 				const size_t bytes = m_in[i].size();
 				Opened       opened;
 				if (!m_way->End().Open(m_in[i], opened)) {
 					continue;
 				}
+				opened.came_us = m_arrivals.Of(now_us, m_in.Came(i));
 				heard = true;
 				m_came++;
 				m_came_bytes += bytes;
@@ -121,6 +126,8 @@ private:
 	DatagramBatch              m_in;
 	DatagramBatch              m_out;
 
+	Arrivals m_arrivals;
+	uint64_t m_dropped       = 0; // UdpCounts::dropped
 	uint64_t m_came          = 0;
 	uint64_t m_came_bytes    = 0;
 	uint64_t m_newest        = 0; // number of the other end's datagrams

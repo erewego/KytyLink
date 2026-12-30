@@ -550,7 +550,11 @@ first: one can be lost too.
 **Reports**: when a picture is whole or given up the app says how it fared; each report goes out four times, with the ones after it. The host sets its size and
 pace by them. Its stamp (4), the host's (4), the room for a picture in pieces (2), how many reports (1, up to 4), bytes of each (1, now 33), then each: picture
 (4), 1 whole + 2 can be shown (1), pieces (2), arrived (2), lost at first (2), asked for (2), then 4 bytes each: time from first piece to last, waited at its
-end, waited at its beginning, time between first and last arrival, bytes that came in that time.
+end, waited at its beginning, time between first and last arrival, bytes that came in that time. An arrival is when the app's system had the datagram, not when the
+app got round to it: the host takes these times for the network's, and an app that is often late by itself would get smaller pictures and lose full colour for it.
+Linux and Android say when that was (SO_TIMESTAMPNS). Where nothing does, the moment of receiving has to do. The same holds for a stamp that is given back: it is
+advanced from its arrival on. What was thrown away because the app came too late to make room counts as lost, and for
+a second after it this library's app goes by the moment of receiving: smaller pictures do help then.
 
 A picture count that falls while the datagrams' number rises means another sender: begin anew. The same holds for sound.
 

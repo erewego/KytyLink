@@ -50,6 +50,7 @@ public:
 struct Opened {
 	Header                   header;
 	std::span<const uint8_t> body; // inside the datagram it came in
+	uint64_t                 came_us = 0; // when the system had it, by the caller's clock: before now when his thread came late. 0: the system does not say. The caller fills it in
 };
 
 // One end of the way. All that an end sends in a session goes through one of these: it hands out the sequence numbers. Seal may

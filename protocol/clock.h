@@ -24,6 +24,19 @@ private:
 	uint64_t m_latest = 0;
 };
 
+// What to say of when a datagram came (Opened::came_us). What waited for a thread that was late did not wait in the network, and that shall not make the pictures smaller. But once the system has had to throw
+// away what came, because so much of it waited, fewer bytes do help: then for a while it does not count when things came but when they were received, and to the host that looks like the slow way that it is.
+class Arrivals {
+public:
+	void                   RanOver(uint64_t now_us) { m_until = now_us + HOLD_US; }
+	[[nodiscard]] uint64_t Of(uint64_t now_us, uint64_t came_us) const { return now_us < m_until ? 0 : came_us; }
+
+private:
+	static constexpr uint64_t HOLD_US = 1000000;
+
+	uint64_t m_until = 0;
+};
+
 // How far apart pictures really are: the mean of the last ones, since titles do not draw evenly.
 class Interval {
 public:
