@@ -90,7 +90,8 @@ struct Settings {
 	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
 	int         vr_brightness = 0; // the same of a VR title in a headset. One row shows the one that counts now (AppState::Brightness)
 	ToneStyle   tone       = ToneStyle::Natural;
-	FramePacing pacing     = FramePacing::Automatic; // of a flat title in a window
+	FramePacing pacing     = FramePacing::Even; // of a flat title in a window
+	bool        pacing_chosen = false; // as mbit_chosen
 };
 
 enum class Quality : uint8_t { Good, Weak, Lost };
@@ -118,7 +119,7 @@ struct Figures {
 	bool        hdr_refused       = false; // the headset offered it, and then did not take it
 	bool        full_colour       = false; // it comes in 4:4:4
 	Weakness    weakness          = {};    // None: `quality` is Good
-	bool        says_due          = true;  // false: the host was asked when its pictures are due, and does not say it
+	bool        says_due          = true;  // false: the host does not say when its pictures are due, though it was asked
 	bool        even_fits         = true;  // false: this screen has too few refreshes for each of its pictures, and Even is not to be had
 };
 
@@ -138,6 +139,8 @@ enum class PadTrouble : uint8_t { None, NoRight, SteamToo };
 
 struct AppState {
 	Show                   show    = Show::Pages;
+	std::optional<FramePacing> pacing_said     = {};    // at the start, and it counts in place of the setting
+	bool                       pacing_compares = false; // or both ways in turn, to compare them
 	bool                   headset      = false; // the pages are a plane in one
 	bool                   follows_eyes = false; // and it can tell where the player looks
 

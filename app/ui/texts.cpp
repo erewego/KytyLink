@@ -66,6 +66,11 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::HdrRefused, "Headset refuses"},
 	{Text::FullColour, "Full colour"},
 	{Text::FrameRate, "Frame rate"},
+	{Text::FramePacing, "Frame pacing"},
+	{Text::Even, "Even"},
+	{Text::SlowScreen, "slow screen"}, // it stands behind the name of what the screen has too few refreshes for
+	{Text::NoTimes, "No times"}, // the system does not say when its pictures are due
+	{Text::Comparing, "Comparing"}, // off and on in turn
 	{Text::Bitrate, "Bitrate"},
 	{Text::Brightness, "Brightness"},
 	{Text::ToneMapping, "Tone mapping"},

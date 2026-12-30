@@ -553,6 +553,9 @@ int main(int argc, char** argv) {
 		const auto     wanted = host.NextPicture(now);
 		if (CoderOutput coded; wanted.connection != 0 && pictures.Next(wanted, coded)) {
 			const uint64_t begun = NowUs();
+			if (wanted.due_times) { // (one that --late holds up was due before that)
+				pictures.facts.due_us = static_cast<uint32_t>(at);
+			}
 			const auto     how   = host.SendPicture(begun, wanted, pictures.facts, {}, coded);
 			pictures.Sent(how, wanted);
 			if (how == PictureSent::Yes && traced != nullptr) {

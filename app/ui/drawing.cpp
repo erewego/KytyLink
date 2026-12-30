@@ -195,8 +195,9 @@ void Pages::Draw(const Element& e, bool focused) {
 			if (e.note.empty()) {
 				p.Write(left, e.text, TEXT, text);
 			} else {
-				p.Write({left.x, r.y + 11, left.w, 30}, e.text, TEXT, text);
-				p.Write({left.x, r.y + 42, left.w, 24}, e.note, TEXT_SMALL, e.warns ? AMBER : GREY);
+				const float top = r.y + (r.h - 54) / 2; // of both lines
+				p.Write({left.x, top, left.w, 30}, e.text, TEXT, text);
+				p.Write({left.x, top + 31, left.w, 24}, e.note, TEXT_SMALL, e.warns ? AMBER : GREY);
 			}
 			if (e.steps != 0) { // a line with a place for each step, the middle marked, and where it stands
 				const float from   = r.Right() - right - width + 16;

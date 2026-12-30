@@ -14,9 +14,10 @@ namespace KytyLink {
 // them. Times are in microseconds, of this machine's clock but where it is said otherwise:
 //
 //   kytylink fkat 1
-//   picture NUMBER FRAME SENT WHOLE TAKEN SHOWN MISSING APART TRIP WIDTH HEIGHT CODEC COLOUR BYTES
+//   picture NUMBER FRAME SENT WHOLE TAKEN SHOWN MISSING APART TRIP WIDTH HEIGHT CODEC COLOUR BYTES DUE PACED
 //       when it was handed to the screen. NUMBER: of this connection. FRAME: the host's number of it. SENT: when the host began to send it, by the host's clock. APART: this clock less the
-//       host's, right to within half of TRIP, the shortest way there and back lately. 0 where something is not known
+//       host's, right to within half of TRIP, the shortest way there and back lately. 0 where something is not known. DUE: when the host gave it to its
+//       own screen, the lowest 32 bits of its clock, "-": it did not say. PACED: 1: it was let wait for that if it was early
 //   agreed AT WIDTH HEIGHT RATE BYTES     what the host says that it will send (Agreement), when that is another: pictures in 1000 s, and bytes of one at most
 //   seen NUMBER AT              the screen began with it then; 0: never
 //   mark NUMBER real FRAME 0 0 SHOWN AT BAR WIDE WORST

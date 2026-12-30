@@ -98,6 +98,9 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
   window would give them (`shaders/shown.glsl`), read as such a screen reads them, by gamma 2.2 (`AppState::whitens_here`).
 - The frame rate is `PlayerCan::rate`, the lower of the screen's and the player's, and is said again when the window comes to another screen. The host sends no more than that, and Kyty has it as
   `HostStatus::app.rate` for the title's own limit. In a headset the row is not there.
+- Pictures of a flat game that are here before their time wait for it in `Feed` (`session/pacer.h` has the rule, and is without a clock): `TakePicture` has nothing to give until then, and `Wait` comes back at that moment.
+  So nothing is held up in the window's thread, and one that waits is replaced by the next one like any other. `PlayerCan::due_times` asks the host for the times, `Session::Paces` says how they are used, and in a headset
+  that is not at all. Whether the row can offer Even (`Figures::even_fits`) and whether the host says the times (`Figures::says_due`) comes with the other figures, once a second.
 - Whether the network is the trouble is said in two places and reckoned in one: `Figures::quality`, once a second, for the panel. In it are what was lost and had holes, as the app sees it, and what the
   host kept back (`NetworkFigures`), which the app cannot see: a slow network loses little, because the pictures become smaller and fewer. It goes by what is seen and not by what was wanted: fewer
   bytes count from where on a picture looks coarse (`Coarseness`, measured with `full_colour coarse`), and holes when more than a piece in twenty is missing. `NetworkSign` makes of these seconds,

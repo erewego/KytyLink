@@ -1326,17 +1326,28 @@ void PictureOverTitle() {
 	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
 		for (const auto [width, height]: {std::pair {1280, 800}, {1920, 1080}, {1024, 768}, {800, 1280}}) {
 			g_where = std::string("picture over the title, ") + NameOf(way) + " at " + std::to_string(width);
-			Player p(way, [](MadeUpData& d) { d.Connected(3); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.screen_hdr = true; }, width, height);
+			Player p(way, [](MadeUpData& d) { d.Connected(3); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.screen_hdr = true; d.state.figures.even_fits = false; }, width, height);
+			p.Press(p.Find(Act::GoTo, static_cast<int>(Page::PicturePanel)));
+			CHECK(p.Find(Act::Change, SETTING_PACING)->note == "Now Automatic" && p.pages->Cut().empty()); // the longest that stands there
+			p.data.state.settings.pacing = FramePacing::Off;
+			p.Settle();
+			CHECK(p.Find(Act::Change, SETTING_PACING)->note == "Even: slow screen" && p.pages->Cut().empty());
+			p.data.state.settings.pacing   = FramePacing::Off;
+			p.data.state.figures.even_fits = true;
+			p.Send(Kind::Back);
+			p.Settle();
 			CHECK(p.pages->Where() == Page::Panel);
 			p.Press(p.Find(Act::GoTo, static_cast<int>(Page::PicturePanel)));
 			CHECK(p.pages->Where() == Page::PicturePanel && p.data.state.show == Show::Panel && p.pages->Cut().empty());
-			for (const int which: {SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE}) {
+			const auto panel = std::ranges::find(p.pages->Elements(), Look::Panel, &Element::look)->rect;
+			for (const int which: {SETTING_FRAME_RATE, SETTING_PACING, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE}) {
 				const auto* e = p.Find(Act::Change, which);
+				CHECK(e != nullptr && e->rect.Bottom() < panel.Bottom() - 40 && panel.Bottom() < static_cast<float>(height) / p.pages->Scale()); // the line of help is under them
 				CHECK(e != nullptr && p.pages->Shown(*e).x >= 0 && p.pages->Shown(*e).Bottom() <= static_cast<float>(height) / p.pages->Scale());
 				p.Press(e);
 			}
 			const auto& set = p.data.state.settings;
-			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && set.mbit_chosen && !set.hdr && !set.full_colour && set.brightness == 1 && set.tone == ToneStyle::Highlights);
+			CHECK(set.frame_rate == 30 && set.pacing == FramePacing::Automatic && set.most_mbit == 50 && set.mbit_chosen && !set.hdr && !set.full_colour && set.brightness == 1 && set.tone == ToneStyle::Highlights);
 			p.Send(Kind::Back);
 			p.Settle();
 			CHECK(p.pages->Where() == Page::Panel && p.data.state.show == Show::Panel);
@@ -1437,9 +1448,61 @@ void SettingsValues() {
 		CHECK(full()->value == "On" && full()->note.empty());
 		p.Press(full());
 		CHECK(!p.data.state.settings.full_colour && full()->note.empty());
+		// Frame pacing: Even at first. Even is left out, and that is said before anybody looks for it, where the screen has too few refreshes; one that was set elsewhere stays, and what runs is said.
+		const auto pacing = [&] { return p.Find(Act::Change, SETTING_PACING); };
+		CHECK(pacing() != nullptr && p.Says("Frame pacing") && pacing()->value == "Even" && !p.data.state.settings.pacing_chosen && pacing()->note.empty() && pacing()->enabled);
+		for (const char* const next: {"Off", "Automatic", "Even", "Off", "Automatic"}) {
+			p.Press(pacing());
+			CHECK(pacing()->value == next && pacing()->note.empty() && p.data.state.settings.pacing_chosen);
+		}
+		p.data.state.figures.even_fits = false;
+		p.Settle();
+		CHECK(pacing()->note == "Even: slow screen" && !pacing()->warns && pacing()->enabled);
+		p.Press(pacing());
+		CHECK(pacing()->value == "Off" && pacing()->note == "Even: slow screen");
+		p.Press(pacing());
+		CHECK(pacing()->value == "Automatic");
+		p.ChangeBack(pacing()->key);
+		p.ChangeBack(pacing()->key);
+		CHECK(pacing()->value == "Automatic");
+		p.data.state.settings.pacing = FramePacing::Even;
+		p.Settle();
+		CHECK(pacing()->value == "Even" && pacing()->note == "Now Automatic" && pacing()->warns && pacing()->enabled);
+		p.Press(pacing());
+		CHECK(pacing()->value == "Off");
+		// Nothing to choose with a system that does not say when its pictures are due, and the row says so before anybody chooses.
+		p.data.state.figures.says_due = false;
+		p.Settle();
+		CHECK(!pacing()->enabled && pacing()->value == "Off" && pacing()->note == "No times");
+		p.data.state.settings.pacing = FramePacing::Even; // as it is at first
+		p.Settle();
+		CHECK(!pacing()->enabled && pacing()->value == "Even" && pacing()->note == "No times" && !pacing()->warns);
+		p.data.state.settings.pacing = FramePacing::Off;
+		p.data.state.figures.says_due = true;
+		p.Settle();
+		CHECK(pacing()->enabled && pacing()->note == "Even: slow screen");
+		p.data.state.figures.says_due = false;
+		p.data.state.settings.pacing  = FramePacing::Automatic;
+		p.Settle();
+		CHECK(!pacing()->enabled && pacing()->value == "Automatic" && pacing()->note == "No times");
+		// What was said at the start is not the setting: then what runs stands beside it.
+		p.data.state.figures     = {};
+		p.data.state.pacing_said = FramePacing::Off;
+		p.Settle();
+		CHECK(pacing()->enabled && pacing()->value == "Automatic" && pacing()->note == "Now Off" && pacing()->warns);
+		p.data.state.pacing_said       = FramePacing::Even;
+		p.data.state.figures.even_fits = false;
+		p.Settle();
+		CHECK(pacing()->note == "Even: slow screen" && !pacing()->warns); // Automatic runs, as it was set
+		p.data.state.pacing_said.reset();
+		p.data.state.pacing_compares = true;
+		p.Settle();
+		CHECK(pacing()->note == "Comparing" && pacing()->warns);
+		p.data.state.pacing_compares = false;
 		p.data.state.figures = {};
 		p.data.state.headset = p.data.state.follows_eyes = true;
 		p.Settle();
+		CHECK(pacing() == nullptr);
 		// The frame rate: what the screen can show, round and round, both ways. In a headset there is no such row.
 		CHECK(p.Find(Act::Change, SETTING_FRAME_RATE) == nullptr && !p.Says("Frame rate"));
 		p.data.state.headset = p.data.state.follows_eyes = false;
