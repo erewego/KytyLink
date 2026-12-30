@@ -38,6 +38,7 @@
 #include <functional>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1928,15 +1929,40 @@ void ColourInClumps() {
 	CHECK(over && !IsFullColour(rig.app.Status().agreed.codec) && watcher.wrong == 0);
 }
 
-// From here on, this thread and those that it begins run on these processors only. False: that is not known here, or there are too few.
-bool OnlyOn([[maybe_unused]] uint32_t first, [[maybe_unused]] uint32_t count) {
+// The processors on which this program may run: in a container that can be fewer than the machine has, and any of them. None: that is not known here.
+std::vector<int> Processors() {
+	std::vector<int> all;
+#ifdef __linux__
+	cpu_set_t set;
+	for (int i = 0; sched_getaffinity(0, sizeof(set), &set) == 0 && i < CPU_SETSIZE; i++) {
+		if (CPU_ISSET(i, &set)) {
+			all.push_back(i);
+		}
+	}
+#endif
+	return all;
+}
+
+// From here on, this thread and those that it begins run on these only.
+bool OnlyOn([[maybe_unused]] std::span<const int> processors) {
 #ifdef __linux__
 	cpu_set_t set;
 	CPU_ZERO(&set);
-	for (uint32_t i = first; i < first + count; i++) {
+	for (const int i: processors) {
 		CPU_SET(i, &set);
 	}
-	return first + count <= std::thread::hardware_concurrency() && sched_setaffinity(0, sizeof(set), &set) == 0;
+	return sched_setaffinity(0, sizeof(set), &set) == 0;
+#else
+	return false;
+#endif
+}
+
+// A container may have a limit for all of its processors together ("docker --cpus 2"). Whoever is busy in there then takes the time of all the others, on whichever processor they are.
+bool HasLimit() {
+#ifdef __linux__
+	std::string most;
+	std::ifstream("/sys/fs/cgroup/cpu.max") >> most; // (what is not there is no limit)
+	return !most.empty() && most != "max";
 #else
 	return false;
 #endif
@@ -1946,14 +1972,15 @@ bool OnlyOn([[maybe_unused]] uint32_t first, [[maybe_unused]] uint32_t count) {
 void ColourOnABusyMachine() {
 	HostOffer offer   = Offer(2560, 1440);
 	offer.full_colour = true;
-	const uint32_t all = std::thread::hardware_concurrency(), hosts = all - std::min(all, 2u);
-	if (all < 4 || !OnlyOn(0, hosts)) {
+	const auto all   = Processors();
+	const auto hosts = std::span(all).first(all.size() - std::min<size_t>(all.size(), 2));
+	if (all.size() < 4 || HasLimit() || !OnlyOn(hosts)) {
 		std::printf("the two cannot be kept apart here: not tested\n");
 		return;
 	}
 	std::atomic<bool>        over {false};
 	std::vector<std::thread> busy;
-	for (uint32_t i = 0; i < hosts * 4; i++) {
+	for (size_t i = 0; i < hosts.size() * 4; i++) {
 		busy.emplace_back([&] {
 			while (!over) {
 			}
@@ -1964,7 +1991,7 @@ void ColourOnABusyMachine() {
 		Error       error;
 		CHECK(host.Begin(At(Family::V4), offer, error));
 		Title title(host);
-		CHECK(OnlyOn(hosts, 2));
+		CHECK(OnlyOn(std::span(all).last(2)));
 		AppSession app("App");
 		Watcher    watcher(app.Player());
 		app.Connect(host.Door(0), Secret(), {.full_colour = true});
@@ -1980,7 +2007,7 @@ void ColourOnABusyMachine() {
 			least        = std::min(least, h.quality);
 			stays        = stays && h.half_colour == HalfColour::No;
 		}
-		std::printf("%zu threads keep the host busy: full colour after %.1f s, %u %% of the bytes in the worst second\n", busy.size(), after, least);
+		std::printf("%zu threads keep the host's %zu processors busy: full colour after %.1f s, %u %% of the bytes in the worst second\n", busy.size(), hosts.size(), after, least);
 		CHECK(stays && least >= 85);
 		// The player turns it off and on: each time it comes back at once, and is not kept from it by what was found before.
 		for (int i = 0; i < 3; i++) {
@@ -1994,7 +2021,7 @@ void ColourOnABusyMachine() {
 	for (auto& one: busy) {
 		one.join();
 	}
-	CHECK(OnlyOn(0, all));
+	CHECK(OnlyOn(all));
 }
 
 // What the player sets while the title runs: the same connection, and the next picture has it.
