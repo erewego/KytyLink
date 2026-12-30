@@ -151,6 +151,7 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 12 | OverlayPiece | host |
 | 13 | Figures | app: about once a second |
 | 14 | Network | host: about once a second while the title draws |
+| 15 | Place | host: which player the app is now; when the app has come, and each time that it has become another |
 | 32 | Card | both, only in pairing |
 | 48 | Enter | app, first, in place of a Greeting: the connection is one to the library, and so are all below |
 | 49 | Library | host: a list begins |
@@ -204,6 +205,7 @@ then are still as before, and the app takes them.
 **The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
 is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here, and 0 only to one with Watch, in a later greeting too; when its player wants that of another host, it closes with NoneShared.
 With 0 the app's pads are there and are nobody's: they take no place, and whoever plays at the host goes on as if no app was there. One of them can still join as pads do at the host.
+What he is then, he may not have chosen: a pad joins, somebody at the host changes places with it or has it leave. The host says it in Place.
 
 ### Agreement
 
@@ -348,6 +350,15 @@ that draws little. It is only for the app's own display. A host may leave it out
 |---|---|---|
 | 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100. What the app's Ceiling does not allow is not missing. With PyroWave1Full, of two thirds of those: of what the picture takes in 4:2:0 |
 | 2 | 8 | pictures sent, pictures not sent |
+
+### Place
+
+Which player the app is now, whatever has made it so. The host says it soon after the app has come, and at each change. It is only for the app's own display, and changes nothing of what the app
+says in Player. A host may leave it out, and an app may skip it: then the app takes itself for what its player has chosen last.
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 1 | the first player that a pad of the app's has or gets back when it is switched on again; 0: none. While no pad of the app's has come yet, what was chosen |
 
 ### Card
 

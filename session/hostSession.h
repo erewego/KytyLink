@@ -123,6 +123,9 @@ public:
 	// The menu. When another app has come, the whole of it is asked for (OverlayTaken::Whole).
 	OverlayTaken SetOverlay(const OverlayPicture& picture);
 
+	// Which player the app is now, 0: none. It is told that once it is said, and each time that it is another. Often said again is cheap. For the app that is there: said anew for the next one.
+	void AppIs(uint8_t player);
+
 	// The app's pads, by their numbers under MAX_PADS, its headset, and what goes back to them.
 	[[nodiscard]] HostPads& Pads();
 

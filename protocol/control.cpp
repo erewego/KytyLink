@@ -8,6 +8,7 @@ namespace {
 
 enum class CloseItem : uint16_t { Reason = 1, Text = 2 };
 enum class PingItem : uint16_t { Number = 1, Clock = 2 };
+enum class PlaceItem : uint16_t { Player = 1 };
 
 } // namespace
 
@@ -92,6 +93,28 @@ size_t WriteRecentre(std::span<uint8_t> out) {
 bool ReadRecentre(std::span<const uint8_t> message) {
 	std::span<const uint8_t> entries;
 	return ReadControl(message, ControlKind::Recentre, entries);
+}
+
+size_t WritePlace(uint8_t player, std::span<uint8_t> out) {
+	return WriteControl(ControlKind::Place, out, [&](ByteWriter& w) {
+		EntryWriter<PlaceItem> e(w);
+		e.Add(PlaceItem::Player).U8(player);
+		e.End();
+	});
+}
+
+bool ReadPlace(std::span<const uint8_t> message, uint8_t& player) {
+	std::span<const uint8_t> entries;
+	std::optional<uint8_t>   said;
+	const bool ok = ReadControl(message, ControlKind::Place, entries) && ReadEntries<PlaceItem>(entries, [&](PlaceItem id, ByteReader& v) {
+		if (id != PlaceItem::Player) {
+			return false;
+		}
+		said = v.U8();
+		return true;
+	}) && said;
+	player = ok ? *said : 0;
+	return ok;
 }
 
 } // namespace KytyLink

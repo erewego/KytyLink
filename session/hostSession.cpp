@@ -64,6 +64,7 @@ struct HostSession::Inside {
 	bool       may_be_full = false;   // nothing else is against it
 	uint32_t   pace        = 0;       // of the title, for Settle
 	std::optional<NetworkFigures> tells; // for the app, from the datagrams' thread to the connection's
+	std::optional<uint8_t>        place; // the same from the emulator: which player it is now (AppIs)
 
 	// One app's. The door's thread fills them in before the connection's thread begins, and looks at them again after it has ended.
 	std::unique_ptr<Line>     line;
@@ -392,6 +393,7 @@ bool HostSession::Inside::MayStay() {
 bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 	std::array<uint8_t, MAX_CONTROL> out;
 	bool                             more = false;
+	std::optional<uint8_t>           said_place;
 	while (!replaced) {
 		std::span<const uint8_t> message;
 		const auto               got = line->Hear(more ? 0 : NowUs() + LISTEN_US, message);
@@ -461,9 +463,14 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			return true;
 		}
 		std::optional<NetworkFigures> network;
+		std::optional<uint8_t>        is;
 		{
 			const std::lock_guard lock(mutex);
 			network = std::exchange(tells, std::nullopt);
+			is      = place;
+		}
+		if (is && is != said_place && line->Say(std::span<const uint8_t>(out).first(WritePlace(*is, out)))) {
+			said_place = is;
 		}
 		if (network) {
 			line->Say(std::span<const uint8_t>(out).first(WriteNetworkFigures(*network, out)));
@@ -496,6 +503,7 @@ void HostSession::Inside::Connection() {
 		{
 			const std::lock_guard lock(mutex);
 			tells.reset(); // of the connection before
+			place.reset();
 			status.app    = app;
 			status.device = device;
 			status.agreed = agreed;
@@ -780,6 +788,11 @@ void HostSession::SendSound(std::span<const uint8_t> samples) {
 
 OverlayTaken HostSession::SetOverlay(const OverlayPicture& picture) {
 	return m_inside->overlay.Set(picture);
+}
+
+void HostSession::AppIs(uint8_t player) {
+	const std::lock_guard lock(m_inside->mutex);
+	m_inside->place = player;
 }
 
 HostPads& HostSession::Pads() {

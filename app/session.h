@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace KytyLink {
 
@@ -23,6 +24,7 @@ struct SessionStatus {
 	bool                  wants_pads = false;         // the emulator's menu or a dialog of the title is open. The pads go to the host all the same
 	Agreement             agreed     = {};            // while connected
 	bool                  headset    = false;         // while connected: the host was told of one that says where the head is
+	std::optional<uint8_t> player    = {};            // that this app is now, as the host says it, 0: none. It stays while a lost connection is looked for. None: it has not said it, and an older one never does
 	Figures               figures    = {};            // of the last second
 };
 

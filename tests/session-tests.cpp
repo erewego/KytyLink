@@ -2031,6 +2031,33 @@ void WhichPlayer() {
 	app.Disconnect();
 	CHECK(Until(3 * SECOND, [&] { return emulator.host.Status().connection == 0; }) && emulator.host.Status().app.player == 1);
 
+	app.Connect(emulator.relay.Door(), Secret(), {.player = 0});
+	CHECK(Connected(app) && is(0));
+	// Which player the app has become, the emulator says: at first nobody knows.
+	CHECK(!app.Status().player);
+	for (const uint8_t player: {uint8_t {0}, uint8_t {2}, uint8_t {1}, uint8_t {0}, uint8_t {2}}) {
+		emulator.host.AppIs(player);
+		CHECK(Until(SECOND, [&] { return app.Status().player == player; }));
+	}
+	// It stays while a lost connection is looked for. The next one is told anew, also when it is the same as before.
+	emulator.relay.Vanish();
+	CHECK(Until(5 * SECOND, [&] {
+		CHECK(app.Status().player == uint8_t {2});
+		return app.Status().link == LinkStep::Connecting;
+	}));
+	CHECK(Connected(app, 10 * SECOND) && app.Status().player == uint8_t {2});
+	emulator.host.AppIs(0);
+	CHECK(Until(SECOND, [&] { return app.Status().player == uint8_t {0}; }));
+	app.Disconnect();
+	CHECK(Until(3 * SECOND, [&] { return emulator.host.Status().connection == 0; }) && !app.Status().player);
+	// What was said of one app is not said to the next.
+	emulator.host.AppIs(2);
+	app.Connect(emulator.relay.Door(), Secret(), {});
+	CHECK(Connected(app) && is(1));
+	Pause(200000);
+	CHECK(!app.Status().player);
+	app.Disconnect();
+
 	// An older host gives the places by itself: nobody is sent there as player 2 who would be another one, or none. As player 1 all is as before.
 	Rig rig;
 	rig.app.Connect(rig.relay.Door(), Secret(), {.player = 2});

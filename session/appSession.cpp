@@ -179,7 +179,7 @@ void AppSession::Pursue(const Target& target) {
 			return;
 		}
 		Tell(target.number, [&](SessionStatus& s) {
-			s = {.link = LinkStep::Connecting, .picture = s.picture};
+			s = {.link = LinkStep::Connecting, .picture = s.picture, .player = s.player};
 			s.figures.quality = ever ? Quality::Lost : Quality::Good;
 		});
 		std::unique_lock lock(m_mutex);
@@ -357,7 +357,7 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 		o       = {.final = true, .problem = Problem::NoMemory};
 	} else {
 		Tell(target.number, [&](SessionStatus& s) {
-			s = {.connection = m_connections, .link = LinkStep::Connected, .picture = s.picture, .agreed = agreed, .headset = m_said.head};
+			s = {.connection = m_connections, .link = LinkStep::Connected, .picture = s.picture, .agreed = agreed, .headset = m_said.head, .player = s.player};
 			s.figures.asked = m_asked;
 		});
 	}
@@ -385,6 +385,8 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 			} else if (NetworkFigures network; ReadNetworkFigures(message, network)) {
 				const std::lock_guard lock(m_mutex);
 				m_network = network;
+			} else if (uint8_t player = 0; ReadPlace(message, player)) {
+				Tell(target.number, [&](SessionStatus& s) { s.player = player; });
 			} else if (ReadAgreement(message, another) && another.session == agreed.session) {
 				agreed = another;
 				Tell(target.number, [&](SessionStatus& s) { s.agreed = agreed; });
