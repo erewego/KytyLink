@@ -89,5 +89,5 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
   and of those that `Evenness` finds uneven on the way, the sign over the title, and says in the report why (`Figures::weakness`). Pictures that were not sent because the title handed over several at once
   (`HostStatus::crowded`) are not in it: that is no fault of the network's. It is drawn by the pages, which then have triangles though `Pages::Alone()` is true. In a headset there is none yet.
 - The settings are kept in the file `settings` beside the device's key (`SettingsFile`): without a folder, as with `--secret`, they are not.
-- Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`), another picture size while connected (`PlayerCan` counts at the next Connect).
+- Not in the protocol yet: which way the sound goes (`SoundAt`; the setting is grey, `AppState::sound_moves`; over the system's own screen it says "Now Both", for the system goes on playing, `AppState::plays_on`), another picture size while connected (`PlayerCan` counts at the next Connect).
 - Hidden (`--hidden`) the app calls into no network, but for `--asks-at ADDRESS`, the only one then that is asked which hosts there are. `--keys FOLDER` keeps a test off the user's own key and systems.

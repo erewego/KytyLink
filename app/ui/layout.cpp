@@ -689,7 +689,7 @@ void Pages::BuildSettings() {
 	}
 	AddPictureSettings(y, column);
 	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
-	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
+	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), s.plays_on && s.settings.sound == SoundAt::Here ? std::string(Say(Text::Now)) + " " + Say(Text::SoundBoth) : std::string(), false, s.sound_moves && !s.plays_on);
 	if (!s.headset) {
 		AddSetting(y, column, SETTING_MUTE_BEHIND, Text::MuteBehind, Say(s.settings.mute_behind ? Text::On : Text::Off), "", false);
 		AddSetting(y, column, SETTING_WARNS, Text::ConnectionWarning, Say(s.settings.warns ? Text::On : Text::Off), "", false);

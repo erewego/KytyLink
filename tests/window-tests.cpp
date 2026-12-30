@@ -435,7 +435,7 @@ void TheScreen() {
 		s.Now(runs(RunStep::Running, 5, "SCREEN", true));
 		CHECK(s.Goes());
 		s.Picture();
-		CHECK(s.Shows() && s.library.asks.size() == 1);
+		CHECK(s.Shows() && s.library.asks.size() == 1 && s.data.State().plays_on); // it is heard there as well
 	};
 	const Ask back {.start = true, .title = id("SCREEN")};
 	{ // over to the title, by a connection of its own and as player 1, and back without a word when the player has left it
@@ -449,7 +449,7 @@ void TheScreen() {
 		CHECK(s.Goes() && s.session.can.player == 1);
 		s.Picture();
 		s.Now(runs(RunStep::Running, 6, "MADE2", true));
-		CHECK(s.Shows() && s.library.asks.size() == 1);
+		CHECK(s.Shows() && s.library.asks.size() == 1 && !state.plays_on);
 
 		s.Now(over(6, RunEnd::Quit, "MADE2"));
 		CHECK(s.Says(Problem::None) && s.library.asks.size() == 2 && s.library.asks.back() == back && state.step == TitleStep::Starting && state.title == "SCREEN");

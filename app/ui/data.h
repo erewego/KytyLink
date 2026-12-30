@@ -159,6 +159,7 @@ struct AppState {
 	uint32_t               screen_rate   = 60000; // refreshes in 1000 s
 	bool                   makes_sdr     = true;  // `brightness` and `tone` count for the title that runs, or none runs; false: it is SDR itself, or is seen in HDR
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
+	bool                   plays_on      = false; // the system plays what is heard here as well, whatever `sound` says: its own screen is seen. That setting is grey, and says what is so
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew
 	SteamEntry             steam         = SteamEntry::NotHere;

@@ -463,6 +463,7 @@ void PagesData::ShowStep(const LibraryStatus& library, const SessionStatus& stat
 	const Shown shown    = {m_state.system, now.run, now.title};
 	m_shown              = ShowsTitle() && now.run == m_run ? shown : m_shown;
 	m_state.title_seen   = m_shown == shown;
+	m_state.plays_on     = status.link == LinkStep::Connected && now.run == m_run && IsScreen(m_run_title);
 	if (now.step != RunStep::NoAnswer) {
 		m_before = m_state.step;
 		m_waits  = 0;

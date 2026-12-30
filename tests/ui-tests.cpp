@@ -1435,6 +1435,17 @@ void SettingsValues() {
 		CHECK(p.Find(Act::Change, SETTING_FRAME_RATE)->value == "120/s" && p.Find(Act::Change, SETTING_FRAME_RATE)->note == "Now 60/s");
 		p.ChangeBack(p.Find(Act::Change, SETTING_FRAME_RATE)->key);
 		CHECK(p.data.state.settings.frame_rate == 60 && p.Find(Act::Change, SETTING_FRAME_RATE)->note.empty());
+		// The system's own screen is heard there as well, whatever was set: grey, and it says so.
+		const auto sound = [&] { return p.Find(Act::Change, SETTING_SOUND); };
+		CHECK(sound()->enabled && sound()->value == "Here" && sound()->note.empty());
+		p.data.state.plays_on = true;
+		p.Settle();
+		CHECK(!sound()->enabled && sound()->value == "Here" && sound()->note == "Now Both");
+		p.Press(sound()->key);
+		CHECK(p.data.state.settings.sound == SoundAt::Here);
+		p.data.state.plays_on = false;
+		p.Settle();
+		CHECK(sound()->enabled && sound()->note.empty());
 		// On or off, and not there in a headset: how the window opens, and what is heard while it is not in front, and the sign.
 		for (const auto& [which, name]: {std::pair {SETTING_FULLSCREEN, "Full screen"}, {SETTING_MUTE_BEHIND, "Mute in background"}, {SETTING_WARNS, "Connection warning"}}) {
 			const auto value = [&, which = which] { return p.Find(Act::Change, which)->value; };
