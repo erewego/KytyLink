@@ -67,6 +67,7 @@ private:
 	std::array<bool, 2>                 m_pressed = {}; // the grip, by our mark
 	std::array<bool, 2>                 m_closed  = {}; // the hand around it
 	std::array<GripNotes, 2>            m_notes;
+	bool                                m_menu_came = false; // from a kind of which that was not known
 	std::vector<std::string>            m_noted; // kinds whose grips were told
 	std::vector<std::string>            m_news;
 	std::array<HandDrive, 2>            m_drives;

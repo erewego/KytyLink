@@ -4,6 +4,7 @@
 #include "app/ui/pages.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace KytyLink {
@@ -95,6 +96,7 @@ void Pages::Draw(const Element& e, bool focused) {
 		case Look::Name: p.Write(r, e.text, TEXT_NAME, WHITE, align, r.h > 2 * TEXT_NAME ? 2 : 1); break;
 		case Look::Head: p.Write(r, e.text, TEXT_HEAD, e.warns ? AMBER : WHITE, align); break;
 		case Look::Shade: p.Fill(r, SHADE); break;
+		case Look::PanelWay: DrawPanelWay(e.centred ? r.CentreX() - DrawPanelWay(0, 0, false) / 2 : r.x, r.CentreY(), true); break;
 		case Look::Mark: p.Mark(r); break;
 		case Look::Dot: p.Disc(r.x + r.w / 2, r.CentreY(), r.w / 2, e.warns ? AMBER : ACCENT); break;
 		case Look::Picture: DrawPicture(e.id, e.text, r, true); break;
@@ -449,21 +451,73 @@ void Pages::DrawTile(const Element& e, const Rect& r) {
 	m_tile_cut        = m_tile_cut || (!whole && e.key == m_focus);
 }
 
-// In the upper right corner of the title's picture, where the panel comes too, and not on the black beside it.
+// The title's picture, which has nothing on the black beside it.
+Rect Pages::TitleAt() const {
+	const auto& shown = State().figures.shown;
+	const float shape = shown.width != 0 && shown.height != 0 ? static_cast<float>(shown.width) / static_cast<float>(shown.height) : m_width / m_height;
+	const float w     = std::min(m_width, m_height * shape);
+	const float h     = std::min(m_height, m_width / shape);
+	return {(m_width - w) / 2, (m_height - h) / 2, w, h};
+}
+
+float Pages::DrawPanelWay(float x, float y, bool draws) {
+	using Way         = PanelWay::By;
+	const auto& way   = State().to_panel;
+	const bool  keys  = way.by == Way::Key || (way.by == Way::Shoulders && m_by == By::Keys); // (Escape does it with a pad as well)
+	const By    by    = keys ? By::Keys : By::Pad;
+	const float from  = x;
+	static constexpr std::array KEY       = {Control::Share};
+	static constexpr std::array SHOULDERS = {Control::TabBefore, Control::TabNext, Control::Share};
+	static constexpr std::array GRIPS     = {Control::Grips, Control::Menu};
+	static constexpr std::array STICKS    = {Control::Grips, Control::LeftStick, Control::RightStick};
+	const auto parts = keys ? std::span<const Control>(KEY) : way.by == Way::Shoulders ? std::span<const Control>(SHOULDERS) : way.by == Way::Grips ? std::span<const Control>(GRIPS) : std::span<const Control>(STICKS);
+	const auto  write = [&](std::string_view text, ImU32 colour) {
+		const float w = m_painter.Width(text, TEXT_SMALL) + 1;
+		if (draws) {
+			m_painter.Write({x, y - 14, w, 28}, text, TEXT_SMALL, colour);
+		}
+		x += w;
+	};
+	for (const Control part: parts) {
+		if (x != from) {
+			x += 5;
+			write("+", GREY);
+			x += 5;
+		}
+		x += draws ? m_painter.Button(x, y, part, by, way.pad, false) : m_painter.ButtonWidth(part, by, way.pad, false);
+	}
+	x += 12;
+	write(Say(Text::PanelIs), m_alone ? WHITE : GREY);
+	return x - from;
+}
+
+// While the picture is there alone. Below, in the middle: what the emulator says itself (its notices, a code, its figures) is above, and so is the sign.
+void Pages::DrawHint() {
+	constexpr float HEIGHT = 44;
+	constexpr float PAD    = 16;
+	constexpr float EDGE   = 24;
+
+	const Rect  picture = TitleAt();
+	const float wide    = DrawPanelWay(0, 0, false);
+	m_hint              = {picture.CentreX() - wide / 2 - PAD, picture.Bottom() - EDGE - HEIGHT, wide + 2 * PAD, HEIGHT};
+	m_painter.Fill(m_hint, PANEL_CLEAR, HEIGHT / 2);
+	m_painter.Outline(m_hint, LINE, 1, HEIGHT / 2);
+	DrawPanelWay(m_hint.x + PAD, m_hint.CentreY(), true);
+}
+
+// In the upper right corner of the title's picture, where the panel comes too.
 void Pages::DrawSign() {
 	constexpr float HEIGHT = 34;
 	constexpr float PAD    = 14;
 	constexpr float DOT    = 10;
 	constexpr float EDGE   = 16;
 
-	const char* const text    = Say(Text::WeakNetwork);
-	const auto&       shown   = State().figures.shown;
-	const float       shape   = shown.width != 0 && shown.height != 0 ? static_cast<float>(shown.width) / static_cast<float>(shown.height) : m_width / m_height;
-	const Rect        picture = {(m_width - std::min(m_width, m_height * shape)) / 2, (m_height - std::min(m_height, m_width / shape)) / 2, 0, 0};
+	const char* const text    = Say(State().no_picture ? Text::NoPicture : Text::WeakNetwork);
+	const Rect        picture = TitleAt();
 	const float       wide    = m_painter.Width(text, TEXT_SMALL) + 1;
 	m_sign.w                  = PAD + DOT + 10 + wide + PAD;
 	m_sign.h                  = HEIGHT;
-	m_sign.x                  = m_width - picture.x - EDGE - m_sign.w;
+	m_sign.x                  = picture.Right() - EDGE - m_sign.w;
 	m_sign.y                  = picture.y + EDGE;
 	m_painter.Fill(m_sign, PANEL_CLEAR, HEIGHT / 2);
 	m_painter.Outline(m_sign, LINE, 1, HEIGHT / 2);
@@ -481,6 +535,7 @@ void Pages::DrawHelp() {
 	const bool  panel = OverTitle();
 	const bool  tabs  = m_page == Page::Systems || m_page == Page::Library || m_page == Page::Settings;
 	const bool  asked = m_question != Question::None;
+	const bool  swaps = State().settings.swaps_buttons;
 	const float y     = panel && !asked ? m_view.Bottom() - 32 : m_height - BOTTOM / 2;
 	float       x     = panel && !asked ? m_view.x + 24 : MARGIN;
 	if (!panel && HasHelp() && m_question != Question::Starting) {
@@ -492,8 +547,8 @@ void Pages::DrawHelp() {
 			right = t.act == Act::GoTo ? std::max(right, t.rect.Right()) : right;
 		}
 		const float middle = m_elements[0].rect.CentreY();
-		m_painter.Button(m_elements[0].rect.x - 10 - m_painter.ButtonWidth(Control::TabBefore, m_by, m_pad), middle, Control::TabBefore, m_by, m_pad);
-		m_painter.Button(right + 10, middle, Control::TabNext, m_by, m_pad);
+		m_painter.Button(m_elements[0].rect.x - 10 - m_painter.ButtonWidth(Control::TabBefore, m_by, m_pad, swaps), middle, Control::TabBefore, m_by, m_pad, swaps);
+		m_painter.Button(right + 10, middle, Control::TabNext, m_by, m_pad, swaps);
 	}
 	if (HasHelp()) {
 		std::vector<Hint> hints;
@@ -511,7 +566,7 @@ void Pages::DrawHelp() {
 			hints.push_back({Control::TabNext, Text::Tabs});
 		}
 		for (const auto& h: hints) {
-			x += m_painter.Button(x, y, h.control, m_by, m_pad) + 10;
+			x += m_painter.Button(x, y, h.control, m_by, m_pad, swaps) + 10;
 			const float w = m_painter.Width(Say(h.text), TEXT_SMALL) + 1;
 			m_painter.Write({x, y - 14, w, 28}, Say(h.text), TEXT_SMALL, GREY);
 			x += w + 30;

@@ -43,6 +43,7 @@ struct PadSettings {
 	Controllers controllers = Controllers::Direct;
 	bool        microphone  = false; // the title may listen
 	bool        grips       = false; // a title's fine haptics on a Steam Controller's grips. Not by itself: nobody has tried it with a real one yet. Else it vibrates simply
+	bool        swaps       = false; // Settings::swaps_buttons
 	bool        in_headset  = false; // the headset's own controllers are read elsewhere: a pad that Steam makes of them is not to come as well
 
 	bool operator==(const PadSettings&) const = default;
@@ -57,8 +58,9 @@ public:
 	virtual void End()                               = 0; // no pad shakes or shines after it
 	virtual void Set(const PadSettings& settings)    = 0;
 	// False: the pages have them, or the window is not in front. For the title nothing is held then, and nothing shakes; a button that is held when it
-	// becomes true again counts from its next press on.
-	virtual void ToTitle(bool to_title) = 0;
+	// becomes true again counts from its next press on. `keys`: the same for keyboard and mouse, which are never the title's behind another window.
+	virtual void ToTitle(bool pads, bool keys) = 0;
+	void         ToTitle(bool all) { ToTitle(all, all); }
 };
 
 } // namespace KytyLink

@@ -7,10 +7,12 @@
 #include "app/player/player.h"
 #include "app/report/reportFile.h"
 #include "app/system/steamLibrary.h"
+#include "app/window/gamescopeFocus.h"
 #include "app/window/log.h"
 #include "app/window/options.h"
 #include "app/window/pagesData.h"
 #include "app/window/panelSwitch.h"
+#include "app/window/pictureSign.h"
 #include "app/window/settingsFile.h"
 #include "app/window/windowFeed.h"
 #include "app/window/windowPointer.h"
@@ -64,11 +66,13 @@ public:
 	[[nodiscard]] WindowFeed::Counts Pictures() const { return m_feed->All(); }
 	[[nodiscard]] SoundFigures       Sound() const { return m_sound->Figures(); }
 	[[nodiscard]] bool               TitleHasPads() const { return m_to_title; }
+	[[nodiscard]] bool               TitleHasKeys() const { return m_keys_to_title; }
 	[[nodiscard]] bool               OnlyVirtualPads() const { return m_pads->IsOnlyVirtual(); }
 	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; } // now
 	[[nodiscard]] SDL_Window*        TheWindow() const { return m_window; } // null: drawn into memory
 	HeadsetScreen&                   TheHeadset() { return *m_headset; }
 	void                             PretendFront(bool is) { m_front = is; } // the hidden window
+	void                             PretendGamescope(std::unique_ptr<GamescopeRoot> root) { m_gamescope.Begin(std::move(root), {}); } // that shows it
 
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
@@ -87,6 +91,7 @@ private:
 	void      FollowSteam(uint64_t now_us);
 	void      FollowPadTrouble(uint64_t now_us);
 	void      FollowFullscreen();
+	[[nodiscard]] static bool OpensWhole(const Settings& settings);
 	template <typename... T>
 	void Say(const char* format, T... values); // into the log and the report
 	static bool Watch(void* self, SDL_Event* event);
@@ -111,11 +116,14 @@ private:
 	PlayerCan Can();
 	void      TakeEvents();
 	void      ShareOut(uint64_t now_us);
+	void      ListenBehind(bool is);
+	void      FollowSteamsMenu();
 	void      Report(uint64_t now_us);
 	void      ReportLibrary();
 	void      Sum();
 	void      SayUneven(uint64_t now_us, bool over);
 	void      FollowNetwork(const SessionStatus& status, uint64_t now_us);
+	void      FollowPictures(const SessionStatus& status, uint64_t now_us);
 	void      SayNetwork(uint64_t now_us, bool over);
 
 	const PFN_xrGetInstanceProcAddr m_way;
@@ -149,6 +157,7 @@ private:
 	std::unique_ptr<PlayerSound>  m_sound;
 	std::unique_ptr<SdlPads>      m_pads;
 	FullscreenKeys                m_fullscreen;
+	GamescopeFocus                m_gamescope;
 	WindowPointer                 m_pointer;
 	bool                          m_clicks_through = false; // SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH
 	std::vector<PageEvent>        m_page_events;
@@ -157,7 +166,11 @@ private:
 	bool     m_plays    = false; // there is a sound device
 	bool     m_over     = false;
 	bool     m_alone    = false; // the title has the screen, and what is pressed is its
-	bool     m_to_title = false; // and the pads know it
+	bool     m_to_title = false; // and the pads know it,
+	bool     m_keys_to_title = false; // and keyboard and mouse
+	InputOf  m_input_of     = InputOf::App;
+	uint64_t m_steams_until = 0; // no page takes a pad or the pointer before that
+	bool     m_listens_behind = false; // SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS
 	std::atomic<bool> m_behind = false; // the system has put the app away,
 	bool     m_rests    = false; // and all of it knows
 	bool     m_reports  = false; // the report is being made anew
@@ -165,7 +178,8 @@ private:
 	bool     m_front    = true;  // for a window that is hidden or none: as if it were in front
 	bool     m_front_said = true; // while the title was seen
 	bool     m_silent   = false; // the sound is
-	uint64_t m_alone_at = 0;     // since when; 0: not
+	uint64_t m_alone_at = 0;     // m_alone, since when; 0: not
+	uint64_t m_front_at = 0;     // and the window in front
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
 	PadSettings m_pad_settings;  // the pads'
@@ -215,6 +229,9 @@ private:
 	bool        m_network_told      = false; // the report has the line that says that it came
 	uint32_t    m_network_of        = 0; // connection,
 	uint32_t    m_network_second    = 0; // and Figures::second
+	PictureSign m_no_picture;
+	uint32_t    m_no_picture_of     = 0; // connection
+	FewLines    m_no_picture_lines;
 	uint64_t    m_unpacked          = 0; // pictures that were counted,
 	uint64_t    m_unpack_us         = 0; // and since the last line of the report: all of the time,
 	uint32_t    m_unpack_count      = 0;

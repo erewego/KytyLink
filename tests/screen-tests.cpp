@@ -267,10 +267,11 @@ void Holes(MadeUpCoder& coder) {
 	// What cannot be shown leaves the last one where it is.
 	s.feed.Put(whole);
 	const auto good = s.Draw();
+	const auto why  = [&] { return std::string(s.screen->Figures().refused_why); }; // for the report
 	auto       bad  = whole;
 	bad.packets[0].assign(1392, 0xff);
 	s.feed.Put(bad);
-	CHECK(s.Draw().rgba == good.rgba);
+	CHECK(s.Draw().rgba == good.rgba && why() == "its pieces cannot be read" && s.screen->Figures().refused_now == 1);
 	bad = whole;
 	bad.packets[0].resize(100);
 	s.feed.Put(bad);
@@ -278,7 +279,7 @@ void Holes(MadeUpCoder& coder) {
 	bad              = whole;
 	bad.facts.colour = static_cast<Colour>(99);
 	s.feed.Put(bad);
-	CHECK(s.Draw().rgba == good.rgba);
+	CHECK(s.Draw().rgba == good.rgba && why() == "this version does not know its coding or its colours" && s.screen->Figures().refused_one == bad.facts);
 	bad             = whole;
 	bad.facts.codec = static_cast<Codec>(99);
 	s.feed.Put(bad);
@@ -288,19 +289,19 @@ void Holes(MadeUpCoder& coder) {
 		packet.clear();
 	}
 	s.feed.Put(bad);
-	CHECK(s.Draw().rgba == good.rgba && s.screen->Figures().refused == 5);
+	CHECK(s.Draw().rgba == good.rgba && s.screen->Figures().refused == 5 && s.screen->Figures().refused_now == 5 && why() == "none of its pieces came");
 	CHECK(s.feed.AllShown().size() == 4);
 	bad                    = whole;
 	bad.facts.coded_width  = bad.facts.flat_width = 16384; // too large: refused before any memory is taken
 	bad.facts.coded_height = bad.facts.flat_height = 16384;
 	s.feed.Put(bad);
-	CHECK(s.Draw().rgba == good.rgba);
+	CHECK(s.Draw().rgba == good.rgba && why() == "it is too large");
 	bad                   = whole; // another size than the packets say
 	bad.facts.coded_width = 1300;
 	s.feed.Put(bad);
 	CHECK(Black(s.Draw(), 0, 0, 1280, 720));
 	s.feed.Put(whole);
-	CHECK(s.Draw().rgba == good.rgba && s.screen->Figures().refused == 7);
+	CHECK(s.Draw().rgba == good.rgba && s.screen->Figures().refused == 7 && s.screen->Figures().refused_now == 0);
 }
 
 // Which picture lies where after one that was refused, and after one that says that there is nothing to show.
@@ -332,20 +333,23 @@ void WhatIsHeld(MadeUpCoder& coder) {
 	s.Draw();
 	s.feed.Put(large);
 	s.Draw();
+	CHECK(s.screen->Figures().refused_now == 1);
 	s.Size(300, 250);
 	const auto held = s.Draw();
 	s.feed.Put(s.Coded(eyes, 30));
 	CHECK(s.Draw().rgba == held.rgba && !Black(held, 0, 0, 300, 250));
 
 	MadeUpPicture nothing;
+	s.feed.Put(large);
+	s.Draw();
 	s.feed.Put(nothing);
-	CHECK(Black(s.Draw(), 0, 0, 300, 250));
+	CHECK(Black(s.Draw(), 0, 0, 300, 250) && s.screen->Figures().refused_now == 0); // black is what there is
 	s.Size(640, 360);
 	CHECK(Black(s.Draw(), 0, 0, 640, 360));
 	s.feed.Put(large);
 	CHECK(Black(s.Draw(), 0, 0, 640, 360));
 	s.feed.Put(whole);
-	CHECK(ReadMadeUpNumber(s.Draw().rgba, 640, 360) == 5 && s.screen->Figures().refused == 4);
+	CHECK(ReadMadeUpNumber(s.Draw().rgba, 640, 360) == 5 && s.screen->Figures().refused == 5);
 }
 
 void LeftEye(MadeUpCoder& coder) {
@@ -811,7 +815,7 @@ void FullColour(MadeUpCoder& coder) {
 	s.screen->PretendNoRoom();
 	s.feed.Put(full);
 	s.Draw();
-	CHECK(s.screen->Figures().refused == 2 && !s.screen->Can().full_colour);
+	CHECK(s.screen->Figures().refused == 2 && !s.screen->Can().full_colour && std::string(s.screen->Figures().refused_why) == "the graphics card has no room for it");
 	s.feed.Put(half);
 	CHECK(Near(s.Draw(), dots) == grey && !s.screen->Can().full_colour);
 	s.screen->TryFullColourAgain(); // another connection

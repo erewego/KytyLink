@@ -105,7 +105,7 @@ void Gamepad::ListenToMotion(bool listen) {
 
 void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 	switch (e.kind) {
-		case PadEvent::Kind::Button: to.Button(static_cast<PadButton>(e.code), e.down); break;
+		case PadEvent::Kind::Button: to.Button(Meant(static_cast<PadButton>(e.code)), e.down); break;
 		case PadEvent::Kind::Touch:
 			// Two of them side by side, one for each thumb, are the two halves of a title's one.
 			if (m_surfaces < 2) {
@@ -130,7 +130,7 @@ void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 
 void Gamepad::LookAtAll(PadForTitle& to) {
 	for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
-		to.Button(static_cast<PadButton>(b), SDL_GetGamepadButton(m_pad, static_cast<SDL_GamepadButton>(b)));
+		to.Button(Meant(static_cast<PadButton>(b)), SDL_GetGamepadButton(m_pad, static_cast<SDL_GamepadButton>(b)));
 	}
 	for (int surface = 0; surface < m_surfaces; surface++) {
 		for (int finger = 0; finger < SDL_GetNumGamepadTouchpadFingers(m_pad, surface); finger++) {

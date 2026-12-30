@@ -67,6 +67,8 @@ public:
 	}
 	void HasPadTrouble(PadTrouble is) { m_state.pad_trouble = is; }
 	void HasWeakNetwork(bool is) { m_state.weak_network = is && m_state.settings.warns && !m_state.headset; }
+	void HasPanelWay(const PanelWay& is) { m_state.to_panel = is; }
+	void HasNoPicture(bool is) { m_state.no_picture = is; }
 	bool TakeWantsSteam() { return std::exchange(m_wants_steam, false); }
 	bool TakeWantsReport() { return std::exchange(m_wants_report, false); }
 	// The app cannot be seen for a while, and is perhaps not even given time: the connection ends, and comes back with it.

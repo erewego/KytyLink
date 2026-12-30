@@ -41,6 +41,8 @@ public:
 	[[nodiscard]] PadDescription Describe(uint8_t number);
 
 	void ListenToMotion(bool listen); // costs a wireless pad some of its battery
+	// PadSettings::swaps. After a change LookAtAll is due: what is held has another name now.
+	void Swap(bool is) { m_swaps = is; }
 	void Take(const PadEvent& event, PadForTitle& to);
 	// Where sticks and triggers are now.
 	void Look(PadForTitle& to);
@@ -52,6 +54,8 @@ public:
 	void Do(uint64_t now_us, const PadEffects& effects, bool waveform, PadSoundTo sound);
 
 private:
+	[[nodiscard]] PadButton Meant(PadButton b) const { return m_swaps ? Swapped(b) : b; }
+
 	static constexpr uint32_t TURN_MS  = 1000; // SDL ends it then by itself, should this thread not be able to
 	static constexpr uint64_t AGAIN_US = 400000;
 
@@ -59,6 +63,7 @@ private:
 
 	SDL_Gamepad*                          m_pad;
 	SDL_JoystickID                        m_id;
+	bool                                  m_swaps    = false;
 	bool                                  m_listens  = false;
 	int                                   m_surfaces = 0; // touchpads
 	PadState::Motion                      m_motion;

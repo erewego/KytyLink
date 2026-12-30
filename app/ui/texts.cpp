@@ -57,6 +57,8 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::AsXboxPad, "Xbox pad"},
 	{Text::NoAccess, "No access"}, // to a Steam Controller
 	{Text::SteamToo, "Steam runs"},
+	{Text::SwapButtons, "Swap A/B, X/Y"},
+	{Text::PadsBehind, "Pads in background"},
 	{Text::PictureSize, "Picture size"},
 	{Text::Automatic, "Automatic"},
 	{Text::Now, "Now"},
@@ -142,6 +144,10 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Network, "Network"},
 	{Text::LostData, "Lost"},
 	{Text::WeakNetwork, "Weak network"},
+	{Text::NoPicture, "No picture"},
+	{Text::PanelIs, "KytyLink menu"}, // what the buttons before it open
+	{Text::Grips, "Grips"}, // of a headset's controllers, both
+	{Text::Share, "Share"}, // on a PlayStation's pad; the others have a sign there
 	{Text::InTheHeadset, "In the headset"},
 	{Text::Select, "Select"},
 	{Text::Connect, "Connect"},

@@ -11,6 +11,17 @@
 
 namespace KytyLink {
 
+// With Settings::swaps_buttons: the button that has the other's meaning.
+constexpr PadButton Swapped(PadButton b) {
+	switch (b) {
+		case PadButton::South: return PadButton::East;
+		case PadButton::East: return PadButton::South;
+		case PadButton::West: return PadButton::North;
+		case PadButton::North: return PadButton::West;
+		default: return b;
+	}
+}
+
 // What the title gets to see of one pad. It is told all that happens on it, and holds back what is not for the title: everything while the pages have
 // the pads, a button that was held at that time until it is pressed anew, and the chord.
 //

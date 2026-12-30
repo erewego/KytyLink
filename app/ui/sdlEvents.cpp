@@ -71,8 +71,10 @@ void SdlEvents::Take(const SDL_Event& e, int width, int height, std::vector<Page
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
 		case SDL_EVENT_GAMEPAD_BUTTON_UP: TakeButton(e.gbutton, out); break;
 		case SDL_EVENT_GAMEPAD_AXIS_MOTION: TakeStick(e.gaxis, out); break;
+		case SDL_EVENT_GAMEPAD_ADDED: m_look = KindOf(e.gdevice.which, SDL_GetRealGamepadTypeForID(e.gdevice.which)); break;
 		case SDL_EVENT_GAMEPAD_REMOVED:
 			std::erase_if(m_pads, [&](const Pad& p) { return p.id == e.gdevice.which; });
+			m_look = !m_pads.empty() ? m_pads.back().kind : m_look;
 			Event(out, PageEvent::Kind::LetGo, By::Pad);
 			break;
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -80,8 +82,7 @@ void SdlEvents::Take(const SDL_Event& e, int width, int height, std::vector<Page
 				p.held   = false;
 				p.scroll = 0;
 			}
-			m_finger = 0;
-			Event(out, PageEvent::Kind::LetGo, By::Keys);
+			LetGo(out);
 			break;
 		case SDL_EVENT_WINDOW_MOUSE_LEAVE: Event(out, PageEvent::Kind::PointerGone, By::Pointer); break;
 		case SDL_EVENT_MOUSE_MOTION:
@@ -114,6 +115,12 @@ void SdlEvents::Take(const SDL_Event& e, int width, int height, std::vector<Page
 		case SDL_EVENT_FINGER_CANCELED: TakeFinger(e.tfinger, out); break;
 		default: break;
 	}
+}
+
+// (The sticks stay as they are: one that is still pushed afterwards is no new push.)
+void SdlEvents::LetGo(std::vector<PageEvent>& out) {
+	m_finger = 0;
+	Event(out, PageEvent::Kind::LetGo, By::Keys);
 }
 
 void SdlEvents::TakeKey(const SDL_KeyboardEvent& e, std::vector<PageEvent>& out) {
@@ -186,6 +193,7 @@ void SdlEvents::TakeButton(const SDL_GamepadButtonEvent& e, std::vector<PageEven
 		to.down  = e.down;
 		return to;
 	};
+	m_look            = pad.kind;
 	const auto button = static_cast<SDL_GamepadButton>(e.button);
 	switch (button) {
 		case SDL_GAMEPAD_BUTTON_DPAD_LEFT: event(Kind::Move).direction = Direction::Left; return;
@@ -199,6 +207,16 @@ void SdlEvents::TakeButton(const SDL_GamepadButtonEvent& e, std::vector<PageEven
 	}
 	if (button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
 		event(Kind::Tab).down = button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+		return;
+	}
+	// Swapped, by its place, on every pad: the one on the right is Cross for the title too.
+	if (m_swaps) {
+		switch (button) {
+			case SDL_GAMEPAD_BUTTON_EAST: event(Kind::Press); break;
+			case SDL_GAMEPAD_BUTTON_SOUTH: event(Kind::Back); break;
+			case SDL_GAMEPAD_BUTTON_NORTH: event(Kind::Text).character = '\b'; break;
+			default: break;
+		}
 		return;
 	}
 	// By what is written on it: on a Nintendo pad "A" is on the right.

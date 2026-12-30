@@ -8,6 +8,10 @@
 namespace KytyLink {
 
 namespace {
+PadLook LookOf(const ControllersNow& now) {
+	return now.Has(PadButton::Up) ? PadLook::Steam : now.shapes ? PadLook::PlayStation : PadLook::Xbox;
+}
+
 
 constexpr float    PULLED     = 0.6f; // a trigger, as a press for the pages
 constexpr float    LET_GO     = 0.4f;
@@ -16,6 +20,15 @@ constexpr float    PAST_M     = 1.0f; // a ray that hits nothing
 
 constexpr uint32_t Bit(PadButton b) {
 	return 1u << static_cast<uint32_t>(b);
+}
+
+constexpr uint32_t STICKS = Bit(PadButton::LeftStick) | Bit(PadButton::RightStick);
+constexpr uint32_t GRIPS  = Bit(PadButton::LeftShoulder) | Bit(PadButton::RightShoulder);
+constexpr uint32_t FACES = Bit(PadButton::South) | Bit(PadButton::East) | Bit(PadButton::West) | Bit(PadButton::North);
+
+// Two single bits of it, each in the other's place.
+constexpr uint32_t Exchanged(uint32_t bits, uint32_t a, uint32_t b) {
+	return (bits & ~(a | b)) | ((bits & a) != 0 ? b : 0) | ((bits & b) != 0 ? a : 0);
 }
 
 int16_t Stick(float x) {
@@ -43,7 +56,41 @@ uint32_t ControllerPad::MenuButton(const ControllersNow& now) {
 	return m_menu_is;
 }
 
-void ControllerPad::Take(const ControllersNow& now, bool focused, const Plane& pages, uint64_t now_us, std::vector<PageEvent>& events) {
+// `held` with what both sticks are in it, in place of them.
+uint32_t ControllerPad::BothSticks(uint32_t held, bool stand_in, uint64_t now_us) {
+	const uint32_t sticks = held & STICKS;
+	if (sticks == 0) {
+		m_stick_at = 0;
+		m_both     = false;
+		return held;
+	}
+	const uint32_t before = m_held & STICKS;
+	m_stick_at            = m_stick_at != 0 ? m_stick_at : now_us;
+	if (!m_both && stand_in && sticks == STICKS && before != STICKS && now_us - m_stick_at <= AT_ONCE_US) {
+		const uint32_t grips = held & GRIPS;
+		m_both               = true;
+		m_both_are           = grips == 0 ? Bit(PadButton::Start) : grips == Bit(PadButton::LeftShoulder) ? Bit(PadButton::Start) | Bit(PadButton::LeftStick) : Bit(PadButton::Back); // (with both it is the chord for the panel)
+	}
+	return m_both ? (held & ~STICKS) | (sticks == STICKS ? m_both_are : 0) : held;
+}
+
+// What is held and touched, by its meaning: with the four buttons swapped, if that is wanted.
+ControllersNow ControllerPad::Meant(const ControllersNow& now) {
+	ControllersNow is = now;
+	if ((now.held & FACES) == 0) { // else the press that has changed the setting would become another one
+		m_swaps = m_swap;
+	}
+	if (m_swaps) {
+		is.held = Exchanged(Exchanged(now.held, Bit(PadButton::South), Bit(PadButton::East)), Bit(PadButton::West), Bit(PadButton::North));
+		for (auto& hand: is.hands) {
+			hand.felt = Exchanged(Exchanged(hand.felt, PART_A, PART_B), PART_X, PART_Y);
+		}
+	}
+	return is;
+}
+
+void ControllerPad::Take(const ControllersNow& seen, bool focused, const Plane& pages, uint64_t now_us, std::vector<PageEvent>& events) {
+	const ControllersNow now = Meant(seen);
 	const bool there = now.hands[LEFT].there || now.hands[RIGHT].there;
 	m_seen_at        = there || (!focused && m_there) ? now_us : m_seen_at;
 	m_there          = there || (m_there && now_us - m_seen_at < GONE_US);
@@ -52,7 +99,8 @@ void ControllerPad::Take(const ControllersNow& now, bool focused, const Plane& p
 		m_parts   = {};
 	}
 
-	const uint32_t held = (now.held & ~Bit(PadButton::Start)) | MenuButton(now);
+	m_to_panel          = now.Has(PadButton::Back) ? PanelWay {PanelWay::By::Shoulders, LookOf(now)} : PanelWay {now.no_menu ? PanelWay::By::Sticks : PanelWay::By::Grips};
+	const uint32_t held = BothSticks((now.held & ~Bit(PadButton::Start)) | MenuButton(now), now.no_menu, now_us);
 	Press(held, now, events);
 	for (size_t i = 0; i < PAD_BUTTONS; i++) {
 		if (((held ^ m_held) >> i & 1u) != 0) {
@@ -112,7 +160,7 @@ void ControllerPad::Press(uint32_t held, const ControllersNow& now, std::vector<
 		auto& e = events.emplace_back();
 		e.kind  = kind;
 		e.by    = By::Pad;
-		e.pad   = now.Has(PadButton::Up) ? PadLook::Steam : now.shapes ? PadLook::PlayStation : PadLook::Xbox;
+		e.pad   = LookOf(now);
 		e.down  = (held & Bit(b)) != 0;
 		return e;
 	};

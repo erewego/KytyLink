@@ -13,6 +13,21 @@ enum class By : uint8_t { Keys, Pad, Pointer };
 // How its buttons are named.
 enum class PadLook : uint8_t { Xbox, PlayStation, Nintendo, Steam };
 
+// How the panel is opened over a title's picture, with what the player has in their hands.
+struct PanelWay {
+	enum class By : uint8_t {
+		Key,       // Escape
+		Shoulders, // both, and then Share
+		Grips,     // both, and then Menu
+		Sticks     // both grips, and then both sticks: their Menu button does not arrive
+	};
+
+	By      by  = By::Key;
+	PadLook pad = PadLook::Xbox; // with Shoulders
+
+	bool operator==(const PanelWay&) const = default;
+};
+
 enum class Direction : uint8_t { Left, Right, Up, Down };
 
 struct PageEvent {

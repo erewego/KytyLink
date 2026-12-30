@@ -53,8 +53,10 @@ public:
 	// Only the title's picture is there, and the events are the title's. False while Show::Nothing is asked for, but no title runs or something must be
 	// said: a problem, a title that does not answer, a connection that is gone.
 	[[nodiscard]] bool Alone() const;
-	// Where the one thing is that may be over it then, the sign for a weak network. It takes no events. Empty: it is not there.
+	// Where the sign for a weak network is that may be over it then. It takes no events. Empty: it is not there.
 	[[nodiscard]] Rect Sign() const { return m_sign; }
+	// And how the panel is opened, for some seconds: of a picture that comes without the page before a start, where it stands else. It takes none either.
+	[[nodiscard]] Rect Hint() const { return m_hint; }
 	// What became of the last press of a pointer in this frame, for the log; null: there was none.
 	[[nodiscard]] const char* Pressed() const { return m_pressed; }
 
@@ -192,7 +194,12 @@ private:
 	void Draw(const Element& e, bool focused);
 	[[nodiscard]] bool HasHelp() const { return m_by != By::Pointer; } // a pointer needs no buttons' names
 	void DrawHelp();
+	[[nodiscard]] Rect TitleAt() const;
 	void DrawSign();
+	void TellPanelWay();
+	void DrawHint();
+	// The buttons that open the panel, and its name. Returns the width; `draws`: false only measures.
+	float DrawPanelWay(float x, float y, bool draws);
 	void DrawTile(const Element& e, const Rect& r);
 	void DrawTitleCard(const std::string& title, const Rect& r);
 	[[nodiscard]] Rect LogoSize(float room) const;
@@ -258,6 +265,11 @@ private:
 	bool                                      m_left     = false;          // the title's picture was alone in the last frame, and is not any more
 	std::string                               m_seen_title;                // whose that was
 	Rect                                      m_sign;
+	Rect                                      m_hint;
+	bool                                      m_hint_waits = true;         // for the next title's picture, or the page before it
+	uint64_t                                  m_hint_until = 0;
+	std::string                               m_hint_of;                   // the title that it was told with,
+	bool                                      m_hint_there = false;        // and whether in the headset
 	const char*                               m_pressed  = nullptr;
 	std::string                               m_picked_box;
 	std::string                               m_picked_name;

@@ -51,6 +51,27 @@ extern char** environ;
 using namespace KytyLink;
 
 namespace {
+// What a made-up gamescope says, and what is to be said of it.
+struct MadeUpGamescope {
+	GamescopeSays says;
+	bool          gone = false;
+
+	std::unique_ptr<GamescopeRoot> Root() {
+		class Root final: public GamescopeRoot {
+		public:
+			explicit Root(MadeUpGamescope& of): m_of(of) {}
+			bool Read(GamescopeSays& says) override {
+				says = m_of.says;
+				return !m_of.gone;
+			}
+
+		private:
+			MadeUpGamescope& m_of;
+		};
+		return std::make_unique<Root>(*this);
+	}
+};
+
 
 const std::string  SECRET_FILE = OwnName("window-tests.secret");
 constexpr uint64_t SECOND_US   = 1000000;
@@ -1401,12 +1422,12 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights};
+	const Settings all {.controllers = Controllers::SteamInput, .swaps_buttons = true, .pads_behind = true, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
+	CHECK(same(again, all) && again.swaps_buttons && again.pads_behind && !Settings().swaps_buttons && !Settings().pads_behind && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
 	again.brightness = 3;
 	CHECK(next.Keep(again, 5 * SECOND_US));
 	next.Close(); // before its time was up
@@ -1416,7 +1437,7 @@ void TheSettings() {
 	kept.Close();
 	CHECK(SettingsFile::Read("brightness 5\n").vr_brightness == 0); // (a file of before)
 	// What cannot be is as if it were not there.
-	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\nvr-brightness -6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
+	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\nvr-brightness -6\ntone 9\nhdr 2\nfull-colour 7\nswap-buttons 2\ncontrollers-in-background 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
 	// (Where the package begins with a bitrate of its own: bitrate-tests.cpp.)
@@ -1425,6 +1446,14 @@ void TheSettings() {
 	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true, .mute_behind = true, .warns = false}));
 	const Settings wrong  = SettingsFile::Read("full-screen 2\nmute-in-background 2\nconnection-warning 2\n");
 	CHECK(window.fullscreen && window.mute_behind && !window.warns && !wrong.fullscreen && !wrong.mute_behind && wrong.warns);
+	// Whether the player has chosen how the window opens. A file of 0.1.0 has "Off" there also when nobody has.
+	const auto chosen = [](const char* text) { return SettingsFile::Read(text).fullscreen_chosen; };
+	CHECK(!chosen("") && !chosen("full-screen 0\n") && chosen("full-screen 1\n") && chosen("full-screen 0\nfull-screen-chosen 1\n") && !chosen("full-screen 0\nfull-screen-chosen 2\n"));
+	for (const bool is: {false, true}) {
+		const Settings kept_so = SettingsFile::Read(SettingsFile::Text({.fullscreen = is, .fullscreen_chosen = true}));
+		CHECK(kept_so.fullscreen == is && kept_so.fullscreen_chosen);
+	}
+	CHECK(SettingsFile::Text({}).find("full-screen 0\n") != std::string::npos && SettingsFile::Text({}).find("chosen") == std::string::npos);
 	std::filesystem::remove_all(folder);
 }
 
@@ -1628,6 +1657,9 @@ public:
 				places.push_back({static_cast<uint32_t>(bytes.size()), static_cast<uint32_t>(p.size())});
 				bytes.insert(bytes.end(), p.begin(), p.end());
 			}
+			if (spoils) {
+				std::ranges::fill(bytes, uint8_t {0xff});
+			}
 			auto facts  = made.facts;
 			facts.frame = ++m_frame;
 			sent += host.SendPicture(now, wanted, facts, {}, {bytes, places, made.coarse}) == PictureSent::Yes ? 1 : 0;
@@ -1658,6 +1690,7 @@ public:
 	[[nodiscard]] bool    IsAt(Page page) const { return !window.ThePages().Alone() && window.ThePages().Where() == page; }
 
 	bool     sends = true;
+	bool     spoils = false; // pictures of which nothing can be made
 	uint32_t sent  = 0;
 
 private:
@@ -1671,7 +1704,7 @@ private:
 
 // The dot in place of the arrow: where, and how it looks.
 void ThePointer() {
-	using Place = WindowPointer::Place;
+	using Place = WindowPlace;
 	const auto dot = [](const Place& place, std::string_view wish = "") { return WindowPointer::Choose(place, wish).dot; };
 	const auto why = [](const Place& place) { return std::string(WindowPointer::Choose(place, "").why); };
 	const Place frame = {.edition = "steamos vr", .desktop = "gamescope", .gamescope = true};
@@ -1687,6 +1720,11 @@ void ThePointer() {
 	    {.edition = "steamos vr", .desktop = "", .nested = true, .gamescope = true},
 	    {.edition = "steamos vr"},                                                                        // nobody knows who shows it
 	};
+	// Only on a screen, and only where nothing is beside the window: there it opens in full screen. Not in a headset, whose gamescope says the same.
+	const auto whole = [](const Place& place) { return place.IsForOneTitle(); };
+	CHECK(!whole(frame) && std::ranges::count_if(others, whole) == 3);
+	CHECK(whole({.edition = "steamos steamdeck", .desktop = "gamescope", .gamescope = true}) && whole({.edition = "", .gamescope = true}) && !whole({.edition = "steamos steamdeck", .nested = true, .gamescope = true}));
+	CHECK(!whole({.edition = "steamos steamdeck", .desktop = "KDE", .gamescope = true})); // gamescope on a desktop, for one title of many
 	for (const auto& place: others) {
 		CHECK(!dot(place) && dot(place, "dot") && !dot(place, "round"));
 	}
@@ -1807,8 +1845,80 @@ void OutsideSteam() {
 	}
 }
 
+// What the system says of the desktop, for as long as this is there.
+class DesktopIs {
+public:
+	explicit DesktopIs(const char* name) {
+		for (size_t i = 0; i < NAMES.size(); i++) {
+			const char* const was = SDL_getenv(NAMES[i]);
+			m_was[i]              = was != nullptr ? std::optional<std::string>(was) : std::nullopt;
+			Set(NAMES[i], i == 0 ? std::optional<std::string>(name) : std::nullopt);
+		}
+	}
+	~DesktopIs() {
+		for (size_t i = 0; i < NAMES.size(); i++) {
+			Set(NAMES[i], m_was[i]);
+		}
+	}
+	DesktopIs(const DesktopIs&)            = delete;
+	DesktopIs& operator=(const DesktopIs&) = delete;
+
+private:
+	static constexpr std::array NAMES = {"XDG_CURRENT_DESKTOP", "KDE_FULL_SESSION", "GAMESCOPE_WAYLAND_DISPLAY"};
+
+	static void Set(const char* name, const std::optional<std::string>& value) {
+		value ? SDL_SetEnvironmentVariable(SDL_GetEnvironment(), name, value->c_str(), true) : SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), name);
+		value ? SDL_setenv_unsafe(name, value->c_str(), 1) : SDL_unsetenv_unsafe(name); // (SDL reads the program's anew after SDL_Quit)
+	}
+
+	std::array<std::optional<std::string>, 3> m_was;
+};
+
+// Where gamescope shows the window by itself it opens in full screen, until the player says otherwise: on the page, or at the start.
+void InGamingMode() {
+	if (ThisSystem::Edition() == "steamos vr") {
+		return; // a headset
+	}
+	for (const char* const desktop: {"gamescope", "KDE", ""}) {
+		const DesktopIs here(desktop);
+		for (const char* const kept: {"", "full-screen 0\n", "full-screen 0\nfull-screen-chosen 1\n", "full-screen 1\n"}) {
+			for (const auto said: {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
+				const OwnFolder folder({});
+				const std::string text = kept;
+				Error             error;
+				CHECK(WriteOwnFile(folder.path / "settings", {reinterpret_cast<const uint8_t*>(text.data()), text.size()}, true, error));
+				AppWindow         window;
+				Options           o = Hidden("", "");
+				o.keys              = folder.path;
+				o.fullscreen        = said;
+				CHECK(window.Begin(o, error));
+				if (window.TheWindow() == nullptr) {
+					return;
+				}
+				const auto full   = [&] { return (SDL_GetWindowFlags(window.TheWindow()) & SDL_WINDOW_FULLSCREEN) != 0; };
+				const bool chosen = std::strstr(kept, " 1") != nullptr;
+				const bool opens  = said.value_or(chosen ? std::strstr(kept, "full-screen 1") != nullptr : std::strcmp(desktop, "gamescope") == 0);
+				CHECK(window.Step(error) && window.Step(error) && full() == opens && window.Data().State().fullscreen == opens); // which the row says
+				if (said || !opens) {
+					continue;
+				}
+				// One press on the row, and it is a window, also from the next start on.
+				auto settings       = window.Data().State().settings;
+				settings.fullscreen = false;
+				settings.fullscreen_presses++;
+				settings.fullscreen_chosen = true; // (as the page does it: ui-tests)
+				window.Data().Set(settings);
+				CHECK(window.Step(error) && window.Step(error) && !full());
+				window.End();
+				CHECK(window.Begin(o, error) && !full());
+			}
+		}
+	}
+}
+
 // How the window opens, and what changes it then. A hidden one is not seen in either way, but SDL knows how it would be.
 void FullScreen() {
+	const DesktopIs desktop("");
 	for (const bool set: {false, true}) {
 		for (const auto said: {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
 			const OwnFolder folder({.fullscreen = set});
@@ -2007,6 +2117,100 @@ bool Whole(const SessionSecret& secret) {
 		const auto after = s.window.Sound();
 		CHECK(after.waiting_ms < 150 && s.host.Status().connection == status.connection && s.host.Status().app == status.app && s.window.TitleHasPads());
 	}
+	// Pads in background: only as the player wants it, and never the keyboard. The panel over the title can be left by the pad that has opened it, and the other pages take nothing.
+	{
+		const auto counts = [&](bool on) {
+			auto settings        = s.window.Data().State().settings;
+			settings.pads_behind = on;
+			s.window.Data().Set(settings);
+		};
+		const auto has = [&](bool pads, bool keys) { return s.window.TitleHasPads() == pads && s.window.TitleHasKeys() == keys; };
+		CHECK(has(true, true));
+		s.window.PretendFront(false);
+		s.For(300000);
+		CHECK(has(false, false));
+		counts(true);
+		CHECK(s.Until([&] { return has(true, false); }, SECOND_US));
+		s.window.Data().OpenPanel();
+		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US) && has(false, false));
+		s.window.Data().Continue();
+		CHECK(s.Until([&] { return has(true, false); }, SECOND_US));
+		s.window.PretendFront(true);
+		CHECK(s.Until([&] { return has(true, true); }, SECOND_US));
+		s.window.PretendFront(false);
+		CHECK(s.Until([&] { return has(true, false); }, SECOND_US));
+		counts(false);
+		CHECK(s.Until([&] { return has(false, false); }, SECOND_US));
+		s.window.PretendFront(true);
+		CHECK(s.Until([&] { return has(true, true); }, SECOND_US));
+	}
+	// Steam's menu over the window: all is let go, nothing more comes, also with "Pads in background"; picture and sound go on, and what is still held afterwards does not count.
+	{
+		MadeUpGamescope    gamescope {{.input_app = 5, .shown_app = 5}};
+		const VirtualPad   pad;
+		const auto         menu     = [&](bool open) { gamescope.says.input_app = open ? 769 : 5; };
+		const auto         behind   = s.window.Data().State().settings;
+		auto               settings = behind;
+		settings.pads_behind = settings.mute_behind = true;
+		s.window.Data().Set(settings);
+		s.window.PretendGamescope(gamescope.Root());
+		CHECK(s.Until([&] { return s.pad.plugged != 0 && s.window.TitleHasPads(); }, 2 * SECOND_US));
+		s.For(100000);
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
+		CHECK(s.Until([&] { return s.pad.state.IsHeld(PadButton::South); }, SECOND_US));
+		const uint8_t  presses = s.Presses(PadButton::South);
+		const uint64_t taken   = s.window.Pictures().taken;
+		menu(true);
+		CHECK(s.Until([&] { return !s.pad.state.IsHeld(PadButton::South); }, SECOND_US) && !s.window.TitleHasPads() && !s.window.TitleHasKeys());
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, true);
+		PushKey(SDL_SCANCODE_F11);
+		PushKey(SDL_SCANCODE_ESCAPE);
+		s.For(400000);
+		CHECK(s.pad.state.held == 0 && s.Presses(PadButton::South) == presses && s.window.ThePages().Alone());
+		CHECK(s.window.Pictures().taken > taken && s.window.Sound().loud == 1 && s.window.Status().link == LinkStep::Connected);
+		menu(false);
+		CHECK(s.Until([&] { return s.window.TitleHasPads(); }, SECOND_US));
+		s.For(200000);
+		CHECK(s.pad.state.held == 0); // they are still down
+		// Two menus right after each other, as they are opened: nothing in between is a press.
+		for (int i = 0; i < 4; i++) {
+			menu(i % 2 == 0);
+			s.For(i % 2 == 0 ? 200000 : 500000);
+			CHECK(s.pad.state.held == 0 && s.Presses(PadButton::South) == presses && s.window.TitleHasPads() == (i % 2 != 0));
+		}
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, false);
+		s.For(50000);
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
+		CHECK(s.Until([&] { return s.pad.state.IsHeld(PadButton::South) && s.Presses(PadButton::South) == static_cast<uint8_t>(presses + 1); }, SECOND_US));
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
+		// The pages take nothing either.
+		s.window.Data().OpenPanel();
+		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US));
+		s.For(400000);
+		const uint64_t focus = s.window.ThePages().Focus();
+		menu(true);
+		for (const SDL_GamepadButton b: {SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH}) {
+			pad.Set(b, true);
+			s.For(40000);
+			pad.Set(b, false);
+			s.For(40000);
+		}
+		CHECK(s.IsAt(Page::Panel) && s.window.ThePages().Focus() == static_cast<int>(focus));
+		PushKey(SDL_SCANCODE_DOWN); // Steam's own keyboard types into the page below it
+		CHECK(s.Until([&] { return s.window.ThePages().Focus() != static_cast<int>(focus); }, SECOND_US) && s.IsAt(Page::Panel));
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, true); // which closes the menu,
+		menu(false);
+		s.For(30000);
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, false);
+		s.For(200000);
+		CHECK(s.IsAt(Page::Panel)); // and not the panel
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, true);
+		CHECK(s.Until([&] { return s.window.ThePages().Alone(); }, SECOND_US));
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, false);
+		s.window.PretendGamescope(nullptr);
+		s.window.Data().Set(behind);
+	}
 	// No pad is there any more: the keyboard is one from its first key on.
 	s.For(300000);
 	CHECK(s.pad.plugged == 0);
@@ -2084,6 +2288,103 @@ void WeakNetwork(const SessionSecret& secret) {
 	CHECK(begins != std::string::npos && over != std::string::npos && begins < over && report.find("% of the data lost)", begins) < over);
 	CHECK(report.find("weak network: ", over + 1) == std::string::npos);
 	std::printf("%s", begins < over && over != std::string::npos ? report.substr(begins, report.find('\n', over) + 1 - begins).c_str() : report.c_str());
+}
+
+// When the player is told that pictures come and none can be shown.
+void WhenNoPicture() {
+	constexpr uint64_t PICTURE = SECOND_US / 60;
+	PictureSign        sign;
+	uint64_t           now     = SECOND_US;
+	uint32_t           refused = 0;
+	const auto         come    = [&](uint32_t count) { // that cannot be shown
+		for (uint32_t i = 0; i < count; i++) {
+			sign.Look(now += PICTURE, ++refused);
+		}
+		return sign.Is();
+	};
+	CHECK(!come(59) && come(3));
+	sign.Look(now += PICTURE, refused = 0); // one is shown
+	CHECK(!sign.Is() && !come(50));
+	refused = 0; // one was, between two looks
+	CHECK(!come(49) && come(20));
+	sign.Begin(); // another connection, and the screen counts on
+	sign.Look(now += PICTURE, refused);
+	CHECK(!sign.Is() && !come(50) && come(20));
+	sign.Look(now += PICTURE, refused = 0);
+	come(1);
+	for (int i = 0; i < 300; i++) { // a title that stands still: no more of them come
+		sign.Look(now += PICTURE, refused);
+	}
+	CHECK(!sign.Is() && come(1));
+}
+
+// The same from the host to the screen, and with the reason in the report. The connection stays, and the title keeps its pads.
+void NoPicture(const SessionSecret& secret) {
+	const OwnFolder folder({});
+	Stage           s(secret);
+	s.report = folder.path;
+	if (!s.Begin()) {
+		return;
+	}
+	const auto sign = [&] { return s.window.ThePages().Sign().w > 0; };
+	CHECK(s.Until([&] { return s.window.TitleHasPads() && s.window.TheScreen().Figures().pictures > 5; }));
+	auto settings  = s.window.Data().State().settings;
+	settings.warns = false; // that is for the network
+	s.window.Data().Set(settings);
+	const uint32_t connection = s.window.Status().connection;
+	const uint64_t began      = NowUs();
+	s.spoils                  = true;
+	CHECK(s.Until([&] { return sign(); }, 4 * SECOND_US) && NowUs() - began > SECOND_US);
+	s.For(SECOND_US / 2);
+	CHECK(sign() && s.window.TitleHasPads() && s.window.Status().connection == connection && s.window.TheScreen().Figures().lost == 0);
+	s.spoils = false;
+	CHECK(s.Until([&] { return !sign(); }, SECOND_US) && s.window.Status().connection == connection);
+	std::ifstream     file(folder.path / "report.txt");
+	const std::string report {std::istreambuf_iterator<char>(file), {}};
+	const auto        at = report.find("pictures come and none can be shown: its pieces cannot be read. ");
+	CHECK(at != std::string::npos && report.find("none can be shown", at + 40) == std::string::npos);
+	std::printf("%s", at != std::string::npos ? report.substr(at, report.find('\n', at) + 1 - at).c_str() : report.c_str());
+}
+
+// Whom pads and keys are meant for, by what gamescope says.
+void InputUnderGamescope() {
+	constexpr uint32_t STEAM = 769, GAME = 3000000001, OTHER = 480, WINDOW = 0x400001;
+	const GamescopeSays ours    = {.input_app = GAME, .shown_app = GAME, .window = WINDOW, .display = ":1"};
+	const auto          changed = [&](const std::function<void(GamescopeSays&)>& how) {
+		auto says = ours;
+		how(says);
+		return says;
+	};
+	const GamescopeSays menu   = changed([](auto& s) { s.input_app = STEAM; });
+	const GamescopeSays nobody = changed([](auto& s) { s.input_app = 0; }); // the menu's window has no number
+	const GamescopeSays home   = {.input_app = STEAM, .shown_app = STEAM, .window = 0x200001, .display = ":0"};
+	const GamescopeSays other  = {.input_app = OTHER, .shown_app = OTHER, .window = 0x600001, .display = ":1"};
+	MadeUpGamescope     made;
+	GamescopeFocus      focus;
+	const auto          look = [&](const GamescopeSays& says) {
+		made.says = says;
+		return focus.Look(WINDOW);
+	};
+	CHECK(focus.Look(WINDOW) == InputOf::App); // there is no gamescope
+	focus.Begin(made.Root(), ":1");
+	// As long as it has not shown this window nobody knows that it is the right one.
+	for (const auto& says: {GamescopeSays {}, home, other}) {
+		CHECK(look(says) == InputOf::App && !focus.Knows());
+	}
+	for (const auto& says: {menu, nobody}) { // the menu was open already when the app came
+		focus.Begin(made.Root(), ":1");
+		CHECK(look(says) == InputOf::Steam && focus.Knows());
+	}
+	focus.Begin(made.Root(), ":1");
+	CHECK(look(ours) == InputOf::App && focus.Knows());
+	CHECK(look(menu) == InputOf::Steam && look(ours) == InputOf::App && look(nobody) == InputOf::Steam && look(home) == InputOf::Steam && look(other) == InputOf::Other);
+	CHECK(look(changed([](auto& s) { s.display = ":2"; })) == InputOf::Other); // the same number on another server is another window
+	CHECK(look({}) == InputOf::App);                                          // it says nothing, or an older one has no such words
+	look(menu);
+	made.gone = true;
+	CHECK(focus.Look(WINDOW) == InputOf::App && !focus.Knows()); // and nobody is locked out
+	made.gone = false;
+	CHECK(look(menu) == InputOf::App);
 }
 
 // Where an emulator would show the code.
@@ -2812,6 +3113,15 @@ int main(int argc, char** argv) {
 		PointerInTheApp();
 		return Result();
 	}
+	if (argc == 2 && std::strcmp(argv[1], "opens") == 0) { // (only where windows can be made)
+		if (MadeUpCoder coder; !coder.Begin()) {
+			std::printf("no graphics card to test it with\n");
+			return 77;
+		}
+		FullScreen();
+		InGamingMode();
+		return Result();
+	}
 	TheOptions();
 	TheData();
 	TheLibrary();
@@ -2835,10 +3145,14 @@ int main(int argc, char** argv) {
 	}
 	InSteam();
 	FullScreen();
+	InGamingMode();
 	SaidOfFullColour();
 	PointerInTheApp();
 	OutsideSteam();
 	WeakNetwork(secret);
+	WhenNoPicture();
+	InputUnderGamescope();
+	NoPicture(secret);
 	std::filesystem::remove(SECRET_FILE);
 	Paired();
 	return Result();

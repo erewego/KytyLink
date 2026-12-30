@@ -24,6 +24,7 @@ constexpr float GAP         = 12;
 constexpr float CARD_HEIGHT = 84;
 constexpr float ROW_HEIGHT  = 76;
 constexpr float ARROW       = 48;
+constexpr float WAY_HEIGHT = 40; // of the line below the pads that says how the panel is opened
 constexpr float VALUE_WIDTH = 320; // with the arrows
 constexpr float BUTTON      = 56;
 constexpr float BUTTON_PAD  = 28;
@@ -688,6 +689,12 @@ void Pages::BuildSettings() {
 	const bool  steam = s.settings.controllers == Controllers::SteamInput;
 	const Text  note  = s.pad_trouble == PadTrouble::NoRight ? Text::NoAccess : steam ? Text::AsXboxPad : s.pad_trouble == PadTrouble::SteamToo ? Text::SteamToo : Text::None;
 	AddSetting(y, column, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), Say(note), true);
+	Add(Look::PanelWay, {column.x + 16, y - GAP, column.w - 32, WAY_HEIGHT}).scrolls = true;
+	y += WAY_HEIGHT;
+	AddSetting(y, column, SETTING_SWAP, Text::SwapButtons, Say(s.settings.swaps_buttons ? Text::On : Text::Off), "", false);
+	if (!s.headset) {
+		AddSetting(y, column, SETTING_PADS_BEHIND, Text::PadsBehind, Say(s.settings.pads_behind ? Text::On : Text::Off), "", false);
+	}
 	const bool other = s.link == LinkStep::Connected && s.figures.shown.width != 0 && s.figures.shown != s.settings.picture;
 	AddSetting(y, column, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
 	if (!s.headset) {
@@ -742,8 +749,8 @@ void Pages::BuildPanel() {
 	const float w     = WIDTH - 2 * PAD;
 	m_view            = r;
 	Add(Look::Panel, r).marked = true;
-	const Text quality = f.quality == Quality::Good ? Text::Good : f.quality == Quality::Weak ? Text::Weak : Text::Lost;
-	Add(Look::Dot, {x, r.y + PAD, 14, 34}).warns = f.quality != Quality::Good;
+	const Text quality = s.no_picture ? Text::NoPicture : f.quality == Quality::Good ? Text::Good : f.quality == Quality::Weak ? Text::Weak : Text::Lost;
+	Add(Look::Dot, {x, r.y + PAD, 14, 34}).warns = quality != Text::Good;
 	Add(Look::Name, {x + 26, r.y + PAD, w - 26, 34}, quality);
 	Add(Look::Note, {x, r.y + PAD + 36, w, 26}, BoxName(s.system));
 
@@ -916,7 +923,10 @@ void Pages::BuildStarting() {
 		Add(Look::Name, name, TitleName(State().title)).top = true;
 	}
 	Add(Look::Spinner, {Style::MARGIN, y + 48, room, 30}, StepText(State().step)).top = true;
-	auto& back = AddAct(Look::Button, {right, y + (HEIGHT - BUTTON) / 2, w, BUTTON}, Text::Back, Act::Answer);
+	auto& way   = Add(Look::PanelWay, {0, y + 48, m_width, 30});
+	way.top     = true;
+	way.centred = true;
+	auto& back  = AddAct(Look::Button, {right, y + (HEIGHT - BUTTON) / 2, w, BUTTON}, Text::Back, Act::Answer);
 	back.key   = KeyOf(Act::Answer, static_cast<int>(Text::Back));
 	back.top   = true;
 	back.start = 3;

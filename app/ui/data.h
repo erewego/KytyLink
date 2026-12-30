@@ -1,6 +1,8 @@
 #ifndef KYTYLINK_APP_UI_DATA_H_
 #define KYTYLINK_APP_UI_DATA_H_
 
+#include "app/ui/events.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -72,8 +74,11 @@ enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
 
 struct Settings {
 	Controllers controllers = Controllers::Direct;
+	bool        swaps_buttons = false; // A and B, and X and Y, have each other's place: for the title, and on the pages, which press by what is Cross for the title
+	bool        pads_behind = false; // they are the title's also while the window is not in front; keyboard and mouse never are. Not in a headset
 	PictureSize picture;
 	bool        fullscreen = false; // how the window opens. Not in a headset
+	bool        fullscreen_chosen = false; // the player has: else it is as it suits the place (AppWindow::OpensWhole)
 	uint32_t    fullscreen_presses = 0; // so often has the player set that. The window follows each time, also when it is what was set before. Not kept
 	SoundAt     sound = SoundAt::Here;
 	bool        mute_behind = false; // the title is silent here while the window is not in front. Not in a headset
@@ -178,6 +183,8 @@ struct AppState {
 	SteamStep              steam_step    = SteamStep::None;
 	PadTrouble             pad_trouble   = PadTrouble::None;
 	Figures                figures;
+	bool                   no_picture    = false; // pictures come and none can be shown: a sign for it, in a headset too
+	PanelWay               to_panel;              // with a pad that is there, or the keyboard
 	bool                   weak_network  = false; // for some seconds: the sign for it is shown while the title has the screen alone
 };
 

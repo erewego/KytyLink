@@ -4,17 +4,24 @@ if (NOT TARGET kytylink_player)
 endif()
 add_library(kytylink_window STATIC
 	app/window/appWindow.cpp app/window/appWindow.h
+	app/window/gamescopeFocus.cpp app/window/gamescopeFocus.h
 	app/window/log.cpp app/window/log.h
 	app/window/options.cpp app/window/options.h
 	app/window/pagesData.cpp app/window/pagesData.h
 	app/window/panelSwitch.cpp app/window/panelSwitch.h
+	app/window/pictureSign.h
 	app/window/settingsFile.cpp app/window/settingsFile.h
 	app/window/windowFeed.cpp app/window/windowFeed.h
+	app/window/windowPlace.cpp app/window/windowPlace.h
 	app/window/windowPointer.cpp app/window/windowPointer.h)
 target_link_libraries(kytylink_window PUBLIC kytylink_app_library kytylink_app_session kytylink_player kytylink_headset kytylink_pads kytylink_ui_sdl kytylink_report kytylink_steam kytylink_system)
 target_compile_definitions(kytylink_window PRIVATE KYTYLINK_VERSION="${PROJECT_VERSION}")
 if (CMAKE_SYSTEM_NAME STREQUAL Linux)
-	target_sources(kytylink_window PRIVATE app/window/installWindow.cpp app/window/installWindow.h)
+	include(CheckIncludeFileCXX)
+	check_include_file_cxx(xcb/xcb.h KYTYLINK_HAS_XCB) # it comes with X11's headers; a build for Wayland alone may have none
+	target_sources(kytylink_window PRIVATE $<IF:$<BOOL:${KYTYLINK_HAS_XCB}>,app/window/gamescopeRoot.cpp,app/window/gamescopeNowhere.cpp> app/window/installWindow.cpp app/window/installWindow.h)
+else()
+	target_sources(kytylink_window PRIVATE app/window/gamescopeNowhere.cpp)
 endif()
 if (NOT WIN32 AND NOT ANDROID) # Windows takes the one that is in the program's file (app/icon/icon.cmake)
 	include(cmake/bytes.cmake)
@@ -65,6 +72,10 @@ if (PROJECT_IS_TOP_LEVEL)
 		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
 	endforeach()
 	add_test(NAME window_tests COMMAND window_tests)
+	if (CMAKE_SYSTEM_NAME STREQUAL Linux) # where nothing has a screen: SDL makes windows there that nobody sees
+		add_test(NAME window_opens_tests COMMAND window_tests opens)
+		set_tests_properties(window_opens_tests PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=offscreen SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics)
+	endif()
 	# The packages for headsets begin with a bitrate of their own: what their build scripts say is built here once more, and looked at.
 	foreach (package frame quest)
 		set(script "${CMAKE_CURRENT_SOURCE_DIR}/packages/${package}/build.sh")

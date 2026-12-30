@@ -306,6 +306,8 @@ constexpr TrackpadRule INDEX_PAD = {.middle = 9, .middle_is = {PadButton::Start,
 // SteamVR passes a wish for no frequency on as 0. By what others report an Index then does not shake at all, and a Sense clicks once. Not tried here.
 constexpr float SHAKE_HZ = 170;
 
+constexpr char BY_STEAMVR[] = " by SteamVR";
+
 // The first that fits.
 constexpr HandKind KINDS[] = {
     {.profile = "/interaction_profiles/htc/vive_controller", .called = "Vive wands", .trackpad = &WAND_PAD},
@@ -316,7 +318,10 @@ constexpr HandKind KINDS[] = {
     {.profile = "/interaction_profiles/bytedance/pico4_controller", .called = "Pico 4 controllers"},
     {.profile = "/interaction_profiles/bytedance/pico_ultra_controller_bd", .called = "Pico 4 Ultra controllers"},
     // OpenXR has no profile for these. SteamVR hands them out as Touch, by its file for them, and names the headset so.
-    {.profile = "/interaction_profiles/oculus/touch_controller", .headset = "playstation_vr2", .called = "PS VR2 Sense controllers, which come as Touch", .shake_hz = SHAKE_HZ, .shapes = true},
+    {.profile = "/interaction_profiles/oculus/touch_controller", .headset = "playstation_vr2", .called = "PS VR2 Sense controllers, which come as Touch", .shake_hz = SHAKE_HZ, .shapes = true, .no_menu = true},
+    // Its files for Touch have no place for the menu button, neither for a Quest's own nor for a Pico's, which come so as well.
+    {.profile = "/interaction_profiles/oculus/touch_controller", .headset = BY_STEAMVR, .no_menu = true},
+    {.profile = "/interaction_profiles/meta/touch_controller_plus", .headset = BY_STEAMVR, .no_menu = true},
     {.profile = nullptr},
 };
 

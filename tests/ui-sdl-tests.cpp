@@ -221,9 +221,16 @@ void NamesOnPads() {
 		const SDL_JoystickID id = SDL_AttachVirtualJoystick(&what);
 		CHECK(id != 0);
 		std::printf("  %04x:%04x is of type %d\n", p.vendor, p.product, static_cast<int>(SDL_GetRealGamepadTypeForID(id)));
-		CHECK(ask.Button(id, p.press).size() == 1 && ask.out[0].kind == Kind::Press && ask.out[0].pad == p.kind);
+		CHECK(ask.Button(id, p.press).size() == 1 && ask.out[0].kind == Kind::Press && ask.out[0].pad == p.kind && ask.events.Look() == p.kind);
 		CHECK(ask.Button(id, p.back).size() == 1 && ask.out[0].kind == Kind::Back);
 		CHECK(ask.Button(id, p.erase).size() == 1 && ask.out[0].kind == Kind::Text && ask.out[0].character == '\b');
+		// Swapped: by its place, and the same on all, for that is what the title gets.
+		ask.events.Swap(true);
+		CHECK(ask.Button(id, SDL_GAMEPAD_BUTTON_EAST).size() == 1 && ask.out[0].kind == Kind::Press && ask.out[0].pad == p.kind);
+		CHECK(ask.Button(id, SDL_GAMEPAD_BUTTON_SOUTH).size() == 1 && ask.out[0].kind == Kind::Back);
+		CHECK(ask.Button(id, SDL_GAMEPAD_BUTTON_NORTH).size() == 1 && ask.out[0].kind == Kind::Text && ask.out[0].character == '\b');
+		CHECK(ask.Button(id, SDL_GAMEPAD_BUTTON_WEST).empty() && ask.Button(id, SDL_GAMEPAD_BUTTON_DPAD_UP).size() == 1);
+		ask.events.Swap(false);
 	}
 	SDL_Quit();
 }

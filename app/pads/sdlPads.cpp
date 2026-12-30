@@ -85,10 +85,12 @@ void SdlPads::Work() {
 }
 
 void SdlPads::Tick(uint64_t now_us) {
-	bool look = now_us >= m_look_at;
+	bool look  = now_us >= m_look_at;
+	bool swaps = false; // from now on otherwise
 	{
 		const std::lock_guard lock(m_mutex);
 		look       = look || m_wanted.controllers != m_settings.controllers || m_wanted.in_headset != m_settings.in_headset;
+		swaps      = m_wanted.swaps != m_settings.swaps;
 		m_settings = m_wanted;
 	}
 	FollowConnection();
@@ -105,15 +107,19 @@ void SdlPads::Tick(uint64_t now_us) {
 		m_look_at = now_us + LOOK_US;
 		Look();
 	}
-	m_shows = m_to_title;
+	m_shows     = m_to_title;
+	m_keys_show = m_keys_to_title;
 	for (Seat& seat: m_seats) {
 		seat.title.ToTitle(m_shows);
 	}
-	m_keyboard.ToTitle(m_shows);
+	m_keyboard.ToTitle(m_keys_show);
+	for (uint8_t i = 0; swaps && i < MAX_PADS; i++) {
+		m_seats[i].pad != nullptr ? m_seats[i].pad->Swap(m_settings.swaps) : void();
+	}
 	Hear(events);
 	for (uint8_t i = 0; i < MAX_PADS; i++) {
 		if (m_seats[i].pad != nullptr) {
-			if (lost) {
+			if (lost || swaps) {
 				m_seats[i].pad->LookAtAll(m_seats[i].title);
 			}
 			Serve(i, now_us);
@@ -223,6 +229,7 @@ void SdlPads::Sit(std::unique_ptr<Gamepad> pad) {
 	if (number < MAX_PADS) {
 		m_seats[number]     = {};
 		m_seats[number].pad = std::move(pad);
+		m_seats[number].pad->Swap(m_settings.swaps);
 	}
 }
 
@@ -266,7 +273,7 @@ void SdlPads::Hear(std::span<const PadEvent> events) {
 				break;
 			case Kind::Key:
 				if (const auto key = static_cast<SDL_Scancode>(e.code); KeyboardPad::IsPanelKey(key)) {
-					m_chord = m_chord || (e.down && m_shows);
+					m_chord = m_chord || (e.down && m_keys_show);
 				} else if (alone) {
 					m_keyboard.Key(key, e.down);
 				}

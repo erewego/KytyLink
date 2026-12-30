@@ -724,15 +724,16 @@ VkResult HeadsetVulkan::TakeTitle() {
 	}
 	const auto& f = m_picture->facts;
 	if (f.flat_width == 0 && f.eye_width == 0) { // there is nothing to show: black
-		m_undecoded = false;
-		m_holds     = false;
+		m_undecoded           = false;
+		m_holds               = false;
+		m_figures.refused_now = 0;
 		return VK_SUCCESS;
 	}
 	VkResult r = VK_SUCCESS;
 	switch (m_decoder.Prepare(*m_picture, r)) {
 		case PictureDecoder::Got::Failed: return r;
 		case PictureDecoder::Got::Refused:
-			m_figures.refused++;
+			m_figures.Refuse(f, m_decoder.Why());
 			m_undecoded = false;
 			return VK_SUCCESS;
 		case PictureDecoder::Got::Picture: break;
@@ -906,7 +907,11 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 		m_undecoded = false;
 		m_decoded   = true;
 		shows       = m_decoder.Record() == PictureDecoder::Got::Picture;
-		m_figures.refused += shows ? 0 : 1;
+		if (shows) {
+			m_figures.refused_now = 0;
+		} else {
+			m_figures.Refuse(m_picture->facts, m_decoder.Why());
+		}
 	}
 	m_gpu.Mark(Gpu::Moment::Decoded);
 	HeadsetImage& to = m_draws_title && m_picture->facts.flat_width != 0 ? m_flat : m_eyes;

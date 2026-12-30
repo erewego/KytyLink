@@ -22,12 +22,17 @@ namespace KytyLink {
 // held the app's own panel. With the left stick pressed it opens the emulator's menu. That is the emulator's own rule, for which it has to hear of both, in
 // either order: so the app makes nothing else of it. Where there is a View button that one is Share, and Share with both shoulders held opens the panel, as
 // on any pad.
+//
+// Where the menu button does not arrive (ControllersNow::no_menu) both sticks, pressed at once, are Options, and with a grip held what that button is with the
+// stick on its side: with the right one Share, with the left one the emulator's menu, with both the panel. The stick that is down first has been given to the title by
+// then, for whoever only presses that one is not to wait for it.
 class ControllerPad {
 public:
 	explicit ControllerPad(uint8_t number): m_number(number) {}
 
 	// Each refresh. `events` are for the pages, and are of no use while they do not have the controllers.
 	void Take(const ControllersNow& now, bool focused, const Plane& pages, uint64_t now_us, std::vector<PageEvent>& events);
+	void Swap(bool is) { m_swap = is; } // Settings::swaps_buttons
 	void ToTitle(bool to_title);
 	// To the host what it does not know yet.
 	void Serve(PadsLink& link);
@@ -40,6 +45,7 @@ public:
 
 	[[nodiscard]] uint8_t Number() const { return m_number; }
 	[[nodiscard]] bool    IsThere() const { return m_there; }
+	[[nodiscard]] const PanelWay& ToPanel() const { return m_to_panel; }
 	[[nodiscard]] const std::string& Profile() const { return m_profile; } // OpenXR's name of their kind
 	// The ray of the hand that has the pointer: to the page, or a little way ahead when it points past it.
 	[[nodiscard]] const std::optional<Ray>& Pointing() const { return m_ray; }
@@ -52,11 +58,16 @@ private:
 		GripKind grip    = GripKind::Unknown;
 	};
 
+	PanelWay m_to_panel;
+
+	static constexpr uint64_t AT_ONCE_US = 250000; // both sticks: who runs with one pressed and then presses the other means these two
 	static constexpr uint64_t GONE_US = 1000000; // both are off for so long: the pad is gone. While the headset's own menu is open it only rests
 
+	[[nodiscard]] ControllersNow Meant(const ControllersNow& now);
 	void     Point(const ControllersNow& now, const Plane& pages, std::vector<PageEvent>& events);
 	void     Press(uint32_t held, const ControllersNow& now, std::vector<PageEvent>& events) const;
 	uint32_t MenuButton(const ControllersNow& now);
+	uint32_t BothSticks(uint32_t held, bool stand_in, uint64_t now_us);
 
 	const uint8_t                 m_number;
 	PadForTitle                   m_title;
@@ -65,6 +76,11 @@ private:
 	std::optional<Ray>            m_ray;
 	uint32_t                      m_held     = 0; // on the controllers
 	uint32_t                      m_menu_is  = 0; // what the menu button was when it was pressed; 0: it is up
+	uint64_t                      m_stick_at = 0; // since when one of the sticks is pressed; 0: neither is
+	bool                          m_both     = false; // they stand for the menu button, until both are let go:
+	uint32_t                      m_both_are = 0;     // for these buttons, while both are pressed
+	bool                          m_swap     = false; // is wanted,
+	bool                          m_swaps    = false; // and is so since none of the four was held
 	bool                          m_to_title = false;
 	std::array<Parts, 2>          m_parts       = {};
 	std::array<uint32_t, 2>       m_felt        = {};

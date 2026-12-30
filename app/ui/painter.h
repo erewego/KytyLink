@@ -15,8 +15,8 @@ namespace KytyLink {
 
 enum class Align : uint8_t { Left, Middle, Right };
 
-// The buttons that the line of help names.
-enum class Control : uint8_t { Press, Back, Erase, TabBefore, TabNext, Sideways };
+// The buttons that the line of help names, and those that open the panel.
+enum class Control : uint8_t { Press, Back, Erase, TabBefore, TabNext, Sideways, Share, Grips, Menu, LeftStick, RightStick };
 
 // Draws in the pages' own units.
 class Painter {
@@ -40,9 +40,9 @@ public:
 	// One line in the middle of the height, or several from the top. What does not fit ends in "..."; then it returns false.
 	bool Write(const Rect& r, std::string_view text, float size, ImU32 colour, Align align = Align::Left, int lines = 1);
 
-	// Its picture at x, around the height y. Returns its width.
-	float Button(float x, float y, Control control, By by, PadLook pad);
-	[[nodiscard]] float ButtonWidth(Control control, By by, PadLook pad) const;
+	// Its picture at x, around the height y. Returns its width. `swaps`: Settings::swaps_buttons.
+	float Button(float x, float y, Control control, By by, PadLook pad, bool swaps);
+	[[nodiscard]] float ButtonWidth(Control control, By by, PadLook pad, bool swaps) const;
 
 	void Clip(const Rect& r);
 	void EndClip();

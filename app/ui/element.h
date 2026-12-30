@@ -27,6 +27,7 @@ enum class Look : uint8_t { Label, Note, Name, Head, Tab, Card, Tile, Row, Arrow
 	TitleCard, // behind a question about a title: its picture above, which goes over into the card
 	Logo,      // the title's, on that; its name as long as there is none
 	Choice,    // a button there: `note` stands in it, below the text
+	PanelWay,  // the buttons that open the panel over a title
 };
 
 // What pressing it does.

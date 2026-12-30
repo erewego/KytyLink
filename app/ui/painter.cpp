@@ -17,29 +17,44 @@ constexpr float SYMBOL  = 6;  // half the size of a shape in it
 constexpr float KEY     = 28; // height of a key or a shoulder button
 constexpr float KEY_PAD = 9;
 
+// The four buttons by the letters of an Xbox pad, and their shapes on a PlayStation's.
+enum class Face : uint8_t { A, B, X, Y };
+
 struct Name {
-	const char* text = nullptr; // null: a shape
+	const char* text  = nullptr; // null: a shape
 	bool        round = false;
+	Face        face  = Face::A; // whose shape
 };
 
-Name NameOf(Control control, By by, PadLook pad) {
+Name NameOf(Control control, By by, PadLook pad, bool swaps) {
 	if (by == By::Keys) {
 		switch (control) {
 			case Control::Press: return {Say(Text::KeyEnter)};
-			case Control::Back: return {Say(Text::KeyEscape)};
+			case Control::Back:
+			case Control::Share: return {Say(Text::KeyEscape)}; // (which opens the panel, as Share does with the shoulders)
 			case Control::Erase: return {Say(Text::KeyDelete)};
 			case Control::TabNext: return {Say(Text::KeyTab)};
 			default: return {};
 		}
 	}
-	const bool shapes = pad == PadLook::PlayStation;
+	const bool other = swaps && pad != PadLook::Nintendo; // (there the letters lie the other way round, and the right one, which presses then, is its A as before)
+	const auto face  = [&](Face usual, Face swapped) {
+		static constexpr std::array<const char*, 4> LETTERS = {"A", "B", "X", "Y"};
+		const Face                                  is      = other ? swapped : usual;
+		return Name {pad == PadLook::PlayStation ? nullptr : LETTERS[static_cast<size_t>(is)], true, is};
+	};
 	switch (control) {
-		case Control::Press: return {shapes ? nullptr : "A", true};
-		case Control::Back: return {shapes ? nullptr : "B", true};
-		case Control::Erase: return {shapes ? nullptr : "X", true};
+		case Control::Press: return face(Face::A, Face::B);
+		case Control::Back: return face(Face::B, Face::A);
+		case Control::Erase: return face(Face::X, Face::Y);
 		case Control::TabBefore: return {pad == PadLook::Xbox ? "LB" : pad == PadLook::Nintendo ? "L" : "L1"};
 		case Control::TabNext: return {pad == PadLook::Xbox ? "RB" : pad == PadLook::Nintendo ? "R" : "R1"};
 		case Control::Sideways: return {};
+		case Control::Share: return pad == PadLook::PlayStation ? Name {Say(Text::Share)} : Name {nullptr, true};
+		case Control::Menu: return {nullptr, true};
+		case Control::Grips: return {Say(Text::Grips)};
+		case Control::LeftStick: return {"L3"};
+		case Control::RightStick: return {"R3"};
 	}
 	return {};
 }
@@ -183,14 +198,14 @@ bool Painter::Write(const Rect& r, std::string_view text, float size, ImU32 colo
 	return false;
 }
 
-float Painter::ButtonWidth(Control control, By by, PadLook pad) const {
-	const Name name = NameOf(control, by, pad);
+float Painter::ButtonWidth(Control control, By by, PadLook pad, bool swaps) const {
+	const Name name = NameOf(control, by, pad, swaps);
 	return name.round || name.text == nullptr ? 2 * BUTTON : std::max(Width(name.text, Style::TEXT_SMALL) + 2 * KEY_PAD, KEY);
 }
 
-float Painter::Button(float x, float y, Control control, By by, PadLook pad) {
-	const Name  name  = NameOf(control, by, pad);
-	const float width = ButtonWidth(control, by, pad);
+float Painter::Button(float x, float y, Control control, By by, PadLook pad, bool swaps) {
+	const Name  name  = NameOf(control, by, pad, swaps);
+	const float width = ButtonWidth(control, by, pad, swaps);
 	const float cx    = x + width / 2;
 	if (control == Control::Sideways) {
 		if (by == By::Keys) {
@@ -211,11 +226,23 @@ float Painter::Button(float x, float y, Control control, By by, PadLook pad) {
 	Disc(cx, y, BUTTON, Style::RAISED);
 	if (name.text != nullptr) {
 		WriteLine({x, y - BUTTON, width, 2 * BUTTON}, name.text, Style::TEXT_SMALL, Style::WHITE, Align::Middle);
-	} else if (control == Control::Press) {
+	} else if (control == Control::Menu) {
+		for (const float line: {-5.0f, 0.0f, 5.0f}) {
+			Line(cx - SYMBOL, y + line, cx + SYMBOL, y + line, Style::WHITE, 2);
+		}
+	} else if (control == Control::Share && pad == PadLook::Nintendo) { // Minus
+		Line(cx - SYMBOL, y, cx + SYMBOL, y, Style::WHITE, 2.4f);
+	} else if (control == Control::Share) { // View: a window before another
+		Outline({cx - 7, y - 6, 9, 8}, Style::WHITE, 1.6f, 1);
+		Fill({cx - 3, y - 2, 10, 9}, Style::RAISED);
+		Outline({cx - 2, y - 1, 9, 8}, Style::WHITE, 1.6f, 1);
+	} else if (name.face == Face::A) {
 		Line(cx - SYMBOL, y - SYMBOL, cx + SYMBOL, y + SYMBOL, Style::WHITE, 2.4f);
 		Line(cx - SYMBOL, y + SYMBOL, cx + SYMBOL, y - SYMBOL, Style::WHITE, 2.4f);
-	} else if (control == Control::Back) {
+	} else if (name.face == Face::B) {
 		Ring(cx, y, SYMBOL + 1, Style::WHITE, 2.4f);
+	} else if (name.face == Face::Y) {
+		m_list->AddTriangle(At(cx, y - SYMBOL - 1), At(cx + SYMBOL + 1, y + SYMBOL - 1), At(cx - SYMBOL - 1, y + SYMBOL - 1), Style::WHITE, 2.4f * m_scale);
 	} else {
 		Outline({cx - SYMBOL, y - SYMBOL, 2 * SYMBOL, 2 * SYMBOL}, Style::WHITE, 2.4f, 0);
 	}
