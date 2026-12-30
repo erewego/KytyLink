@@ -19,7 +19,7 @@ constexpr long   MOST_SIZE  = 16384;
 std::string SettingsFile::Text(const Settings& s) {
 	const auto line = [](const char* name, long value) { return std::string(name) + " " + std::to_string(value) + "\n"; };
 	return line("steam-input", s.controllers == Controllers::SteamInput) + line("width", static_cast<long>(s.picture.width)) + line("height", static_cast<long>(s.picture.height)) + line("full-screen", s.fullscreen) + line("mute-in-background", s.mute_behind) + line("connection-warning", s.warns) +
-	       line("frame-rate", static_cast<long>(s.frame_rate)) + line("mbit", static_cast<long>(s.most_mbit)) + line("hdr", s.hdr) + line("full-colour", s.full_colour) + line("brightness", s.brightness) + line("tone", static_cast<long>(s.tone)) + line("eyes", s.eyes);
+	       line("frame-rate", static_cast<long>(s.frame_rate)) + (s.mbit_chosen || s.most_mbit != KYTYLINK_USUAL_MBIT ? line("mbit", static_cast<long>(s.most_mbit)) : "") + line("hdr", s.hdr) + line("full-colour", s.full_colour) + line("brightness", s.brightness) + line("tone", static_cast<long>(s.tone)) + line("eyes", s.eyes);
 }
 
 Settings SettingsFile::Read(const std::string& text) {
@@ -54,7 +54,8 @@ Settings SettingsFile::Read(const std::string& text) {
 		} else if (name == "frame-rate" && std::ranges::find(FRAME_RATES, static_cast<uint32_t>(value)) != FRAME_RATES.end()) {
 			s.frame_rate = static_cast<uint32_t>(value);
 		} else if (name == "mbit" && std::ranges::find(BITRATES, static_cast<uint32_t>(value)) != BITRATES.end()) {
-			s.most_mbit = static_cast<uint32_t>(value);
+			s.most_mbit   = static_cast<uint32_t>(value);
+			s.mbit_chosen = true;
 		} else if (name == "hdr" && flag) {
 			s.hdr = value != 0;
 		} else if (name == "full-colour" && flag) {

@@ -41,6 +41,7 @@ before you in there, recentre the view in the headset's own menu.
 VR shows games in SDR; Brightness and Tone mapping in the settings are for those that are in HDR.
 
 Bitrate is 400 Mbit/s at first: over the Frame's Wi-Fi more brought no more, and some pictures came late. If the picture stutters, try 300 or 200; with faster Wi-Fi, 600 or Automatic. What you choose stays.
+If an earlier KytyLink was here, its Automatic may still be set though you never chose it: look at the row once, and set 400.
 
 ## If something is wrong
 

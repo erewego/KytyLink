@@ -1300,7 +1300,7 @@ void PictureOverTitle() {
 				p.Press(e);
 			}
 			const auto& set = p.data.state.settings;
-			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && !set.hdr && !set.full_colour && set.brightness == 1 && set.tone == ToneStyle::Highlights);
+			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && set.mbit_chosen && !set.hdr && !set.full_colour && set.brightness == 1 && set.tone == ToneStyle::Highlights);
 			p.Send(Kind::Back);
 			p.Settle();
 			CHECK(p.pages->Where() == Page::Panel && p.data.state.show == Show::Panel);

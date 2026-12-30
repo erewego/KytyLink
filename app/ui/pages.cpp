@@ -688,7 +688,8 @@ void Pages::Change(int setting, int by) {
 			const auto now     = std::ranges::find(BITRATES, settings.most_mbit);
 			const auto at      = now != BITRATES.end() ? static_cast<int>(now - BITRATES.begin()) : 0;
 			const auto count   = static_cast<int>(BITRATES.size());
-			settings.most_mbit = BITRATES[static_cast<size_t>((at + count + by) % count)];
+			settings.most_mbit   = BITRATES[static_cast<size_t>((at + count + by) % count)];
+			settings.mbit_chosen = true;
 			break;
 		}
 		case SETTING_BRIGHTNESS: settings.brightness = std::clamp(settings.brightness + by, -BRIGHTNESS_STEPS, BRIGHTNESS_STEPS); break; // it has two ends
