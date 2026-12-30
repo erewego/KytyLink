@@ -2372,7 +2372,9 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	Whole w(coder, secret, {.stops = true, .follows_eyes = false, .rate = 72, .controllers = "/interaction_profiles/meta/touch_controller_plus", .rates = {72, 80, 90, 120, 144, 60}, .has_levels = true});
 	Options options = Hidden("", SECRET_FILE, Face::Headset);
 	options.report  = folder;
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", "file", true);
 	CHECK(w.app.Begin(options, w.error));
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
 	const auto report = [&] { return Read(file); };
 	const auto says   = [&](const char* what) { return report().find(what) != std::string::npos; };
 	CHECK(says("rates to choose from: 72 80 90 120\n") && says("  started\n") && says("Made-up headset by Made-up runtime"));
@@ -2383,9 +2385,9 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.app.Data().State().problem_note.ends_with("report-before.txt") && Read(folder / "report-before.txt").ends_with("signal 11\n"));
 	CHECK(w.Press(Act::Answer) && w.app.ThePages().Asked() == Question::None);
 
-	// The PS VR2's panel, by a file that somebody puts beside the report while the app runs.
+	// The PS VR2's panel, by a file that somebody puts beside the report while the app runs, and which was asked for at the start.
 	const char* const PANEL = "the eyes of a VR title are shown as the PS VR2's panel shows them";
-	CHECK(!says(PANEL));
+	CHECK(!says(PANEL) && says("KYTYLINK_PANEL=file: a file"));
 	std::ofstream(folder / "panel") << "1\n";
 	CHECK(w.Until([&] { return says(PANEL); }));
 	std::filesystem::remove(folder / "panel");

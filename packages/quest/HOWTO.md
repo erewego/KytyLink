@@ -29,9 +29,6 @@ App library > the filter at the top > Unknown sources > KytyLink, with both cont
 
 ## If something is wrong
 
-To compare a VR game's colours, while it plays: `./adb shell "echo 5 > /sdcard/Android/data/kytylink.app/files/panel"` shows them for five seconds as the PS VR2's panel does and for five as before, in turn.
-`1` in place of `5` keeps the first, `0` the second, and without the file it is the second.
-
 Send `report.txt`, and `report-before.txt` if it is there. With the cable on, and the access to files allowed in the headset, they are in
 `Quest 3 > Internal shared storage > Android > data > kytylink.app > files`, or: `./adb pull /sdcard/Android/data/kytylink.app/files`
 

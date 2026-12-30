@@ -29,7 +29,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <fstream>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -39,6 +38,7 @@
 #include <csignal>
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -1049,32 +1049,72 @@ void TheLibrary() {
 	}
 }
 
-// The PS VR2's panel, to be compared while a title plays: by a file that comes and goes.
+// The PS VR2's panel, to be compared while a title plays: by a file that comes and goes, for whoever has asked for that.
 void ThePanel() {
-	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-panel-" + std::to_string(NowUs()));
-	const auto file   = folder / "panel";
+	constexpr bool USUAL  = false; // without a word
+	const auto     folder = std::filesystem::temp_directory_path() / ("kytylink-panel-" + std::to_string(NowUs()));
+	const auto     file   = folder / "panel";
 	std::filesystem::create_directories(folder);
-	const auto  put = [&](const char* text) { std::ofstream(file, std::ios::binary) << text; };
+	const auto  put    = [&](const char* text) { std::ofstream(file, std::ios::binary) << text; };
+	const auto  sets   = [](const char* to) { SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", to, true); };
 	PanelSwitch panel;
-	panel.Begin(folder);
-	CHECK(!panel.Is(SECOND_US));
-	put("");
-	CHECK(!panel.Is(SECOND_US + 1000) && panel.Is(2 * SECOND_US)); // (looked at once a second)
-	put("0\n");
-	CHECK(!panel.Is(3 * SECOND_US));
-	put("5\r\n");
-	CHECK(panel.Is(10 * SECOND_US) && panel.Is(14 * SECOND_US) && !panel.Is(15 * SECOND_US) && !panel.Is(19 * SECOND_US) && panel.Is(20 * SECOND_US));
-	std::filesystem::remove(file);
-	CHECK(!panel.Is(30 * SECOND_US));
-	for (const char* const odd: {"yes", "-1", "61", "1 2", "99999999999999999"}) {
-		CHECK(!PanelSwitch::Read(odd));
+	uint64_t    second = 0;
+	const auto  is     = [&] { return panel.Is(second += SECOND_US); };
+	for (const char* const text: {"0", "1", "5"}) { // nobody has asked for it
+		put(text);
+		panel.Begin(folder);
+		CHECK(!panel.ByFile() && is() == USUAL);
 	}
-	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", "1", true);
-	panel.Begin({});
-	CHECK(panel.Is(SECOND_US));
+	sets("1");
 	panel.Begin(folder);
+	CHECK(!panel.ByFile() && is());
+	sets("0");
+	panel.Begin(folder);
+	CHECK(!panel.ByFile() && !is());
+
+	sets("file");
+	panel.Begin({});
+	CHECK(!panel.ByFile() && is() == USUAL);
+	std::filesystem::remove(file);
+	panel.Begin(folder);
+	CHECK(panel.ByFile() && is() == USUAL);
+	put("1\n");
+	CHECK(panel.Is(second + SECOND_US - 1) == USUAL && is()); // (looked at once a second)
 	put("0");
-	CHECK(!panel.Is(2 * SECOND_US)); // the file goes before
+	CHECK(!is());
+	put("5\r\n");
+	CHECK(panel.Is(20 * SECOND_US) && panel.Is(24 * SECOND_US) && !panel.Is(25 * SECOND_US) && !panel.Is(29 * SECOND_US) && panel.Is(30 * SECOND_US));
+	second = 40 * SECOND_US;
+	// What says nothing, whatever was there before it.
+	for (const char* const odd: {"", "\n", "yes", "-1", "61", "1 2", "99999999999999999"}) {
+		CHECK(!PanelSwitch::Read(odd));
+		for (const char* const before: {"0", "1"}) {
+			put(before);
+			CHECK(is() == (*before == '1'));
+			put(odd);
+			CHECK(is() == USUAL);
+		}
+	}
+	const auto says_nothing = [&](const char* what) {
+		const uint64_t from  = NowUs();
+		const bool     usual = is() == USUAL;
+		usual ? void() : static_cast<void>(std::printf("%s says something\n", what));
+		return usual && NowUs() - from < SECOND_US / 2; // and nobody waits for it
+	};
+	std::filesystem::remove(file);
+	CHECK(says_nothing("no file"));
+	std::filesystem::create_directory(file);
+	CHECK(says_nothing("a folder"));
+	std::filesystem::remove(file);
+#ifndef _WIN32
+	for (const char* const other: {"0", "1"}) { // where it leads to there is a word
+		std::ofstream(folder / "other", std::ios::binary) << other;
+		std::filesystem::create_symlink(folder / "other", file);
+		CHECK(says_nothing("a link"));
+		std::filesystem::remove(file);
+	}
+	CHECK(mkfifo(file.c_str(), 0600) == 0 && says_nothing("a pipe that nobody writes into"));
+#endif
 	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
 	std::filesystem::remove_all(folder);
 }
