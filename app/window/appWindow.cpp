@@ -221,8 +221,8 @@ void AppWindow::GoIntoHeadset(Error& error) {
 	SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
 	if (m_window != nullptr && !m_options.hidden) {
 		SDL_SetWindowRelativeMouseMode(m_window, false);
-		SDL_ShowCursor();
 	}
+	FollowPointer(false);
 	m_entered_ns = SDL_GetTicksNS();
 	Say("into the headset, for the title");
 }
@@ -515,6 +515,9 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		Say("%s", ONLY_THERE);
 	}
 	if (m_headset == nullptr) {
+		const auto pointer = WindowPointer::Choose(WindowPointer::Here(), ThisSystem::Switch("KYTYLINK_POINTER"));
+		m_pointer.Begin(pointer.dot);
+		*pointer.why != '\0' ? Say("the pointer is %s: %s", pointer.dot ? "a dot" : "the system's arrow", pointer.why) : void();
 		m_window_screen = MakeScreen(m_screen_wish);
 		m_screen        = m_window_screen.get();
 	}
@@ -615,6 +618,7 @@ void AppWindow::Leave() {
 	m_library.reset();
 	m_feed.reset();
 	m_session.reset(); // says goodbye to the host
+	m_pointer.End();
 	if (m_window != nullptr) {
 		SDL_DestroyWindow(std::exchange(m_window, nullptr));
 	}
@@ -971,6 +975,7 @@ void AppWindow::TakeEvents() {
 		if (e.type == SDL_EVENT_QUIT) {
 			m_over = true;
 		}
+		m_pointer.Take(e);
 		if (m_headset != nullptr) {
 			e.type == SDL_EVENT_WINDOW_EXPOSED && !m_goes_there ? PaintWindow() : void();
 		} else if (m_window != nullptr && m_fullscreen.Take(e, m_window)) {
@@ -990,6 +995,13 @@ void AppWindow::TakeEvents() {
 			to.dot = m_headset != nullptr; // the mouse cannot be seen in there
 			m_pages->Take(to);
 		}
+	}
+}
+
+// The one in the window. A title has the whole screen, and none.
+void AppWindow::FollowPointer(bool title) {
+	if (!m_pointer.Follow(m_window, title)) {
+		Say("the pointer was to be a dot, and is the system's arrow: %s", SDL_GetError());
 	}
 }
 
@@ -1027,9 +1039,9 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		if (SDL_GetWindowRelativeMouseMode(m_window) != mouse) {
 			SDL_SetWindowRelativeMouseMode(m_window, mouse);
 		}
-		if (SDL_CursorVisible() == title) {
-			title ? SDL_HideCursor() : SDL_ShowCursor();
-		}
+	}
+	if (m_headset == nullptr) {
+		FollowPointer(title);
 	}
 	if (const bool sleeps = !m_alone || m_options.hidden; SDL_ScreenSaverEnabled() != sleeps) { // nobody touches the PC while playing with a pad
 		sleeps ? SDL_EnableScreenSaver() : SDL_DisableScreenSaver();

@@ -13,6 +13,7 @@
 #include "app/window/panelSwitch.h"
 #include "app/window/settingsFile.h"
 #include "app/window/windowFeed.h"
+#include "app/window/windowPointer.h"
 #include "session/appLibrary.h"
 #include "session/appSession.h"
 #include "session/networkSign.h"
@@ -106,6 +107,7 @@ private:
 	void      FollowHeadset();
 	bool      LookAround(Error& error);
 	void      PaintWindow();
+	void      FollowPointer(bool title);
 	PlayerCan Can();
 	void      TakeEvents();
 	void      ShareOut(uint64_t now_us);
@@ -147,6 +149,7 @@ private:
 	std::unique_ptr<PlayerSound>  m_sound;
 	std::unique_ptr<SdlPads>      m_pads;
 	FullscreenKeys                m_fullscreen;
+	WindowPointer                 m_pointer;
 	bool                          m_clicks_through = false; // SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH
 	std::vector<PageEvent>        m_page_events;
 

@@ -28,6 +28,8 @@ std::string Shown(const std::filesystem::path& file);
 // For the report. Nothing of it tells one owner's device from another's: no name that he gave it, no serial number.
 std::string Model();
 std::string Version();
+// Which of its system's kinds this one is, for what is made for one kind alone: its short name and that of the kind, "steamos vr". Empty: it has no such names.
+std::string Edition();
 std::string Heat(); // empty: the system does not say
 // Of a screen in HDR, how bright and how dark it goes. `monitor`: as the system has it (Windows: HMONITOR). None: the system does not say it, or what cannot be.
 std::optional<ScreenLight> LightOf(void* monitor);
