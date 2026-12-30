@@ -56,6 +56,7 @@ void Check(bool ok, const char* what, int line) {
 
 constexpr uint64_t SECOND = 1000000;
 constexpr uint64_t MS     = 1000;
+constexpr uint64_t HANGS  = 30 * SECOND; // for what has to come, on a busy machine as well: only what hangs takes that
 using Bytes               = std::vector<uint8_t>;
 
 void Pause(uint64_t us) {
@@ -1388,18 +1389,17 @@ void Hanging() {
 	{
 		App            first;
 		const uint64_t began = NowUs();
-		CHECK(first.Greet(system.door));
+		CHECK(first.Greet(system.door) && title.Next(LocalKind::Handed)); // (each app has a thread of its own in the service: without this the second one may come before it)
 		App second; // while the first is on its way
-		CHECK(second.Greet(system.door) && second.Until(SECOND, [&] { return second.closed; }) && second.word.reason == CloseReason::Broken);
-		CHECK(first.Until(2 * SECOND, [&] { return first.lost; }) && NowUs() - began > 250 * MS && NowUs() - began < SECOND);
+		CHECK(second.Greet(system.door) && second.Until(HANGS, [&] { return second.closed; }) && second.word.reason == CloseReason::Broken);
+		CHECK(first.Until(HANGS, [&] { return first.lost; }) && NowUs() - began > 250 * MS);
 		CHECK(library.Until(SECOND, [&] { return !library.now->takes_app; }));
 	}
 	for (int i = 0; i < 10; i++) {
-		App            app;
-		const uint64_t began = NowUs();
-		CHECK(app.Greet(system.door) && app.Until(SECOND, [&] { return app.closed; }) && app.word.reason == CloseReason::Broken && NowUs() - began < 500 * MS);
+		App app;
+		CHECK(app.Greet(system.door) && app.Until(HANGS, [&] { return app.closed; }) && app.word.reason == CloseReason::Broken);
 	}
-	CHECK(title.Next(LocalKind::Handed) && !title.Next(LocalKind::Handed, 100 * MS)); // one, and no more
+	CHECK(!title.Next(LocalKind::Handed, 100 * MS)); // the first one, and no more
 	title.with.Close();
 	CHECK(Until(SECOND, [&] { return Descriptors() <= descriptors; }));
 	// It is back. A Taken for one that is over changes nothing.

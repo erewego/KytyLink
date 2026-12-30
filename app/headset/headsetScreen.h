@@ -46,6 +46,8 @@ public:
 	virtual Found Find(Error& error) = 0;
 	// Until a headset is there it is looked for again and again, and Begin does not fail for want of one.
 	virtual void WaitForOne() = 0;
+	// For a test: the size of the eyes' images goes by these times (EyeSize), and not by what the graphics card took.
+	virtual void PretendTook(uint32_t unpack_us, uint32_t draw_us) = 0;
 
 	// False: it is lost for good.
 	virtual bool Look(HeadsetLook& look, Error& error) = 0;

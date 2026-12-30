@@ -46,7 +46,7 @@ if (PROJECT_IS_TOP_LEVEL)
 	add_executable(player_tests tests/player-tests.cpp)
 	target_link_libraries(player_tests PRIVATE kytylink_player volk SDL3::SDL3-static)
 	# With one, into memory and into a window that is not shown. Nothing to test with: skipped.
-	add_executable(screen_tests tests/screen-tests.cpp tests/by-fragment.h)
+	add_executable(screen_tests tests/screen-tests.cpp tests/by-fragment.h tests/own-name.h)
 	target_link_libraries(screen_tests PRIVATE kytylink_player pyrowave_c made_up_video imgui roboto SDL3::SDL3-static)
 	# How long it takes: screen_bench [pictures]
 	add_executable(screen_bench tests/screen-bench.cpp)
@@ -57,7 +57,7 @@ if (PROJECT_IS_TOP_LEVEL)
 	# Makes knownPicture.bits and knownPictureFull.bits, when another picture is wanted.
 	add_executable(known_picture EXCLUDE_FROM_ALL tests/known-picture.cpp)
 	target_link_libraries(known_picture PRIVATE kytylink_player pyrowave_c)
-	add_executable(decoder_tests tests/decoder-tests.cpp tests/pads-check.h)
+	add_executable(decoder_tests tests/decoder-tests.cpp tests/own-name.h tests/pads-check.h)
 	target_link_libraries(decoder_tests PRIVATE kytylink_player pyrowave_c)
 	# How large the blocks of FKAT have to be: fkat_sizes code|read FILE, and fkat_sizes check
 	add_executable(fkat_sizes tests/fkat-sizes.cpp)

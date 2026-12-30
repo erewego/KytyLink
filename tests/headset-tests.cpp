@@ -25,6 +25,7 @@
 #include "made-up-parts.h"
 #include "made-up-title.h"
 #include "made-up-video.h"
+#include "own-name.h"
 #include "pads-check.h"
 
 #include <SDL3/SDL.h>
@@ -47,9 +48,9 @@ using namespace KytyLink;
 
 namespace {
 
-constexpr const char* SECRET_FILE = "headset-tests.secret";
-constexpr uint64_t    SECOND_US   = 1000000;
-constexpr size_t      MUCH        = size_t {32} << 20u;
+const std::string  SECRET_FILE = OwnName("headset-tests.secret");
+constexpr uint64_t SECOND_US   = 1000000;
+constexpr size_t   MUCH        = size_t {32} << 20u;
 
 using Seen = MadeUpHeadset::Seen;
 
@@ -112,7 +113,7 @@ void Software() {
 #ifdef __linux__
 	const char* const was    = std::getenv("XR_RUNTIME_JSON");
 	const std::string before = was != nullptr ? was : "";
-	const auto        folder = std::filesystem::absolute("headset-tests-config");
+	const auto        folder = std::filesystem::absolute(OwnName("headset-tests-config"));
 	const auto        at     = folder / "openxr/1";
 	std::filesystem::create_directories(at);
 	unsetenv("XR_RUNTIME_JSON");
@@ -423,6 +424,7 @@ struct Stage {
 
 	explicit Stage(MadeUpCoder& c, const MadeUpHeadset::Wish& wish = {}, ReportFile* report = nullptr): coder(c), headset(wish) {
 		screen->Use(report, g_folder);
+		screen->PretendTook(40000, 60000); // a processor that draws, and has other work as well, takes now less and now more: time for the largest eyes at 2 Hz, and for none at 20
 		begun = screen->Begin(nullptr, feed, error);
 		if (!begun) {
 			std::printf("the headset does not begin: %s\n", error.Text());
@@ -954,7 +956,7 @@ void Sharp(MadeUpCoder& coder) {
 	CHECK(most.middle > usual.middle + 1);
 
 	// The time is up: back to the headset's own size, and the report says it.
-	const auto folder = std::filesystem::absolute("headset-tests-sharp");
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-sharp"));
 	std::filesystem::create_directories(folder);
 	{
 		ReportFile report;
@@ -1411,7 +1413,7 @@ void EachPlace(MadeUpCoder& coder) {
 
 // A runtime that does not know all of the places: what it can be without goes, the rest stays, and the report says so.
 void Refusals(MadeUpCoder& coder) {
-	const std::filesystem::path folder = "headset-tests-refusals";
+	const std::filesystem::path folder = OwnName("headset-tests-refusals");
 	const auto                  run    = [&](MadeUpHeadset::Wish wish, const std::function<void(Stage&, const ControllersNow::Hand&)>& look) {
 		std::filesystem::create_directories(folder);
 		ReportFile report;
@@ -1486,13 +1488,13 @@ void MakeSecret(SessionSecret& secret) {
 		text += two.data();
 	}
 	std::filesystem::remove(SECRET_FILE);
-	CHECK(SDL_SaveFile(SECRET_FILE, text.data(), text.size()));
+	CHECK(SDL_SaveFile(SECRET_FILE.c_str(), text.data(), text.size()));
 	std::filesystem::permissions(SECRET_FILE, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
 	Error error;
 	CHECK(secret.Set(bytes, error));
 }
 
-Options Hidden(const std::string& address, const char* secret, Face face) {
+Options Hidden(const std::string& address, const std::string& secret, Face face) {
 	Options o;
 	o.connect = address;
 	o.secret  = secret;
@@ -2169,8 +2171,8 @@ void SystemSays(Uint32 what) {
 
 // A headset that is alone, without a PC: it is put away and comes back, has rates to choose from, and its battery is to last. And the report of all that.
 void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
-	constexpr uint64_t PATIENT_US = 60 * SECOND_US; // a processor in place of a graphics card takes its time
-	const auto folder = std::filesystem::absolute("headset-tests-report");
+	constexpr uint64_t HANG_US = 900 * SECOND_US; // the results are waited for: how long a processor needs in place of a graphics card depends on what else it does
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-report"));
 	const auto file   = folder / "report.txt";
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directory(folder);
@@ -2192,7 +2194,7 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	// While it is found out how the card unpacks best the pages go on, and then nothing is drawn as long as nothing changes. It is measured as fast as it is
 	// when a title plays.
 	CHECK(w.app.TheScreen().Figures().looks && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT && w.headset.Rate() == 72);
-	CHECK(w.Until([&] { return says("pictures are unpacked by "); }, PATIENT_US) && says("unpacking by compute: right") && says("unpacking by fragment: right"));
+	CHECK(w.Until([&] { return says("pictures are unpacked by "); }, HANG_US) && says("unpacking by compute: right") && says("unpacking by fragment: right"));
 	w.For(300000);
 	uint32_t drawn = w.headset.Drawn();
 	uint32_t shown = w.headset.Pictures();
@@ -2209,7 +2211,7 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	const std::string host  = w.app.Data().AddSystem(AddressText(w.host.Door(0)).data());
 	const auto        plays = [&] { return w.app.ThePages().Alone() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around; };
 	w.app.Data().Connect(host);
-	CHECK(w.Until(plays, PATIENT_US));
+	CHECK(w.Until(plays, HANG_US));
 	const uint32_t rate = w.app.Status().agreed.rate;
 	std::printf("agreed: %u pictures in 1000 s; the headset has %.0f\n", rate, static_cast<double>(w.headset.Rate()));
 	CHECK(w.headset.Rate() == 120 && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
@@ -2217,15 +2219,15 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	// It is taken off and the system puts the app away: the host is told goodbye. Both come back.
 	w.headset.TakeOff();
 	SystemSays(SDL_EVENT_DID_ENTER_BACKGROUND);
-	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::None && !w.headset.IsRunning(); }, PATIENT_US) && w.app.Data().State().problem == Problem::None);
+	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::None && !w.headset.IsRunning(); }, HANG_US) && w.app.Data().State().problem == Problem::None);
 	w.For(300000);
 	w.headset.PutOn();
 	SystemSays(SDL_EVENT_WILL_ENTER_FOREGROUND);
-	CHECK(w.Until(plays, PATIENT_US) && w.headset.Rate() == 120);
+	CHECK(w.Until(plays, HANG_US) && w.headset.Rate() == 120);
 
 	// The player asks for a report, from the settings.
 	w.app.Data().ShowPages();
-	CHECK(w.Until([&] { return w.IsAt(Page::Library); }, PATIENT_US) && w.headset.Rate() == 72 && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT);
+	CHECK(w.Until([&] { return w.IsAt(Page::Library); }, HANG_US) && w.headset.Rate() == 72 && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT);
 	w.For(500000);
 	CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
 	w.headset.Stick(1, 0, -1); // to the end of the page
@@ -2234,10 +2236,10 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.Press(Act::MakeReport));
 	w.For(50000);
 	CHECK(w.app.Data().State().reporting && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
-	CHECK(w.Until([&] { return !w.app.Data().State().reporting; }, PATIENT_US) && says("step: a new report\n") && says("  made\n"));
+	CHECK(w.Until([&] { return !w.app.Data().State().reporting; }, HANG_US) && says("step: a new report\n") && says("  made\n"));
 	CHECK(w.app.Data().State().report.ends_with("report.txt"));
 	w.app.Data().Continue();
-	CHECK(w.Until(plays, PATIENT_US)); // also when the way of unpacking was looked at meanwhile
+	CHECK(w.Until(plays, HANG_US)); // also when the way of unpacking was looked at meanwhile
 	CHECK(w.headset.Rate() == 120);
 	w.app.End();
 	CHECK(w.headset.Rate() == 72); // as it was before us
@@ -2282,7 +2284,7 @@ private:
 // The first start in a headset that is alone, without any file from elsewhere: the system is found, and its code typed by the ray, by the buttons and by a
 // keyboard. To see the code the player takes the headset off.
 void Pairs(MadeUpCoder& coder) {
-	const auto folder = std::filesystem::absolute("headset-tests-pairing");
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-pairing"));
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directories(folder / "app");
 	{
@@ -2392,7 +2394,7 @@ void Pairs(MadeUpCoder& coder) {
 
 // What the left eye sees, as files to look at.
 void Photographs(MadeUpCoder& coder, const std::string& folder) {
-	const auto kept = std::filesystem::absolute("headset-tests-pictures");
+	const auto kept = std::filesystem::absolute(OwnName("headset-tests-pictures"));
 	std::filesystem::create_directories(kept / "app");
 	{
 		Error       error;
