@@ -442,7 +442,36 @@ def its_own_window():
     check(code == 0 and said == "Cancelled.\n" and open(home.own + "/app/version").read() == "9.0.0\n", "closed at the question: %d, %s" % (code, said))
 
 
-ALL = [the_entry, opened, what_can_go_wrong, by_gio, stopped, an_older_entry, its_own_window, without_flock, in_a_terminal, a_newer_one_is_there, programs_that_break, other_windows, by_wget]
+def the_headset_s_layer():
+    """gamescope's layer for Vulkan, which a Steam Frame switches on for all that is started: a stand-in, whose library is not there, so that Vulkan's loader says when it wants it."""
+    home = with_an_older_one()
+    folder = home.path + "/.local/share/vulkan/implicit_layer.d"
+    os.makedirs(folder)
+    with open(folder + "/standin.json", "w") as f:
+        f.write("""{"file_format_version": "1.0.0", "layer": {"name": "VK_LAYER_KYTYLINK_standin", "type": "GLOBAL", "api_version": "1.3.221", "library_path": "%s/standin.so",
+            "implementation_version": "1", "description": "x", "enable_environment": {"ENABLE_GAMESCOPE_WSI": "1"}, "disable_environment": {"DISABLE_GAMESCOPE_WSI": "1"}}}""" % folder)
+    home.env.update({"SDL_VIDEO_DRIVER": "offscreen", "ENABLE_GAMESCOPE_WSI": "1", "VK_LOADER_DEBUG": "error,warn"})
+    if "VK_DRIVER_FILES" in os.environ:
+        home.env["VK_DRIVER_FILES"] = os.environ["VK_DRIVER_FILES"]
+
+    def wanted(words, **env):
+        before = dict(home.env)
+        home.env.update(env)
+        said = home.path + "/loader"
+        with open(said, "w") as f:
+            home.start(words, stderr=f, stdout=f).wait(60)
+        home.env = before
+        return "standin.so" in open(said).read()
+
+    app = home.own + "/app/kytylink.sh"
+    if not wanted(["sh", app, "--hidden", "--seconds", "1"]):
+        print("Vulkan's loader wants no layer here: that was not tried")
+        return
+    check(not wanted([home.own + "/app/bin/kytylink", "--install", "--seconds", "1"]), "the installer's window has it")
+    check(not wanted(["sh", app, "--hidden", "--seconds", "1"], KDE_FULL_SESSION="true"), "the app in the desktop has it")
+
+
+ALL = [the_entry, opened, what_can_go_wrong, by_gio, stopped, an_older_entry, its_own_window, without_flock, in_a_terminal, a_newer_one_is_there, programs_that_break, other_windows, by_wget, the_headset_s_layer]
 for test in ALL[PART - 1 :: PARTS]:
     begin = time.monotonic()
     test()

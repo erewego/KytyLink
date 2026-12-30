@@ -9,12 +9,34 @@
 #include <SDL3/SDL.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace KytyLink {
 
 namespace {
+
+// A Steam Frame's desktop is a window of gamescope's, the headset's own compositor, and hands on the variable that switches gamescope's layer for Vulkan on. That layer finds that a window in the desktop is none
+// of gamescope's, and asks about it in a box of its own ("Hooking has failed somewhere!"), whose Cancel ends the program. So the installer's window goes without it. The variable is set only while the
+// driver is asked for: what this program starts, Steam above all, is not to have it, and the app is to have the layer when Steam starts it.
+class WithoutGamescopeLayer {
+public:
+	WithoutGamescopeLayer() {
+		if (const char* before = std::getenv(NAME); before != nullptr) {
+			m_before = before;
+		}
+		setenv(NAME, "1", 1);
+	}
+	~WithoutGamescopeLayer() { m_before ? setenv(NAME, m_before->c_str(), 1) : unsetenv(NAME); }
+	WithoutGamescopeLayer(const WithoutGamescopeLayer&)            = delete;
+	WithoutGamescopeLayer& operator=(const WithoutGamescopeLayer&) = delete;
+
+private:
+	static constexpr const char* NAME = "DISABLE_GAMESCOPE_WSI"; // (from the layer's manifest)
+	std::optional<std::string>   m_before;
+};
 
 // Nothing plays here.
 class NoFeed final: public PlayerFeed {
@@ -54,6 +76,7 @@ public:
 		m_page = std::make_unique<InstallPage>();
 		ReadyForPages(*m_page->Context());
 		m_screen = MakeScreen();
+		const WithoutGamescopeLayer without;
 		return m_screen->Begin(m_window, m_feed, error);
 	}
 
