@@ -1491,6 +1491,11 @@ void SettingsValues() {
 		CHECK(!p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled && p.Find(Act::Change, SETTING_BITRATE)->enabled);
 		p.Press(p.Find(Act::Change, SETTING_TONE)->key);
 		CHECK(p.data.state.settings.tone == ToneStyle::Natural);
+		// But a VR title in a headset is made brighter there: that row counts, and tone mapping does not.
+		p.data.state.brightens_here = true;
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled);
+		p.data.state.brightens_here = false;
 		p.data.state.makes_sdr = true;
 		p.Settle();
 		// Steam's library: no row where there is none, and grey where nothing is to be done.

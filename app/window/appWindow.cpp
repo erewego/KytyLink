@@ -621,6 +621,11 @@ bool AppWindow::Step(Error& error) {
 	}
 	TellNotWorn(status, now);
 	m_data->Follow(status, Can(), now);
+	if (m_headset != nullptr) {
+		const auto& state         = m_data->State();
+		m_screen_wish.brightness = state.brightens_here ? state.settings.brightness : 0;
+		m_headset->Set(m_screen_wish);
+	}
 	FollowNetwork(status, now);
 	int width  = static_cast<int>(m_options.width);
 	int height = static_cast<int>(m_options.height);

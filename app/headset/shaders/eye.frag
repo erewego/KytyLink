@@ -19,6 +19,7 @@ layout(push_constant) uniform Push {
 	int   rows;
 	int   way;     // RoomPipes::Way
 	float noise;   // which pattern, from 1 on; 0: none
+	float curve;   // the numbers to this power; 1: as they are
 };
 const int PIXEL_FOR_PIXEL = 0, PLAIN = 1, SHARP = 2;
 layout(location = 0) out vec4 result;
@@ -83,6 +84,7 @@ vec3 Noise() {
 }
 void main() {
 	vec3 sum = way == SHARP ? Sharp() : way == PLAIN ? Plain() : Coloured(Bright(gl_FragCoord.xy), gl_FragCoord.xy);
+	if (curve != 1.0) sum = pow(clamp(sum, 0.0, 1.0), vec3(curve));
 	if (noise > 0.0) sum += Noise() / 255.0;
 	sum    = clamp(sum, 0.0, 1.0);
 	result = vec4(mix(sum / 12.92, pow((sum + 0.055) / 1.055, vec3(2.4)), greaterThan(sum, vec3(0.04045))), 1.0);

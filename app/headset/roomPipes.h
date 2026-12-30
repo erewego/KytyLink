@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_HEADSET_ROOMPIPES_H_
 
 #include "app/headset/headsetImage.h"
+#include "app/headset/shownLight.h"
 #include "app/player/gpu.h"
 #include "app/player/gpuMemory.h"
 #include "protocol/pictureFacts.h"
@@ -29,6 +30,7 @@ public:
 	void DrawTitle(const HeadsetImage& to); // one layer: the flat picture; two: the eyes. As much of it as is used
 	// With the filter of the window, or as it was before: four looks at each pixel, whatever falls on it. A picture of the very size is never changed.
 	void Sharp(bool is) { m_sharp = is; }
+	void Brighter(int steps) { m_curve = CurveOf(steps); } // shownLight.h
 	// Of the picture that was set: so many pixels an even one has that is as fine all over as this one is where it is finest.
 	[[nodiscard]] float FinestWidth() const { return m_finest[0]; }
 	[[nodiscard]] float FinestHeight() const { return m_finest[1]; }
@@ -57,6 +59,7 @@ private:
 		int32_t              rows    = 0;
 		Way                  way     = Way::PixelForPixel;
 		float                noise   = 0;
+		float                curve   = 1;
 	};
 
 	VkResult Make(VkPipeline& pipeline, std::span<const uint32_t> code, VkFormat format);
@@ -74,6 +77,7 @@ private:
 	GpuBuffer                         m_tables;
 	TitlePush                         m_title;
 	std::array<float, 2>              m_finest = {};
+	float                             m_curve  = 1;
 	uint32_t                          m_drawn  = 0; // titles' pictures
 	bool                              m_sharp  = true;
 	bool                              m_fine   = false; // the planes are finer than the headset's images

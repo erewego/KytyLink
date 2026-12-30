@@ -858,6 +858,44 @@ void Fine(MadeUpCoder& coder) {
 	CHECK(before.most > 0.4 && before.apart < 13 && switched.most > 0.4 && switched.most < 1.5 && switched.apart < 20);
 }
 
+// Brightness, of a picture that stands still: what is dark gains most, black and white stay, and 0 is the picture as it came, to the bit.
+void Brighter(MadeUpCoder& coder) {
+	Stage s(coder);
+	s.Steps(3);
+	const auto show = [&] {
+		std::vector<uint8_t> rgba(size_t {2 * EYE} * EYE * 4);
+		for (size_t i = 0; i < rgba.size(); i++) { // four greys, 0, 26, 128 and 255
+			rgba[i] = i % 4 == 3 ? 255 : std::array<uint8_t, 4> {0, 26, 128, 255}[i / 4 % EYE * 4 / EYE];
+		}
+		MadeUpPicture picture;
+		CHECK(s.coder.Code(rgba, {.coded_width = 2 * EYE, .coded_height = EYE, .eye_width = EYE, .eye_height = EYE, .lenses = LENSES}, {}, size_t {2 * EYE} * EYE / 8, picture));
+		picture.facts.head = s.look.state.head;
+		s.feed.Put(picture);
+		s.Step();
+	};
+	const auto seen = [&](int steps) {
+		s.screen->Set({.brightness = steps});
+		s.Steps(2);
+		const auto            all = s.headset.See(0, EYE, EYE);
+		std::array<double, 4> grey {};
+		for (size_t k = 0; k < 4; k++) {
+			for (size_t i = 0; i < 100 * 100; i++) {
+				grey[k] += all.rgba[((400 + i / 100) * EYE + k * EYE / 4 + 70 + i % 100) * 4 + 1] / 10000.0;
+			}
+		}
+		std::printf("Brightness %+d: 0, 26, 128 and 255 are seen as %.1f, %.1f, %.1f and %.1f\n", steps, grey[0], grey[1], grey[2], grey[3]);
+		return grey;
+	};
+	show();
+	const auto as_it_is = s.headset.See(0, 300, 300).rgba;
+	const auto none = seen(0), more = seen(5), less = seen(-5);
+	CHECK(std::abs(none[1] - 26) < 1 && std::abs(none[2] - 128) < 1);
+	CHECK(more[0] < 0.6 && more[3] > 254.4 && std::abs(more[1] - 255 * std::pow(26 / 255.0, std::exp2(-0.5))) < 1 && std::abs(more[2] - 255 * std::pow(128 / 255.0, std::exp2(-0.5))) < 1);
+	CHECK(less[0] < 0.6 && less[3] > 254.4 && less[1] < 12 && less[2] < 98);
+	(void)seen(0);
+	CHECK(s.headset.See(0, 300, 300).rgba == as_it_is);
+}
+
 // ---- How sharp it is
 
 // Small letters all over an eye, by the place in it from 0 to 1: light. `size`: the display's pixels across, and a letter is ten of them high.
@@ -2467,12 +2505,14 @@ int main(int argc, char** argv) {
 		BothEyes(coder);
 		Colours(coder);
 		Fine(coder);
+		Brighter(coder);
 		Menu(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);
 		BothEyes(coder);
 		Colours(coder);
 		Fine(coder);
+		Brighter(coder);
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();
 		Seats(coder);

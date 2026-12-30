@@ -316,6 +316,16 @@ void TheData() {
 	CHECK(makes(true, Colour::Sdr709) && !makes(false, Colour::Sdr709) && !makes(true, Colour::Hdr10) && !makes({}, Colour::Sdr709) && makes(false, Colour::Sdr709, false));
 	session.status = {};
 	CHECK(look(can).makes_sdr);
+	// A VR title is SDR itself; in a headset the app makes it brighter, in a window nobody does.
+	const auto here = [&](bool eyes) {
+		session.status = {.connection = 7, .link = LinkStep::Connected, .picture = true, .agreed = {.eyes = eyes, .title_hdr = false}};
+		return look(can).brightens_here;
+	};
+	CHECK(!here(true));
+	data.InHeadset(false);
+	CHECK(here(true) && !here(false));
+	session.status = {};
+	look(can);
 	// In a headset its own rate counts, but for a hair; that it is another one after all is told.
 	data.InHeadset(false);
 	settings.frame_rate = 30;

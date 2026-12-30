@@ -19,6 +19,7 @@ add_library(kytylink_headset STATIC
 	app/headset/poses.cpp app/headset/poses.h
 	app/headset/roomPipes.cpp app/headset/roomPipes.h
 	app/headset/runtime.cpp app/headset/runtime.h
+	app/headset/shownLight.h
 	app/headset/trueRate.cpp app/headset/trueRate.h
 	app/headset/xrCalls.cpp app/headset/xrCalls.h app/headset/xrLoader.cpp
 	app/headset/xrStart.cpp app/headset/xrStart.h)

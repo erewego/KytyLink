@@ -137,6 +137,7 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	const auto& agreed = status.agreed;
 	const bool  seen   = status.link == LinkStep::Connected;
 	m_state.makes_sdr  = !seen || !status.picture || (agreed.title_hdr.value_or(false) && agreed.colour == Colour::Sdr709);
+	m_state.brightens_here = seen && status.picture && m_state.headset && agreed.eyes;
 	m_seen_at          = seen ? now_us : status.link == LinkStep::None ? 0 : m_seen_at;
 	m_here             = status.picture && m_seen_at != 0 && now_us < m_seen_at + PATIENCE_US;
 	const auto beside  = m_way == Way::Alone ? LinkStep::None : library.link;

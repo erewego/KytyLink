@@ -113,7 +113,7 @@ public:
 	[[nodiscard]] Plane         PagesPlane() const override;
 	[[nodiscard]] bool          FollowsEyes() const override { return m_runtime.FollowsEyes(); }
 	[[nodiscard]] std::string   Name() const override { return m_runtime.Name(); }
-	void                        Set(const ScreenWish& /*wish*/) override {}
+	void                        Set(const ScreenWish& wish) override;
 	[[nodiscard]] ScreenFigures Figures() const override { return m_figures; }
 	bool                        Pixels(std::vector<uint8_t>&, uint32_t&, uint32_t&) override { return false; } // they are the runtime's
 	bool                        HdrPixels(std::vector<uint16_t>&, uint32_t&, uint32_t&) override { return false; }
@@ -162,6 +162,7 @@ private:
 	Gpu            m_gpu; // before all that lives on it, so that it ends after them
 	Headset        m_headset;
 	RoomPipes      m_pipes;
+	ScreenWish     m_wish;
 	EyeSize        m_eye_size;
 	uint32_t       m_most_eighths = EyeSize::OWN;
 	DecoderChoice  m_choice;
@@ -262,6 +263,7 @@ bool HeadsetVulkan::Start(Error& error) {
 	m_most_eighths  = eyes.eighths;
 	m_eye_size.Begin(m_most_eighths);
 	m_pipes.Sharp(eyes.sharp);
+	m_pipes.Brighter(m_wish.brightness);
 	m_undecoded = m_picture != nullptr;
 	m_began_at  = NowUs();
 	return true;
@@ -425,6 +427,14 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 	look.focused   = m_headset.Focused();
 	look.recentred = m_headset.TakeRecentred();
 	return true;
+}
+
+void HeadsetVulkan::Set(const ScreenWish& wish) {
+	if (wish.brightness != m_wish.brightness) {
+		m_pipes.Brighter(wish.brightness);
+		m_undecoded = m_picture != nullptr; // the one that is seen now, too: the title may stand still
+	}
+	m_wish = wish;
 }
 
 void HeadsetVulkan::Shake(const std::array<float, 2>& strengths) {

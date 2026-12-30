@@ -80,7 +80,8 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
   ceiling is in `Agreement::picture_bytes` and `rate`: whoever says how good a picture is measures it against these, or a ceiling looks like a fault of the network. `UsualBytes` is what the size
   asks for. The ceiling is one for a second: a title that makes fewer pictures than were agreed on has more for each (`Settle`, by the pace that `HostPictures` has seen), and when it is suddenly quicker
   `HostPictures` gives no more than what came together since the last picture. Brightness and tone mapping count only where the host makes SDR of an HDR title
-  (`AppState::makes_sdr`), and not for what this app turns into SDR itself while its window moves.
+  (`AppState::makes_sdr`), and not for what this app turns into SDR itself while its window moves. For a VR title in a headset brightness is done here (`AppState::brightens_here`,
+  `app/headset/shownLight.h`), and tone mapping is grey.
 - The frame rate is `PlayerCan::rate`, the lower of the screen's and the player's, and is said again when the window comes to another screen. The host sends no more than that, and Kyty has it as
   `HostStatus::app.rate` for the title's own limit. In a headset the row is not there.
 - Whether the network is the trouble is said in two places and reckoned in one: `Figures::quality`, once a second, for the panel. In it are what was lost and had holes, as the app sees it, and what the

@@ -35,6 +35,7 @@ struct ScreenWish {
 	bool     fkat          = false; // the marks in each picture are read, and go to PlayerFeed::SawFkat
 	// What the title's HDR picture keeps to: for the screen, as HDR metadata. None: it is told nothing.
 	std::optional<ScreenLight> title_light = {};
+	int      brightness    = 0;     // steps that the title's picture is made brighter here. Only a headset does it
 };
 
 struct ScreenFigures {

@@ -205,7 +205,8 @@ void RoomPipes::DrawTitle(const HeadsetImage& to) {
 		push.made      = {static_cast<float>(to.UsedWidth()), static_cast<float>(to.UsedHeight())};
 		push.left      = static_cast<float>(eye) * m_title.part[0];
 		push.first     = static_cast<int32_t>(eye) * (m_title.columns + m_title.rows);
-		push.noise     = m_fine ? static_cast<float>(1 + m_drawn % NOISES) : 0;
+		push.curve     = m_curve;
+		push.noise     = m_fine || m_curve != 1 ? static_cast<float>(1 + m_drawn % NOISES) : 0;
 		push.way       = push.made == push.part && push.columns == 0 ? Way::PixelForPixel : m_sharp ? Way::Sharp : Way::Plain;
 		Draw(TITLE, TITLE_SET, &push, sizeof(push), to, eye);
 	}
