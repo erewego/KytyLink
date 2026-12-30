@@ -85,6 +85,14 @@ enum class RunEnd : uint8_t {
 	Stopped     = 6  // from outside: by CloseTitle::outside, or by somebody at the system
 };
 
+// Whether an app can ask to be player 2 of the title that runs (Capability::Player).
+enum class PlaceTwo : uint8_t {
+	NotOffered = 0, // the emulator does not know it. Also one that is not known
+	Free       = 1,
+	Taken      = 2, // somebody plays there now
+	InVr       = 3  // who wears the headset is player 1
+};
+
 // How the system stands, as this app sees it. All of it each time.
 struct SystemNow {
 	RunStep     step      = RunStep::Nothing;
@@ -95,6 +103,7 @@ struct SystemNow {
 	bool        takes_app = false; // a Greeting is answered now, and the title can be seen; it may still load
 	bool        other_app = false; // another device sees it: a Greeting would be answered with Busy
 	bool        may_start = false; // this device may start and close titles
+	PlaceTwo    second    = PlaceTwo::NotOffered;
 
 	// How the last one ended. It stays until the next one is started, so an app has to know the run for one of its own before it says anything to its player.
 	struct Last {

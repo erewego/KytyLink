@@ -883,6 +883,12 @@ void FirstWords() {
 	CHECK(viewer.Connected() && viewer.Moves() && app.Until(SECOND, [&] { return app.now->takes_app; }));
 	title.Shows(RunStep::Running);
 	CHECK(app.Sees(RunStep::Running));
+	// Whether one can be player 2 there is the title's to know.
+	CHECK(app.now->second == PlaceTwo::NotOffered);
+	for (const PlaceTwo second: {PlaceTwo::Free, PlaceTwo::Taken, PlaceTwo::Free, PlaceTwo::NotOffered}) {
+		title.service.Say({.step = RunStep::Running, .takes_app = true, .second = second});
+		CHECK(app.Until(SECOND, [&] { return app.now->second == second; }));
+	}
 	{ // Another one that wants to see it hears it from the title itself.
 		App second;
 		CHECK(second.Greet(system.door) && second.Until(3 * SECOND, [&] { return second.closed; }) && second.word.reason == CloseReason::Busy);

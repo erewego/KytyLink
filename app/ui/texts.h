@@ -22,7 +22,7 @@ enum class Text : uint8_t {
 	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, NotWritten,
 	FullScreen, MuteBehind, ConnectionWarning,
 	// Questions
-	CloseGame, CloseThis, QuitThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair,
+	CloseGame, CloseThis, QuitThis, SwitchThis, Switch, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair, PlayAsOne, PlayAsTwo, Taken, VrGame,
 	// Problems
 	NotFound, SystemChanged, NoMemory, ConnectionLost, NotStarted, GameEnded, Crashed, GameCrashed, GameClosed, GameStopped, NotClosed, Again, PairAgain, SmallerPicture,
 	// Panel

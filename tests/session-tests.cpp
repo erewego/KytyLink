@@ -515,11 +515,24 @@ void Settling() {
 		return std::vector(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(count));
 	};
 	CHECK(codecs(false) == std::vector<uint16_t> {1} && codecs(true) == (std::vector<uint16_t> {2, 1}));
+	// Which player: 1 is not said, as by an app that does not know the word, and what cannot be is 1. A host says the last one, or nothing.
+	const auto player = [&](uint8_t number) {
+		AppCan c = deck, back;
+		c.player = number;
+		GreetingReader r;
+		const auto     message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
+		CHECK(ReadAppGreeting(message, back) && r.Read(message) && r.Has(Capability::Player) == (number != 1));
+		return back.player;
+	};
+	CHECK(player(1) == 1 && player(2) == 2 && player(0) == 1 && player(3) == 1);
+	const std::array<char, 64> host_name = {"TV"};
+	CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, 1, out))) == 1 && ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, 2, out))) == 2 && ReadHostPlayers({}) == 1);
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
 	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = true;
 	full.pads                                        = 16;
+	full.player                                      = 2;
 	full.ceiling_kbit                                = 200000;
 	full.look                                        = {257, ToneMapping::Contrast};
 	full.light                                       = right;
@@ -1967,6 +1980,45 @@ void Wishes() {
 	CHECK(rig.host.Status().connection == connection && rig.app.Status().link == LinkStep::Connected);
 }
 
+// Which player the one at the app wants to be.
+void WhichPlayer() {
+	struct Emulator {
+		HostSession           host;
+		Relay                 relay;
+		std::atomic<uint32_t> told {0};
+	} emulator;
+	Error error;
+	CHECK(emulator.relay.Listen(error));
+	HostSettings settings = At(Family::V4, emulator.relay.DatagramPort());
+	settings.players      = 2;
+	settings.tell         = [](void* self, HostNews what) { static_cast<Emulator*>(self)->told += what == HostNews::App ? 1 : 0; };
+	settings.tell_context = &emulator;
+	CHECK(emulator.host.Begin(settings, Offer(), error));
+	emulator.relay.Begin(emulator.host.Door(0));
+	const auto is = [&](uint8_t player) { return Until(SECOND, [&] { return emulator.host.Status().connection != 0 && emulator.host.Status().app.player == player; }); };
+	AppSession app("App");
+	app.Connect(emulator.relay.Door(), Secret(), {.player = 2});
+	CHECK(Connected(app) && is(2));
+	// Chosen anew while it is seen: the same connection, and the emulator hears of it once.
+	const uint32_t before = emulator.told;
+	app.Wish({});
+	CHECK(is(1) && Until(SECOND, [&] { return emulator.told == before + 1; }) && emulator.host.Status().connection == 1);
+	app.Wish({.player = 2});
+	CHECK(is(2));
+	// It comes back by itself as what it was.
+	emulator.relay.Vanish();
+	CHECK(Until(10 * SECOND, [&] { return emulator.host.Status().connection == 2; }) && is(2) && Connected(app, 10 * SECOND));
+	app.Disconnect();
+	CHECK(Until(3 * SECOND, [&] { return emulator.host.Status().connection == 0; }) && emulator.host.Status().app.player == 1);
+
+	// An older host gives the places by itself: nobody is sent there as player 2 who would be another one, or none. As player 1 all is as before.
+	Rig rig;
+	rig.app.Connect(rig.relay.Door(), Secret(), {.player = 2});
+	CHECK(Until(5 * SECOND, [&] { return rig.app.Status().problem == Problem::NotStarted; }) && std::strcmp(rig.app.Status().note.data(), "No player 2") == 0 && rig.host.Status().connection == 0);
+	rig.Connect();
+	CHECK(Connected(rig.app));
+}
+
 // The frame rate that the player sets: the emulator is told, and the pictures follow, in the same connection.
 void FrameRates() {
 	HostOffer offer = Offer();
@@ -2649,6 +2701,7 @@ int main(int argc, char** argv) {
 	run("colour on a busy machine", ColourOnABusyMachine);
 	run("colour in clumps", ColourInClumps);
 	run("wishes", Wishes);
+	run("which player", WhichPlayer);
 	run("frame rate", FrameRates);
 	run("eyes", Eyes);
 	run("room", LittleRoom);

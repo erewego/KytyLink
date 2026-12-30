@@ -297,6 +297,7 @@ public:
 		can.ceiling_kbit = wish.ceiling_kbit;
 		can.look         = wish.look;
 		can.light        = wish.light;
+		can.player       = wish.player;
 		wishes++;
 	}
 	KytyLink::SessionStatus Status() override { return status; }

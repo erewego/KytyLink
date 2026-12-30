@@ -44,6 +44,7 @@ public:
 	void DismissProblem() override;
 	void Start(const std::string& title, bool in_vr, const std::string& running) override;
 	void Continue() override;
+	void Play(int player) override;
 	void ShowPages() override;
 	void CloseTitle(const std::string& running) override;
 	void WaitLonger() override;

@@ -319,6 +319,7 @@ SystemNow LinkService::Inside::NowFor(const Slot* slot, bool may) const {
 	if (run.at == At::There) {
 		const auto device = slot != nullptr && slot->device ? std::optional(slot->device->bytes) : std::nullopt;
 		now.takes_app     = run.now.takes_app && listens && !hangs;
+		now.second        = run.now.second;
 		now.other_app     = run.now.app && run.now.device != device; // (one that came in by a secret takes any other such for itself)
 	}
 	return now;

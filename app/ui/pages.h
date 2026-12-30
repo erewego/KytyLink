@@ -79,6 +79,8 @@ private:
 	struct Choice {
 		Text text;
 		bool enabled = true;
+		Text why     = Text::None; // beside it: why it is grey
+		bool ends    = false;      // its row: the next one is under it
 	};
 	enum class Tone : uint8_t { Asks, Waits, Fault };
 	struct Place {
@@ -190,6 +192,10 @@ private:
 	[[nodiscard]] std::string       Running() const; // empty: none
 	[[nodiscard]] std::string       FirstTitle() const;
 	[[nodiscard]] Text              SeeText() const { return State().title_seen ? Text::Continue : Text::Play; }
+	// What the player here is when he goes back to the title, or goes there for the first time.
+	[[nodiscard]] int               PlaysAs() const { return State().title_seen ? State().player : 1; }
+	// More than one way to it for a player who may not close it.
+	[[nodiscard]] bool              HasChoice() const { return State().second == SecondPlace::Free || (State().second != SecondPlace::None && PlaysAs() == 2); }
 	[[nodiscard]] bool              IsSought() const;
 	[[nodiscard]] std::string       ProblemBox() const;
 	[[nodiscard]] bool              IsPairing() const;

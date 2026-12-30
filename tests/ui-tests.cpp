@@ -1134,7 +1134,8 @@ void ShortTexts() {
 		g_where                = text;
 		CHECK(!text.empty() && text.size() <= 18);
 		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind;
-		CHECK(std::count(text.begin(), text.end(), ' ') <= (three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
+		const bool who   = static_cast<Text>(i) == Text::PlayAsOne || static_cast<Text>(i) == Text::PlayAsTwo; // (with less it is not said which of the two)
+		CHECK(std::count(text.begin(), text.end(), ' ') <= (who ? 3 : three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
 	const std::vector<const char*> some = {"", nullptr, "Bibliothek"};
@@ -2231,6 +2232,83 @@ void UnpairedByTheOtherEnd() {
 	g_where = "one that is off the list";
 	Player o(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.system = "gone"; d.state.problem = Problem::Unpaired; });
 	CHECK(o.Find(Act::Answer, 0)->text == "Back" && o.Find(Act::Answer, 1) == nullptr);
+}
+
+// As player 1 or 2 of the title that runs.
+void WhoPlays() {
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		const std::string who = std::string(", ") + NameOf(way);
+		const auto        run = [](SecondPlace second, bool may_start = true) {
+            return [second, may_start](MadeUpData& d) {
+                d.Connected(5);
+                d.Run(TitleStep::Running);
+                d.state.second    = second;
+                d.state.may_start = may_start;
+            };
+		};
+		g_where = "nobody is player 2" + who;
+		Player p(way, run(SecondPlace::Free));
+		p.Press(p.Find(Act::PickRunning));
+		const auto *play = p.Choice("Play"), *two = p.Choice("Play as Player 2");
+		CHECK(play != nullptr && two != nullptr && two->enabled && two->rect.x == play->rect.x && two->rect.y >= play->rect.Bottom() && p.Choice("Close game")->rect.y >= two->rect.Bottom());
+		CHECK((way == By::Pointer || p.Focused()->text == "Play") && p.Reachable() == p.Focusable() && !p.Says("Taken") && !p.Says("VR game"));
+		p.Press(two);
+		CHECK(p.data.wishes.back() == "continue as 2" && p.pages->Alone());
+		// Back in the library: it goes on as it was, or as the other one, whose place is his for the asking. His own is no other's.
+		p.data.state.title_seen = true;
+		p.data.state.show       = Show::Pages;
+		p.data.state.second     = SecondPlace::Taken;
+		p.Settle();
+		p.Press(p.Find(Act::PickRunning));
+		CHECK(p.Choice("Continue") != nullptr && p.Choice("Play as Player 1")->enabled && p.Choice("Play as Player 2") == nullptr && !p.Says("Taken"));
+		p.Press(p.Choice("Continue"));
+		CHECK(p.data.wishes.back() == "continue as 2");
+		p.data.state.show = Show::Pages;
+		p.Settle();
+		p.Press(p.Find(Act::PickRunning));
+		p.Press(p.Choice("Play as Player 1"));
+		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 1);
+
+		for (const auto& [second, why]: {std::pair {SecondPlace::Taken, "Taken"}, {SecondPlace::VrGame, "VR game"}}) {
+			g_where = why + who;
+			Player q(way, run(second));
+			q.Press(q.Find(Act::PickRunning));
+			CHECK(!q.Choice("Play as Player 2")->enabled && q.Says(why, true) && q.Choice("Play")->enabled && q.Reachable() == q.Focusable());
+			const size_t wishes = q.data.wishes.size();
+			q.Press(q.Choice("Play as Player 2"));
+			CHECK(q.pages->Asked() == Question::PlayOrClose && q.data.wishes.size() == wishes);
+			q.data.state.second = SecondPlace::Free; // while it is asked
+			q.Settle();
+			CHECK(q.Choice("Play as Player 2")->enabled && !q.Says(why));
+			q.Press(q.Choice("Play"));
+			CHECK(q.data.wishes.back() == "continue");
+		}
+
+		g_where = "one that loads" + who;
+		Player l(way, run(SecondPlace::Free));
+		l.data.state.step = TitleStep::Loading;
+		l.Settle();
+		l.Press(l.Find(Act::PickRunning));
+		CHECK(!l.Choice("Play as Player 2")->enabled);
+
+		g_where = "a system that does not know it" + who;
+		Player o(way, run(SecondPlace::None));
+		o.Press(o.Find(Act::PickRunning));
+		CHECK(o.Choice("Play as Player 2") == nullptr && o.Choice("Play")->rect.y == o.Choice("Close game")->rect.y);
+
+		// Who may not close it is asked only when there is something to choose.
+		g_where = "a guest" + who;
+		Player g(way, run(SecondPlace::Free, false));
+		g.Press(g.Find(Act::PickRunning));
+		CHECK(g.pages->Asked() == Question::PlayOrClose && g.Choice("Close game") == nullptr && g.Reachable() == g.Focusable());
+		g.Press(g.Choice("Play as Player 2"));
+		CHECK(g.data.wishes.back() == "continue as 2");
+		for (const SecondPlace second: {SecondPlace::None, SecondPlace::Taken, SecondPlace::VrGame}) {
+			Player h(way, run(second, false));
+			h.Press(h.Find(Act::PickRunning));
+			CHECK(h.pages->Asked() == Question::None && h.data.wishes.back() == "continue");
+		}
+	}
 }
 
 void TheFocusStartsWhereAPressCounts() {
@@ -4424,6 +4502,7 @@ int main(int argc, char** argv) {
 		{"the pairing breaks", ThePairingBreaks},
 		{"unpaired by the other end", UnpairedByTheOtherEnd},
 		{"where the focus starts", TheFocusStartsWhereAPressCounts},
+		{"who plays", WhoPlays},
 		{"questions are in front", QuestionsAreInFront},
 		{"the same twice", TheSameTwice},
 		{"names that say nothing", NamesThatSayNothing},
