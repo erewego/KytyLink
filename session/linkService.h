@@ -68,7 +68,7 @@ public:
 	// started and has never attached.
 	virtual void EndFromOutside(const TitleId& title, int process) = 0;
 
-	// Any thread. Whether this device may start and close titles; LinkService::RightsChanged says that it is another now.
+	// Any thread. Whether this device may start and close titles, and see the system's own screen, where it could do that as well; LinkService::RightsChanged says that it is another now.
 	virtual bool MayStart(const PublicKey& device) = 0;
 
 	// A line for the log. Any thread; no more than a few in a second, whatever is done over the network.

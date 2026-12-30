@@ -1093,6 +1093,58 @@ void GivesWay() {
 	CHECK(app.Ended(RunEnd::Asked));
 }
 
+// Who sees the system's own screen can start everything there. So it is for devices that may start titles, also while one is in there; a title is for all of them.
+void ScreenRights() {
+	System system(2, 2);
+	system.Pair();
+	system.titles.Change([](auto& all) { all.insert(all.begin(), TitleFacts {.id = IdOf(SCREEN), .name = {'S', 'c', 'r', 'e', 'e', 'n'}, .screen = true}); });
+	const auto may_not = [&](bool on) {
+		system.titles.With([&] {
+			system.titles.may_not.clear();
+			if (on) {
+				system.titles.may_not.push_back(system.devices[1].Shown());
+			}
+		});
+		system.service.RightsChanged();
+	};
+	may_not(true);
+	system.Run();
+	App app;
+	CHECK(app.Enter(system.door, system.By(0)) && app.HasList());
+	{
+		Title screen(system.Socket(), SCREEN, false, true);
+		screen.Shows(RunStep::Running);
+		CHECK(app.Sees(RunStep::Running) && app.Until(SECOND, [&] { return app.now->takes_app; }));
+		Viewer refused(system.door, system.By(1));
+		CHECK(Until(2 * SECOND, [&] { return refused.session.Status().problem == Problem::NotStarted; }) && std::strcmp(refused.session.Status().note.data(), "Not allowed") == 0);
+		CHECK(refused.session.Status().link == LinkStep::None && screen.host.Status().connection == 0 && screen.asked == 0); // it was not handed on at all, and does not come back by itself
+		Viewer viewer(system.door, system.By(0));
+		CHECK(viewer.Connected() && viewer.Moves());
+		viewer.session.Disconnect();
+		CHECK(Until(SECOND, [&] { return screen.host.Status().connection == 0; }));
+
+		// It may, comes in, and then it may not any more: the screen ends, and the word is why.
+		may_not(false);
+		Viewer other(system.door, system.By(1));
+		CHECK(other.Connected() && other.Moves() && Until(SECOND, [&] { return system.service.Status().now.other_app; }));
+		Pause(600 * MS);
+		CHECK(screen.asked == 0);
+		const uint32_t run = app.now->run;
+		may_not(true);
+		CHECK(Until(SECOND, [&] { return screen.asked == 1; }));
+		screen.End(Ending {.why = RunEnd::Quit});
+		CHECK(app.Ended(RunEnd::Stopped) && app.now->last->run == run && std::strcmp(app.now->last->text.data(), "Not allowed") == 0);
+	}
+	// Into a title it gets, as before.
+	Title title(system.Socket(), "MADE00001");
+	title.Shows(RunStep::Running);
+	CHECK(app.Sees(RunStep::Running) && app.Until(SECOND, [&] { return app.now->takes_app; }));
+	Viewer viewer(system.door, system.By(1));
+	CHECK(viewer.Connected() && viewer.Moves());
+	Pause(600 * MS);
+	CHECK(title.asked == 0 && title.host.Status().connection != 0);
+}
+
 void StartsThatFail() {
 	System system(3);
 	RunAnswer says = RunAnswer::Failed;
@@ -1833,6 +1885,7 @@ int main(int argc, char** argv) {
 	run("first seconds", FirstSeconds);
 	run("start and close", StartAndClose);
 	run("gives way", GivesWay);
+	run("screen rights", ScreenRights);
 	run("fail", StartsThatFail);
 	run("no answer", NoAnswer);
 	run("rights", Rights);

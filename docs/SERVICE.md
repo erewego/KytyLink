@@ -151,6 +151,8 @@ also those that do not know of it. It differs in one thing: **a title that takes
 | A title attaches that nobody has spoken of | the same, at that moment |
 | The screen attaches while a title is there or on its way | it is hung up on |
 | The title ends or does not get so far as to run | as with any title. The screen is not there by itself: an app that wants it back starts it |
+| A device that may not start titles wants to see it | it is not handed on, whoever has started the screen: "Not allowed". There it could start anything |
+| That right is taken from the device that sees it | within a quarter of a second the screen gets EndTitle. It ends as Stopped, "Not allowed" |
 
 **The app** has it as the first tile, whatever was played last, grey with "Desktop mode" when the system does not show it now. It is closed by "Close", and nobody is asked twice or told to save: nothing is lost with it. Else:
 

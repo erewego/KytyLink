@@ -35,10 +35,11 @@ constexpr uint64_t COMING_US  = 500000;  // between two questions whether a titl
 constexpr uint64_t GONE_US    = 100000;  // and one whose connection has just ended
 constexpr uint64_t BEGINS_US  = 200000;  // between two questions whether a title begins at the system, while its own screen is seen
 constexpr uint64_t LEAVES_US  = 10000000; // so long may that take to go when it was told to. Nobody waits for it: it is only heard out
-constexpr uint64_t DEVICES_US = 250000;  // so late a title hears that its app's device is not paired any more
+constexpr uint64_t DEVICES_US = 250000;  // so late a title hears that its app's device is not paired any more, and the system's own screen that it may not see it any more
 constexpr size_t   MOST_GUESTS = 8;      // who have not said yet what they want, or are just being sent away. All of them know the secret or are paired
 constexpr size_t   MOST_GUESTS_OF_ONE = 4; // device: its two apps may each come to the library and to the title at once. All who come by the secret are one
 constexpr size_t   MOST_COMERS = 4;      // the same of titles
+constexpr char     NOT_ALLOWED[] = "Not allowed"; // for the player
 constexpr int      AT_ONCE     = 64;     // packets of a title, before something else has its turn
 constexpr size_t   TITLES_AT_ONCE = 16;  // and titles to an app
 constexpr uint32_t ON_WAY_BYTES   = 128 * 1024; // to one app: pictures may wait, and what goes on may not
@@ -66,6 +67,7 @@ struct Run {
 	bool        yields    = false; // Attach::yields
 	bool        to_end    = false;
 	bool        outside   = false;
+	bool        no_right  = false; // it is to end because the device that sees it may not any more
 	bool        no_answer = false;
 	uint64_t    until     = NEVER; // Asked: it is given up; Coming and There: NoAnswer; Gone: Crashed
 	uint64_t    ask_at    = 0;     // Asked: Start; Coming, Gone: HasEnded; There, and it yields: Begins
@@ -433,9 +435,12 @@ void LinkService::Inside::SayEnd() {
 }
 
 void LinkService::Inside::Ended(RunEnd why, const LibraryText& text) {
-	why = !run.to_end ? why : run.outside ? RunEnd::Stopped : RunEnd::Asked;
+	why = !run.to_end ? why : run.outside || run.no_right ? RunEnd::Stopped : RunEnd::Asked;
 	Log("%s has ended: %s", run.title.data(), Words(why));
-	last        = {.run = run.number, .why = why, .title = run.title, .text = text};
+	last = {.run = run.number, .why = why, .title = run.title, .text = text};
+	if (run.no_right) {
+		SetText(last->text, NOT_ALLOWED);
+	}
 	left        = run.was_there ? run.title : left;
 	left_at     = run.was_there ? NowUs() : left_at;
 	run         = {};
@@ -704,11 +709,17 @@ void LinkService::Inside::Slot::Run() {
 void LinkService::Inside::Slot::HandOn(std::span<const uint8_t> greeting) {
 	HandOver::Caller caller {.from = from, .name = name, .size = greeting.size()};
 	std::ranges::copy(greeting, caller.greeting.begin());
-	Close no;
+	const bool may = MayStart();
+	Close      no;
 	{
 		const std::lock_guard guard(in->mutex);
 		const auto&           run = in->run;
-		if (run.at == At::There && run.now.takes_app && in->listens && !in->hangs && in->on_way.number == 0) {
+		if (run.at == At::There && run.yields && !may) { // who sees the system's own screen starts there what he wants
+			no = Closing(CloseReason::Other, NOT_ALLOWED);
+			if (in->IsToBeTold(RunAnswer::NotAllowed)) {
+				in->Log("%s wants to see %s: not allowed", name.data(), run.title.data());
+			}
+		} else if (run.at == At::There && run.now.takes_app && in->listens && !in->hangs && in->on_way.number == 0) {
 			Error          error;
 			const uint16_t layout = std::min(in->reads, HandOver::LAYOUT);
 			caller.number         = in->handed = std::max(in->handed + 1, 1u);
@@ -721,8 +732,7 @@ void LinkService::Inside::Slot::HandOn(std::span<const uint8_t> greeting) {
 				in->Log("an app was not handed to %s: %s", run.title.data(), error.Text());
 			}
 			return; // in any case it is not ours any more
-		}
-		if (run.at != At::Nothing && run.at != At::Gone && run.said) {
+		} else if (run.at != At::Nothing && run.at != At::Gone && run.said) {
 			no = Closing(CloseReason::Broken, "The game is starting");
 		} else if (in->HasSettled(NowUs())) {
 			no = Closing(CloseReason::TitleEnded, "No game runs");
@@ -1111,13 +1121,23 @@ void LinkService::Inside::Tick(uint64_t now_us) {
 void LinkService::Inside::LookAtDevice(uint64_t now_us) {
 	HostPairing* const       list_of = pairing;
 	std::optional<PublicKey> device;
+	uint32_t                 screen = 0; // the run of the system's own, which is only for those who may start titles
 	{
 		const std::lock_guard guard(mutex);
 		if (run.now.device) {
 			device = PublicKey {.bytes = *run.now.device};
+			screen = run.yields ? run.number : 0;
 		}
 	}
 	devices_at = now_us + DEVICES_US;
+	if (screen != 0 && !settings.titles->MayStart(*device)) {
+		const std::lock_guard guard(mutex);
+		if (run.number == screen && run.at == At::There && !run.to_end) {
+			Log("%s ends: its device may not start titles any more", run.title.data());
+			run.no_right = true;
+			AskToEnd({});
+		}
+	}
 	if (list_of == nullptr) {
 		return;
 	}
