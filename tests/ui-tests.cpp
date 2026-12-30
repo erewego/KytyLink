@@ -1338,6 +1338,18 @@ void PictureOverTitle() {
 	}
 }
 
+// SDR is said to one whose screen has HDR and who has not switched it off; to all others it is nothing new.
+void WhatThePictureIs() {
+	Player     p(By::Pad, [](MadeUpData& d) { d.Connected(3); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.figures.shown = {1920, 1080}; d.state.settings.full_colour = false; });
+	auto&      s  = p.data.state;
+	const auto is = [&](bool screen, bool wanted, bool hdr) {
+		s.screen_hdr = screen, s.settings.hdr = wanted, s.figures.hdr = hdr;
+		p.Settle();
+		return p.Says("1920x1080 SDR") ? 1 : p.Says("1920x1080 HDR") ? 2 : p.Says("1920x1080") ? 0 : -1;
+	};
+	CHECK(is(true, true, false) == 1 && is(true, true, true) == 2 && is(true, false, false) == 0 && is(false, true, false) == 0);
+}
+
 // The sign for a weak network: over the title when it is alone, within its picture, and nowhere else. It takes nothing from the title.
 void SignOverTitle() {
 	for (const auto [width, height]: {std::pair {1280, 800}, {1920, 1080}, {3840, 2160}, {800, 1280}, {640, 360}}) {
@@ -1450,6 +1462,17 @@ void SettingsValues() {
 		CHECK(p.Find(Act::Change, SETTING_FRAME_RATE)->value == "120/s" && p.Find(Act::Change, SETTING_FRAME_RATE)->note == "Now 60/s");
 		p.ChangeBack(p.Find(Act::Change, SETTING_FRAME_RATE)->key);
 		CHECK(p.data.state.settings.frame_rate == 60 && p.Find(Act::Change, SETTING_FRAME_RATE)->note.empty());
+		// The system's own screen is heard there as well, whatever was set: grey, and it says so.
+		const auto sound = [&] { return p.Find(Act::Change, SETTING_SOUND); };
+		CHECK(sound()->enabled && sound()->value == "Here" && sound()->note.empty());
+		p.data.state.plays_on = true;
+		p.Settle();
+		CHECK(!sound()->enabled && sound()->value == "Here" && sound()->note == "Now Both");
+		p.Press(sound()->key);
+		CHECK(p.data.state.settings.sound == SoundAt::Here);
+		p.data.state.plays_on = false;
+		p.Settle();
+		CHECK(sound()->enabled && sound()->note.empty());
 		// On or off, and not there in a headset: how the window opens, and what is heard while it is not in front, and the sign.
 		for (const auto& [which, name]: {std::pair {SETTING_FULLSCREEN, "Full screen"}, {SETTING_MUTE_BEHIND, "Mute in background"}, {SETTING_WARNS, "Connection warning"}}) {
 			const auto value = [&, which = which] { return p.Find(Act::Change, which)->value; };
@@ -1742,6 +1765,44 @@ void ThePressThatComesLate() {
 	b.pages->Take(press);
 	b.Frame();
 	CHECK(b.data.wishes.empty());
+}
+
+// The system's own screen in the list: the first, whatever was played last; nothing is lost when it is closed, so nobody is asked.
+void TheScreenInTheList() {
+	const auto with = [](MadeUpData& d, bool runs, bool away = false) {
+		d.Connected(9);
+		d.state.titles.push_back({.id = "SCREEN", .name = "Steam", .away = away, .screen = true});
+		if (runs) {
+			d.Run(TitleStep::Running);
+			d.state.title = "SCREEN";
+		}
+	};
+	g_where = "the first";
+	Player p(By::Pad, [&](MadeUpData& d) { with(d, false); });
+	CHECK(p.Find(Act::PickTitle)->id == "SCREEN" && p.Find(Act::PickTitle)->enabled);
+	p.Press(p.FindId("SCREEN"));
+	CHECK(p.pages->Asked() == Question::Starting && p.data.wishes.size() == 1 && p.data.wishes[0] == "start SCREEN"); // at once, and not asked how
+	g_where = "desktop mode";
+	Player a(By::Pad, [&](MadeUpData& d) { with(d, false, true); });
+	CHECK(!a.FindId("SCREEN")->enabled && a.FindId("SCREEN")->note == "Desktop mode");
+	g_where = "a device that may not start titles";
+	Player w(By::Pad, [&](MadeUpData& d) { with(d, false); d.state.may_start = false; });
+	CHECK(w.FindId("SCREEN") != nullptr && !w.FindId("SCREEN")->enabled && w.Says("Watch only", true));
+
+	g_where = "it runs, and is closed";
+	Player c(By::Pad, [&](MadeUpData& d) { with(d, true); });
+	c.Press(c.Find(Act::PickRunning));
+	CHECK(c.pages->Asked() == Question::PlayOrClose && c.Find(Act::Answer, 1)->text == "Close" && !c.Says("Close game", true));
+	c.Press(c.Find(Act::Answer, 1));
+	CHECK(c.pages->Asked() == Question::None && c.data.wishes.back() == "close SCREEN");
+	g_where = "it runs, and a title is picked";
+	Player o(By::Pad, [&](MadeUpData& d) { with(d, true); });
+	o.Press(o.FindId("MADE10003"));
+	CHECK(o.pages->Asked() == Question::Starting && o.data.wishes.size() == 1 && o.data.wishes[0] == "start MADE10003 instead of SCREEN");
+	g_where = "a title runs, and it is picked";
+	Player t(By::Pad, [&](MadeUpData& d) { with(d, false); d.Run(TitleStep::Running); });
+	t.Press(t.FindId("SCREEN"));
+	CHECK(t.pages->Asked() == Question::CloseFirst && t.Says("Save first", true));
 }
 
 void WhichGameIsClosed() {
@@ -4692,6 +4753,7 @@ int main(int argc, char** argv) {
 		{"only a text", OnlyAText},
 		{"settings' values", SettingsValues},
 		{"picture over the title", PictureOverTitle},
+		{"what the picture is", WhatThePictureIs},
 		{"sign over the title", SignOverTitle},
 		{"ray", TheRay},
 		{"code", TheCode},
@@ -4709,6 +4771,7 @@ int main(int argc, char** argv) {
 		{"without a service", WithoutAService},
 		{"the press that comes late", ThePressThatComesLate},
 		{"which game is closed", WhichGameIsClosed},
+		{"the screen in the list", TheScreenInTheList},
 		{"wrong codes in a row", WrongCodesInARow},
 		{"problems over the title", ProblemsOverTheTitle},
 		{"boxes that are not there", BoxesThatAreNotThere},

@@ -587,6 +587,9 @@ void Pages::BuildLibrary() {
 	std::sort(m_order.begin(), m_order.end(), [&](size_t a, size_t b) {
 		const auto& one   = s.titles[a];
 		const auto& other = s.titles[b];
+		if (one.screen != other.screen) {
+			return one.screen;
+		}
 		if (one.last_played != other.last_played) {
 			return one.last_played > other.last_played;
 		}
@@ -619,7 +622,7 @@ void Pages::BuildLibrary() {
 		auto&       e      = AddAct(Look::Tile, {column.x + across * tiles.across, y + down * m_row_step, tiles.width, m_row_height}, NameOf(title.name, title.id), Act::PickTitle, 0, title.id);
 		e.scrolls          = true;
 		e.enabled          = s.may_start && s.step != TitleStep::Closing && !s.service_away && !title.away;
-		e.note             = title.away ? Say(Text::FilesAway) : "";
+		e.note             = title.away ? Say(title.screen ? Text::DesktopMode : Text::FilesAway) : "";
 		e.marked           = title.vr;
 		e.start            = count == 0 ? 3 : 2;
 		e.verb             = Text::Start;
@@ -688,7 +691,7 @@ void Pages::BuildSettings() {
 	}
 	AddPictureSettings(y, column);
 	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
-	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
+	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), s.plays_on && s.settings.sound == SoundAt::Here ? std::string(Say(Text::Now)) + " " + Say(Text::SoundBoth) : std::string(), false, s.sound_moves && !s.plays_on);
 	if (!s.headset) {
 		AddSetting(y, column, SETTING_MUTE_BEHIND, Text::MuteBehind, Say(s.settings.mute_behind ? Text::On : Text::Off), "", false);
 		AddSetting(y, column, SETTING_WARNS, Text::ConnectionWarning, Say(s.settings.warns ? Text::On : Text::Off), "", false);
@@ -750,7 +753,8 @@ void Pages::BuildPanel() {
 	char lost[32];
 	std::snprintf(lost, sizeof(lost), "%u.%u %%", f.lost_per_mille / 10, f.lost_per_mille % 10);
 	const char* const colour = f.full_colour ? " 4:4:4" : s.settings.full_colour && !s.headset && f.shown.width != 0 ? " 4:2:0" : "";
-	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()) + colour, other);
+	const Text range = f.hdr ? Text::Hdr : s.screen_hdr && s.settings.hdr && f.shown.width != 0 ? Text::Sdr : Text::None; // SDR is said to one who could have had HDR
+	figure(Text::Picture, SizeText(f.shown) + (range != Text::None ? std::string(" ") + Say(range) : std::string()) + colour, other);
 	if (other) {
 		figure(Text::Asked, SizeText(f.asked));
 	}
@@ -927,7 +931,7 @@ void Pages::BuildQuestion() {
 				choices        = {as(SeeText(), two), as(two ? Text::PlayAsOne : Text::PlayAsTwo, !two)};
 			}
 			if (s.may_start) {
-				choices.push_back({Text::CloseGame, !s.service_away});
+				choices.push_back({RunsScreen() ? Text::Close : Text::CloseGame, !s.service_away});
 			}
 			choices.push_back({Text::Cancel});
 			Ask(StepText(s.step), title, std::move(choices));

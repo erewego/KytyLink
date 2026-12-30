@@ -60,6 +60,7 @@ struct TitleFacts {
 	uint64_t    last_played_s = 0;  // seconds since 1970; 0: never, or not known
 	bool        vr            = false; // it can be played in a headset
 	TitleFiles  files         = TitleFiles::Here;
+	bool        screen        = false; // it is no title but the whole screen of the system, with whatever is started there. It gives way to a title that takes part (docs/SERVICE.md, "The system's own screen")
 	std::array<uint64_t, ART_KINDS> art = {}; // of each picture, ArtKind less 1, a number that is another one when the picture is; 0: it has none. So an app knows
 	                                          // without asking whether what it has kept is still right
 

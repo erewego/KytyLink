@@ -48,6 +48,7 @@ struct TitleInfo {
 	uint64_t    last_played = 0; // greater is later; 0: never
 	bool        vr          = false; // can also be played in a headset
 	bool        away        = false; // its files are not there now, so it cannot be started
+	bool        screen      = false; // it is no title but the system's whole screen: the first in the list, and nothing is lost when it is closed. `away`: the system does not show that now
 };
 
 enum class TitleStep : uint8_t { None, Starting, Loading, Running, Closing, NoAnswer };
@@ -167,6 +168,7 @@ struct AppState {
 	bool                   whitens_here   = false; // or for an HDR title's picture that this app makes SDR itself, in a headset without HDR
 	[[nodiscard]] int      Brightness() const { return brightens_here ? settings.vr_brightness : settings.brightness; } // that counts now
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
+	bool                   plays_on      = false; // the system plays what is heard here as well, whatever `sound` says: its own screen is seen. That setting is grey, and says what is so
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew
 	SteamEntry             steam         = SteamEntry::NotHere;

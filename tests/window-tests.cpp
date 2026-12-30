@@ -447,6 +447,159 @@ private:
 	uint32_t m_connections = 0;
 };
 
+// The system's own screen as an entry of the library: a title that is started there takes its place at the app as well, and the screen comes back after it.
+void TheScreen() {
+	using Ask       = MadeUpLibrary::Ask;
+	const auto runs = [](RunStep step, uint32_t run, const char* title, bool takes = false) { return Served::Runs(step, run, title, takes); };
+	const auto over = [](uint32_t run, RunEnd why, const char* title, const char* text = "") { return Served::Over(run, why, title, text); };
+	const auto id   = Served::Id;
+	// Started from the pages, and its picture is here, as run 5.
+	const auto begin = [&](Served& s) {
+		s.library.titles.push_back({.list = 1, .id = id("SCREEN"), .name = MadeUpLibrary::Words("Steam"), .screen = true});
+		s.library.status.titles++;
+		CHECK(s.Follow().titles.size() == 4 && s.data.State().titles[3].screen && !s.data.State().titles[0].screen);
+		s.data.Start("SCREEN", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(RunStep::Running, 5, "SCREEN", true));
+		CHECK(s.Goes());
+		s.Picture();
+		CHECK(s.Shows() && s.library.asks.size() == 1 && s.data.State().plays_on); // it is heard there as well
+	};
+	const Ask back {.start = true, .title = id("SCREEN")};
+	{ // over to the title, by a connection of its own and as player 1, and back without a word when the player has left it
+		Served s;
+		begin(s);
+		s.data.Play(2);
+		s.Follow();
+		const auto& state = s.Now(runs(RunStep::Starting, 6, "MADE2"));
+		CHECK(s.session.status.link == LinkStep::None && !s.data.ShowsTitle() && state.show == Show::Pages && state.step == TitleStep::Starting && state.title == "MADE2" && s.Says(Problem::None));
+		s.Now(runs(RunStep::Loading, 6, "MADE2", true));
+		CHECK(s.Goes() && s.session.can.player == 1);
+		s.Picture();
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		CHECK(s.Shows() && s.library.asks.size() == 1 && !state.plays_on);
+
+		s.Now(over(6, RunEnd::Quit, "MADE2"));
+		CHECK(s.Says(Problem::None) && s.library.asks.size() == 2 && s.library.asks.back() == back && state.step == TitleStep::Starting && state.title == "SCREEN");
+		s.Answer(RunAnswer::NotYet); // it is only just being put away: once a second, and nothing is said of it
+		s.Follow(500000);
+		CHECK(s.library.asks.size() == 2 && s.Says(Problem::None) && state.step == TitleStep::Starting);
+		s.Follow(600000);
+		CHECK(s.library.asks.size() == 3 && s.library.asks.back() == back);
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(RunStep::Running, 7, "SCREEN", true));
+		CHECK(s.Goes());
+		s.Picture();
+		CHECK(s.Shows());
+		// And once more, from there.
+		s.Now(runs(RunStep::Starting, 8, "MADE1"));
+		s.Now(runs(RunStep::Running, 8, "MADE1", true));
+		CHECK(s.Goes());
+		// Closed from here: nothing is said either.
+		s.Picture();
+		s.data.CloseTitle("MADE1");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(over(8, RunEnd::Asked, "MADE1"));
+		CHECK(s.Says(Problem::None) && s.library.asks.back() == back && s.library.asks.size() == 5);
+	}
+	{ // the session hears of its end before the library says why: nothing is said of that
+		Served s;
+		begin(s);
+		s.session.status = {.problem = Problem::Ended};
+		CHECK(s.Follow().problem == Problem::None);
+		s.Now(runs(RunStep::Starting, 6, "MADE2"));
+		CHECK(s.Says(Problem::None));
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		CHECK(s.Goes());
+	}
+	for (const auto& [why, problem]: {std::pair {RunEnd::Crashed, Problem::TitleCrashed}, {RunEnd::NotStarted, Problem::NotStarted}, {RunEnd::Asked, Problem::TitleClosed}}) { // what has to be said is read first
+		Served s;
+		begin(s);
+		s.Now(runs(RunStep::Starting, 6, "MADE2"));
+		s.Now(over(6, why, "MADE2", "Why"));
+		CHECK(s.Says(problem, "Name MADE2", "Why") && s.library.asks.size() == 1);
+		s.Follow(20 * SECOND_US);
+		CHECK(s.library.asks.size() == 1);
+		s.data.DismissProblem();
+		s.Follow();
+		CHECK(s.Says(Problem::None) && s.library.asks.size() == 2 && s.library.asks.back() == back);
+		s.Answer(RunAnswer::Failed, "Steam is not running");
+		CHECK(s.Says(Problem::NotStarted, "Name SCREEN", "Steam is not running") || s.Says(Problem::NotStarted, "Steam", "Steam is not running"));
+		s.data.DismissProblem();
+		CHECK(s.Follow(20 * SECOND_US).step == TitleStep::None && s.library.asks.size() == 2); // it is not asked for again and again
+	}
+	{ // it does not come back for a long time: that is said in the end
+		Served s;
+		begin(s);
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		s.Picture();
+		s.Now(over(6, RunEnd::Quit, "MADE2"));
+		for (int second = 0; second < 110 && s.Says(Problem::None); second++) {
+			s.Answer(RunAnswer::NotYet);
+			s.Follow(SECOND_US);
+		}
+		CHECK(s.data.State().problem == Problem::NotStarted && s.library.asks.size() > 90 && s.library.asks.size() < 105);
+	}
+	{ // who looks at the pages is not taken anywhere, and nothing comes back by itself
+		Served s;
+		begin(s);
+		s.data.ShowPages();
+		s.Follow();
+		s.Now(runs(RunStep::Starting, 6, "MADE2"));
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		CHECK(!s.Goes() && s.session.status.link == LinkStep::None && s.data.State().show == Show::Pages && s.data.State().title == "MADE2");
+		s.See();
+		CHECK(s.Shows());
+		s.Now(over(6, RunEnd::Quit, "MADE2"));
+		CHECK(s.library.asks.size() == 1);
+	}
+	{ // a player who picks another title on the way back gets that one
+		Served s;
+		begin(s);
+		s.Now(runs(RunStep::Running, 6, "MADE2", true));
+		s.Picture();
+		s.Now(over(6, RunEnd::Quit, "MADE2"));
+		s.data.Start("MADE1", false, "");
+		CHECK(s.library.asks.size() == 3 && s.library.asks.back().title == id("MADE1"));
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(RunStep::Running, 7, "MADE1", true));
+		CHECK(s.Goes());
+		s.Picture();
+		s.Now(over(7, RunEnd::Quit, "MADE1"));
+		CHECK(s.library.asks.size() == 3);
+	}
+	{ // a title for a headset: into it, and out of it again when the screen is back
+		Served s;
+		s.data.MayGoIntoHeadset();
+		begin(s);
+		CHECK(!s.data.WantsHeadset());
+		auto vr    = runs(RunStep::Loading, 6, "MADE3", true);
+		vr.headset = true;
+		s.Now(vr);
+		CHECK(s.data.WantsHeadset() && !s.Goes());
+		s.data.InHeadset(true);
+		s.Follow();
+		CHECK(s.Goes() && s.data.State().headset);
+		s.Picture(true);
+		s.Now(over(6, RunEnd::Quit, "MADE3"));
+		CHECK(!s.data.WantsHeadset() && s.Says(Problem::None) && s.library.asks.back() == back);
+		s.data.OutOfHeadset();
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(RunStep::Running, 7, "SCREEN", true));
+		CHECK(s.Goes() && !s.data.WantsHeadset() && !s.data.State().headset);
+	}
+	{ // a title in place of another one, without the screen: nobody goes over by himself, as before
+		Served s;
+		begin(s);
+		s.Now(over(5, RunEnd::Quit, "SCREEN"));
+		s.data.DismissProblem();
+		s.Now(runs(RunStep::Running, 6, "MADE1", true));
+		s.See();
+		s.Now(runs(RunStep::Running, 7, "MADE2", true));
+		CHECK(!s.Goes() && s.session.status.link == LinkStep::None);
+	}
+}
+
 // A window that may go into a headset: which titles want it, and when the session is opened.
 void TheHeadset() {
 	using Runs    = RunStep;
@@ -2448,6 +2601,7 @@ int main(int argc, char** argv) {
 	TheOptions();
 	TheData();
 	TheLibrary();
+	TheScreen();
 	TheHeadset();
 	TheSettings();
 	ThePanel();

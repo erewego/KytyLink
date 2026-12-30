@@ -11,7 +11,7 @@ namespace {
 
 enum class EnterItem : uint16_t { Instance = 1 };
 enum class HeadItem : uint16_t { List = 1, Titles = 2 };
-enum class TitleItem : uint16_t { List = 1, Id = 2, Name = 3, LastPlayed = 4, Vr = 5, Files = 6, Art = 7 };
+enum class TitleItem : uint16_t { List = 1, Id = 2, Name = 3, LastPlayed = 4, Vr = 5, Files = 6, Art = 7, Screen = 8 };
 enum class NowItem : uint16_t { Step = 1, Title = 2, Name = 3, Headset = 4, TakesApp = 5, OtherApp = 6, MayStart = 7, Last = 8, LastTitle = 9, LastText = 10, Second = 11 };
 enum class StartItem : uint16_t { Number = 1, Title = 2, On = 3, Ends = 4 };
 enum class CloseItem : uint16_t { Number = 1, Run = 2, Outside = 3 };
@@ -159,6 +159,9 @@ size_t WriteTitleFacts(const TitleFacts& facts, std::span<uint8_t> out) {
 		for (const uint64_t stamp: facts.art) {
 			w.U64(stamp);
 		}
+		if (facts.screen) {
+			e.Add(TitleItem::Screen).U8(1);
+		}
 	});
 }
 
@@ -176,6 +179,7 @@ bool ReadTitleFacts(std::span<const uint8_t> message, TitleFacts& facts) {
 					stamp = v.U64();
 				}
 				break;
+			case TitleItem::Screen: one.screen = v.Flag(); break;
 			default: return false;
 		}
 		return true;
