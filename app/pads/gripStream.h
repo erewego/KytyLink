@@ -64,13 +64,21 @@ public:
 	void End();
 
 private:
-	// So that a sine feels as strong as on a DualSense: 5 dB less, and from some 650 Hz on 20 dB. By feel, one person and one controller.
-	struct Shelf {
-		explicit Shelf(uint32_t rate);
+	// So that a sine feels as strong as on a DualSense: 5 dB less up to 500 Hz, and 20 dB less at 800. By feel, one person and one controller; nobody has measured what is between them or
+	// above. And without what does not move: a constant offset is not felt, and would only keep a current in the grips.
+	class Level {
+	public:
+		explicit Level(uint32_t rate);
 		float Pass(float x);
 
-		float b0, b1, b2, a1, a2;
-		float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+	private:
+		struct Shelf {
+			float b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+			float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+		};
+		std::array<Shelf, 3> m_shelves;
+		float                m_keeps; // of the filter against the offset
+		float                m_x = 0, m_y = 0;
 	};
 
 	void   Switch(bool on);
@@ -98,7 +106,7 @@ private:
 	uint64_t             m_try_at      = 0;
 	uint64_t             m_next_ns     = 0;
 	uint32_t             m_in_a_row    = 0;
-	std::array<Shelf, 2> m_shelves {Shelf(m_format.rate), Shelf(m_format.rate)};
+	std::array<Level, 2> m_levels {Level(m_format.rate), Level(m_format.rate)};
 };
 
 } // namespace KytyLink

@@ -513,6 +513,7 @@ struct Grip {
 	bool              takes   = true;
 	uint64_t          each_us = 0; // so long it takes with one
 	double            hz = 160, strength = 0.5;
+	double            offset = 0; // that stays as it is, also without a tone
 
 	explicit Grip(GripFormat format): stream(format) {}
 
@@ -524,7 +525,7 @@ struct Grip {
 			if (plays && now >= next) {
 				std::vector<uint8_t> piece;
 				for (int i = 0; i < PAD_WAVEFORM_FORMAT.frames; i++, m_at++) {
-					const auto x = static_cast<int16_t>(loud ? std::lround(std::sin(2 * std::numbers::pi * hz * m_at / PAD_WAVEFORM_FORMAT.rate) * strength * 32767) : 0);
+					const auto x = static_cast<int16_t>(std::lround(((loud ? std::sin(2 * std::numbers::pi * hz * m_at / PAD_WAVEFORM_FORMAT.rate) * strength : 0) + offset) * 32767));
 					for (const int y: {int {x}, x / 2}) { // the right one half as strong
 						piece.push_back(static_cast<uint8_t>(y & 0xff));
 						piece.push_back(static_cast<uint8_t>(y >> 8 & 0xff));
@@ -633,16 +634,41 @@ void GripsPlay() {
 		}
 		CHECK(first != 0 && first - again < 25000);
 	}
-	// High ones are taken back further: they were felt far more than on a DualSense.
-	const auto most = [](double hz) {
-		Grip g(BY_CABLE);
-		g.hz = hz;
-		g.Run(500000, true);
-		return g.Felt(0).first / 0.5f;
-	};
-	const float low = most(60), middle = most(300), high = most(1200);
-	std::printf("grips: %.2f at 60 Hz, %.2f at 300, %.2f at 1200\n", static_cast<double>(low), static_cast<double>(middle), static_cast<double>(high));
-	CHECK(low > 0.53f && low < 0.6f && middle > 0.45f && middle < low && high > 0.08f && high < 0.16f);
+	// As it was measured: 5 dB less than on a DualSense from 40 to 500 Hz, 20 dB less at 800.
+	for (const GripFormat& format: {BY_CABLE, BY_RECEIVER}) {
+		const auto decibels = [&](double hz) {
+			Grip g(format);
+			g.hz = hz;
+			g.Run(300000, true);
+			g.sent.clear(); // (how a tone begins is another matter)
+			g.Run(300000, true);
+			return 20 * std::log10(static_cast<double>(g.Felt(0).first) / 0.5);
+		};
+		const double lowest = decibels(40), low = decibels(150), middle = decibels(500), high = decibels(800), highest = decibels(1200);
+		std::printf("grips at %u: %.1f dB at 40 Hz, %.1f at 150, %.1f at 500, %.1f at 800, %.1f at 1200\n", format.rate, lowest, low, middle, high, highest);
+		CHECK(std::abs(lowest + 5) < 1 && std::abs(low + 5) < 0.5 && std::abs(middle + 5) < 1.5 && std::abs(high + 20) < 1.5 && std::abs(highest + 20) < 1.5);
+	}
+}
+
+void GripsHoldNothing() {
+	// An offset that stays as it is moves nothing: the sound is not switched on for it.
+	Grip g(BY_CABLE);
+	g.offset = 0.4;
+	g.Run(1000000, false);
+	CHECK(g.sent.empty() && !g.stream.Plays());
+	// Under a tone it is taken out, and it does not keep the sound on when the tone is over.
+	g.Run(300000, true);
+	g.sent.clear();
+	g.Run(300000, true);
+	double sum = 0, count = 0;
+	for (const Sent& s: g.sent) {
+		for (size_t i = 0; s.report[0] == 0x88 && i < 31; i++, count++) {
+			sum += static_cast<double>(FromMuLaw(s.report[2 + i]));
+		}
+	}
+	CHECK(count > 1000 && std::abs(sum / count) < 0.01 && g.Felt(0).first < 0.35f);
+	g.Run(500000, false);
+	CHECK(!g.stream.Plays() && g.Count(0x86, 1) == 2);
 }
 
 void GripsKeepOn() {
@@ -789,6 +815,7 @@ int main() {
 	MuLawCodes();
 	WhoHasGrips();
 	GripsPlay();
+	GripsHoldNothing();
 	GripsKeepOn();
 	GripsRefused();
 	return Result();

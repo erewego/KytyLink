@@ -19,8 +19,20 @@ constexpr std::array<uint8_t, 2> CHANNELS = {2, 5};
 constexpr uint16_t CABLE = 0x1302, BLUETOOTH = 0x1303, RECEIVER = 0x1304;
 
 constexpr uint32_t FROM  = 48000; // what PieceBuffer gives
-constexpr float    LEVEL = 0.56f; // -5 dB
+constexpr float    LEVEL    = 0.56f; // -5 dB
+constexpr float    STILL_HZ = 10;    // what is slower does not move anything: 3 dB less there, and 0.3 at 40 Hz
 constexpr float    FELT  = 16.0f / 32768; // twice the finest step that mu-law has
+
+// Whether something moves in a piece of sound: an offset that stays as it is would otherwise keep the grips switched on for nothing.
+struct Moves {
+	float least = 2, most = -2;
+
+	void Take(float x) {
+		least = std::min(least, x);
+		most  = std::max(most, x);
+	}
+	[[nodiscard]] bool Felt() const { return most - least > FELT; }
+};
 
 } // namespace
 
@@ -52,34 +64,44 @@ uint8_t MuLaw(float x) {
 	return static_cast<uint8_t>(~((whole < 0 ? 0x80 : 0) | octave << 4 | (size >> (octave + 3) & 0x0f)));
 }
 
-// The high shelf of Robert Bristow-Johnson's "Audio EQ Cookbook", as steep as it goes without a hump.
-GripStream::Shelf::Shelf(uint32_t rate) {
-	constexpr float HZ = 650, DB = -15;
-	const float     a     = std::pow(10.0f, DB / 40);
-	const float     w     = 2 * std::numbers::pi_v<float> * HZ / static_cast<float>(rate);
-	const float     c     = std::cos(w);
-	const float     s     = std::sin(w) / std::numbers::sqrt2_v<float> * 2 * std::sqrt(a);
-	const float     whole = (a + 1) - (a - 1) * c + s;
-	b0 = LEVEL * a * ((a + 1) + (a - 1) * c + s) / whole;
-	b1 = LEVEL * -2 * a * ((a - 1) + (a + 1) * c) / whole;
-	b2 = LEVEL * a * ((a + 1) + (a - 1) * c - s) / whole;
-	a1 = 2 * ((a - 1) - (a + 1) * c) / whole;
-	a2 = ((a + 1) - (a - 1) * c - s) / whole;
+// Three times the high shelf of Robert Bristow-Johnson's "Audio EQ Cookbook", each with a third of the 15 dB and with one of the Qs of a Butterworth filter of the sixth order: as steep as it
+// has to be between 500 and 800 Hz, and without a hump.
+GripStream::Level::Level(uint32_t rate): m_keeps(std::exp(-2 * std::numbers::pi_v<float> * STILL_HZ / static_cast<float>(rate))) {
+	constexpr float HZ = 632, DB = -5; // (half way between the two, as one hears)
+	const float     a  = std::pow(10.0f, DB / 40);
+	const float     w  = 2 * std::numbers::pi_v<float> * HZ / static_cast<float>(rate);
+	const float     c  = std::cos(w);
+	for (size_t i = 0; i < m_shelves.size(); i++) {
+		const float over_q = 2 * std::sin(static_cast<float>(2 * i + 1) * std::numbers::pi_v<float> / 12);
+		const float s      = std::sin(w) * over_q * std::sqrt(a);
+		const float whole  = (a + 1) - (a - 1) * c + s;
+		Shelf&      shelf  = m_shelves[i];
+		shelf.b0           = a * ((a + 1) + (a - 1) * c + s) / whole;
+		shelf.b1           = -2 * a * ((a - 1) + (a + 1) * c) / whole;
+		shelf.b2           = a * ((a + 1) + (a - 1) * c - s) / whole;
+		shelf.a1           = 2 * ((a - 1) - (a + 1) * c) / whole;
+		shelf.a2           = ((a + 1) - (a - 1) * c - s) / whole;
+	}
 }
 
-float GripStream::Shelf::Pass(float x) {
-	const float y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-	x2 = std::exchange(x1, x);
-	y2 = std::exchange(y1, y);
+float GripStream::Level::Pass(float x) {
+	m_y     = (1 + m_keeps) / 2 * (x - std::exchange(m_x, x)) + m_keeps * m_y;
+	float y = LEVEL * m_y;
+	for (Shelf& s: m_shelves) {
+		const float in = y;
+		y              = s.b0 * in + s.b1 * s.x1 + s.b2 * s.x2 - s.a1 * s.y1 - s.a2 * s.y2;
+		s.x2           = std::exchange(s.x1, in);
+		s.y2           = std::exchange(s.y1, y);
+	}
 	return y;
 }
 
 bool GripStream::Put(uint64_t now_us, const SoundFormat& format, std::span<const uint8_t> piece) {
-	bool felt = false;
-	for (size_t i = 0; i + 1 < piece.size() && !felt; i += 2) {
-		const auto x = static_cast<int16_t>(static_cast<uint16_t>(piece[i] | piece[i + 1] << 8));
-		felt         = std::abs(int {x}) > static_cast<int>(FELT * 32768);
+	std::array<Moves, 2> sides;
+	for (size_t i = 0; i + 1 < piece.size(); i += 2) {
+		sides[i / 2 % 2].Take(static_cast<float>(static_cast<int16_t>(static_cast<uint16_t>(piece[i] | piece[i + 1] << 8))) / 32768);
 	}
+	const bool            felt = sides[0].Felt() || sides[1].Felt();
 	const std::lock_guard lock(m_mutex);
 	if (m_ends || IsBroken() || (!felt && !m_on && !m_wanted)) { // (silence that waited here would only make what follows late)
 		return false;
@@ -148,7 +170,7 @@ size_t GripStream::Next(uint64_t now_us, std::array<uint8_t, REPORT>& report, ui
 			m_switched_at = now_us;
 			m_in_a_row    = 0;
 			m_again       = false;
-			m_shelves     = {Shelf(m_format.rate), Shelf(m_format.rate)};
+			m_levels      = {Level(m_format.rate), Level(m_format.rate)};
 			Switch(true);
 			return Command(report);
 		}
@@ -191,16 +213,16 @@ bool GripStream::Sound(uint64_t now_us, std::array<uint8_t, REPORT>& report) {
 	std::array<float, SAMPLES * 12 * 2> from;
 	const auto                         all = std::span(from).first(SAMPLES * step * 2);
 	m_pieces.Take(now_us, all);
-	report    = {SOUND, static_cast<uint8_t>(SAMPLES)};
-	bool felt = false;
+	report = {SOUND, static_cast<uint8_t>(SAMPLES)};
+	std::array<Moves, 2> sides;
 	for (size_t i = 0; i < SAMPLES; i++) {
 		for (size_t side = 0; side < 2; side++) {
-			const float x                    = m_shelves[side].Pass(all[i * step * 2 + side]);
-			report[2 + side * SAMPLES + i] = MuLaw(x);
-			felt                             = felt || std::abs(x) > FELT;
+			const float x = all[i * step * 2 + side];
+			sides[side].Take(x);
+			report[2 + side * SAMPLES + i] = MuLaw(m_levels[side].Pass(x));
 		}
 	}
-	return felt;
+	return sides[0].Felt() || sides[1].Felt();
 }
 
 void GripStream::Wrote(uint64_t now_us, bool well) {
