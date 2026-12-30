@@ -74,7 +74,7 @@ void JsonIsRead() {
 	CHECK(root["c"]["d"].True() && root["c"]["e"].Is() == Json::Kind::Null && !root["c"]["f"].True() && root["c"].Names() == (std::vector<std::string> {"d", "e", "f"}));
 	CHECK(root["g"].IsThere() && root["g"].Count() == 0 && root["h"].All().empty());
 	CHECK(!root["no"]["such"]["thing"].IsThere() && !root["a"]["x"].IsThere() && root["no"].Text().empty() && !root["no"].Number());
-	CHECK(list[0].Whole(1) == 1u && !list[0].Whole(0) && !list[1].Whole(9) && list[2].Whole(300) == 300u && !root["c"].Whole(9));
+	CHECK(list[0].Whole(1) == 1u && !list[0].Whole(0) && !list[1].Whole(9) && list[2].Whole(300) == 300u && !root["c"].Whole(9) && json.Read("2.5") && !json.Root().Whole(9));
 	CHECK(json.Read("1e400") && !json.Root().Whole(9) && json.Read("0.1") && json.Root().Number() == 0.1 && json.Read("12345678901234567890123") && *json.Root().Number() > 1.2e22);
 }
 
@@ -116,10 +116,13 @@ void AModelIsRead() {
 	PlaceJoints(model, Of(Pose {{0, 0, 0, 1}, {1, 0, 0}}), moved, places, hidden);
 	CHECK(Near(Moved(places[at], {}), {1.001f, 0.002f, 0.003f}));
 	CHECK(std::ranges::count(hidden, 1) == 1 && hidden[at] == 0);
-	// All corners are where they belong, seen from outside against the clock.
+	// Each triangle belongs to one part.
+	size_t end = 0;
 	for (const auto& part: model.parts) {
-		CHECK(part.first + part.count <= model.indices.size() && part.material < model.materials.size() && part.joint < model.joints.size());
+		CHECK(part.first == end && part.count != 0 && part.material < model.materials.size() && part.joint < model.joints.size());
+		end += part.count;
 	}
+	CHECK(end == model.indices.size());
 }
 
 void NodesArePlaced() {
@@ -132,6 +135,9 @@ void NodesArePlaced() {
 	// A mirror turns the triangles round, so that they are still seen from the same side.
 	CHECK(Is(MadeUpModel::Glb(Small(AS_SCENE + R"([{"scale":[-1,1,1],"mesh":0}])", R"("count":3,"type":"VEC3")", R"("byteOffset":0,"byteLength":36)", WITH_CORNERS), SmallNumbers()), model));
 	CHECK(model.indices == (std::vector<uint32_t> {0, 2, 1}) && model.vertices[0].normal[2] == 127);
+	// And so does it with directions that are in the file: here they are the places.
+	CHECK(Is(MadeUpModel::Glb(Small(AS_SCENE + R"([{"scale":[-1,1,1],"mesh":0}])", R"("count":3,"type":"VEC3")", R"("byteOffset":0,"byteLength":36)", R"("attributes":{"POSITION":0,"NORMAL":0})"), SmallNumbers()), model));
+	CHECK(model.vertices.size() == 3 && model.vertices[1].normal[0] == -127 && model.vertices[2].normal[1] == 127);
 	// Metres: a file that thinks in millimetres and says so with a scale.
 	CHECK(Is(MadeUpModel::Glb(Small(AS_SCENE + R"([{"scale":[0.001,0.001,0.001],"mesh":0}])"), SmallNumbers({0, 1, 2}, 100)), model) && Near(model.vertices[1].at, {0.1f, 0, 0}));
 }
@@ -240,9 +246,10 @@ void PicturesAreRead() {
 	CHECK(picture.width == 64 && picture.height == 32 && LevelsOf(64, 32) == 7);
 	CHECK(picture.levels.size() == 4 * (64 * 32 + 32 * 16 + 16 * 8 + 8 * 4 + 4 * 2 + 2 * 1 + 1));
 	CHECK(picture.levels[0] == 255 && picture.levels[3] == 255 && picture.levels[4 * 8] == 205);
-	// Made smaller as light: between 255 and 205 lies 231, not 230; far apart it is 188 and not 128.
-	const uint8_t last = picture.levels[picture.levels.size() - 4];
-	CHECK(last >= 230 && last <= 233);
+	// Made smaller as light: between black and white lies 188, not 128. (255 and 205 are too near to each other to tell: 231 or 230.)
+	const auto last = [&] { return static_cast<float>(picture.levels[picture.levels.size() - 4]); };
+	CHECK(Near(last(), 231.5f, 1.5f));
+	CHECK(ReadPicture(MadeUpModel::Jpeg({0, 255}, false), 512, picture) && Near(last(), 188, 2));
 	CHECK(ReadPicture(MadeUpModel::Png(1024, 256), 512, picture) && picture.width == 512 && picture.height == 128);
 	CHECK(ReadPicture(MadeUpModel::Png(2048, 3), 256, picture) && picture.width == 256 && picture.height == 1);
 	CHECK(ReadPicture(MadeUpModel::Png(1, 1), 512, picture) && picture.levels.size() == 4);
