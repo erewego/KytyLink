@@ -1192,6 +1192,7 @@ void Hdr(MadeUpCoder& coder) {
 		Stage s(coder, {.spaces = PQ});
 		s.Steps(3);
 		s.headset.FailSpaces(1);
+		const uint64_t failed = NowUs();
 		ShowFields(s, true);
 		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && s.screen->Can().hdr && !s.screen->Figures().hdr_refused);
 		uint32_t     tries = 0;
@@ -1201,9 +1202,10 @@ void Hdr(MadeUpCoder& coder) {
 			tries++;
 			return s.headset.Nits(0, 0.125f, 0.5f).has_value();
 		};
+		const bool late = NowUs() - failed > SECOND_US * 8 / 10; // where a picture takes a second itself, the first try may be the one that has it again
 		while (!again() && tries < 50) {
 		}
-		CHECK(tries > 1 && s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Figures().hdr_refused);
+		CHECK((tries > 1 || late) && s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Figures().hdr_refused);
 		// It does not pass: three times, and no more in this session.
 		s.screen->Set({.hdr = false});
 		ShowFields(s, true);
