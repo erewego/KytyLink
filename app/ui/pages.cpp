@@ -426,6 +426,8 @@ void Pages::Answer(Text answer) {
 		case Question::PlayOrClose:
 			if (answer == Text::CloseGame) {
 				m_ask = Question::CloseGame;
+			} else if (answer == Text::Close) { // the system's own screen: there is nothing to be saved
+				m_data.CloseTitle(m_asked_of);
 			} else if (answer != Text::Cancel) {
 				GoToTitle(answer);
 			}
@@ -632,7 +634,7 @@ void Pages::Disconnect() {
 void Pages::PickTitle(const std::string& id) {
 	m_picked_title = id;
 	m_asked_of     = Running();
-	if (Runs()) {
+	if (Runs() && !RunsScreen()) {
 		m_ask = Question::CloseFirst;
 	} else {
 		StartPicked();
@@ -648,6 +650,9 @@ Text Pages::WhyNot(int player) const {
 }
 
 std::vector<int> Pages::Ways() const {
+	if (State().tv_only) {
+		return {1};
+	}
 	std::vector<int> ways = {std::max(PlaysAs(), 1)};
 	for (const int player: {1, 2, 0}) {
 		const bool known = player == 1 || player == PlaysAs() || (player == 2 ? State().second != SecondPlace::None : State().watch);
@@ -671,6 +676,11 @@ void Pages::GoToTitle(Text way) {
 	} else {
 		m_data.Play(way == Text::PlayerTwo ? 2 : way == Text::Watch ? 0 : 1);
 	}
+}
+
+bool Pages::RunsScreen() const {
+	const auto* title = Runs() ? FindTitle(State().title) : nullptr;
+	return title != nullptr && title->screen;
 }
 
 // Whoever may not close it may have nothing to choose.

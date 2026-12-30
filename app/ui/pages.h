@@ -198,6 +198,7 @@ private:
 	[[nodiscard]] const SystemInfo* FindBox(const std::string& id) const;
 	[[nodiscard]] const TitleInfo*  FindTitle(const std::string& id) const;
 	[[nodiscard]] bool              Runs() const { return State().step != TitleStep::None; }
+	[[nodiscard]] bool              RunsScreen() const; // the system's own screen, and no title
 	[[nodiscard]] std::string       Running() const; // empty: none
 	[[nodiscard]] std::string       FirstTitle() const;
 	[[nodiscard]] Text              SeeText() const { return State().title_seen ? Text::Continue : Text::Play; }

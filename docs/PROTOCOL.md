@@ -392,6 +392,7 @@ says in Player. A host may leave it out, and an app may skip it: then the app ta
 | 5 | 1 | 1: it can be played in a headset |
 | 6 | 1 | Here or Away |
 | 7 | 24 | for icon, background and logo a number of 8 bytes that is another one when the picture is; 0: there is none |
+| 8 | 1 | 1: it is no title but the whole screen of the system, with whatever is started there. Started, seen and closed as a title. When a title that takes part is started there, that one is in Now with a run of its own, Starting at first, and nothing is said of an end. Not there: a title |
 | 9 | 8 | the same for Start. Not there: there is none, or the host does not know that kind, and is not asked for it |
 
 ### Now
@@ -410,6 +411,7 @@ says in Player. A host may leave it out, and an app may skip it: then the app ta
 | 10 | text | a few words more |
 | 11 | 1 | whether this device can be player 2: Free, Taken, or InVr; not there, or another number: the title's host does not know Player |
 | 12 | 1 | 1: this device can only watch, but not with InVr. Whoever says it says 11 too; without that it counts as not there |
+| 13 | 1 | 1: it runs without taking part. A Greeting gets Close with a few words, never a picture. It is closed as any other |
 
 ### Start
 

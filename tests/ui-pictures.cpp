@@ -236,6 +236,7 @@ const std::vector<Scene> SCENES = {
 	{"library-running-press-long", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.titles[0].name = "The Long Way Home from the Island of Forgotten Lighthouses: Complete Edition with the Diary of the Keeper's Daughter"; d.pictures = false; }, [](Player& p) { p.Press(); }},
 	{"library-running-press-taken", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.second = SecondPlace::Taken; }, [](Player& p) { p.Press(); }},
 	{"library-running-press-vr", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.headset = true; d.state.second = SecondPlace::VrGame; }, [](Player& p) { p.Press(); }},
+	{"library-running-press-tv", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.tv_only = true; }, [](Player& p) { p.Press(); }},
 	{"library-running-press-seen", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.title_seen = true; }, [](Player& p) { p.Press(); }, By::Pointer},
 	{"library-loading-press", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Loading); }, [](Player& p) { p.Press(); }, By::Keys},
 	{"library-running-long", [](MadeUpData& d) { d.Connected(15); d.state.step = TitleStep::Running; d.state.title = "MADE10001"; }, {}, By::Keys},

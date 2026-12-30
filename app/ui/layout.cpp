@@ -141,6 +141,7 @@ Text ProblemText(Problem problem) {
 		case Problem::TitleCrashed: return Text::GameCrashed;
 		case Problem::TitleClosed: return Text::GameClosed;
 		case Problem::TitleStopped: return Text::GameStopped;
+		case Problem::TvOnly: return Text::TvOnly;
 		case Problem::NotClosed: return Text::NotClosed;
 	}
 	return Text::None;
@@ -489,7 +490,8 @@ void Pages::BuildRunning(float& y) {
 	const Rect        column = Column(100000);
 	const Rect        r      = {column.x, y, column.w, HEIGHT};
 	const std::string name   = TitleName(s.title);
-	const bool        open   = s.step == TitleStep::Running;
+	const bool        runs   = s.step == TitleStep::Running;
+	const bool        open   = runs && !s.tv_only; // it can be seen here
 	auto&             card   = AddAct(Look::Panel, r, "", Act::PickRunning);
 	card.scrolls             = true;
 	card.enabled             = open || (s.may_start && !s.service_away && s.step != TitleStep::Closing);
@@ -501,9 +503,9 @@ void Pages::BuildRunning(float& y) {
 	picture.id      = s.title;
 
 	float right = r.Right() - 24;
-	if (!s.may_start && s.has_service) {
-		const float w = m_painter.Width(Say(Text::WatchOnly), Style::TEXT_SMALL) + 1;
-		auto&       e = Add(Look::Label, {right - w, r.y, w, HEIGHT}, Text::WatchOnly);
+	if (const Text only = s.tv_only ? Text::TvOnly : !s.may_start && s.has_service ? Text::WatchOnly : Text::None; only != Text::None) {
+		const float w = m_painter.Width(Say(only), Style::TEXT_SMALL) + 1;
+		auto&       e = Add(Look::Label, {right - w, r.y, w, HEIGHT}, only);
 		e.scrolls     = true;
 		e.warns       = true;
 		right -= w + 24;
@@ -513,7 +515,7 @@ void Pages::BuildRunning(float& y) {
 	const float text_w = right - text_x;
 	const bool  two    = m_painter.Width(name, Style::TEXT_NAME) > text_w; // lines
 	Add(Look::Name, {text_x, r.y + (two ? 9.0f : 20.0f), text_w, two ? 64.0f : 40.0f}, name).scrolls = true;
-	auto& step   = Add(open ? Look::Label : Look::Spinner, {text_x, r.y + (two ? 77.0f : 64.0f), text_w, 32}, StepText(s.step));
+	auto& step   = Add(runs ? Look::Label : Look::Spinner, {text_x, r.y + (two ? 77.0f : 64.0f), text_w, 32}, StepText(s.step));
 	step.scrolls = true;
 	y += HEIGHT + BAND_GAP;
 }
@@ -588,6 +590,9 @@ void Pages::BuildLibrary() {
 	std::sort(m_order.begin(), m_order.end(), [&](size_t a, size_t b) {
 		const auto& one   = s.titles[a];
 		const auto& other = s.titles[b];
+		if (one.screen != other.screen) {
+			return one.screen;
+		}
 		if (one.last_played != other.last_played) {
 			return one.last_played > other.last_played;
 		}
@@ -620,7 +625,7 @@ void Pages::BuildLibrary() {
 		auto&       e      = AddAct(Look::Tile, {column.x + across * tiles.across, y + down * m_row_step, tiles.width, m_row_height}, NameOf(title.name, title.id), Act::PickTitle, 0, title.id);
 		e.scrolls          = true;
 		e.enabled          = s.may_start && s.step != TitleStep::Closing && !s.service_away && !title.away;
-		e.note             = title.away ? Say(Text::FilesAway) : "";
+		e.note             = title.away ? Say(title.screen ? Text::DesktopMode : Text::FilesAway) : "";
 		e.marked           = title.vr;
 		e.start            = count == 0 ? 3 : 2;
 		e.verb             = Text::Start;
@@ -688,7 +693,7 @@ void Pages::BuildSettings() {
 	}
 	AddPictureSettings(y, column);
 	const Text sound = s.settings.sound == SoundAt::Here ? Text::SoundHere : s.settings.sound == SoundAt::Tv ? Text::SoundTv : Text::SoundBoth;
-	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), "", false, s.sound_moves);
+	AddSetting(y, column, SETTING_SOUND, Text::Sound, Say(sound), s.plays_on && s.settings.sound == SoundAt::Here ? std::string(Say(Text::Now)) + " " + Say(Text::SoundBoth) : std::string(), false, s.sound_moves && !s.plays_on);
 	if (!s.headset) {
 		AddSetting(y, column, SETTING_MUTE_BEHIND, Text::MuteBehind, Say(s.settings.mute_behind ? Text::On : Text::Off), "", false);
 		AddSetting(y, column, SETTING_WARNS, Text::ConnectionWarning, Say(s.settings.warns ? Text::On : Text::Off), "", false);
@@ -750,7 +755,8 @@ void Pages::BuildPanel() {
 	char lost[32];
 	std::snprintf(lost, sizeof(lost), "%u.%u %%", f.lost_per_mille / 10, f.lost_per_mille % 10);
 	const char* const colour = f.full_colour ? " 4:4:4" : s.settings.full_colour && !s.headset && f.shown.width != 0 ? " 4:2:0" : "";
-	figure(Text::Picture, SizeText(f.shown) + (f.hdr ? std::string(" ") + Say(Text::Hdr) : std::string()) + colour, other);
+	const Text range = f.hdr ? Text::Hdr : s.screen_hdr && s.settings.hdr && f.shown.width != 0 ? Text::Sdr : Text::None; // SDR is said to one who could have had HDR
+	figure(Text::Picture, SizeText(f.shown) + (range != Text::None ? std::string(" ") + Say(range) : std::string()) + colour, other);
 	if (other) {
 		figure(Text::Asked, SizeText(f.asked));
 	}
@@ -938,7 +944,7 @@ void Pages::BuildQuestion() {
 			}
 			const bool paired   = s.problem != Problem::NotStarted || !IsPairing(); // else it is the pairing that has not started, and no title
 			const bool of_title = paired && (s.problem == Problem::NotStarted || s.problem == Problem::Ended || s.problem == Problem::TitleCrashed || s.problem == Problem::TitleClosed ||
-			                                 s.problem == Problem::TitleStopped || s.problem == Problem::NotClosed);
+			                                 s.problem == Problem::TitleStopped || s.problem == Problem::NotClosed || s.problem == Problem::TvOnly);
 			const std::string which = !of_title ? std::string() : !s.problem_title.empty() ? NameOf(s.problem_title, s.problem_title) : title;
 			const bool        both  = !which.empty() && !s.problem_note.empty();
 			if (s.problem == Problem::NotFound && box != nullptr && box->paired) {
@@ -953,19 +959,20 @@ void Pages::BuildQuestion() {
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
 		case Question::PlayOrClose: {
-			const bool          open = s.step == TitleStep::Running;
+			const bool          runs = s.step == TitleStep::Running;
+			const bool          open = runs && !s.tv_only;
 			std::vector<Choice> choices;
 			for (const int player: Ways()) {
 				const Text first = PlaysAs() == 0 ? Text::Play : SeeText(); // (a watcher does not go on, he joins)
-				const Text why   = WhyNot(player);
+				const Text why   = s.tv_only ? Text::TvOnly : WhyNot(player);
 				choices.push_back({choices.empty() ? first : player == 1 ? Text::PlayerOne : player == 2 ? Text::PlayerTwo : Text::Watch, open && why == Text::None, why});
 			}
 			if (s.may_start) {
-				choices.push_back({Text::CloseGame, !s.service_away});
+				choices.push_back({RunsScreen() ? Text::Close : Text::CloseGame, !s.service_away});
 			}
 			const std::string who = !s.told_player ? std::string() : *s.told_player == 0 ? Say(Text::Watching) : std::string(Say(Text::Player)) + " " + std::to_string(*s.told_player);
 			const bool        vr  = open && s.second == SecondPlace::VrGame;
-			AskAbout(s.title, open ? Begins::Dot : Begins::Turning, vr ? Say(Text::RunningInVr) : Beside(Say(StepText(s.step)), open ? who : std::string()), {}, std::move(choices), true, s.may_start);
+			AskAbout(s.title, runs ? Begins::Dot : Begins::Turning, vr ? Say(Text::RunningInVr) : Beside(Say(StepText(s.step)), open ? who : std::string()), {}, std::move(choices), true, s.may_start);
 			break;
 		}
 		case Question::CloseGame: AskAbout(s.title, Begins::Plain, Say(Text::SaveFirst), {}, {{Text::Cancel}, {Text::Close}}, false, false); break;

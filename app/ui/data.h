@@ -37,10 +37,10 @@ enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries
 // Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
 // Crashed: this app, the last time.
 // Ended (it is not known how, or memory ran out), TitleCrashed, TitleClosed (from another device), TitleStopped (somebody ended it from outside), NotStarted, NotClosed: about the title that
-// AppState::problem_title names. One that the player has ended himself, with this app or in the title, is no problem.
+// AppState::problem_title names. TvOnly: the same, of one that was started here and runs, but cannot be seen from here. One that the player has ended himself, with this app or in the title, is no problem.
 //
 // The others are about AppState::system. While that is connected, they are about the one that AskForCode has named, or that was sought.
-enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed };
+enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed, TvOnly };
 
 struct TitleInfo {
 	std::string id;
@@ -48,6 +48,7 @@ struct TitleInfo {
 	uint64_t    last_played = 0; // greater is later; 0: never
 	bool        vr          = false; // can also be played in a headset
 	bool        away        = false; // its files are not there now, so it cannot be started
+	bool        screen      = false; // it is no title but the system's whole screen: the first in the list, and nothing is lost when it is closed. `away`: the system does not show that now
 };
 
 enum class TitleStep : uint8_t { None, Starting, Loading, Running, Closing, NoAnswer };
@@ -147,6 +148,7 @@ struct AppState {
 	bool                   may_pair      = true;  // false: this app knows its systems in another way than by codes, and the pages do not offer it
 	TitleStep              step          = TitleStep::None;
 	std::string            title; // the one of `step`
+	bool                   tv_only       = false; // it can only be seen at the system itself. It is closed as any other
 	bool                   title_seen    = false; // this app has shown its picture already, since it was started there
 	int                    player        = 1;     // that the player here is now, however he has become that, or was then and would be again: 1 or 2; 0: he only watches
 	std::optional<uint8_t> told_player   = {};    // that the system says he is now, and the pages name: from 1 on, 0: he only watches. None: it does not say so, or it is a VR game
@@ -160,6 +162,7 @@ struct AppState {
 	uint32_t               screen_rate   = 60000; // refreshes in 1000 s
 	bool                   makes_sdr     = true;  // `brightness` and `tone` count for the title that runs, or none runs; false: it is SDR itself, or is seen in HDR
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
+	bool                   plays_on      = false; // the system plays what is heard here as well, whatever `sound` says: its own screen is seen. That setting is grey, and says what is so
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew
 	SteamEntry             steam         = SteamEntry::NotHere;

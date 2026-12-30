@@ -43,7 +43,7 @@ public:
 	virtual ArtLack Art(const TitleId& title, ArtKind kind, ArtSize size, bool jpeg, bool title_runs, ArtCopy& copy) = 0;
 
 	// Does what the player would do at the system, and returns as soon as that is done: the title attaches when it is there. Accepted, NoFiles, NoScreen or Failed, which is also the
-	// answer when a title runs that does not take part. NotYet: the one before has ended and is still being put away; nothing was done, and it is asked again each second for CLEARS_US.
+	// answer when a title runs that does not take part and that Alone has not named. NotYet: the one before has ended and is still being put away; nothing was done, and it is asked again each second for CLEARS_US.
 	// That is so as well in the moment after a title has said that it ends, when its program is still there: a start in the place of another title comes right behind that word. `before` is
 	// that title, or empty when none has ended in the last CLEARS_US: if it is the one that still runs, that is NotYet and not Failed.
 	// What it starts may not belong to the service's own unit, whose bounds are not made for it.
@@ -53,14 +53,25 @@ public:
 		RunEnd      why  = RunEnd::Unknown;
 		LibraryText text = {};
 	};
-	// Of one that was started and has not attached, for as long as that is so, or whose connection to the service has just ended without a word. None: it still goes on, or is not known yet; it
+	struct Begun {
+		TitleId     title = {};
+		LibraryText name  = {};
+	};
+	// A title that somebody has started at the system itself, as soon as that is known, and that has not attached yet. Asked some times in a second, but only while the system's own screen is seen
+	// (TitleFacts::screen): that has to be gone before the title is there, for its pads would be further players. An emulator without such a screen leaves it as it is.
+	virtual std::optional<Begun> Begins() { return std::nullopt; }
+	// A title that runs at the system without taking part, whoever has started it: it never attaches. For as long as it runs. Asked once a second, but only while an app looks at the library and
+	// nothing else is known to run, or for a title that was started and has not come. The apps are told of it (SystemNow::alone), and may close it: by EndFromOutside, for it hears nothing itself.
+	virtual std::optional<Begun> Alone() { return std::nullopt; }
+
+	// Of one that was started and has not attached, or that Alone has named, for as long as that is so, or whose connection to the service has just ended without a word. None: it still goes on, or is not known yet; it
 	// is asked again. Not for ever: when nothing of the title is there STARTS_US after its start, or after EndFromOutside, it has ended.
 	virtual std::optional<Ended> HasEnded(const TitleId& title) = 0;
 	// Without asking the title: first in a way that it can still hear, then for good. `process`: a descriptor of it (pidfd), so that nobody else is hit; -1: it has none, for the title was
 	// started and has never attached.
 	virtual void EndFromOutside(const TitleId& title, int process) = 0;
 
-	// Any thread. Whether this device may start and close titles; LinkService::RightsChanged says that it is another now.
+	// Any thread. Whether this device may start and close titles, and see the system's own screen, where it could do that as well; LinkService::RightsChanged says that it is another now.
 	virtual bool MayStart(const PublicKey& device) = 0;
 
 	// A line for the log. Any thread; no more than a few in a second, whatever is done over the network.

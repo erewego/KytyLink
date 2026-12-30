@@ -123,10 +123,12 @@ public:
 	std::function<RunAnswer(const TitleId&, PlayOn, LibraryText&)>  starts  = [](const TitleId&, PlayOn, LibraryText&) { return RunAnswer::Accepted; };
 	std::function<std::optional<Ended>()>                           ended   = [] { return std::nullopt; };
 	std::function<void(int)>                                        outside = [](int) {};
+	std::function<std::optional<Begun>()>                           begins  = [] { return std::nullopt; };
+	std::function<std::optional<Begun>()>                           alone   = [] { return std::nullopt; };
 	std::vector<PublicKey>                                          may_not;
 	std::vector<std::string>                                        log;
 	TitleId                                                         before = {}; // of the last start
-	std::atomic<uint32_t>                                           started {0}, asked {0}, ended_outside {0};
+	std::atomic<uint32_t>                                           started {0}, asked {0}, begun {0}, looked {0}, ended_outside {0};
 	std::function<ArtLack(ArtCopy&)>                                art; // none: MadeUpTitles
 
 	template <typename Do>
@@ -145,6 +147,16 @@ public:
 		asked++;
 		const std::lock_guard lock(mutex);
 		return ended();
+	}
+	std::optional<Begun> Begins() override {
+		begun++;
+		const std::lock_guard lock(mutex);
+		return begins();
+	}
+	std::optional<Begun> Alone() override {
+		looked++;
+		const std::lock_guard lock(mutex);
+		return alone();
 	}
 	void EndFromOutside(const TitleId&, int process) override {
 		ended_outside++;
@@ -377,8 +389,9 @@ public:
 	std::string           who;
 	Error                 error;
 
-	explicit Title(const std::filesystem::path& socket, const char* id = "MADE00001", bool goes_on = false) {
+	explicit Title(const std::filesystem::path& socket, const char* id = "MADE00001", bool goes_on = false, bool yields = false) {
 		AtServiceSettings settings {.socket = socket};
+		settings.attach.yields = yields;
 		SetText(settings.attach.title, id);
 		SetText(settings.attach.name, "A title");
 		settings.attach.goes_on = goes_on;
@@ -992,6 +1005,154 @@ void StartAndClose() {
 	CHECK(app.Ended(RunEnd::Crashed) && NowUs() - died > 400 * MS && app.now->step == RunStep::Nothing);
 }
 
+constexpr const char* SCREEN = "SCREEN";
+
+// The system's own screen, which is started like a title and goes as soon as one comes.
+void GivesWay() {
+	System system(3);
+	system.titles.Change([](auto& all) { all.insert(all.begin(), TitleFacts {.id = IdOf(SCREEN), .name = {'S', 'c', 'r', 'e', 'e', 'n'}, .screen = true}); });
+	system.Run();
+	const auto begins = [&](const char* id) {
+		system.titles.With([&] {
+			system.titles.begins = [id]() -> std::optional<TitlesHere::Begun> { return id != nullptr ? std::optional(TitlesHere::Begun {.title = IdOf(id)}) : std::nullopt; };
+		});
+	};
+	const auto screen = [&] { return std::make_unique<Title>(system.Socket(), SCREEN, false, true); };
+	App        app;
+	CHECK(app.Enter(system.door) && app.HasList() && app.titles[0].screen && !app.titles[1].screen);
+
+	// It is started, seen, and nobody asks what begins before it is there.
+	CHECK(system.titles.begun == 0 && app.Start(SCREEN) == RunAnswer::Accepted && app.Sees(RunStep::Starting));
+	auto shown = screen();
+	shown->Shows(RunStep::Running);
+	CHECK(app.Sees(RunStep::Running) && app.now->title == IdOf(SCREEN));
+	const uint32_t run = app.now->run;
+	auto           viewer = std::make_unique<Viewer>(system.door, Secret());
+	CHECK(viewer->Connected() && viewer->Moves() && Until(SECOND, [&] { return system.titles.begun >= 2; }));
+
+	// Somebody starts a title there: the screen hears that it is to go, and the app that this title is starting, not that anything has ended. It is so also when the screen does not go.
+	begins("MADE00002");
+	CHECK(app.Until(SECOND, [&] { return app.now->run == run + 1; }) && app.now->step == RunStep::Starting && app.now->title == IdOf("MADE00002") && !app.now->last && !app.now->takes_app);
+	CHECK(std::strcmp(app.now->name.data(), "Made-up 2") == 0 && Until(SECOND, [&] { return shown->asked == 1; }));
+	const uint32_t so_often = system.titles.begun;
+	auto           title    = std::make_unique<Title>(system.Socket(), "MADE00002");
+	CHECK(title->IsAttached() && app.Sees(RunStep::Loading) && app.now->run == run + 1);
+	title->Shows(RunStep::Running);
+	shown->Shows(RunStep::Loading, false); // what it still says changes nothing
+	shown->End(Ending {.why = RunEnd::Crashed});
+	CHECK(app.Sees(RunStep::Running) && !app.Until(300 * MS, [&] { return app.now->step != RunStep::Running || app.now->last; }) && system.titles.begun == so_often);
+	viewer = std::make_unique<Viewer>(system.door, Secret());
+	CHECK(viewer->Connected() && viewer->Moves());
+	begins(nullptr);
+
+	// While a title is there, or is on its way, the screen does not come in between.
+	{
+		Error             error;
+		TitleAtService    late;
+		AtServiceSettings settings {.socket = system.Socket(), .attach = {.title = IdOf(SCREEN), .yields = true}};
+		CHECK(late.Begin(settings, error) && late.Now() != TitleAtService::State::Attached && !app.Until(300 * MS, [&] { return app.now->run != run + 1; }));
+	}
+	CHECK(app.Start(SCREEN) == RunAnswer::OtherRun);
+
+	// And back: the title has ended, and the screen is asked for again.
+	title->End(Ending {.why = RunEnd::Quit});
+	CHECK(app.Ended(RunEnd::Quit) && app.now->last->run == run + 1);
+	CHECK(app.Until(2 * SECOND, [&] { return app.Start(SCREEN) == RunAnswer::Accepted; }));
+	shown = screen();
+	shown->Shows(RunStep::Running);
+	CHECK(app.Sees(RunStep::Running) && app.now->title == IdOf(SCREEN) && app.now->run == run + 2);
+
+	// One that does not get so far as to attach.
+	begins("MADE00003");
+	CHECK(app.Sees(RunStep::Starting) && app.now->title == IdOf("MADE00003"));
+	shown->End(Ending {.why = RunEnd::Quit});
+	begins(nullptr);
+	system.titles.With([&] { system.titles.ended = [] { return TitlesHere::Ended {.why = RunEnd::Quit, .text = {'N', 'o'}}; }; });
+	CHECK(app.Ended(RunEnd::NotStarted) && app.now->last->run == run + 3 && std::strcmp(app.now->last->text.data(), "No") == 0);
+	system.titles.With([&] { system.titles.ended = [] { return std::nullopt; }; });
+
+	// Nobody has said that a title begins: it comes, and has its place all the same.
+	shown = screen();
+	shown->Shows(RunStep::Running);
+	CHECK(app.Sees(RunStep::Running) && app.now->title == IdOf(SCREEN));
+	title = std::make_unique<Title>(system.Socket(), "MADE00001");
+	CHECK(title->IsAttached() && app.Until(SECOND, [&] { return app.now->title == IdOf("MADE00001"); }) && Until(SECOND, [&] { return shown->asked == 1; }));
+	shown->End(Ending {.why = RunEnd::Quit});
+	title->Shows(RunStep::Running);
+	CHECK(app.Sees(RunStep::Running) && app.now->title == IdOf("MADE00001"));
+	title->End(Ending {.why = RunEnd::Quit});
+
+	// From the library a title goes in its place as in that of any other; and it is closed like one.
+	CHECK(app.Sees(RunStep::Nothing));
+	shown = screen();
+	shown->Shows(RunStep::Running);
+	CHECK(app.Sees(RunStep::Running) && app.Start("MADE00001", app.now->run) == RunAnswer::Accepted && Until(SECOND, [&] { return shown->asked == 1; }));
+	shown->End(Ending {.why = RunEnd::Quit});
+	CHECK(app.Until(2 * SECOND, [&] { return app.now->step == RunStep::Starting && app.now->title == IdOf("MADE00001"); }));
+	title = std::make_unique<Title>(system.Socket(), "MADE00001");
+	title->Shows(RunStep::Running);
+	CHECK(app.Sees(RunStep::Running));
+	title->End(Ending {.why = RunEnd::Quit});
+	CHECK(app.Sees(RunStep::Nothing));
+	shown = screen();
+	shown->Shows(RunStep::Running);
+	CHECK(app.Sees(RunStep::Running) && app.CloseTitle(app.now->run) == RunAnswer::Accepted);
+	shown->End(Ending {.why = RunEnd::Quit});
+	CHECK(app.Ended(RunEnd::Asked));
+}
+
+// Who sees the system's own screen can start everything there. So it is for devices that may start titles, also while one is in there; a title is for all of them.
+void ScreenRights() {
+	System system(2, 2);
+	system.Pair();
+	system.titles.Change([](auto& all) { all.insert(all.begin(), TitleFacts {.id = IdOf(SCREEN), .name = {'S', 'c', 'r', 'e', 'e', 'n'}, .screen = true}); });
+	const auto may_not = [&](bool on) {
+		system.titles.With([&] {
+			system.titles.may_not.clear();
+			if (on) {
+				system.titles.may_not.push_back(system.devices[1].Shown());
+			}
+		});
+		system.service.RightsChanged();
+	};
+	may_not(true);
+	system.Run();
+	App app;
+	CHECK(app.Enter(system.door, system.By(0)) && app.HasList());
+	{
+		Title screen(system.Socket(), SCREEN, false, true);
+		screen.Shows(RunStep::Running);
+		CHECK(app.Sees(RunStep::Running) && app.Until(SECOND, [&] { return app.now->takes_app; }));
+		Viewer refused(system.door, system.By(1));
+		CHECK(Until(2 * SECOND, [&] { return refused.session.Status().problem == Problem::NotStarted; }) && std::strcmp(refused.session.Status().note.data(), "Not allowed") == 0);
+		CHECK(refused.session.Status().link == LinkStep::None && screen.host.Status().connection == 0 && screen.asked == 0); // it was not handed on at all, and does not come back by itself
+		Viewer viewer(system.door, system.By(0));
+		CHECK(viewer.Connected() && viewer.Moves());
+		viewer.session.Disconnect();
+		CHECK(Until(SECOND, [&] { return screen.host.Status().connection == 0; }));
+
+		// It may, comes in, and then it may not any more: the screen ends, and the word is why.
+		may_not(false);
+		Viewer other(system.door, system.By(1));
+		CHECK(other.Connected() && other.Moves() && Until(SECOND, [&] { return system.service.Status().now.other_app; }));
+		Pause(600 * MS);
+		CHECK(screen.asked == 0);
+		const uint32_t run = app.now->run;
+		may_not(true);
+		CHECK(Until(SECOND, [&] { return screen.asked == 1; }));
+		screen.End(Ending {.why = RunEnd::Quit});
+		CHECK(app.Ended(RunEnd::Stopped) && app.now->last->run == run && std::strcmp(app.now->last->text.data(), "Not allowed") == 0);
+	}
+	// Into a title it gets, as before.
+	Title title(system.Socket(), "MADE00001");
+	title.Shows(RunStep::Running);
+	CHECK(app.Sees(RunStep::Running) && app.Until(SECOND, [&] { return app.now->takes_app; }));
+	Viewer viewer(system.door, system.By(1));
+	CHECK(viewer.Connected() && viewer.Moves());
+	Pause(600 * MS);
+	CHECK(title.asked == 0 && title.host.Status().connection != 0);
+}
+
 void StartsThatFail() {
 	System system(3);
 	RunAnswer says = RunAnswer::Failed;
@@ -1087,6 +1248,86 @@ void NoAnswer() {
 	CHECK(app.Ended(RunEnd::Stopped) && app.now->step == RunStep::Nothing && app.now->last->run == run + 1);
 	app.Hear(200 * MS);
 	CHECK(app.now->step == RunStep::Nothing);
+}
+
+// One that runs at the system and never attaches: apps see that it runs, and close it, by the same rules as any other.
+void RunsAlone() {
+	System       system(3);
+	ServiceTimes times = QUICK;
+	times.closes_us    = SECOND;
+	system.Run(times);
+	const auto runs = [&](const char* id, bool goes = true) { // and ends when it is ended from outside
+		system.titles.With([&, id, goes] {
+			system.titles.alone   = [id] { return TitlesHere::Begun {.title = IdOf(id)}; };
+			system.titles.ended   = [] { return std::nullopt; };
+			system.titles.outside = [&, goes](int process) {
+				CHECK(process == -1);
+				if (goes) {
+					system.titles.alone = [] { return std::nullopt; };
+					system.titles.ended = [] { return TitlesHere::Ended {.why = RunEnd::Stopped}; };
+				}
+			};
+		});
+	};
+	runs("MADE00002");
+	Pause(1200 * MS);
+	CHECK(system.titles.looked == 0); // for nobody
+	App app;
+	CHECK(app.Enter(system.door) && app.HasList() && app.Sees(RunStep::Running) && app.now->alone && !app.now->takes_app && app.now->title == IdOf("MADE00002") &&
+	      std::strcmp(app.now->name.data(), "Made-up 2") == 0 && !app.now->last);
+	uint32_t run = app.now->run;
+	{ // Who wants to see it all the same reads why not.
+		App viewer;
+		CHECK(viewer.Greet(system.door) && viewer.Until(SECOND, [&] { return viewer.closed; }) && viewer.word.reason == CloseReason::Other && std::string_view(viewer.word.text.data()) == "TV only");
+	}
+	CHECK(app.CloseTitle(run + 1) == RunAnswer::OtherRun && app.CloseTitle(run, true) == RunAnswer::NotYet && system.titles.ended_outside == 0);
+	CHECK(app.CloseTitle(run) == RunAnswer::Accepted && app.Ended(RunEnd::Asked) && app.now->step == RunStep::Nothing && app.now->last->run == run && system.titles.ended_outside == 1);
+
+	// Another one in its place, which begins when it is gone. It is one of them, too: the start keeps its run.
+	runs("MADE00002");
+	CHECK(app.Sees(RunStep::Running) && app.now->alone && app.now->run == run + 1 && !app.now->last);
+	system.titles.With([&] {
+		system.titles.starts = [&](const TitleId& id, PlayOn, LibraryText&) {
+			system.titles.alone = [id] { return TitlesHere::Begun {.title = id}; };
+			system.titles.ended = [] { return std::nullopt; };
+			return RunAnswer::Accepted;
+		};
+	});
+	CHECK(app.Start("MADE00003") == RunAnswer::OtherRun && app.Start("MADE00003", run + 1) == RunAnswer::Accepted);
+	CHECK(app.Until(4 * SECOND, [&] { return app.now->run == run + 2 && app.now->step == RunStep::Running; }) && app.now->alone && app.now->title == IdOf("MADE00003"));
+	system.titles.With([&] { CHECK(system.titles.before == IdOf("MADE00002")); });
+
+	// It does not go: as with any other the player is asked, and then it is ended once more.
+	runs("MADE00003", false);
+	run += 2;
+	CHECK(app.CloseTitle(run) == RunAnswer::Accepted && app.Sees(RunStep::Closing) && app.Sees(RunStep::NoAnswer) && app.now->alone && system.titles.ended_outside == 3);
+	runs("MADE00003");
+	CHECK(app.CloseTitle(run, true) == RunAnswer::Accepted && app.Ended(RunEnd::Stopped) && system.titles.ended_outside == 4);
+
+	// It ends by itself: why, the emulator says.
+	runs("MADE00001");
+	CHECK(app.Sees(RunStep::Running) && app.now->alone);
+	system.titles.With([&] {
+		system.titles.alone = [] { return std::nullopt; };
+		system.titles.ended = [] { return TitlesHere::Ended {.why = RunEnd::Quit}; };
+	});
+	CHECK(app.Ended(RunEnd::Quit) && app.now->step == RunStep::Nothing);
+
+	// Without an app nobody is asked, and nothing of it is kept.
+	runs("MADE00001");
+	CHECK(app.Sees(RunStep::Running));
+	run      = app.now->run;
+	app.line = std::make_unique<Line>();
+	CHECK(Until(3 * SECOND, [&] { return system.service.Status().now.step == RunStep::Nothing; }));
+	const uint32_t looked = system.titles.looked;
+	Pause(1200 * MS);
+	CHECK(system.titles.looked == looked);
+	{ // one that takes part comes meanwhile
+		Title title(system.Socket(), "MADE00002");
+		title.Shows(RunStep::Running);
+		App late;
+		CHECK(late.Enter(system.door) && late.Sees(RunStep::Running) && !late.now->alone && late.now->title == IdOf("MADE00002"));
+	}
 }
 
 // ---- Who may what
@@ -1733,8 +1974,11 @@ int main(int argc, char** argv) {
 	run("first words", FirstWords);
 	run("first seconds", FirstSeconds);
 	run("start and close", StartAndClose);
+	run("gives way", GivesWay);
+	run("screen rights", ScreenRights);
 	run("fail", StartsThatFail);
 	run("no answer", NoAnswer);
+	run("alone", RunsAlone);
 	run("rights", Rights);
 	run("left", LeftAtTitle);
 	run("list", ListChanges);
