@@ -127,6 +127,7 @@ public:
 	std::function<std::optional<Begun>()>                           begins  = [] { return std::nullopt; };
 	std::vector<PublicKey>                                          may_not;
 	std::vector<std::string>                                        log;
+	std::function<void()>                                           meanwhile;   // happens while Start is being called, and without the mutex
 	TitleId                                                         before = {}; // of the last start
 	std::atomic<uint32_t>                                           started {0}, asked {0}, begun {0}, ended_outside {0};
 	std::function<ArtLack(ArtCopy&)>                                art; // none: MadeUpTitles
@@ -139,6 +140,11 @@ public:
 
 	RunAnswer Start(const TitleId& title, PlayOn on, const TitleId& left, LibraryText& text) override {
 		started++;
+		std::function<void()> happens;
+		With([&] { happens = meanwhile; });
+		if (happens) {
+			happens();
+		}
 		const std::lock_guard lock(mutex);
 		before = left;
 		return starts(title, on, text);
@@ -1243,6 +1249,21 @@ void NoAnswer() {
 	CHECK(app.Ended(RunEnd::Stopped) && app.now->step == RunStep::Nothing && app.now->last->run == run + 1);
 	app.Hear(200 * MS);
 	CHECK(app.now->step == RunStep::Nothing);
+
+	// Quicker still: it is there before the call that starts the one that was asked for has returned. No app has heard of that start yet, so the answer says it, and Now has no run of it.
+	std::unique_ptr<Title> quick;
+	system.titles.With([&] {
+		system.titles.meanwhile = [&] {
+			quick = std::make_unique<Title>(system.Socket(), "MADE00003");
+			(void)Until(2 * SECOND, [&] { return system.service.Status().now.title == IdOf("MADE00003"); });
+		};
+	});
+	CHECK(app.Start("MADE00001") == RunAnswer::OtherRun && app.Sees(RunStep::Loading) && app.now->title == IdOf("MADE00003") && !app.now->last);
+	app.Hear(200 * MS); // the call has returned by now, and changes nothing
+	CHECK(app.now->step == RunStep::Loading && app.now->title == IdOf("MADE00003") && !app.now->last);
+	system.titles.With([&] { system.titles.meanwhile = {}; });
+	quick->End(Ending {.why = RunEnd::Quit});
+	CHECK(app.Sees(RunStep::Nothing));
 }
 
 // ---- Who may what
@@ -1733,14 +1754,15 @@ void Programs() {
 	CHECK(Until(5 * SECOND, [&] { App tries; return tries.Connect(door, {device, host}); }));
 	App app;
 	CHECK(app.Enter(door, {device, host}) && app.HasList(6 * SECOND) && app.titles.size() == 12 && app.titles[7].files == TitleFiles::Away);
-	const auto starts = [&](const char* id) {
+	const auto asks = [&](const char* id) {
 		auto how = RunAnswer::NotYet;
 		for (int i = 0; i < 50 && how == RunAnswer::NotYet; i++) { // the one before has just ended
 			app.Hear(100 * MS);
 			how = app.Start(id);
 		}
-		return how == RunAnswer::Accepted;
+		return how;
 	};
+	const auto starts = [&](const char* id) { return asks(id) == RunAnswer::Accepted; };
 	CHECK(app.Start("MADE00008") == RunAnswer::NoFiles);
 	CHECK(starts("MADE00002") && app.Sees(RunStep::Running, 6 * SECOND) && app.Ended(RunEnd::Crashed, 8 * SECOND));
 	CHECK(starts("MADE00003") && app.Sees(RunStep::Running, 6 * SECOND) && app.Ended(RunEnd::OutOfMemory, 8 * SECOND));
@@ -1753,7 +1775,9 @@ void Programs() {
 	}
 	CHECK(starts("MADE00006") && app.Sees(RunStep::Starting) && app.CloseTitle(app.now->run) == RunAnswer::Accepted && app.Sees(RunStep::NoAnswer, 12 * SECOND) &&
 	      app.CloseTitle(app.now->run, true) == RunAnswer::Accepted && app.Ended(RunEnd::Stopped, 6 * SECOND));
-	CHECK(starts("MADE00007") && app.Sees(RunStep::Running, 6 * SECOND) && app.now->title == IdOf("OTHER00001") && app.now->last && app.now->last->why == RunEnd::NotStarted);
+	// Another one comes in its place: before the call that starts it has returned or after it, whichever process is quicker (docs/SERVICE.md; NoAnswer has the one and the other).
+	const auto how = asks("MADE00007");
+	CHECK(app.Sees(RunStep::Running, 6 * SECOND) && app.now->title == IdOf("OTHER00001") && (how == RunAnswer::Accepted ? app.now->last && app.now->last->why == RunEnd::NotStarted : how == RunAnswer::OtherRun && !app.now->last));
 	// The one that waits, in place of this one; and it is seen, and closed.
 	CHECK(app.Start("MADE00009", app.now->run) == RunAnswer::Accepted && app.Until(12 * SECOND, [&] { return app.now->step == RunStep::Running && app.now->title == IdOf("MADE00009"); }));
 	{

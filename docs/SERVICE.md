@@ -126,7 +126,8 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 **A title that was started and never attaches**, because it hangs before that or does not take part, keeps its run until `HasEnded` says that it has ended. It is closed as any other: CloseTitle, and with NoAnswer from outside. So nobody has to go to the system for it. When nothing of it is there after the two minutes,
 or after it was ended from outside, it has ended: `HasEnded` may not leave that open, or the run would stay for ever.
 
-**Another title attaches than the one that was started**: somebody at the system was quicker. The start is off (NotStarted, with its run), and the one that is there gets a run of its own. One with `goes_on` is the same title still, whatever its id.
+**Another title attaches than the one that was started**: somebody at the system was quicker. The start is off (NotStarted, with its run), and the one that is there gets a run of its own. When it is there before `TitlesHere::Start` has returned, the start has no answer yet and no app knows its run:
+then the answer is OtherRun, and Now says nothing of it. The player reads the same in both cases, that his was not started. One with `goes_on` is the same title still, whatever its id.
 
 **How it ended**: what the title said last (Ending). Without that, what `HasEnded` finds within five seconds: the emulator's script knows the status of the program and whether memory ran out. Else Crashed.
 **Quit is only for what the player did**, in the emulator's menu or in the title's own, for apps say nothing about it. An end that nobody can account for is Unknown.

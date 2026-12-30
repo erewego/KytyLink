@@ -71,7 +71,7 @@ seen; if another one runs by now nothing is done. The app may open the connectio
 **Start and CloseTitle** get an Answer each, soon: whether it is done at all. What comes of it is in Now. Only a title of the list can be started, by its id; the app cannot name a file or an option.
 A title that is to close is asked, as if its player had done it at the host. If it has not ended after ten seconds the step is NoAnswer: then CloseTitle once more asks it once more, and with entry 3 it is ended from outside.
 NoAnswer is also a title that was started and is not there after two minutes. It has a run from the start on, and can be closed in the same way.
-When another title comes than the one that was started, that one's run is NotStarted in entry 8 of Now, and the other one has another run.
+When another title comes than the one that was started, that one's run is NotStarted in entry 8 of Now, and the other one has another run. If it comes before the Start has its Answer, that is OtherRun, and Now has no such run.
 
 **Pictures** come only when they are asked for: icon, background and the logo that lies over it, the title's own, made smaller but never larger. The app keeps them, and sees by the numbers in Title when one is another. Each ArtAsk gets an Art, in the order of the questions; then its bytes in
 ArtPieces, in order and with no other Art between them. 8,388,608 bytes at most. When more than 16 questions wait, the rest is answered with ArtLater.
