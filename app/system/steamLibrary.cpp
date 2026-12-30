@@ -212,19 +212,24 @@ private:
 			error.Set("its list of other programs is broken");
 			return false;
 		}
-		const auto has = list.Look(NAME, program, number, &m_starts);
+		const auto has = list.Look(NAME, program, number, &m_starts, m_here.own.native());
 		m_entry        = has == SteamShortcuts::Has::Program || (has == SteamShortcuts::Has::Name && LeadsHere()) ? SteamEntry::There
 		                 : has == SteamShortcuts::Has::Name                                                       ? SteamEntry::Moved
 		                                                                                                          : SteamEntry::Missing;
 		return true;
 	}
 
-	// The entry has another path, at which there is a link to this app.
+	// The entry has another path, but starts this app all the same: there is a link to it, or Steam has written down another way than ours to start it: something else of the package, or the menu's entry
+	// that it was given (AskSteam).
 	[[nodiscard]] bool LeadsHere() const {
 		std::error_code none;
 		std::error_code neither;
-		const auto      there = m_here.lead != nullptr ? std::filesystem::canonical(m_starts, none) : std::filesystem::path();
-		return !there.empty() && !none && there == std::filesystem::canonical(m_here.program, neither) && !neither;
+		const auto      there   = m_here.lead != nullptr ? std::filesystem::canonical(m_starts, none) : std::filesystem::path();
+		const auto      program = std::filesystem::canonical(m_here.program, neither);
+		if (there.empty() || none || neither) {
+			return false;
+		}
+		return there == program || Text(there).starts_with(Text(program.parent_path() / "")) || there == std::filesystem::canonical(m_here.own / "KytyLink.desktop", none);
 	}
 
 	void Lead() {

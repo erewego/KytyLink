@@ -24,8 +24,8 @@ struct SteamHere {
 	bool (*ask)(const SteamHere& here, Error& error) = nullptr;
 	std::filesystem::path marker;                         // for `ask`: the file that Steam wants to see beside it,
 	std::filesystem::path own;                            // and our folder
-	// The same Steam, when it has an entry already that starts `old`, another copy of this app: nobody can change it, and asked again Steam would make a second one. So what lies at `old` leads here
-	// from then on. Null: there is no such way.
+	// The same Steam, when it has an entry already that starts `old`, another copy of this app: nobody can change it, and asked again Steam would make a second one. So a link at `old` leads here
+	// from then on, and what was there lies beside it. Only where the folder of `old` is still there. Null: there is no such way.
 	bool (*lead)(const std::string& old, const SteamHere& here, Error& error) = nullptr;
 };
 
@@ -36,6 +36,7 @@ SteamHere FindSteam(const std::filesystem::path& instead);
 // The `ask` and the `lead` of a Steam Frame.
 bool AskSteam(const SteamHere& here, Error& error);
 bool LeadOn(const std::string& old, const SteamHere& here, Error& error);
+void LeadNoMore(const std::filesystem::path& old, const std::filesystem::path& program); // what was there before is back
 // An entry for the system's menu. `options`: with a blank before them.
 std::string MenuEntry(const std::string& name, const std::filesystem::path& program, const std::string& options, const std::filesystem::path& icon);
 #endif

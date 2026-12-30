@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
@@ -130,14 +131,19 @@ bool AskSteam(const SteamHere& here, Error& error) {
 	return false;
 }
 
-// Only what is a KytyLink of ours is touched, or what is not there any more, and only below the player's home.
+// What a link of ours has taken the place of.
+static std::filesystem::path KeptBeside(const std::filesystem::path& at, int number) {
+	return at.native() + ".before-kytylink" + (number == 1 ? "" : "-" + std::to_string(number));
+}
+
+// Only what is a KytyLink of ours is touched, or what is not there any more, and only below the player's home. A folder that was deleted stays so.
 bool LeadOn(const std::string& old, const SteamHere& here, Error& error) {
 	const auto        at   = std::filesystem::path(old).lexically_normal();
 	const auto        name = at.filename();
 	const std::string home = Told("HOME");
 	std::error_code   failed;
 	const auto        is   = std::filesystem::symlink_status(at, failed).type();
-	bool              ours = name == "kytylink.sh" || name == "window.sh" || name == "kytylink";
+	bool              ours = name == "kytylink.sh" || name == "window.sh" || name == "kytylink" || (!here.own.empty() && at.native().starts_with(here.own.native() + "/"));
 	if (is == std::filesystem::file_type::regular && name != "kytylink") { // a script that starts one
 		std::string text(4096, '\0');
 		std::ifstream(at, std::ios::binary).read(text.data(), static_cast<std::streamsize>(text.size()));
@@ -149,7 +155,23 @@ bool LeadOn(const std::string& old, const SteamHere& here, Error& error) {
 		error.Set("the entry in its library starts something that is not ours to change");
 		return false;
 	}
-	std::filesystem::create_directories(at.parent_path(), failed);
+	if (!std::filesystem::is_directory(at.parent_path(), failed)) {
+		error.Set("the entry in its library starts something in a folder that is gone");
+		return false;
+	}
+	std::filesystem::path kept;
+	if (is != std::filesystem::file_type::not_found && (is != std::filesystem::file_type::symlink || std::filesystem::read_symlink(at, failed) != here.program)) {
+		// (A second name for it, so that there is something at `at` all the time; it takes no place of another file.)
+		int number = 1;
+		while (link(at.c_str(), KeptBeside(at, number).c_str()) != 0) {
+			if (errno != EEXIST || number == 99) {
+				error.Set("the file that the entry in its library starts cannot be kept", errno);
+				return false;
+			}
+			number++;
+		}
+		kept = KeptBeside(at, number);
+	}
 	const auto link = at.parent_path() / (".kytylink-" + std::to_string(getpid()));
 	std::filesystem::create_symlink(here.program, link, failed);
 	if (!failed) {
@@ -158,17 +180,52 @@ bool LeadOn(const std::string& old, const SteamHere& here, Error& error) {
 	if (failed) {
 		std::error_code ignored;
 		std::filesystem::remove(link, ignored);
+		kept.empty() ? false : std::filesystem::remove(kept, ignored);
 		error.Set("nothing can be put where the entry in its library looks", failed.value());
 	}
 	return !failed;
+}
+
+void LeadNoMore(const std::filesystem::path& old, const std::filesystem::path& program) {
+	std::error_code failed;
+	if (old.empty() || !std::filesystem::is_symlink(old, failed) || std::filesystem::read_symlink(old, failed) != program) {
+		return;
+	}
+	int number = 1;
+	while (std::filesystem::exists(std::filesystem::symlink_status(KeptBeside(old, number + 1), failed))) {
+		number++;
+	}
+	std::filesystem::rename(KeptBeside(old, number), old, failed); // the last one
+	if (failed) {
+		std::filesystem::remove(old, failed);
+	}
+}
+
+// As the specification of such entries has it: a value of theirs,
+static std::string EntryValue(std::string_view text) {
+	std::string value;
+	for (const char c: text) {
+		value += c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\t' ? "\\t" : c == '\r' ? "\\r" : std::string(1, c);
+	}
+	return value;
+}
+
+// and before that a word of its "Exec".
+static std::string EntryWord(std::string_view text) {
+	std::string word = "\"";
+	for (const char c: text) {
+		word += std::string_view("\"`$\\").find(c) != std::string_view::npos ? "\\" : c == '%' ? "%" : "";
+		word += c;
+	}
+	return word + '"';
 }
 
 // A path of plain signs stands without quotes: a Frame's own list of programs takes an entry only so.
 std::string MenuEntry(const std::string& name, const std::filesystem::path& program, const std::string& options, const std::filesystem::path& icon) {
 	const auto&       path  = program.native();
 	const bool        plain = std::ranges::all_of(path, [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || std::string_view("/._+-").find(c) != std::string_view::npos; });
-	const std::string quote = plain ? "" : "\"";
-	return "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=" + quote + path + quote + options + "\nIcon=" + icon.native() + "\nTerminal=false\nCategories=Game;\n";
+	return "[Desktop Entry]\nType=Application\nName=" + EntryValue(name) + "\nExec=" + (plain ? path : EntryValue(EntryWord(path))) + options + "\nIcon=" + EntryValue(icon.native()) +
+	       "\nTerminal=false\nCategories=Game;\n";
 }
 
 bool IsOwnFolder(const std::filesystem::path& path) {
