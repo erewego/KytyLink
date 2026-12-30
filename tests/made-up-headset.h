@@ -42,6 +42,15 @@ public:
 		std::vector<float> rates = {};    // that the app can ask for, as a standalone one's; it begins with the first, unless it goes as fast as it can. None: it cannot
 		float       stuck_at     = 0; // its display has this rate, whatever it says; 0: the one that it says
 		uint32_t    obeys_from   = 0; // the how manieth wish for a rate changes that; 0: none does
+		bool        names_colours = false; // it asks which colours the pictures are made for, as a Quest does
+		// The colour spaces that it says for images of A2B10G10R10 (XR_SONY_swapchain_color_space), and that it has such images. None: it knows nothing of that.
+		std::vector<int> spaces = {};
+		bool        takes_half = false; // images of half floats, too
+		bool        refuses_spaces = false; // but makes no image in any of them
+		bool        spaces_of_half = false; // it has them for images of half floats, and none of A2B10G10R10
+		// The graphics card, as Vulkan tells it to the whole program from then on: it has no planes of 16 bits a colour, and draws into no image of A2B10G10R10 or of half floats.
+		bool        no_fine_planes = false;
+		bool        draws_no_fine  = false;
 		bool        has_levels   = false; // it takes hints how fast it is to be
 		bool        knows_bounds = true;  // it has the call for the size of the room
 		bool        knows_speeds = true;  // false: it refuses to say where something is when it is asked for its speeds as well
@@ -84,6 +93,8 @@ public:
 	void                    SpaceMoves(XrReferenceSpaceType type, const std::optional<KytyLink::Pose>& pose, uint64_t in_us); // the event alone
 	// The next so many pictures are refused, or the images for them come too late.
 	void RefusePictures(uint32_t count);
+	// The next so many images in a colour space cannot be made: an error that may pass.
+	void FailSpaces(uint32_t count);
 	void HoldBackImages(uint32_t count);
 
 	// What an eye sees of the last picture, red, green, blue and alpha.
@@ -115,6 +126,11 @@ public:
 	[[nodiscard]] uint32_t           Drawn() const; // images that were given to it so far
 	[[nodiscard]] float              Rate() const;  // that was asked for last, or the first
 	[[nodiscard]] const std::vector<float>& Asked() const; // all wishes for a rate; 0: it is to have the one that it likes
+	void                             Offers(const std::vector<int>& spaces); // Wish::spaces, from its next start on
+	// Of the title's picture, at a place in it from 0 to 1: nits, by BT.2020. Nothing: it is not in PQ.
+	std::optional<std::array<float, 3>> Nits(size_t eye, float across, float down);
+	[[nodiscard]] float              ToldNits() const; // how bright the title's picture was said to go; 0: nobody said it
+	[[nodiscard]] int                Colours() const; // that the pictures were said to be made for; -1: nobody did
 	[[nodiscard]] int                Level() const; // the last hint for the graphics card; -1: none came
 	void                             Says(uint32_t hz); // from now on its display is as fast as that
 	void                             PassOver(uint32_t refreshes); // the next picture comes so much later

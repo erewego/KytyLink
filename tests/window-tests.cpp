@@ -40,6 +40,7 @@
 #include <csignal>
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -319,6 +320,23 @@ void TheData() {
 	CHECK(makes(true, Colour::Sdr709) && !makes(false, Colour::Sdr709) && !makes(true, Colour::Hdr10) && !makes({}, Colour::Sdr709) && makes(false, Colour::Sdr709, false));
 	session.status = {};
 	CHECK(look(can).makes_sdr);
+	// A VR title is SDR itself; in a headset the app makes it brighter, in a window nobody does.
+	const auto here = [&](bool eyes) {
+		session.status = {.connection = 7, .link = LinkStep::Connected, .picture = true, .agreed = {.eyes = eyes, .title_hdr = false}};
+		return look(can).brightens_here;
+	};
+	CHECK(!here(true));
+	data.InHeadset(false);
+	CHECK(here(true) && !here(false));
+	// A flat one in HDR that the headset does not show so is made SDR here, by the same steps.
+	for (const bool shown: {true, false}) {
+		session.status         = {.connection = 7, .link = LinkStep::Connected, .picture = true, .agreed = {.colour = Colour::Hdr10, .title_hdr = true}};
+		session.status.figures = {.hdr = shown};
+		const auto& state      = look(can);
+		CHECK(state.whitens_here == !shown && !state.brightens_here && !state.makes_sdr);
+	}
+	session.status = {};
+	look(can);
 	// In a headset its own rate counts, but for a hair; that it is another one after all is told.
 	data.InHeadset(false);
 	settings.frame_rate = 30;
@@ -1041,6 +1059,76 @@ void TheLibrary() {
 	}
 }
 
+// The PS VR2's panel, to be compared while a title plays: by a file that comes and goes, for whoever has asked for that.
+void ThePanel() {
+	constexpr bool USUAL  = true; // without a word
+	const auto     folder = std::filesystem::temp_directory_path() / ("kytylink-panel-" + std::to_string(NowUs()));
+	const auto     file   = folder / "panel";
+	std::filesystem::create_directories(folder);
+	const auto  put    = [&](const char* text) { std::ofstream(file, std::ios::binary) << text; };
+	const auto  sets   = [](const char* to) { SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", to, true); };
+	PanelSwitch panel;
+	uint64_t    second = 0;
+	const auto  is     = [&] { return panel.Is(second += SECOND_US); };
+	for (const char* const text: {"0", "1", "5"}) { // nobody has asked for it
+		put(text);
+		panel.Begin(folder);
+		CHECK(!panel.ByFile() && is() == USUAL);
+	}
+	sets("1");
+	panel.Begin(folder);
+	CHECK(!panel.ByFile() && is());
+	sets("0");
+	panel.Begin(folder);
+	CHECK(!panel.ByFile() && !is());
+
+	sets("file");
+	panel.Begin({});
+	CHECK(!panel.ByFile() && is() == USUAL);
+	std::filesystem::remove(file);
+	panel.Begin(folder);
+	CHECK(panel.ByFile() && is() == USUAL);
+	put("1\n");
+	CHECK(panel.Is(second + SECOND_US - 1) == USUAL && is()); // (looked at once a second)
+	put("0");
+	CHECK(!is());
+	put("5\r\n");
+	CHECK(panel.Is(20 * SECOND_US) && panel.Is(24 * SECOND_US) && !panel.Is(25 * SECOND_US) && !panel.Is(29 * SECOND_US) && panel.Is(30 * SECOND_US));
+	second = 40 * SECOND_US;
+	// What says nothing, whatever was there before it.
+	for (const char* const odd: {"", "\n", "yes", "-1", "61", "1 2", "99999999999999999"}) {
+		CHECK(!PanelSwitch::Read(odd));
+		for (const char* const before: {"0", "1"}) {
+			put(before);
+			CHECK(is() == (*before == '1'));
+			put(odd);
+			CHECK(is() == USUAL);
+		}
+	}
+	const auto says_nothing = [&](const char* what) {
+		const uint64_t from  = NowUs();
+		const bool     usual = is() == USUAL;
+		usual ? void() : static_cast<void>(std::printf("%s says something\n", what));
+		return usual && NowUs() - from < SECOND_US / 2; // and nobody waits for it
+	};
+	std::filesystem::remove(file);
+	CHECK(says_nothing("no file"));
+	std::filesystem::create_directory(file);
+	CHECK(says_nothing("a folder"));
+	std::filesystem::remove(file);
+#ifndef _WIN32
+	for (const char* const other: {"0", "1"}) { // where it leads to there is a word
+		std::ofstream(folder / "other", std::ios::binary) << other;
+		std::filesystem::create_symlink(folder / "other", file);
+		CHECK(says_nothing("a link"));
+		std::filesystem::remove(file);
+	}
+	CHECK(mkfifo(file.c_str(), 0600) == 0 && says_nothing("a pipe that nobody writes into"));
+#endif
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
+	std::filesystem::remove_all(folder);
+}
+
 // What was set is there again at the next start.
 void TheSettings() {
 	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-settings-" + std::to_string(NowUs()));
@@ -1051,12 +1139,12 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
+	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
+	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
 	again.brightness = 3;
 	CHECK(next.Keep(again, 5 * SECOND_US));
 	next.Close(); // before its time was up
@@ -1064,8 +1152,9 @@ void TheSettings() {
 	kept.Open(file, last);
 	CHECK(last.brightness == 3);
 	kept.Close();
+	CHECK(SettingsFile::Read("brightness 5\n").vr_brightness == 0); // (a file of before)
 	// What cannot be is as if it were not there.
-	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
+	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\nvr-brightness -6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
 	// (Where the package begins with a bitrate of its own: bitrate-tests.cpp.)
@@ -2335,6 +2424,7 @@ int main(int argc, char** argv) {
 	TheLibrary();
 	TheHeadset();
 	TheSettings();
+	ThePanel();
 	TheFeed();
 	SessionSecret secret;
 	MakeSecret(secret);

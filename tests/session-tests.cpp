@@ -526,12 +526,21 @@ void Settling() {
 		return back.player;
 	};
 	CHECK(player(1) == 1 && player(2) == 2 && player(0) == 1 && player(3) == 1);
+	const auto fine = [&](bool is) { // and one that has nothing to say about it greets as before there was such an entry
+		AppCan         c = deck, back;
+		GreetingReader r;
+		c.fine             = is;
+		const auto message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
+		CHECK(ReadAppGreeting(message, back) && r.Read(message) && r.Has(Capability::Fine) == is);
+		return back.fine;
+	};
+	CHECK(fine(true) && !fine(false));
 	const std::array<char, 64> host_name = {"TV"};
 	CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, 1, out))) == 1 && ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, 2, out))) == 2 && ReadHostPlayers({}) == 1);
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
-	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = true;
+	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = full.fine = true;
 	full.pads                                        = 16;
 	full.player                                      = 2;
 	full.ceiling_kbit                                = 200000;
@@ -2123,6 +2132,39 @@ void FrameRates() {
 	}
 }
 
+// More than 8 bits a colour: only an app that has said that it can hears of them, and it may say so later.
+void FineColours() {
+	HostOffer offer   = Offer();
+	offer.eyes_width  = 1600;
+	offer.eyes_height = 800;
+	Rig rig(offer);
+	rig.app.Connect(rig.relay.Door(), Secret(), {.two_eyes = true});
+	CHECK(Connected(rig.app));
+	MadeUpPictures pictures;
+	const auto     came = [&](bool fine) { // so many bits has the next picture there, which the host has made with 10
+		uint32_t   bits = 0;
+		const bool is   = Until(5 * SECOND, [&] {
+            const auto wanted = rig.host.NextPicture(NowUs());
+            if (wanted.connection != 0) {
+                const auto coded    = pictures.Next(wanted);
+                pictures.facts.bits = 10;
+                CHECK(rig.host.SendPicture(NowUs(), wanted, pictures.facts, {}, coded) == PictureSent::Yes);
+            }
+            const auto* p = rig.app.Player().TakePicture(NowUs(), NowUs());
+            bits          = p != nullptr ? p->facts.bits : bits;
+            return bits != 0 && wanted.connection != 0 && wanted.fine == fine && (bits == 10) == fine;
+        });
+		CHECK(is && rig.host.Status().app.fine == fine);
+		return bits;
+	};
+	const uint32_t connection = rig.host.Status().connection;
+	CHECK(came(false) == USUAL_BITS);
+	rig.app.Wish({.two_eyes = true, .fine = true});
+	CHECK(came(true) == 10);
+	rig.app.Wish({.two_eyes = true});
+	CHECK(came(false) == USUAL_BITS && rig.host.Status().connection == connection);
+}
+
 // Both eyes with the tables that spread them out, and a way that is narrower than a home network's.
 void Eyes() {
 	HostOffer offer    = Offer();
@@ -3192,6 +3234,7 @@ int main(int argc, char** argv) {
 	run("which player", WhichPlayer);
 	run("frame rate", FrameRates);
 	run("eyes", Eyes);
+	run("fine-colours", FineColours);
 	run("room", LittleRoom);
 	run("vanishing", Vanishing);
 	run("firewall", Firewall);

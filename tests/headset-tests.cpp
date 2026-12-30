@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -45,7 +46,9 @@
 #include <iterator>
 #include <mutex>
 #include <random>
+#include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace KytyLink;
@@ -632,6 +635,18 @@ double Near(const Seen& seen, const std::function<std::optional<Colour3>(float, 
 	return all == 0 ? 0 : Decibels(sum, all);
 }
 
+// sRGB's numbers of what the PS VR2's panel shows for these: gamma 2.2, and P3's colours as far as BT.709 has them.
+Colour3 ByThePanel(const Colour3& c) {
+	const auto  light = [&](size_t k) { return std::pow(std::clamp(c[k], 0.0f, 1.0f), 2.2f); };
+	const float r = light(0), g = light(1), b = light(2);
+	Colour3     is = {1.224940f * r - 0.224940f * g, 1.042057f * g - 0.042057f * r, 1.098274f * b - 0.078636f * g - 0.019638f * r};
+	for (float& one: is) {
+		one = std::clamp(one, 0.0f, 1.0f);
+		one = one <= 0.0031308f ? one * 12.92f : 1.055f * std::pow(one, 1 / 2.4f) - 0.055f;
+	}
+	return is;
+}
+
 double Alike(const Seen& a, const Seen& b) {
 	double sum = 0;
 	for (size_t i = 0; i < a.rgba.size(); i++) {
@@ -893,6 +908,588 @@ void BothEyes(MadeUpCoder& coder) {
 	s.feed.Put(broken);
 	s.Step();
 	CHECK(s.screen->Figures().refused == 1 && s.headset.See(0, 200, 200).rgba == good.rgba);
+}
+
+// ---- What the report says of colours
+
+std::string ReportOf(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish, int* colours = nullptr, const ScreenWish& shows = {}) {
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-colours"));
+	std::filesystem::remove_all(folder);
+	std::filesystem::create_directories(folder);
+	{
+		ReportFile report;
+		CHECK(report.Open(folder));
+		Stage s(coder, wish, &report);
+		s.screen->Set(shows);
+		s.Steps(3);
+		if (colours != nullptr) {
+			*colours = s.headset.Colours();
+		}
+		CHECK(s.headset.Broken().empty());
+		report.Close();
+	}
+	std::ifstream     in(folder / "report.txt", std::ios::binary);
+	const std::string text((std::istreambuf_iterator<char>(in)), {});
+	std::filesystem::remove_all(folder);
+	return text;
+}
+
+void Colours(MadeUpCoder& coder) {
+	int  named = 0;
+	auto text  = ReportOf(coder, {}, &named);
+	const auto says = [&](const char* what) { return text.find(what) != std::string::npos; };
+	CHECK(says("HDR: none: the headset's software has no XR_SONY_swapchain_color_space"));
+	CHECK(says("the headset's software offers ") && says(" XR_EXT_of_no_use") && says("kinds of images: 37 43 126; used: 43") && !says("colour spaces") && !says("own colours") && named == -1);
+	text = ReportOf(coder, {.names_colours = true, .spaces = {0, 2}}, &named);
+	CHECK(says("HDR: none: the headset takes no image in BT.2020 with PQ"));
+	CHECK(says("kinds of images: 37 43 126 64; used: 43") && says("images of kind 43: 0") && says("images of kind 64: 0 2") && says("the display's own colours: 5") && named == -1);
+	// It is told which colours the pictures have only when that is asked for, and only one that asks.
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_COLOURS", "709", true);
+	text = ReportOf(coder, {.names_colours = true}, &named);
+	CHECK(says("KYTYLINK_COLOURS=709: the pictures are said to have BT.709's colours: taken") && named == XR_COLOR_SPACE_REC709_FB);
+	text = ReportOf(coder, {}, &named);
+	CHECK(!says("KYTYLINK_COLOURS") && named == -1);
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_COLOURS");
+}
+
+// The picture test: before all else for its time, and then no more. This headset cuts light off at white and shows 8 bits, so its fields are alike and both ramps have steps.
+void PictureTest(MadeUpCoder& coder) {
+	for (const bool takes: {true, false}) {
+		Stage s(coder, {.takes_half = takes});
+		s.screen->Set({.picture_test = true});
+		s.Steps(4);
+		CHECK((s.headset.Layers().size() == 1) == takes && s.headset.Broken().empty());
+		if (!takes) {
+			continue;
+		}
+		const auto seen = s.headset.See(0, 400, 400);
+		const auto at   = [&](float across, float down) { // of the picture
+			const auto place = s.headset.Find(0, {across - 0.5f, 1.65f + (0.5f - down) * 9 / 16, -1});
+			return static_cast<int>(seen.At(place[0], place[1])[1]);
+		};
+		CHECK(at(0.125f, 0.25f) == 255 && at(0.375f, 0.25f) == 255 && at(0.875f, 0.25f) == 255 && at(0.25f, 0.25f) < 60);
+		CHECK(at(0.1f, 0.6f) < at(0.9f, 0.6f) && at(0.1f, 0.9f) < at(0.9f, 0.9f) && at(0.9f, 0.9f) < 40);
+	}
+	// Why there is none, each time the right reason.
+	const auto says = [&](const MadeUpHeadset::Wish& wish, const char* what) { return ReportOf(coder, wish, nullptr, {.picture_test = true}).find(what) != std::string::npos; };
+	CHECK(says({}, "no picture test: the headset takes no images of kind 97"));
+	CHECK(says({.takes_half = true, .draws_no_fine = true}, "no picture test: the graphics card does not draw into images of kind 97"));
+	CHECK(says({.most_room = 1100, .takes_half = true}, "no picture test: the headset gave no image for it (XR_RESULT_-3)"));
+}
+
+// ---- How fine it is
+
+// A dark ramp of 32 greys that are one of 1023 apart, in upright stripes, in each eye. What the eye sees of each stripe on average, against what the title drew: in steps of 8 bits.
+struct Ramp {
+	double middle = 0, most = 0; // how far off
+	int    apart  = 0;           // greys that differ from the one before
+};
+constexpr int RAMP = 32, RAMP_FROM = 40, EYE = 1024;
+void ShowRamp(Stage& s, uint32_t bits) {
+	std::vector<uint16_t> rgb(size_t {2 * EYE} * EYE * 3);
+	for (size_t i = 0; i < rgb.size(); i++) {
+		rgb[i] = static_cast<uint16_t>(RAMP_FROM + i / 3 % EYE * RAMP / EYE);
+	}
+	const PictureFacts facts {.coded_width = 2 * EYE, .coded_height = EYE, .eye_width = EYE, .eye_height = EYE, .lenses = LENSES, .bits = bits};
+	MadeUpPicture      picture;
+	if (bits > USUAL_BITS) {
+		CHECK(s.coder.CodeTen(rgb, facts, size_t {2 * EYE} * EYE / 8, picture));
+	} else { // as an old host makes it, whose image has 8
+		std::vector<uint8_t> rgba(rgb.size() / 3 * 4);
+		for (size_t i = 0; i < rgba.size(); i++) {
+			rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>(std::lround(rgb[i / 4 * 3 + i % 4] / 1023.0 * 255));
+		}
+		CHECK(s.coder.Code(rgba, facts, {}, size_t {2 * EYE} * EYE / 8, picture));
+	}
+	picture.facts.head = s.look.state.head;
+	s.feed.Put(picture);
+	s.Step();
+}
+Ramp LookAtRamp(Stage& s) {
+	const auto seen = s.headset.See(0, EYE, EYE);
+	Ramp       ramp;
+	double     before = -1;
+	for (int k = 0; k < RAMP; k++) {
+		double sum = 0, count = 0;
+		for (int y = 100; y < EYE - 100; y++) {
+			for (int x = k * EYE / RAMP + 6; x < (k + 1) * EYE / RAMP - 6; x++, count += 3) {
+				const auto* p = &seen.rgba[(static_cast<size_t>(y) * EYE + static_cast<size_t>(x)) * 4];
+				sum += p[0] + p[1] + p[2];
+			}
+		}
+		const double is = sum / count, off = std::abs(is - (RAMP_FROM + k) / 1023.0 * 255);
+		ramp.middle += off / RAMP;
+		ramp.most = std::max(ramp.most, off);
+		ramp.apart += k > 0 && is > before + 0.1 ? 1 : 0;
+		before = is;
+	}
+	return ramp;
+}
+
+void Fine(MadeUpCoder& coder) {
+	const auto say = [](const char* what, const Ramp& r) { std::printf("a dark ramp, %s: %.3f of an 8-bit step off in the middle, %.3f at most; %d of %d greys apart\n", what, r.middle, r.most, r.apart, RAMP - 1); };
+	Ramp before, fine, switched;
+	{
+		Stage s(coder);
+		s.Steps(3);
+		ShowRamp(s, 8);
+		before = LookAtRamp(s);
+		ShowRamp(s, 10);
+		fine = LookAtRamp(s);
+	}
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_BITS", "8", true); // the way back; and as an older app shows such a picture
+	{
+		Stage s(coder);
+		s.Steps(3);
+		ShowRamp(s, 10);
+		switched = LookAtRamp(s);
+	}
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_BITS");
+	say("8 bits as before", before);
+	say("10 bits, dithered", fine);
+	say("10 bits, unpacked with 8", switched);
+	CHECK(fine.most < 0.25 && fine.middle < 0.15 && fine.apart >= RAMP - 3); // (the coder has its part in it)
+	CHECK(before.most > 0.4 && before.apart < 13 && switched.most > 0.4 && switched.most < 1.5 && switched.apart < 20);
+}
+
+constexpr std::array<uint8_t, 12> FIELDS = {255, 255, 255, 128, 128, 128, 255, 0, 0, 0, 0, 0}; // white, grey, red, black, beside each other
+void ShowFields(Stage& s, bool eyes) {
+	const uint32_t       across = eyes ? 2 * EYE : EYE;
+	std::vector<uint8_t> rgba(size_t {across} * EYE * 4);
+	for (size_t i = 0; i < rgba.size(); i++) {
+		rgba[i] = i % 4 == 3 ? 255 : FIELDS[i / 4 % EYE * 4 / EYE * 3 + i % 4];
+	}
+	PictureFacts facts {.coded_width = across, .coded_height = EYE};
+	(eyes ? facts.eye_width : facts.flat_width)   = EYE;
+	(eyes ? facts.eye_height : facts.flat_height) = EYE;
+	facts.lenses                                  = eyes ? std::optional(LENSES) : std::nullopt;
+	MadeUpPicture picture;
+	CHECK(s.coder.Code(rgba, facts, {}, size_t {across} * EYE / 8, picture));
+	picture.facts.head = s.look.state.head;
+	s.feed.Put(picture);
+	s.Steps(2);
+}
+
+// Brightness, of a picture that stands still: what is dark gains most, black and white stay, and 0 is the picture as it came, to the bit.
+void Brighter(MadeUpCoder& coder) {
+	Stage s(coder);
+	s.Steps(3);
+	const auto show = [&] {
+		std::vector<uint8_t> rgba(size_t {2 * EYE} * EYE * 4);
+		for (size_t i = 0; i < rgba.size(); i++) { // four greys, 0, 26, 128 and 255
+			rgba[i] = i % 4 == 3 ? 255 : std::array<uint8_t, 4> {0, 26, 128, 255}[i / 4 % EYE * 4 / EYE];
+		}
+		MadeUpPicture picture;
+		CHECK(s.coder.Code(rgba, {.coded_width = 2 * EYE, .coded_height = EYE, .eye_width = EYE, .eye_height = EYE, .lenses = LENSES}, {}, size_t {2 * EYE} * EYE / 8, picture));
+		picture.facts.head = s.look.state.head;
+		s.feed.Put(picture);
+		s.Step();
+	};
+	const auto seen = [&](int steps) {
+		s.screen->Set({.brightness = steps});
+		s.Steps(2);
+		const auto            all = s.headset.See(0, EYE, EYE);
+		std::array<double, 4> grey {};
+		for (size_t k = 0; k < 4; k++) {
+			for (size_t i = 0; i < 100 * 100; i++) {
+				grey[k] += all.rgba[((400 + i / 100) * EYE + k * EYE / 4 + 70 + i % 100) * 4 + 1] / 10000.0;
+			}
+		}
+		std::printf("Brightness %+d: 0, 26, 128 and 255 are seen as %.1f, %.1f, %.1f and %.1f\n", steps, grey[0], grey[1], grey[2], grey[3]);
+		return grey;
+	};
+	show();
+	const auto as_it_is = s.headset.See(0, 300, 300).rgba;
+	const auto none = seen(0), more = seen(5), less = seen(-5);
+	CHECK(std::abs(none[1] - 26) < 1 && std::abs(none[2] - 128) < 1);
+	CHECK(more[0] < 0.6 && more[3] > 254.4 && std::abs(more[1] - 255 * std::pow(26 / 255.0, std::exp2(-0.5))) < 1 && std::abs(more[2] - 255 * std::pow(128 / 255.0, std::exp2(-0.5))) < 1);
+	CHECK(less[0] < 0.6 && less[3] > 254.4 && less[1] < 12 && less[2] < 98);
+	(void)seen(0);
+	CHECK(s.headset.See(0, 300, 300).rgba == as_it_is);
+	ShowFields(s, false); // a flat picture is not touched by it
+	const auto flat = s.headset.See(0, 300, 300).rgba;
+	s.screen->Set({.brightness = 5});
+	s.Steps(2);
+	CHECK(s.headset.See(0, 300, 300).rgba == flat);
+}
+
+// ---- HDR, by a headset's software that has it. (None that has it is known: this one is made up.)
+
+void ShowPq(Stage& s) { // flat, of 0, 100, 1000 and 4000 nits
+	std::vector<uint16_t> rgb(size_t {EYE} * EYE * 3);
+	for (size_t i = 0; i < rgb.size(); i++) {
+		rgb[i] = std::array<uint16_t, 4> {0, 520, 769, 923}[i / 3 % EYE * 4 / EYE];
+	}
+	MadeUpPicture picture;
+	CHECK(s.coder.CodeTen(rgb, {.colour = Colour::Hdr10, .coded_width = EYE, .coded_height = EYE, .flat_width = EYE, .flat_height = EYE}, size_t {EYE} * EYE / 4, picture));
+	s.feed.Put(picture);
+	s.Steps(2);
+}
+
+void Hdr(MadeUpCoder& coder) {
+	const std::vector<int> PQ    = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY};
+	const auto             about = [](float is, float want, float off = 0.02f) { return std::abs(is - want) <= want * off + 0.02f; };
+	const auto             seen  = [](Stage& s) { return s.headset.See(0, 400, 400); };
+	Seen                   plain;
+	{
+		Stage s(coder);
+		s.Steps(3);
+		ShowFields(s, true);
+		plain = seen(s);
+		CHECK(!s.headset.Nits(0, 0.1f, 0.5f) && !s.screen->Can().hdr && !s.screen->Figures().hdr && !s.screen->Figures().hdr_refused);
+	}
+	{ // It offers it: what the title drew is seen the same, now with its nits; brighter by the player's steps, and never above what they say.
+		Stage s(coder, {.spaces = PQ});
+		s.Steps(3);
+		CHECK(s.screen->Can().hdr && !s.screen->Can().light);
+		ShowFields(s, true);
+		const auto white = s.headset.Nits(0, 0.125f, 0.5f), grey = s.headset.Nits(1, 0.375f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f), black = s.headset.Nits(0, 0.875f, 0.5f);
+		CHECK(white && about((*white)[0], 265) && about((*white)[2], 265) && about((*grey)[1], 265 * 0.2158f) && (*black)[1] < 0.1f);
+		CHECK(about((*red)[0], 265 * 0.6274f) && about((*red)[1], 265 * 0.0691f, 0.05f) && about(s.headset.ToldNits(), 265) && !s.screen->Figures().hdr); // (its picture is no HDR)
+		std::printf("a VR title in HDR: white %.1f nits, grey %.1f; as without HDR by %.1f dB\n", (*white)[0], (*grey)[1], Alike(seen(s), plain));
+		CHECK(Alike(seen(s), plain) > 45);
+		s.screen->Set({.brightness = 5});
+		s.Steps(2);
+		CHECK(about((*s.headset.Nits(0, 0.125f, 0.5f))[0], 530) && about(s.headset.ToldNits(), 530));
+		s.screen->Set({.brightness = 0});
+		ShowFields(s, false);
+		CHECK(about((*s.headset.Nits(0, 0.125f, 0.5f))[0], 203)); // an SDR picture on its plane
+		CHECK(about(s.headset.ToldNits(), 203) && !s.screen->Figures().hdr);
+		ShowPq(s);
+		CHECK(s.headset.ToldNits() == 0 && s.screen->Figures().hdr); // how bright this one goes nobody has said, and not what was said of the one before
+		s.screen->Set({.title_light = ScreenLight {1500 * 10000, 400 * 10000, 50}});
+		ShowPq(s);
+		CHECK(about(s.headset.ToldNits(), 1500));
+		s.screen->Set({});
+		ShowPq(s);
+		CHECK(s.headset.ToldNits() == 0);
+		CHECK(about((*s.headset.Nits(0, 0.375f, 0.5f))[1], 100) && about((*s.headset.Nits(0, 0.625f, 0.5f))[1], 1000) && about((*s.headset.Nits(0, 0.875f, 0.5f))[1], 4000)); // as it came
+		// The player does not want it, then does.
+		ShowFields(s, true);
+		s.screen->Set({.hdr = false});
+		s.Steps(3);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Figures().hdr);
+		s.screen->Set({});
+		s.Steps(3);
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Figures().hdr_refused && s.headset.Broken().empty());
+	}
+	{ // One that has it for images of half floats alone. They are fine enough: nothing is dithered, so a picture drawn anew is the same to the bit.
+		Stage s(coder, {.spaces = PQ, .spaces_of_half = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		const auto white = s.headset.Nits(0, 0.125f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f);
+		CHECK(s.screen->Can().hdr && white && red && about((*white)[0], 265) && about((*red)[0], 265 * 0.6274f) && Alike(seen(s), plain) > 45);
+		const auto once = s.headset.Nits(0, 0.4f, 0.5f);
+		s.screen->Set({.brightness = 5});
+		s.Steps(2);
+		s.screen->Set({});
+		s.Steps(2);
+		CHECK(once && s.headset.Nits(0, 0.4f, 0.5f) == once);
+		ShowPq(s);
+		CHECK(about((*s.headset.Nits(0, 0.625f, 0.5f))[1], 1000) && s.screen->Figures().hdr);
+	}
+	{ // An error that may pass: without for a second, and then again.
+		Stage s(coder, {.spaces = PQ});
+		s.Steps(3);
+		s.headset.FailSpaces(1);
+		ShowFields(s, true);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && s.screen->Can().hdr && !s.screen->Figures().hdr_refused);
+		uint32_t     tries = 0;
+		const auto   again = [&] { // a picture each tenth of a second
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			ShowFields(s, true);
+			tries++;
+			return s.headset.Nits(0, 0.125f, 0.5f).has_value();
+		};
+		while (!again() && tries < 50) {
+		}
+		CHECK(tries > 1 && s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Figures().hdr_refused);
+		// It does not pass: three times, and no more in this session.
+		s.screen->Set({.hdr = false});
+		ShowFields(s, true);
+		s.headset.FailSpaces(1000);
+		s.screen->Set({});
+		tries                = 0;
+		const uint64_t since = NowUs();
+		while (!s.screen->Figures().hdr_refused && tries < 100) {
+			CHECK(!again());
+		}
+		CHECK(s.screen->Figures().hdr_refused && !s.screen->Can().hdr && NowUs() - since > 3 * SECOND_US / 2);
+		s.headset.FailSpaces(0);
+		for (int i = 0; i < 12; i++) {
+			CHECK(!again());
+		}
+	}
+	{ // The graphics card does not draw into such images: that is not the headset's doing.
+		Stage s(coder, {.spaces = PQ, .draws_no_fine = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Can().hdr && !s.screen->Figures().hdr_refused && s.screen->Figures().refused == 0);
+	}
+	{ // It has no planes for a picture in HDR: none is asked for. A VR title's eyes need none.
+		Stage s(coder, {.spaces = PQ, .no_fine_planes = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Can().hdr && !s.screen->Can().fine && !s.screen->Figures().hdr_refused);
+	}
+	{ // It refuses halfway: the same picture as without, at once, and it is said.
+		Stage s(coder, {.spaces = PQ, .refuses_spaces = true});
+		s.Steps(3);
+		CHECK(s.screen->Can().hdr);
+		ShowFields(s, true);
+		CHECK(!s.headset.Nits(0, 0.125f, 0.5f) && seen(s).rgba == plain.rgba && !s.screen->Can().hdr && s.screen->Figures().hdr_refused && !s.screen->Figures().hdr && s.screen->Figures().refused == 0);
+		s.Steps(5);
+		CHECK(s.headset.Broken().empty());
+	}
+	{ // It loses it in the middle: its software ends, and comes back without. A flat title's PQ that still comes is made SDR here. Then it has it again.
+		Stage s(coder, {.spaces = PQ});
+		s.Steps(3);
+		ShowFields(s, true);
+		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value());
+		for (const auto& spaces: {std::vector<int> {}, PQ}) {
+			const uint32_t sessions = s.headset.Sessions();
+			s.headset.Offers(spaces);
+			s.headset.Lose();
+			s.Step();
+			CHECK(s.Until([&] { return s.headset.Sessions() == sessions + 1 && s.headset.Layers().size() == 1; }, 4 * SECOND_US));
+			s.Steps(2);
+			CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() == !spaces.empty() && s.screen->Can().hdr == !spaces.empty() && !s.screen->Figures().hdr && !s.screen->Figures().hdr_refused);
+			CHECK(Alike(seen(s), plain) > 45);
+			if (spaces.empty()) {
+				ShowPq(s);
+				const auto flat = s.headset.See(0, 400, 400);
+				const auto        at   = [&](float across) { return s.headset.Find(0, {(across - 0.5f) * 3.2f, 1.65f, -2.5f})[0]; }; // (it hangs there, 3.2 m wide)
+				const auto* const dark = flat.At(at(0.375f), 0.5f);
+				const auto* const top  = flat.At(at(0.625f), 0.5f);
+				std::printf("PQ that still comes when HDR is lost: 100 and 1000 nits are seen as %d and %d\n", dark[1], top[1]);
+				CHECK(!s.headset.Nits(0, 0.375f, 0.5f) && dark[1] > 150 && dark[1] < 220 && top[1] > 240);
+				ShowFields(s, true);
+			}
+		}
+		CHECK(s.headset.Broken().empty());
+	}
+	const auto says = [&](const MadeUpHeadset::Wish& wish, const char* what) { return ReportOf(coder, wish).find(what) != std::string::npos; };
+	CHECK(says({.spaces = PQ, .refuses_spaces = true}, "HDR: the headset takes images of kind 64 in BT.2020 with PQ"));
+	CHECK(says({.spaces = PQ, .spaces_of_half = true}, "HDR: the headset takes images of kind 97 in BT.2020 with PQ"));
+	CHECK(says({.spaces = PQ, .draws_no_fine = true}, "HDR: the headset offers it, but the graphics card does not draw into such images"));
+	CHECK(says({.spaces = PQ, .no_fine_planes = true}, "HDR: the graphics card cannot unpack pictures in HDR"));
+}
+
+// ---- A flat picture has the light that the window gives it
+
+double SrgbOf(double light) {
+	return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * std::pow(light, 1 / 2.4) - 0.055);
+}
+double PqNumber(double nits) {
+	const double p = std::pow(nits / 10000, 0.1593017578125);
+	return std::pow((0.8359375 + 18.8515625 * p) / (1 + 18.6875 * p), 78.84375);
+}
+
+// Eight fields beside each other. With `ten` they are numbers of 10 bits, in PQ.
+constexpr size_t FLAT_FIELDS = 8;
+using Fields                 = std::array<std::array<uint16_t, 3>, FLAT_FIELDS>;
+MadeUpPicture CodedFields(MadeUpCoder& coder, const Fields& fields, bool ten) {
+	const PictureFacts    facts {.colour = ten ? Colour::Hdr10 : Colour::Sdr709, .coded_width = EYE, .coded_height = EYE, .flat_width = EYE, .flat_height = EYE};
+	std::vector<uint16_t> rgb(size_t {EYE} * EYE * 3);
+	std::vector<uint8_t>  rgba(size_t {EYE} * EYE * 4, 255);
+	for (size_t i = 0; i < size_t {EYE} * EYE; i++) {
+		for (size_t k = 0; k < 3; k++) {
+			const uint16_t number = fields[i % EYE * FLAT_FIELDS / EYE][k];
+			rgb[i * 3 + k]        = number;
+			rgba[i * 4 + k]       = static_cast<uint8_t>(number);
+		}
+	}
+	MadeUpPicture picture;
+	CHECK(ten ? coder.CodeTen(rgb, facts, size_t {EYE} * EYE / 4, picture) : coder.Code(rgba, facts, {}, size_t {EYE} * EYE / 4, picture));
+	return picture;
+}
+using Shares = std::array<std::array<double, 3>, FLAT_FIELDS>; // of each field's middle, 0 to 255
+Shares InTheWindow(const MadeUpPicture& picture) {
+	MadeUpFeed   feed;
+	Error        error;
+	const auto   screen = MakeScreen({.memory_width = EYE, .memory_height = EYE, .memory_rate = 0, .copies = true});
+	Shares       is {};
+	CHECK(screen->Begin(nullptr, feed, error));
+	feed.Put(picture);
+	std::vector<uint8_t> rgba;
+	uint32_t             width = 0, height = 0;
+	CHECK(screen->Draw(true, nullptr, error) && screen->Draw(true, nullptr, error) && screen->Pixels(rgba, width, height) && width == EYE && height == EYE);
+	for (size_t i = 0; i < FLAT_FIELDS * 60 * 100 * 3 && rgba.size() == size_t {EYE} * EYE * 4; i++) {
+		const size_t field = i / (60 * 100 * 3), x = field * EYE / FLAT_FIELDS + 34 + i / 3 % 60, y = 460 + i / 180 % 100;
+		is[field][i % 3] += rgba[(y * EYE + x) * 4 + i % 3] / 6000.0;
+	}
+	screen->End();
+	return is;
+}
+Shares InTheRoom(Stage& s) {
+	const auto seen = s.headset.See(0, EYE, EYE);
+	Shares     is {};
+	for (size_t field = 0; field < FLAT_FIELDS; field++) { // (it hangs there, 3.2 m wide)
+		const float at = s.headset.Find(0, {((static_cast<float>(field) + 0.5f) / FLAT_FIELDS - 0.5f) * 3.2f, 1.65f, -2.5f})[0] * EYE;
+		for (size_t i = 0; i < 20 * 100 * 3; i++) {
+			is[field][i % 3] += seen.rgba[((EYE / 2 - 50 + i / 60) * EYE + static_cast<size_t>(at) - 10 + i / 3 % 20) * 4 + i % 3] / 2000.0;
+		}
+	}
+	return is;
+}
+// The farthest that the eye in the headset is from the window on a screen of gamma 2.2, in steps of sRGB's 8 bits.
+double AsTheWindow(Stage& s, const MadeUpPicture& picture, const Shares& window, const char* what) {
+	s.feed.Put(picture);
+	s.Steps(2);
+	const Shares room = InTheRoom(s);
+	double       most = 0;
+	for (size_t i = 0; i < FLAT_FIELDS; i++) {
+		std::array<double, 3> want {};
+		for (size_t k = 0; k < 3; k++) {
+			want[k] = SrgbOf(std::pow(window[i][k] / 255, 2.2));
+			most    = std::max(most, std::abs(want[k] - room[i][k]));
+		}
+		std::printf("%s, field %zu: the window has (%.0f %.0f %.0f), on a screen of gamma 2.2 as light as (%.1f %.1f %.1f); in the headset (%.1f %.1f %.1f)\n", what, i, window[i][0], window[i][1], window[i][2], want[0],
+		            want[1], want[2], room[i][0], room[i][1], room[i][2]);
+	}
+	return most;
+}
+
+Fields PqFields() { // 1, 5, 20, 100, 203, 1000 and 4000 nits, and an orange of 300
+	Fields fields {};
+	size_t i = 0;
+	for (const double nits: {1.0, 5.0, 20.0, 100.0, 203.0, 1000.0, 4000.0}) {
+		fields[i++].fill(static_cast<uint16_t>(std::lround(PqNumber(nits) * 1023)));
+	}
+	fields[i] = {static_cast<uint16_t>(std::lround(PqNumber(300) * 1023)), static_cast<uint16_t>(std::lround(PqNumber(120) * 1023)), static_cast<uint16_t>(std::lround(PqNumber(30) * 1023))};
+	return fields;
+}
+
+// The number that the emulator makes of so many nits of grey for an app without HDR, by its formulas (gpu_video_out_hdr10_to_sdr.inc) with white at 203.
+double SdrNumber(double nits, ToneMapping tone) {
+	constexpr double WHITE    = 203;
+	const auto       shoulder = [](double x, double knee, double most) {
+        const double span = 1 - knee, over = (x - knee) / span, white = (most - knee) / span;
+        return x <= knee ? x : knee + span * over * (1 + over / (white * white)) / (1 + over);
+	};
+	const auto back = [](double pq) {
+		const double p = std::pow(pq, 1 / 78.84375);
+		return 10000 * std::pow(std::max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125);
+	};
+	double x = nits / WHITE;
+	if (tone == ToneMapping::Natural) {
+		x = shoulder(x, 0.75, 10000 / WHITE);
+	} else if (tone == ToneMapping::Contrast) {
+		x = shoulder(0.18 * std::pow(x / 0.18, 1.1), 0.9, 0.18 * std::pow(10000 / WHITE / 0.18, 1.1));
+	} else {
+		const double top = PqNumber(4000), most = PqNumber(WHITE) / top, knee = 1.5 * most - 0.5, e = std::min(PqNumber(nits) / top, 1.0);
+		if (e > knee) {
+			const double t = (e - knee) / (1 - knee), t2 = t * t, t3 = t2 * t;
+			x = back(((2 * t3 - 3 * t2 + 1) * knee + (t3 - 2 * t2 + t) * (1 - knee) + (-2 * t3 + 3 * t2) * most) * top) / WHITE;
+		}
+	}
+	return 255 * std::pow(std::clamp(x, 0.0, 1.0), 1 / 2.2);
+}
+
+void FlatLight(MadeUpCoder& coder) {
+	{ // The host has made SDR of an HDR title's picture, in each of its ways.
+		constexpr std::array<std::pair<ToneMapping, const char*>, 3> TONES = {{{ToneMapping::Natural, "Natural"}, {ToneMapping::Highlights, "Highlights"}, {ToneMapping::Contrast, "Contrast"}}};
+		std::array<MadeUpPicture, 3> pictures;
+		std::array<Shares, 3>        windows {};
+		for (size_t i = 0; i < TONES.size(); i++) {
+			Fields fields {};
+			size_t field = 0;
+			for (const double nits: {1.0, 3.0, 10.0, 40.0, 100.0, 203.0, 800.0, 4000.0}) {
+				fields[field++].fill(static_cast<uint16_t>(std::lround(SdrNumber(nits, TONES[i].first))));
+			}
+			pictures[i] = CodedFields(coder, fields, false);
+			windows[i]  = InTheWindow(pictures[i]);
+		}
+		Stage s(coder);
+		s.headset.Head({{0, 0, 0, 1}, {0, 1.65f, 0}});
+		s.Steps(3);
+		CHECK(AsTheWindow(s, pictures[0], windows[0], "Natural, read as sRGB") > 5); // (as it was)
+		s.screen->Set({.panel = true});
+		for (size_t i = 0; i < TONES.size(); i++) {
+			CHECK(AsTheWindow(s, pictures[i], windows[i], TONES[i].second) < 1.5);
+		}
+	}
+	const auto pq     = CodedFields(coder, PqFields(), true);
+	const auto window = InTheWindow(pq); // (before there is a headset: each of them has its own Vulkan)
+	Stage      s(coder);
+	s.headset.Head({{0, 0, 0, 1}, {0, 1.65f, 0}});
+	s.Steps(3);
+	const double most = AsTheWindow(s, pq, window, "HDR made SDR here");
+	CHECK(most < 2);
+	// Brightness: another white, for this picture as it stands.
+	const auto usual = InTheRoom(s);
+	s.screen->Set({.sdr_white = 100});
+	s.Steps(2);
+	const auto brighter = InTheRoom(s);
+	CHECK(brighter[2][1] > usual[2][1] + 20 && brighter[3][1] > usual[3][1] + 20 && brighter[6][1] >= usual[6][1] - 1);
+	s.screen->Set({.brightness = 5}); // (that is the eyes')
+	s.Steps(2);
+	CHECK(std::abs(InTheRoom(s)[2][1] - usual[2][1]) < 0.5);
+}
+
+// The eyes by the PS VR2's panel. Beside each other: a dark grey, a middle one, BT.709's red and skin as a title writes them for that panel, by the standard matrix from BT.709 to P3 (D65).
+void Panel(MadeUpCoder& coder) {
+	using Three               = std::array<double, 3>;
+	const auto     of_panel   = [](Three light) { // as the title does it: light of BT.709 into P3, and gamma 2.2
+        const Three p3 {0.822462 * light[0] + 0.177538 * light[1], 0.033194 * light[0] + 0.966806 * light[1], 0.017083 * light[0] + 0.072398 * light[1] + 0.910519 * light[2]};
+        return Three {std::pow(p3[0], 1 / 2.2), std::pow(p3[1], 1 / 2.2), std::pow(p3[2], 1 / 2.2)};
+	};
+	const auto     srgb  = [](double light) { return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * std::pow(light, 1 / 2.4) - 0.055); };
+	constexpr auto LIGHT = std::array {Three {0.004, 0.004, 0.004}, Three {0.2, 0.2, 0.2}, Three {0.6, 0, 0}, Three {0.5, 0.25, 0.15}};
+	const auto     show  = [&](Stage& s, bool eyes) {
+		const uint32_t       across = eyes ? 2 * EYE : EYE;
+		std::vector<uint8_t> rgba(size_t {across} * EYE * 4);
+		for (size_t i = 0; i < rgba.size(); i++) {
+			rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>(std::lround(255 * of_panel(LIGHT[i / 4 % EYE * 4 / EYE])[i % 4]));
+		}
+		PictureFacts facts {.coded_width = across, .coded_height = EYE};
+		(eyes ? facts.eye_width : facts.flat_width)   = EYE;
+		(eyes ? facts.eye_height : facts.flat_height) = EYE;
+		facts.lenses                                  = eyes ? std::optional(LENSES) : std::nullopt;
+		MadeUpPicture picture;
+		CHECK(s.coder.Code(rgba, facts, {}, size_t {across} * EYE / 8, picture));
+		picture.facts.head = s.look.state.head;
+		s.feed.Put(picture);
+		s.Steps(2);
+	};
+	const auto off = [&](Stage& s, const char* what) { // the farthest from what the title meant, in steps of 8 bits
+		const auto all  = s.headset.See(0, EYE, EYE);
+		double     most = 0;
+		for (size_t k = 0; k < LIGHT.size(); k++) {
+			Three mean {};
+			for (size_t i = 0; i < 100 * 100 * 3; i++) {
+				mean[i % 3] += all.rgba[((400 + i / 300) * EYE + k * EYE / 4 + 70 + i / 3 % 100) * 4 + i % 3] / 10000.0;
+			}
+			std::printf("%s: meant (%.0f %.0f %.0f), seen (%.1f %.1f %.1f)\n", what, srgb(LIGHT[k][0]), srgb(LIGHT[k][1]), srgb(LIGHT[k][2]), mean[0], mean[1], mean[2]);
+			for (size_t c = 0; c < 3; c++) {
+				most = std::max(most, std::abs(mean[c] - srgb(LIGHT[k][c])));
+			}
+		}
+		return most;
+	};
+	{
+		Stage s(coder);
+		s.Steps(3);
+		show(s, true);
+		CHECK(off(s, "as sRGB") > 10);
+		const auto before = s.headset.See(0, 400, 400).rgba;
+		for (const bool is: {true, false}) { // while the title's picture stands still
+			s.screen->Set({.panel = is});
+			s.Steps(2);
+			CHECK(is ? off(s, "as the panel's") < 3 : s.headset.See(0, 400, 400).rgba == before);
+		}
+	}
+	{ // In HDR no colour is lost: P3's own red has no place in BT.709.
+		Stage s(coder, {.spaces = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY}});
+		s.screen->Set({.panel = true});
+		s.Steps(3);
+		ShowFields(s, true);
+		const auto white = s.headset.Nits(0, 0.125f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f);
+		CHECK(white && red && std::abs((*white)[0] - 265) < 6 && std::abs((*red)[0] - 265 * 0.7538f) < 5 && std::abs((*red)[1] - 265 * 0.0457f) < 2);
+		ShowFields(s, false); // a flat one has a TV's colours, and the same gamma
+		const auto flat_white = s.headset.Nits(0, 0.125f, 0.5f), flat_red = s.headset.Nits(0, 0.625f, 0.5f), flat_grey = s.headset.Nits(0, 0.375f, 0.5f);
+		CHECK(flat_white && flat_red && flat_grey && std::abs((*flat_white)[0] - 203) < 5 && std::abs((*flat_red)[0] - 203 * 0.6274f) < 4 && std::abs((*flat_grey)[1] - 203 * 0.2195f) < 2);
+	}
 }
 
 // ---- How sharp it is
@@ -1769,6 +2366,10 @@ void MakeSecret(SessionSecret& secret) {
 	CHECK(secret.Set(bytes, error));
 }
 
+bool ReadOptions(std::span<const char* const> words, Options& options) {
+	return KytyLink::ReadOptions(static_cast<int>(words.size()), words.data(), options);
+}
+
 Options Hidden(const std::string& address, const std::string& secret, Face face) {
 	Options o;
 	o.connect = address;
@@ -1960,7 +2561,7 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.headset.Head(Upright(0.2f, {0.1f, 1.55f, 0}));
 	w.For(200000);
 	CHECK(w.told.state.worn && w.told.state.head && Near(Heading(w.told.state.head->orientation), 0.2f) && w.told.state.lenses && w.told.state.gaze && w.told.state.hands[0]);
-	const double likeness = Near(w.headset.See(0, 500, 500), [&](float x, float y) { return std::optional(MadeUpColour(EYES, 30, 0, x, y)); });
+	const double likeness = Near(w.headset.See(0, 500, 500), [&](float x, float y) { return std::optional(ByThePanel(MadeUpColour(EYES, 30, 0, x, y))); });
 	std::printf("the left eye, by way of the host: %.1f dB\n", likeness);
 	CHECK(likeness > 34);
 	CHECK(w.host.Status().app.head && w.host.Status().app.eyes && w.host.Status().agreed.eyes && w.host.Status().agreed.width == 1024);
@@ -2444,6 +3045,26 @@ void SystemSays(Uint32 what) {
 	SDL_PushEvent(&event);
 }
 
+// --picture-test, from the command line on: in a headset that is there from the start, and in a window, which only says where it would be.
+void PictureTestByOption(MadeUpCoder& coder, const SessionSecret& secret) {
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-option"));
+	const auto says   = [&](const char* what) { return Read(folder / "report.txt").find(what) != std::string::npos; };
+	for (const char* const face: {"--headset", "--window"}) {
+		std::filesystem::remove_all(folder);
+		std::filesystem::create_directory(folder);
+		const bool        there = std::strcmp(face, "--headset") == 0;
+		const std::string to    = folder.string();
+		Options           options;
+		CHECK(ReadOptions(std::to_array({face, "--hidden", "--picture-test", "--secret", SECRET_FILE.c_str(), "--report", to.c_str()}), options) && options.picture_test);
+		{
+			Whole w(coder, secret, {.rate = 90, .takes_half = true});
+			CHECK(w.app.Begin(options, w.error) && w.app.InHeadset() == there);
+			CHECK(w.Until([&] { return says(there ? "the picture test is seen" : "the picture test is seen in a headset only"); }) && says("in images of kind 97") == there);
+		}
+		std::filesystem::remove_all(folder);
+	}
+}
+
 // A headset that is alone, without a PC: it is put away and comes back, has rates to choose from, and its battery is to last. And the report of all that.
 void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	constexpr uint64_t HANG_US = 900 * SECOND_US; // the results are waited for: how long a processor needs in place of a graphics card depends on what else it does
@@ -2455,7 +3076,9 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	Whole w(coder, secret, {.stops = true, .follows_eyes = false, .rate = 72, .controllers = "/interaction_profiles/meta/touch_controller_plus", .rates = {72, 80, 90, 120, 144, 60}, .has_levels = true});
 	Options options = Hidden("", SECRET_FILE, Face::Headset);
 	options.report  = folder;
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", "file", true);
 	CHECK(w.app.Begin(options, w.error));
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
 	const auto report = [&] { return Read(file); };
 	const auto says   = [&](const char* what) { return report().find(what) != std::string::npos; };
 	CHECK(says("rates to choose from: 72 80 90 120\n") && says("  started\n") && says("Made-up headset by Made-up runtime"));
@@ -2465,6 +3088,14 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.app.ThePages().Asked() == Question::Problem && w.app.Data().State().problem == Problem::Crashed);
 	CHECK(w.app.Data().State().problem_note.ends_with("report-before.txt") && Read(folder / "report-before.txt").ends_with("signal 11\n"));
 	CHECK(w.Press(Act::Answer) && w.app.ThePages().Asked() == Question::None);
+
+	// By what the title's numbers are read, by a file that somebody puts beside the report while the app runs, and which was asked for at the start.
+	const char* const USUAL = "a title's pictures are read by gamma 2.2, and the eyes of a VR title in the PS VR2's colours";
+	const char* const OTHER = "a title's pictures are read as sRGB";
+	CHECK(says(USUAL) && !says(OTHER) && says("KYTYLINK_PANEL=file: a file"));
+	std::ofstream(folder / "panel") << "0\n";
+	CHECK(w.Until([&] { return says(OTHER); }));
+	std::filesystem::remove(folder / "panel");
 
 	// While it is found out how the card unpacks best the pages go on, and then nothing is drawn as long as nothing changes. It is measured as fast as it is
 	// when a title plays.
@@ -2819,13 +3450,34 @@ int main(int argc, char** argv) {
 	} else if (argc == 2 && std::strcmp(argv[1], "runtime") == 0) {
 		Refusals(coder);
 		RuntimeTold(coder);
+	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
+		Colours(coder);
+		PictureTest(coder);
+		PictureTestByOption(coder, secret);
+		Fine(coder);
+		Brighter(coder);
+		Hdr(coder);
+		FlatLight(coder);
+		Panel(coder);
 	} else {
 		FlatPicture(coder);
 		BothEyes(coder);
+		Colours(coder);
+		PictureTest(coder);
+		Fine(coder);
+		Brighter(coder);
+		Hdr(coder);
+		FlatLight(coder);
+		Panel(coder);
 		Menu(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);
 		BothEyes(coder);
+		Colours(coder);
+		Fine(coder);
+		Brighter(coder);
+		Hdr(coder);
+		Panel(coder);
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();
 		Seats(coder);
@@ -2840,6 +3492,7 @@ int main(int argc, char** argv) {
 		Refusals(coder);
 		RuntimeTold(coder);
 		Faces(secret);
+		PictureTestByOption(coder, secret);
 		Standalone(coder, secret);
 		Pairs(coder);
 		InTheHeadset(coder, secret);

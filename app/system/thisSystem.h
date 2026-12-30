@@ -35,6 +35,10 @@ std::optional<ScreenLight> LightOf(void* monitor);
 // The app cannot go on, and this is why.
 void ShowFault(const char* why);
 
+// A switch for trying things out, "KYTYLINK_..."; empty: it is not set. On a computer it is a variable of the environment. An app on Android has none that somebody could set: there it is the
+// system's property "debug.kytylink..." with the rest of the name in small letters, which a computer sets by cable (adb shell setprop) until the headset starts anew. Not for each picture.
+std::string Switch(const char* name);
+
 // What a host is told, so that its owner knows which one it is.
 std::string DeviceName();
 

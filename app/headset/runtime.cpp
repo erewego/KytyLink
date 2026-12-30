@@ -14,7 +14,8 @@ namespace {
 
 // Those of the list that the runtime has are asked for.
 constexpr std::array OF_USE = {XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME, XR_EXT_USER_PRESENCE_EXTENSION_NAME, FRAME_CONTROLLERS,
-                               XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME};
+                               XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME, XR_FB_COLOR_SPACE_EXTENSION_NAME,
+                               XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME, XR_SONY_HDR_METADATA_EXTENSION_NAME};
 
 constexpr uint32_t LEAST_EYE = 256; // a runtime that says less does not mean it
 
@@ -77,6 +78,8 @@ void Runtime::End() {
 	m_instance = XR_NULL_HANDLE;
 	m_system   = XR_NULL_SYSTEM_ID;
 	m_extensions.clear();
+	m_offers.clear();
+	m_colours.reset();
 	m_name.clear();
 	m_away = m_eyes = m_worn = false;
 	m_blend                  = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
@@ -103,6 +106,10 @@ bool Runtime::MakeInstance(Error& error) {
 		return false;
 	}
 	offered.resize(std::min<size_t>(count, offered.size()));
+	m_offers.clear();
+	for (const auto& e: offered) {
+		m_offers.emplace_back(e.extensionName);
+	}
 	const auto is_there = [&](const char* name) {
 		return std::ranges::any_of(offered, [&](const auto& e) { return std::strcmp(e.extensionName, name) == 0; });
 	};
@@ -152,10 +159,16 @@ bool Runtime::FindHeadset(Error& error) {
 	XrSystemEyeGazeInteractionPropertiesEXT gaze {XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT, may_know ? &presence : nullptr};
 	XrSystemProperties                      properties {XR_TYPE_SYSTEM_PROPERTIES};
 	properties.next = may_gaze ? static_cast<void*>(&gaze) : may_know ? static_cast<void*>(&presence) : nullptr;
+	XrSystemColorSpacePropertiesFB colours {XR_TYPE_SYSTEM_COLOR_SPACE_PROPERTIES_FB, properties.next};
+	const bool                     may_colour = Has(XR_FB_COLOR_SPACE_EXTENSION_NAME);
+	if (may_colour) {
+		properties.next = &colours;
+	}
 	if (XR_FAILED(r = m_calls.GetSystemProperties(m_instance, m_system, &properties))) {
 		Say(error, "Headset unknown", r);
 		return false;
 	}
+	m_colours = may_colour ? std::optional(colours.colorSpace) : std::nullopt;
 	m_eyes = may_gaze && gaze.supportsEyeGazeInteraction == XR_TRUE;
 	m_worn = may_know && presence.supportsUserPresence == XR_TRUE;
 

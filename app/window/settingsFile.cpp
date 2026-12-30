@@ -19,7 +19,7 @@ constexpr long   MOST_SIZE  = 16384;
 std::string SettingsFile::Text(const Settings& s) {
 	const auto line = [](const char* name, long value) { return std::string(name) + " " + std::to_string(value) + "\n"; };
 	return line("steam-input", s.controllers == Controllers::SteamInput) + line("width", static_cast<long>(s.picture.width)) + line("height", static_cast<long>(s.picture.height)) + line("full-screen", s.fullscreen) + line("mute-in-background", s.mute_behind) + line("connection-warning", s.warns) +
-	       line("frame-rate", static_cast<long>(s.frame_rate)) + (s.mbit_chosen || s.most_mbit != KYTYLINK_USUAL_MBIT ? line("mbit", static_cast<long>(s.most_mbit)) : "") + line("hdr", s.hdr) + line("full-colour", s.full_colour) + line("brightness", s.brightness) + line("tone", static_cast<long>(s.tone)) + line("eyes", s.eyes);
+	       line("frame-rate", static_cast<long>(s.frame_rate)) + (s.mbit_chosen || s.most_mbit != KYTYLINK_USUAL_MBIT ? line("mbit", static_cast<long>(s.most_mbit)) : "") + line("hdr", s.hdr) + line("full-colour", s.full_colour) + line("brightness", s.brightness) + line("vr-brightness", s.vr_brightness) + line("tone", static_cast<long>(s.tone)) + line("eyes", s.eyes);
 }
 
 Settings SettingsFile::Read(const std::string& text) {
@@ -62,6 +62,8 @@ Settings SettingsFile::Read(const std::string& text) {
 			s.full_colour = value != 0;
 		} else if (name == "brightness" && value >= -BRIGHTNESS_STEPS && value <= BRIGHTNESS_STEPS) {
 			s.brightness = static_cast<int>(value);
+		} else if (name == "vr-brightness" && value >= -BRIGHTNESS_STEPS && value <= BRIGHTNESS_STEPS) {
+			s.vr_brightness = static_cast<int>(value);
 		} else if (name == "tone" && value >= 0 && value < static_cast<long>(ToneStyle::Count)) {
 			s.tone = static_cast<ToneStyle>(value);
 		} else if (name == "eyes" && flag) {

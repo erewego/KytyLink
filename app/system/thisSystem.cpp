@@ -17,6 +17,11 @@ std::filesystem::path OwnFolder() {
 }
 
 #ifndef __ANDROID__
+std::string Switch(const char* name) {
+	const char* const value = SDL_getenv(name);
+	return value != nullptr ? value : "";
+}
+
 std::filesystem::path OpenFolder() {
 	return OwnFolder();
 }

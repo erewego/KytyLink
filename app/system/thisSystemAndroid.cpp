@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace KytyLink::ThisSystem {
 
@@ -73,6 +74,14 @@ private:
 };
 
 } // namespace
+
+std::string Switch(const char* name) {
+	std::string property = "debug.kytylink.";
+	for (const char* c = name + std::strlen("KYTYLINK_"); *c != '\0'; c++) {
+		property += *c >= 'A' && *c <= 'Z' ? static_cast<char>(*c - 'A' + 'a') : *c;
+	}
+	return Property(property.c_str());
+}
 
 std::filesystem::path OpenFolder() {
 	const char* folder = SDL_GetAndroidExternalStoragePath(); // Android/data/<app>/files, for which no right is needed

@@ -171,7 +171,7 @@ counts. In the tables below a star means that it has to be there, and "each" so 
 A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
 so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9, 10 and 21, and nothing in it has to be there.
 
-Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
+Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
 screen, or what the player has just set. It is whole all the same. A host that does not know this skips it, and an older one keeps to the first PictureRate. Pictures that were on their way
 then are still as before, and the app takes them.
 
@@ -199,6 +199,7 @@ then are still as before, and the app takes them.
 | 19 | Tone | the same: a ToneMapping |
 | 20 | Light | of a screen that shows HDR, 12 bytes: its brightest in a small place, in all of it at once, and its darkest, in ten-thousandths of a nit. Only right with 100 to 10,000 nits, the second no more than the first, and at most 1 nit; else it is as if it were not there |
 | 21 | Player | which player its own wants to be: 2, or 1 with any other number and when it is not there. From the host: the last one that can be asked for; not there: it gives the places by itself, and the app asks for none |
+| 22 | Fine | not 0: the app unpacks SDR pictures with more than 8 bits a colour into planes that keep them, and shows them so. Not there: the host codes them from 8, and does not write entry 12 of the facts |
 
 **The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
 is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here.
@@ -577,6 +578,7 @@ HDR, the first picture that says so is the first in HDR, whether the Agreement h
 | 9 | 8 | places in the tables for one eye's columns (4) and rows (4), which spread out a picture that was squeezed at its edges: left columns, left rows, right columns, right rows |
 | 10 | 4 | microseconds from the title's picture being ready to the coded one |
 | 11 | 2 each | packets (from 0, as pieces without the facts') that belong to the one before them |
+| 12 | 1 | bits a colour, 9 to 16, that an SDR picture had before it was coded, for an app that has said Fine; not there: 8. The bitstream is the same: planes of 16 bits show what is in it, planes of 8 a picture as before |
 
 A **pose**: a quaternion x, y, z, w and a place x, y, z in metres, right-handed, y up, -z forward. **Lenses**: tangents of the left eye's view outwards,
 inwards, up, down, and the distance from the middle to an eye in metres.

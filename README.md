@@ -50,7 +50,7 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 
 **What it does not do**
 - Show more than Kyty has: a game that Kyty does not run in VR is flat in a headset too, and an SDR game stays SDR on an HDR screen.
-- HDR in a headset: such games are shown in SDR there.
+- HDR in a headset that has none, and none is known that has: such games are shown in SDR there. [The way for one that does](#hdr-in-a-headset) is built and **not tried on a real HDR headset**.
 - Two apps at a time: one is connected, and others see "Busy".
 - Play over the internet: it is for the network at home.
 
@@ -142,9 +142,10 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Full screen | whether the window is now: Off or On. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
 | Bitrate * | the most that pictures may take: Automatic, 50, 100, 200, 300, 400, 600 or 800 Mbit/s. At first 400 on a Steam Frame and a Quest, [for their Wi-Fi](#network), and Automatic on a PC |
-| HDR * | Automatic or Off. Grey when the screen has no HDR |
+| HDR * | Automatic or Off. Grey when the screen has no HDR; in a headset it says why: "SDR headset", or "Headset refuses" |
 | Full colour * | On or Off: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0" beside it: [it does not run now](#full-colour). Not in a headset |
-| Brightness *, Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
+| Brightness * | for an HDR game that is shown in SDR, and for a VR game in a headset, which has a value of its own. Grey otherwise |
+| Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
 | Sound | always here in this version |
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
 | Connection warning | On or Off: "Weak network" at the edge of the picture, [while it is so](#how-well-it-runs). Not in a headset |
@@ -153,12 +154,23 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 
 **Tone mapping** says what becomes of all that is brighter than an SDR screen. Natural is like Kyty on an SDR TV, Highlights keeps more of what is in bright places, Contrast is stronger.
 
+**In a headset** a game's picture has the light and the colours of the screen that it was made for: gamma 2.2, as on a TV, and for a VR game the colours of the PS VR2's display. No headset has shown it to us yet. If a
+game looks too dark in shadows or its colours too strong, tell us, with the headset's name; `KYTYLINK_PANEL=0` in the app's environment shows it as before.
+
 ### HDR
 
 The app shows the game's own HDR picture when the game is in HDR, HDR is switched on for the screen with the app's window, and the row HDR is on Automatic. On Windows that switch is in Settings,
 System, Display. On Linux the desktop or gamescope has to offer HDR to the app. The panel then says "HDR" beside the picture's size.
 
 Everybody else gets SDR, which Kyty makes of it. The TV keeps its own picture either way.
+
+#### HDR in a headset
+
+**Not tried on a real HDR headset: none is known whose software offers it.** With a made-up one it works. By itself, and with the row HDR on Automatic, the app shows its pictures in HDR when the headset's software takes images in
+BT.2020 with PQ (OpenXR's `XR_SONY_swapchain_color_space`). `report.txt` says each time whether it does, and if it does not, why. What it gives:
+- An HDR game on its plane comes as it is, up to its own brightest.
+- A VR game gets the brightness that it was made for: its brightest is put at 265 nits, about what a PS VR2 shows, and Brightness moves that between 133 and 530. It gets **no brighter highlights** than it has: such a game ends its picture at a PS VR2's brightest itself.
+- No headset can say how bright its display goes; that is not in OpenXR.
 
 While an HDR game is seen in HDR on a Windows PC, the game is told how bright that PC's screen goes, in place of what was adjusted for the TV. Many games ask only when they start: connect the app,
 then restart the game from Kyty's menu.

@@ -84,6 +84,7 @@ struct Settings {
 	uint32_t    most_mbit  = KYTYLINK_USUAL_MBIT; // that the pictures may take of the network; 0: as much as they need. The package says what it is at first (CMakeLists.txt)
 	bool        mbit_chosen = false; // by the player, and is kept. Else a later package may begin with another one
 	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
+	int         vr_brightness = 0; // the same of a VR title in a headset. One row shows the one that counts now (AppState::Brightness)
 	ToneStyle   tone       = ToneStyle::Natural;
 };
 
@@ -108,7 +109,8 @@ struct Figures {
 	uint32_t    mbit_per_second   = 0;
 	uint32_t    lost_per_mille    = 0;
 	uint32_t    second            = 0;     // of the connection that they are of; 0: there was none yet
-	bool        hdr               = false; // the title's picture is, and is shown so
+	bool        hdr               = false; // the title's picture is, and is shown so. In a headset: it is shown in HDR
+	bool        hdr_refused       = false; // the headset offered it, and then did not take it
 	bool        full_colour       = false; // it comes in 4:4:4
 	Weakness    weakness          = {};    // None: `quality` is Good
 };
@@ -158,6 +160,9 @@ struct AppState {
 	bool                   screen_hdr    = false; // it can show HDR now; false: that setting is grey
 	uint32_t               screen_rate   = 60000; // refreshes in 1000 s
 	bool                   makes_sdr     = true;  // `brightness` and `tone` count for the title that runs, or none runs; false: it is SDR itself, or is seen in HDR
+	bool                   brightens_here = false; // but `brightness` counts all the same: this app does it, for a VR title in a headset,
+	bool                   whitens_here   = false; // or for an HDR title's picture that this app makes SDR itself, in a headset without HDR
+	[[nodiscard]] int      Brightness() const { return brightens_here ? settings.vr_brightness : settings.brightness; } // that counts now
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew

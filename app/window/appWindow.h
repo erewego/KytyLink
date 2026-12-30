@@ -10,6 +10,7 @@
 #include "app/window/log.h"
 #include "app/window/options.h"
 #include "app/window/pagesData.h"
+#include "app/window/panelSwitch.h"
 #include "app/window/settingsFile.h"
 #include "app/window/windowFeed.h"
 #include "session/appLibrary.h"
@@ -194,6 +195,7 @@ private:
 	uint32_t    m_light_of          = 0; // display; 0: none
 	float       m_light_room        = 0;
 	ScreenWish  m_screen_wish;
+	PanelSwitch m_panel;
 	uint32_t    m_lost              = 0;
 	uint32_t    m_made              = 0;
 	uint64_t    m_frames            = 0;

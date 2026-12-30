@@ -1500,12 +1500,39 @@ void SettingsValues() {
 			p.Press(p.Find(Act::Change, SETTING_TONE));
 			CHECK(p.Find(Act::Change, SETTING_TONE)->value == next);
 		}
+		// A headset without HDR: grey, and the row says why. One that has it says nothing.
+		p.data.state.headset    = true;
+		p.data.state.screen_hdr = false;
+		p.Settle();
+		CHECK(!p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note == "SDR headset");
+		p.data.state.figures.hdr_refused = true;
+		p.Settle();
+		CHECK(!p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note == "Headset refuses");
+		p.data.state.figures.hdr_refused = false;
+		p.data.state.screen_hdr = true;
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note.empty());
+		p.data.state.headset = false;
+		p.Settle();
 		// Nothing is made SDR now: grey, and nothing changes. The bitrate stays.
 		p.data.state.makes_sdr = false;
 		p.Settle();
 		CHECK(!p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled && p.Find(Act::Change, SETTING_BITRATE)->enabled);
 		p.Press(p.Find(Act::Change, SETTING_TONE)->key);
 		CHECK(p.data.state.settings.tone == ToneStyle::Natural);
+		// But a VR title in a headset is made brighter there: that row counts, and tone mapping does not.
+		p.data.state.brightens_here = true;
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled);
+		// It has its own value: 0 at first, whatever the other is.
+		CHECK(p.data.state.settings.brightness == -BRIGHTNESS_STEPS && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "0" && p.Find(Act::Change, SETTING_BRIGHTNESS)->step == 0);
+		p.Press(bright);
+		CHECK(p.data.state.settings.vr_brightness == 1 && p.data.state.settings.brightness == -BRIGHTNESS_STEPS && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "+1");
+		p.data.state.brightens_here = false;
+		p.data.state.whitens_here   = true; // nor for what is made SDR here
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "-5");
+		p.data.state.whitens_here = false;
 		p.data.state.makes_sdr = true;
 		p.Settle();
 		// Steam's library: no row where there is none, and grey where nothing is to be done.

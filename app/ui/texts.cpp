@@ -57,6 +57,8 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Automatic, "Automatic"},
 	{Text::Now, "Now"},
 	{Text::Hdr, "HDR"},
+	{Text::SdrHeadset, "SDR headset"},
+	{Text::HdrRefused, "Headset refuses"},
 	{Text::FullColour, "Full colour"},
 	{Text::FrameRate, "Frame rate"},
 	{Text::Bitrate, "Bitrate"},

@@ -331,7 +331,7 @@ void Blocks(const Document& d) {
 	const auto                all = [&](size_t size) { return std::span<const uint8_t>(out).first(size); };
 
 	const PictureFacts facts {.frame = 1, .coded_width = 1600, .coded_height = 800, .eye_width = 800, .eye_height = 800, .headset_state = 1, .head = POSE, .lenses = LENSES,
-	                          .columns = 2, .rows = 3, .code_us = 1};
+	                          .columns = 2, .rows = 3, .code_us = 1, .bits = 10};
 	const std::array<uint16_t, 10> tables = {};
 	const std::array<uint16_t, 2>  joined = {3, 4};
 	const auto                     reads  = [](std::span<const uint8_t> in) {
@@ -433,7 +433,7 @@ void Numbers(const Document& d) {
 		     {IS(Capability, Padding), IS(Capability, Name), IS(Capability, Codecs), IS(Capability, Colours), IS(Capability, PictureWidth), IS(Capability, PictureHeight),
 		      IS(Capability, PictureRate), IS(Capability, PicturePieces), IS(Capability, PictureBytes), IS(Capability, SoundFormats), IS(Capability, Pads), IS(Capability, Head),
 		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone), IS(Capability, Light),
-		      IS(Capability, Player)});
+		      IS(Capability, Player), IS(Capability, Fine)});
 	}
 	same("numbers", d.numbers, 0, 1,
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
@@ -466,7 +466,7 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 // The app's greeting: without which entries there is no picture.
 void Greetings(const Document& d) {
 	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .head = true,
-	            .eyes = true, .pads = 16, .player = 2, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
+	            .eyes = true, .fine = true, .pads = 16, .player = 2, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
 	can.instance.fill(1);
 	SetText(can.name, "App");
 	Buffer       buffer = {};

@@ -35,6 +35,11 @@ struct ScreenWish {
 	bool     fkat          = false; // the marks in each picture are read, and go to PlayerFeed::SawFkat
 	// What the title's HDR picture keeps to: for the screen, as HDR metadata. None: it is told nothing.
 	std::optional<ScreenLight> title_light = {};
+	bool     hdr           = true;  // the player wants it where the headset has it. A window goes by the picture that comes
+	bool     picture_test  = false; // for some seconds a headset shows what it does with fine and with very bright light
+	bool     panel         = false; // a title's SDR pictures are read as on its screen, by gamma 2.2, and a VR title's eyes as on the PS VR2's panel. False: as sRGB. Only a headset does it
+	int      brightness    = 0;     // steps that a VR title's eyes are made brighter here. Only a headset does it, and not for a flat picture
+	float    sdr_white     = 203;   // nits of an HDR picture that become white where a headset shows it in SDR
 };
 
 struct ScreenFigures {
@@ -52,6 +57,7 @@ struct ScreenFigures {
 	uint32_t    eyes_width  = 0;   // of the image that each of the title's eyes was drawn into in the headset; 0: none was
 	uint32_t    eyes_height = 0;
 	bool        hdr       = false; // the title's picture is, and the screen shows it so
+	bool        hdr_refused = false; // the headset offered it, and then did not take it
 	const char* hdr_why   = "";    // what the screen can do about that, in a few words
 	bool        tells     = false; // the driver hands HDR metadata to the screen
 	std::optional<ScreenLight> told = {}; // the screen was, of the title's picture

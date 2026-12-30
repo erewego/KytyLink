@@ -41,7 +41,8 @@ int main(int argc, char** argv) {
 	WriteWhereItWasTyped();
 	Options options;
 	if (ThisSystem::ONLY_HEADSET) {
-		options.face = Face::Headset;
+		options.face         = Face::Headset; // (and there is no command line)
+		options.picture_test = ThisSystem::Switch("KYTYLINK_PICTURE_TEST") == "1";
 	} else if (!ReadOptions(argc - 1, argv + 1, options)) {
 		std::printf("%s", USAGE);
 		return 2;

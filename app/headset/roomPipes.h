@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_HEADSET_ROOMPIPES_H_
 
 #include "app/headset/headsetImage.h"
+#include "app/headset/shownLight.h"
 #include "app/player/gpu.h"
 #include "app/player/gpuMemory.h"
 #include "protocol/pictureFacts.h"
@@ -18,6 +19,8 @@ public:
 	~RoomPipes() { End(); }
 
 	VkResult Begin(Gpu& gpu, VkFormat format);
+	// The title's picture may also go into images like these, in HDR (HdrWay).
+	VkResult AlsoHdr(VkFormat format) { return Make(m_pipes[TITLE_HDR], TitleShader(), format); }
 	void     End();
 
 	// Of the planes that the decoder made. Before the frame begins, and no other may be out: the tables are written into memory that it reads.
@@ -29,19 +32,26 @@ public:
 	void DrawTitle(const HeadsetImage& to); // one layer: the flat picture; two: the eyes. As much of it as is used
 	// With the filter of the window, or as it was before: four looks at each pixel, whatever falls on it. A picture of the very size is never changed.
 	void Sharp(bool is) { m_sharp = is; }
+	void Brighter(int steps) { m_steps = steps; } // shownLight.h
+	void White(float nits) { m_white = nits; }    // of an HDR picture, that becomes white where the image has no HDR
+	// A title's SDR pictures have the numbers of a screen of gamma 2.2, and its eyes those of the PS VR2's panel. False: of sRGB, all of them (shaders/eye.frag).
+	void OfPanel(bool is) { m_panel = is; }
 	// Of the picture that was set: so many pixels an even one has that is as fine all over as this one is where it is finest.
 	[[nodiscard]] float FinestWidth() const { return m_finest[0]; }
 	[[nodiscard]] float FinestHeight() const { return m_finest[1]; }
 	// `step`: so many pixels each way of the picture for one there.
 	void DrawPicture(Hanging which, const GpuImage& picture, uint32_t step, const HeadsetImage& to);
 	void DrawRay(const HeadsetImage& to);
+	// The picture test (shaders/test.frag), into an image of this kind.
+	VkResult ForTest(VkFormat format);
+	void     DrawTest(const HeadsetImage& to);
 
 	// Where the headset's own pixels are too few for a picture so wide, so many of its pixels are made one before: a runtime mixes the nearest ones and
 	// would skip the others, so that small letters would sparkle with each move of the head. Two for one is still well.
 	static uint32_t StepFor(uint32_t width, float headset_pixels);
 
 private:
-	enum Pipe : size_t { TITLE, PICTURE, RAY, PIPES };
+	enum Pipe : size_t { TITLE, TITLE_HDR, PICTURE, RAY, TEST, PIPES };
 	enum Set : size_t { TITLE_SET, MENU_SET, PAGES_SET, SETS };
 
 	enum class Way : int32_t { PixelForPixel, Plain, Sharp };
@@ -56,8 +66,13 @@ private:
 		int32_t              columns = 0;
 		int32_t              rows    = 0;
 		Way                  way     = Way::PixelForPixel;
+		float                noise   = 0;
+		float                curve   = 1;
+		int32_t              hdr     = 0; // shaders/eye.frag
+		float                nits    = 0; // shaders/eye.frag
 	};
 
+	static std::span<const uint32_t> TitleShader();
 	VkResult Make(VkPipeline& pipeline, std::span<const uint32_t> code, VkFormat format);
 	void     Write(size_t set, uint32_t binding, VkImageView view);
 	void     Draw(Pipe pipe, size_t set, const void* push, uint32_t bytes, const HeadsetImage& to, uint32_t layer);
@@ -73,7 +88,14 @@ private:
 	GpuBuffer                         m_tables;
 	TitlePush                         m_title;
 	std::array<float, 2>              m_finest = {};
+	int                               m_steps  = 0;
+	float                             m_white  = SDR_WHITE_NITS;
+	bool                              m_panel  = false;
+	bool                              m_is_hdr = false; // the title's picture
+	bool                              m_eyes   = false;
+	uint32_t                          m_drawn  = 0; // titles' pictures
 	bool                              m_sharp  = true;
+	bool                              m_fine   = false; // the planes are finer than the headset's images
 };
 
 } // namespace KytyLink

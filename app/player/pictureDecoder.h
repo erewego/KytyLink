@@ -19,6 +19,8 @@ enum class DecoderWay : uint8_t { Compute, Fragment };
 class PictureDecoder {
 public:
 	void Begin(Gpu& gpu) { m_gpu = &gpu; }
+	// SDR pictures that had more than 8 bits a colour (PictureFacts::bits) get planes of 16, for whoever shows more than 8 of them. False: planes of 8, as all others.
+	void Fine(bool is) { m_fine = is; }
 	void Set(DecoderWay way); // no frame may be out
 	void End(); // no frame may be out
 
@@ -29,7 +31,7 @@ public:
 	};
 	// Whether it can be, room for one of this size, and its packets. Before the frame begins, and no other may be out: a new size takes new memory.
 	Got Prepare(const PictureToShow& picture, VkResult& result);
-	// Whether this card has what the planes of an HDR picture need.
+	// Whether this card has what the planes of an HDR picture, or a fine one, need.
 	[[nodiscard]] static bool CanHdr(const Gpu& gpu, DecoderWay way);
 	// False from when there was no room for the planes of one in full colour until a smaller picture comes, or until TryFullColourAgain: the host is to be asked for 4:2:0.
 	[[nodiscard]] bool HasRoomForFullColour() const { return m_no_room_full == 0; }
@@ -52,6 +54,7 @@ private:
 	std::array<GpuImage, 3> m_planes;
 	uint64_t                m_no_room_full = 0; // pixels of the one in full colour that there was no room for
 	bool                    m_full   = false;
+	bool                    m_fine   = false;
 	bool                    m_filled = false;
 	bool                    m_pretend_no_room = false;
 };

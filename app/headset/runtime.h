@@ -6,6 +6,7 @@
 #include "transport/error.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,9 @@ public:
 	[[nodiscard]] bool           Has(const char* extension) const;
 
 	[[nodiscard]] std::string            Extensions() const;
+	[[nodiscard]] const std::vector<std::string>& Offers() const { return m_offers; } // the names of all extensions that it has, of use here or not
+	// The colours of the headset's own display, where it says them (XR_FB_color_space).
+	[[nodiscard]] std::optional<XrColorSpaceFB> Colours() const { return m_colours; }
 	[[nodiscard]] const std::string&     Name() const { return m_name; }       // of the runtime, its version and the headset
 	[[nodiscard]] bool                   FollowsEyes() const { return m_eyes; }
 	[[nodiscard]] bool                   KnowsWorn() const { return m_worn; }  // it tells whether somebody wears it
@@ -57,6 +61,8 @@ private:
 	XrInstance               m_instance = XR_NULL_HANDLE;
 	XrSystemId               m_system   = XR_NULL_SYSTEM_ID;
 	std::vector<std::string> m_extensions;
+	std::vector<std::string> m_offers;
+	std::optional<XrColorSpaceFB> m_colours;
 	std::string              m_name;
 	bool                     m_away        = false;
 	bool                     m_eyes        = false;

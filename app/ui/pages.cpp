@@ -704,7 +704,9 @@ void Pages::Change(int setting, int by) {
 			settings.mbit_chosen = true;
 			break;
 		}
-		case SETTING_BRIGHTNESS: settings.brightness = std::clamp(settings.brightness + by, -BRIGHTNESS_STEPS, BRIGHTNESS_STEPS); break; // it has two ends
+		case SETTING_BRIGHTNESS: // it has two ends
+			(State().brightens_here ? settings.vr_brightness : settings.brightness) = std::clamp(State().Brightness() + by, -BRIGHTNESS_STEPS, BRIGHTNESS_STEPS);
+			break;
 		case SETTING_TONE: {
 			constexpr int COUNT = static_cast<int>(ToneStyle::Count);
 			settings.tone       = static_cast<ToneStyle>((static_cast<int>(settings.tone) + COUNT + by) % COUNT);

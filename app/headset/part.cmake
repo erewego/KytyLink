@@ -16,15 +16,17 @@ add_library(kytylink_headset STATIC
 	app/headset/headsetFacts.cpp app/headset/headsetFacts.h
 	app/headset/headsetImage.cpp app/headset/headsetImage.h
 	app/headset/headsetScreen.cpp app/headset/headsetScreen.h
+	app/headset/hdrWay.cpp app/headset/hdrWay.h
 	app/headset/mayBeThere.cpp app/headset/mayBeThere.h
 	app/headset/poses.cpp app/headset/poses.h
 	app/headset/roomPipes.cpp app/headset/roomPipes.h
 	app/headset/runtime.cpp app/headset/runtime.h
+	app/headset/shownLight.h
 	app/headset/speedCheck.cpp app/headset/speedCheck.h
 	app/headset/trueRate.cpp app/headset/trueRate.h
 	app/headset/xrCalls.cpp app/headset/xrCalls.h app/headset/xrLoader.cpp
 	app/headset/xrStart.cpp app/headset/xrStart.h)
-target_link_libraries(kytylink_headset PUBLIC kytylink_player kytylink_ui kytylink_pad_for_title openxr_headers PRIVATE kytylink_report volk pyrowave_c openxr_loader SDL3::SDL3-static)
+target_link_libraries(kytylink_headset PUBLIC kytylink_player kytylink_ui kytylink_pad_for_title openxr_headers PRIVATE kytylink_report kytylink_system volk pyrowave_c openxr_loader SDL3::SDL3-static)
 target_compile_options(kytylink_headset PRIVATE
 	$<IF:$<CXX_COMPILER_ID:MSVC>,/W4;/GR-,-Wall;-Wextra;-Wno-missing-field-initializers;-fno-exceptions;-fno-rtti>)
 

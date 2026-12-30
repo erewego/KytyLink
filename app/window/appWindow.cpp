@@ -410,12 +410,14 @@ std::string AppWindow::WhereReport() const {
 
 void AppWindow::OpenReport(const Options& options) {
 	m_folder = !options.report.empty() ? options.report : options.hidden ? std::filesystem::path() : ThisSystem::OpenFolder();
+	m_panel.Begin(m_folder);
 	if (!m_report.Open(m_folder)) {
 		m_folder.clear();
 		return;
 	}
 	m_report.Line("KytyLink " KYTYLINK_VERSION ". There are no names, addresses or serial numbers in this file");
 	m_report.Line("device: %s", ThisSystem::Model().c_str());
+	m_panel.ByFile() ? m_report.Line("KYTYLINK_PANEL=file: a file \"panel\" beside this one says how a title's numbers are read") : void();
 	m_report.Line("system: %s", ThisSystem::Version().c_str());
 	m_report.Line("processor: %s, %d cores, %d MB", sizeof(void*) == 8 ? SDL_GetPlatform() : "32 bits", SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
 }
@@ -480,8 +482,13 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	if (m_report.BrokeBefore()) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
 	}
+	m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty(), .picture_test = options.picture_test};
+	if (options.picture_test && m_headset == nullptr) {
+		constexpr const char* ONLY_THERE = "the picture test is seen in a headset only: with --headset, or when a VR game goes there";
+		std::printf("%s\n", ONLY_THERE);
+		Say("%s", ONLY_THERE);
+	}
 	if (m_headset == nullptr) {
-		m_screen_wish   = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty()};
 		m_window_screen = MakeScreen(m_screen_wish);
 		m_screen        = m_window_screen.get();
 	}
@@ -646,7 +653,8 @@ bool AppWindow::Step(Error& error) {
 	}
 	m_session->Watched(m_data->ShowsTitle() && !m_rests && (m_headset != nullptr ? m_worn_now : m_window == nullptr || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) == 0));
 	auto status        = m_session->Status();
-	status.figures.hdr = m_screen->Figures().hdr;
+	status.figures.hdr         = m_screen->Figures().hdr;
+	status.figures.hdr_refused = m_screen->Figures().hdr_refused;
 	m_feed->Agreed(status.agreed, now);
 	if (m_headset == nullptr && status.agreed.title_light != m_screen_wish.title_light) {
 		m_screen_wish.title_light = status.agreed.title_light;
@@ -655,6 +663,15 @@ bool AppWindow::Step(Error& error) {
 	TellNotWorn(status, now);
 	FollowTakenOff(status, now);
 	m_data->Follow(status, Can(), now);
+	if (m_headset != nullptr) {
+		const auto& state         = m_data->State();
+		m_screen_wish.hdr         = state.settings.hdr;
+		m_screen_wish.title_light = status.agreed.title_light;
+		m_screen_wish.brightness = state.settings.vr_brightness;
+		m_screen_wish.sdr_white  = static_cast<float>(PagesData::WhiteOf(state.settings.brightness));
+		m_screen_wish.panel      = m_panel.Is(now);
+		m_headset->Set(m_screen_wish);
+	}
 	FollowNetwork(status, now);
 	int width  = static_cast<int>(m_options.width);
 	int height = static_cast<int>(m_options.height);
