@@ -199,7 +199,7 @@ private:
 	bool                 m_menu_due    = false;   // it is not yet in m_menu_image as it is now
 	uint32_t             m_menu_step   = 0;
 	bool                 m_shows_title = false; // in the last frame
-	bool                 m_said_panel  = false;
+	std::array<bool, 2>  m_said_panel  = {}; // that it is not, and that it is
 	bool                 m_said_fine   = false; // that pictures come with more than 8 bits a colour
 	bool                 m_due         = false; // Look has waited for a picture, and Draw has to make it
 	bool                 m_decoded     = false; // the frame that is out unpacks a picture
@@ -470,8 +470,8 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 }
 
 void HeadsetVulkan::Set(const ScreenWish& wish) {
-	if (wish.panel && !std::exchange(m_said_panel, true) && m_report != nullptr) {
-		m_report->Line("the eyes of a VR title are shown as the PS VR2's panel shows them");
+	if (!std::exchange(m_said_panel[wish.panel ? 1 : 0], true) && m_report != nullptr) {
+		m_report->Line(wish.panel ? "a title's pictures are read by gamma 2.2, and the eyes of a VR title in the PS VR2's colours" : "a title's pictures are read as sRGB");
 	}
 	if (wish.brightness != m_wish.brightness || wish.hdr != m_wish.hdr || wish.panel != m_wish.panel || wish.sdr_white != m_wish.sdr_white) {
 		m_pipes.Brighter(wish.brightness);

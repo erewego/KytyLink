@@ -8,7 +8,8 @@
 
 namespace KytyLink {
 
-// Whether the eyes of a VR title are shown as the PS VR2's panel shows their numbers (ScreenWish::panel): with KYTYLINK_PANEL=1 (ThisSystem::Switch).
+// Whether a headset shows a title's numbers as its screen does, and those of a VR title's eyes as the PS VR2's panel (ScreenWish::panel). It does, unless KYTYLINK_PANEL=0 says that all are sRGB's as they
+// once were (ThisSystem::Switch).
 //
 // To be compared while a title plays, and by somebody who wears the headset: with KYTYLINK_PANEL=file a file "panel" beside the report says it, which a computer gets at by cable or ssh. It is
 // looked at once a second, and never without that word. In it 1: on, 0: off, 2 to 60: on and off in turn, so many seconds each. What is no such number, is empty, cannot be read or is no plain

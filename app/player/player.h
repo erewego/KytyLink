@@ -37,7 +37,7 @@ struct ScreenWish {
 	std::optional<ScreenLight> title_light = {};
 	bool     hdr           = true;  // the player wants it where the headset has it. A window goes by the picture that comes
 	bool     picture_test  = false; // for some seconds a headset shows what it does with fine and with very bright light
-	bool     panel         = false; // the eyes of a VR title have the numbers of the PS VR2's panel, and are shown so. Only a headset does it
+	bool     panel         = false; // a title's SDR pictures are read as on its screen, by gamma 2.2, and a VR title's eyes as on the PS VR2's panel. False: as sRGB. Only a headset does it
 	int      brightness    = 0;     // steps that the title's picture is made brighter here. Only a headset does it
 	float    sdr_white     = 203;   // nits of an HDR picture that become white where a headset shows it in SDR
 };

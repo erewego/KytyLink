@@ -154,6 +154,9 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 
 **Tone mapping** says what becomes of all that is brighter than an SDR screen. Natural is like Kyty on an SDR TV, Highlights keeps more of what is in bright places, Contrast is stronger.
 
+**In a headset** a game's picture has the light and the colours of the screen that it was made for: gamma 2.2, as on a TV, and for a VR game the colours of the PS VR2's display. No headset has shown it to us yet. If a
+game looks too dark in shadows or its colours too strong, tell us, with the headset's name; `KYTYLINK_PANEL=0` in the app's environment shows it as before.
+
 ### HDR
 
 The app shows the game's own HDR picture when the game is in HDR, HDR is switched on for the screen with the app's window, and the row HDR is on Automatic. On Windows that switch is in Settings,

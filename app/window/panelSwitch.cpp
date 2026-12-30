@@ -20,7 +20,7 @@ namespace KytyLink {
 namespace {
 constexpr uint64_t SECOND_US = 1000000;
 constexpr uint32_t MOST_S    = 60;
-constexpr uint32_t USUAL     = 0;
+constexpr uint32_t USUAL     = 1;
 constexpr size_t   MOST_TEXT = 16;
 
 // The beginning of a plain file; empty: there is none. It never waits: not for whoever would write into a pipe, either.
@@ -61,7 +61,7 @@ void PanelSwitch::Begin(const std::filesystem::path& folder) {
 	const std::string v = ThisSystem::Switch("KYTYLINK_PANEL");
 	*this  = {};
 	m_file = v == "file" && !folder.empty() ? folder / "panel" : std::filesystem::path();
-	m_says = v == "1" ? 1 : USUAL;
+	m_says = v == "0" ? 0 : USUAL;
 }
 
 bool PanelSwitch::Is(uint64_t now_us) {

@@ -34,7 +34,7 @@ public:
 	void Sharp(bool is) { m_sharp = is; }
 	void Brighter(int steps) { m_steps = steps; } // shownLight.h
 	void White(float nits) { m_white = nits; }    // of an HDR picture, that becomes white where the image has no HDR
-	// The eyes of a title have the numbers of the PS VR2's panel (shaders/eye.frag).
+	// A title's SDR pictures have the numbers of a screen of gamma 2.2, and its eyes those of the PS VR2's panel. False: of sRGB, all of them (shaders/eye.frag).
 	void OfPanel(bool is) { m_panel = is; }
 	// Of the picture that was set: so many pixels an even one has that is as fine all over as this one is where it is finest.
 	[[nodiscard]] float FinestWidth() const { return m_finest[0]; }
@@ -68,7 +68,7 @@ private:
 		Way                  way     = Way::PixelForPixel;
 		float                noise   = 0;
 		float                curve   = 1;
-		int32_t              hdr     = 0; // 1: the title's numbers are PQ, 2: those of the image that is drawn on, 4: the title's are the panel's
+		int32_t              hdr     = 0; // shaders/eye.frag
 		float                nits    = 0; // shaders/eye.frag
 	};
 

@@ -489,6 +489,18 @@ double Near(const Seen& seen, const std::function<std::optional<Colour3>(float, 
 	return all == 0 ? 0 : Decibels(sum, all);
 }
 
+// sRGB's numbers of what the PS VR2's panel shows for these: gamma 2.2, and P3's colours as far as BT.709 has them.
+Colour3 ByThePanel(const Colour3& c) {
+	const auto  light = [&](size_t k) { return std::pow(std::clamp(c[k], 0.0f, 1.0f), 2.2f); };
+	const float r = light(0), g = light(1), b = light(2);
+	Colour3     is = {1.224940f * r - 0.224940f * g, 1.042057f * g - 0.042057f * r, 1.098274f * b - 0.078636f * g - 0.019638f * r};
+	for (float& one: is) {
+		one = std::clamp(one, 0.0f, 1.0f);
+		one = one <= 0.0031308f ? one * 12.92f : 1.055f * std::pow(one, 1 / 2.4f) - 0.055f;
+	}
+	return is;
+}
+
 double Alike(const Seen& a, const Seen& b) {
 	double sum = 0;
 	for (size_t i = 0; i < a.rgba.size(); i++) {
@@ -1120,7 +1132,55 @@ Fields PqFields() { // 1, 5, 20, 100, 203, 1000 and 4000 nits, and an orange of 
 	return fields;
 }
 
+// The number that the emulator makes of so many nits of grey for an app without HDR, by its formulas (gpu_video_out_hdr10_to_sdr.inc) with white at 203.
+double SdrNumber(double nits, ToneMapping tone) {
+	constexpr double WHITE    = 203;
+	const auto       shoulder = [](double x, double knee, double most) {
+        const double span = 1 - knee, over = (x - knee) / span, white = (most - knee) / span;
+        return x <= knee ? x : knee + span * over * (1 + over / (white * white)) / (1 + over);
+	};
+	const auto back = [](double pq) {
+		const double p = std::pow(pq, 1 / 78.84375);
+		return 10000 * std::pow(std::max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125);
+	};
+	double x = nits / WHITE;
+	if (tone == ToneMapping::Natural) {
+		x = shoulder(x, 0.75, 10000 / WHITE);
+	} else if (tone == ToneMapping::Contrast) {
+		x = shoulder(0.18 * std::pow(x / 0.18, 1.1), 0.9, 0.18 * std::pow(10000 / WHITE / 0.18, 1.1));
+	} else {
+		const double top = PqNumber(4000), most = PqNumber(WHITE) / top, knee = 1.5 * most - 0.5, e = std::min(PqNumber(nits) / top, 1.0);
+		if (e > knee) {
+			const double t = (e - knee) / (1 - knee), t2 = t * t, t3 = t2 * t;
+			x = back(((2 * t3 - 3 * t2 + 1) * knee + (t3 - 2 * t2 + t) * (1 - knee) + (-2 * t3 + 3 * t2) * most) * top) / WHITE;
+		}
+	}
+	return 255 * std::pow(std::clamp(x, 0.0, 1.0), 1 / 2.2);
+}
+
 void FlatLight(MadeUpCoder& coder) {
+	{ // The host has made SDR of an HDR title's picture, in each of its ways.
+		constexpr std::array<std::pair<ToneMapping, const char*>, 3> TONES = {{{ToneMapping::Natural, "Natural"}, {ToneMapping::Highlights, "Highlights"}, {ToneMapping::Contrast, "Contrast"}}};
+		std::array<MadeUpPicture, 3> pictures;
+		std::array<Shares, 3>        windows {};
+		for (size_t i = 0; i < TONES.size(); i++) {
+			Fields fields {};
+			size_t field = 0;
+			for (const double nits: {1.0, 3.0, 10.0, 40.0, 100.0, 203.0, 800.0, 4000.0}) {
+				fields[field++].fill(static_cast<uint16_t>(std::lround(SdrNumber(nits, TONES[i].first))));
+			}
+			pictures[i] = CodedFields(coder, fields, false);
+			windows[i]  = InTheWindow(pictures[i]);
+		}
+		Stage s(coder);
+		s.headset.Head({{0, 0, 0, 1}, {0, 1.65f, 0}});
+		s.Steps(3);
+		CHECK(AsTheWindow(s, pictures[0], windows[0], "Natural, read as sRGB") > 5); // (as it was)
+		s.screen->Set({.panel = true});
+		for (size_t i = 0; i < TONES.size(); i++) {
+			CHECK(AsTheWindow(s, pictures[i], windows[i], TONES[i].second) < 1.5);
+		}
+	}
 	const auto pq     = CodedFields(coder, PqFields(), true);
 	const auto window = InTheWindow(pq); // (before there is a headset: each of them has its own Vulkan)
 	Stage      s(coder);
@@ -1179,7 +1239,6 @@ void Panel(MadeUpCoder& coder) {
 		}
 		return most;
 	};
-	Seen flat;
 	{
 		Stage s(coder);
 		s.Steps(3);
@@ -1191,11 +1250,6 @@ void Panel(MadeUpCoder& coder) {
 			s.Steps(2);
 			CHECK(is ? off(s, "as the panel's") < 3 : s.headset.See(0, 400, 400).rgba == before);
 		}
-		show(s, false);
-		flat = s.headset.See(0, 400, 400);
-		s.screen->Set({.panel = true});
-		show(s, false);
-		CHECK(s.headset.See(0, 400, 400).rgba == flat.rgba); // a flat picture is no panel's
 	}
 	{ // In HDR no colour is lost: P3's own red has no place in BT.709.
 		Stage s(coder, {.spaces = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY}});
@@ -1204,6 +1258,9 @@ void Panel(MadeUpCoder& coder) {
 		ShowFields(s, true);
 		const auto white = s.headset.Nits(0, 0.125f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f);
 		CHECK(white && red && std::abs((*white)[0] - 265) < 6 && std::abs((*red)[0] - 265 * 0.7538f) < 5 && std::abs((*red)[1] - 265 * 0.0457f) < 2);
+		ShowFields(s, false); // a flat one has a TV's colours, and the same gamma
+		const auto flat_white = s.headset.Nits(0, 0.125f, 0.5f), flat_red = s.headset.Nits(0, 0.625f, 0.5f), flat_grey = s.headset.Nits(0, 0.375f, 0.5f);
+		CHECK(flat_white && flat_red && flat_grey && std::abs((*flat_white)[0] - 203) < 5 && std::abs((*flat_red)[0] - 203 * 0.6274f) < 4 && std::abs((*flat_grey)[1] - 203 * 0.2195f) < 2);
 	}
 }
 
@@ -2055,7 +2112,7 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.headset.Head(Upright(0.2f, {0.1f, 1.55f, 0}));
 	w.For(200000);
 	CHECK(w.told.state.worn && w.told.state.head && Near(Heading(w.told.state.head->orientation), 0.2f) && w.told.state.lenses && w.told.state.gaze && w.told.state.hands[0]);
-	const double likeness = Near(w.headset.See(0, 500, 500), [&](float x, float y) { return std::optional(MadeUpColour(EYES, 30, 0, x, y)); });
+	const double likeness = Near(w.headset.See(0, 500, 500), [&](float x, float y) { return std::optional(ByThePanel(MadeUpColour(EYES, 30, 0, x, y))); });
 	std::printf("the left eye, by way of the host: %.1f dB\n", likeness);
 	CHECK(likeness > 34);
 	CHECK(w.host.Status().app.head && w.host.Status().app.eyes && w.host.Status().agreed.eyes && w.host.Status().agreed.width == 1024);
@@ -2489,11 +2546,12 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.app.Data().State().problem_note.ends_with("report-before.txt") && Read(folder / "report-before.txt").ends_with("signal 11\n"));
 	CHECK(w.Press(Act::Answer) && w.app.ThePages().Asked() == Question::None);
 
-	// The PS VR2's panel, by a file that somebody puts beside the report while the app runs, and which was asked for at the start.
-	const char* const PANEL = "the eyes of a VR title are shown as the PS VR2's panel shows them";
-	CHECK(!says(PANEL) && says("KYTYLINK_PANEL=file: a file"));
-	std::ofstream(folder / "panel") << "1\n";
-	CHECK(w.Until([&] { return says(PANEL); }));
+	// By what the title's numbers are read, by a file that somebody puts beside the report while the app runs, and which was asked for at the start.
+	const char* const USUAL = "a title's pictures are read by gamma 2.2, and the eyes of a VR title in the PS VR2's colours";
+	const char* const OTHER = "a title's pictures are read as sRGB";
+	CHECK(says(USUAL) && !says(OTHER) && says("KYTYLINK_PANEL=file: a file"));
+	std::ofstream(folder / "panel") << "0\n";
+	CHECK(w.Until([&] { return says(OTHER); }));
 	std::filesystem::remove(folder / "panel");
 
 	// While it is found out how the card unpacks best the pages go on, and then nothing is drawn as long as nothing changes. It is measured as fast as it is

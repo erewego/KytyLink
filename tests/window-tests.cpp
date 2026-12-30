@@ -1058,7 +1058,7 @@ void TheLibrary() {
 
 // The PS VR2's panel, to be compared while a title plays: by a file that comes and goes, for whoever has asked for that.
 void ThePanel() {
-	constexpr bool USUAL  = false; // without a word
+	constexpr bool USUAL  = true; // without a word
 	const auto     folder = std::filesystem::temp_directory_path() / ("kytylink-panel-" + std::to_string(NowUs()));
 	const auto     file   = folder / "panel";
 	std::filesystem::create_directories(folder);

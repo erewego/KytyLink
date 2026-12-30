@@ -385,7 +385,7 @@ void AppWindow::OpenReport(const Options& options) {
 	}
 	m_report.Line("KytyLink " KYTYLINK_VERSION ". There are no names, addresses or serial numbers in this file");
 	m_report.Line("device: %s", ThisSystem::Model().c_str());
-	m_panel.ByFile() ? m_report.Line("KYTYLINK_PANEL=file: a file \"panel\" beside this one says how a VR title's colours are read") : void();
+	m_panel.ByFile() ? m_report.Line("KYTYLINK_PANEL=file: a file \"panel\" beside this one says how a title's numbers are read") : void();
 	m_report.Line("system: %s", ThisSystem::Version().c_str());
 	m_report.Line("processor: %s, %d cores, %d MB", sizeof(void*) == 8 ? SDL_GetPlatform() : "32 bits", SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
 }
