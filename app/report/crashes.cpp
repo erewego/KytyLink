@@ -3,6 +3,8 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdlib>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -42,7 +44,25 @@ struct Words {
 			text[size++] = digits[--count];
 		}
 	}
+	void To(intptr_t file) const {
+#ifdef _WIN32
+		DWORD written = 0;
+		WriteFile(reinterpret_cast<HANDLE>(file), text.data(), static_cast<DWORD>(size), &written, nullptr);
+#else
+		[[maybe_unused]] const auto written = write(static_cast<int>(file), text.data(), size);
+#endif
+	}
 };
+
+// The other threads go on meanwhile, with less and less under them: what breaks then is still written down.
+void Exits() {
+	if (const intptr_t file = g_file; file != -1) {
+		Words words;
+		words.Put(ASKED_TO_END);
+		words.Put("exit\n");
+		words.To(file);
+	}
+}
 
 #ifdef _WIN32
 
@@ -59,8 +79,7 @@ LONG WINAPI Crashed(EXCEPTION_POINTERS* what) {
 		const auto module = reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr));
 		words.Put(at >= module ? at - module : at, 16);
 		words.Put("\n");
-		DWORD written = 0;
-		WriteFile(reinterpret_cast<HANDLE>(file), words.text.data(), static_cast<DWORD>(words.size), &written, nullptr);
+		words.To(file);
 	}
 	return g_before != nullptr ? g_before(what) : EXCEPTION_CONTINUE_SEARCH;
 }
@@ -77,7 +96,7 @@ void Crashed(int signal, siginfo_t* info, void* /*context*/) {
 		words.Put("crashed: signal ");
 		words.Put(static_cast<uint64_t>(signal), 10);
 		words.Put("\n");
-		[[maybe_unused]] const auto written = write(static_cast<int>(file), words.text.data(), words.size);
+		words.To(file);
 	}
 	for (size_t i = 0; i < SIGNALS.size(); i++) { // it happens again when this returns, and the system writes its own report
 		if (SIGNALS[i] == signal) {
@@ -97,6 +116,9 @@ void WatchCrashes(intptr_t file) {
 	const bool watched = g_file.exchange(file) != -1;
 	if (watched == (file != -1)) {
 		return;
+	}
+	if (static bool once = false; file != -1 && !std::exchange(once, true)) {
+		std::atexit(Exits);
 	}
 #ifdef _WIN32
 	if (file != -1) {

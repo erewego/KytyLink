@@ -34,12 +34,13 @@ public:
 	void Close(); // it ended as it should
 	[[nodiscard]] bool                         Is() const { return m_file != NO_FILE; }
 	[[nodiscard]] const std::filesystem::path& File() const { return m_path; }
-	// The start before this one crashed, hung, or was ended by force before it had begun.
+	// The start before this one crashed, hung, or was ended by force before it had begun; and nobody had asked it to end.
 	[[nodiscard]] bool BrokeBefore() const { return m_broke_before; }
 
 	// What is done next. It is the last line if that does not go well.
 	void Step(const char* what);
 	void Started(); // all steps of the start are done
+	void Asked(const char* why); // somebody wants it to end: what goes wrong from here on is in the report, but is no crash for the player. The first one counts
 	template <typename... T>
 	void Line(const char* format, T... values) {
 		std::array<char, 400> text;
@@ -70,6 +71,7 @@ private:
 	Raw                     m_file = NO_FILE;
 	std::filesystem::path   m_path;
 	bool                    m_broke_before = false;
+	bool                    m_asked        = false;
 	uint64_t                m_began        = 0;
 	std::mutex              m_mutex; // for the lines
 	size_t                  m_bytes = 0;

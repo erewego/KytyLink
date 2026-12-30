@@ -38,7 +38,14 @@ int Break(const char* how, const std::filesystem::path& folder) {
 		return 3;
 	}
 	report.Step("something bad");
-	if (std::strcmp(how, "crash") == 0) {
+	if (std::strcmp(how, "exit") == 0) { // as a library does it
+		std::exit(0);
+	}
+	if (std::strcmp(how, "asked") == 0) {
+		report.Asked("it was closed");
+		report.Asked("once more");
+	}
+	if (std::strcmp(how, "crash") == 0 || std::strcmp(how, "asked") == 0) {
 		volatile int* nowhere = nullptr;
 		*nowhere              = 1;
 	}
@@ -110,6 +117,27 @@ void Broken(const std::string& self, const std::filesystem::path& folder) {
 	{
 		ReportFile report;
 		CHECK(report.Open(folder) && report.BrokeBefore() && Read(before) == crashed);
+	}
+	// It was asked to end, and broke on its way: that is kept, and the player is not told that it crashed.
+	CHECK(run("asked") != 0);
+	const std::string asked = Read(file);
+	CHECK(Has(asked, "  asked to end: it was closed\ncrashed: ") && !Has(asked, "once more"));
+	{
+		ReportFile report;
+		CHECK(report.Open(folder) && !report.BrokeBefore() && Read(before) == asked);
+	}
+	run("exit");
+	CHECK(Has(Read(file), "step: something bad\nasked to end: exit\n"));
+	{ // also when something breaks after that
+		std::ofstream(file, std::ios::binary | std::ios::app) << "crashed: signal 7\n";
+		ReportFile report;
+		CHECK(report.Open(folder) && !report.BrokeBefore() && Has(Read(before), "signal 7"));
+		report.Asked("it was closed");
+	}
+	{ // it came to its end: nothing is kept of it
+		CHECK(!Has(Read(file), "asked to end: exit"));
+		ReportFile report;
+		CHECK(report.Open(folder) && !report.BrokeBefore() && Has(Read(before), "signal 7"));
 	}
 	run("hang");
 	CHECK(Has(Read(file), "step: something bad\n") && Has(Read(file), "  hangs\n"));
