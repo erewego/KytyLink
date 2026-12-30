@@ -726,7 +726,11 @@ void GripsRefused() {
 
 // Controllers that the system lists and does not let this user open: made-up folders in place of /sys/class/hidraw and /dev.
 void Rights() {
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
+	if (geteuid() == 0) {
+		std::printf("rights: not looked at, root may open everything\n");
+		return;
+	}
 	namespace fs     = std::filesystem;
 	const fs::path root = fs::temp_directory_path() / ("kytylink-rights-" + std::to_string(getpid()));
 	const fs::path listed = root / "listed", devices = root / "dev";
@@ -742,10 +746,6 @@ void Rights() {
 		}
 	};
 	const auto of = [](const char* id) { return std::string("DRIVER=hid-generic\nHID_ID=") + id + "\nHID_NAME=Made up\n"; };
-	if (geteuid() == 0) {
-		std::printf("rights: not looked at, root may open everything\n");
-		return;
-	}
 	add("hidraw0", of("0003:0000054C:00000CE6"), false);
 	add("hidraw1", of("0003:000028DE:00001100"), false); // Valve's too, and no controller
 	add("hidraw2", "nothing", false);

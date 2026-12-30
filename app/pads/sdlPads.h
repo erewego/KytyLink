@@ -9,12 +9,14 @@
 #include "app/pads/padNumbers.h"
 #include "app/pads/padSounds.h"
 #include "app/pads/soundPlaces.h"
+#include "app/pads/steamPads.h"
 #include "app/pads/whichPads.h"
 #include "app/parts.h"
 
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -55,6 +57,11 @@ public:
 	// Before Begin: no pad is opened but those that a test has made up.
 	void               OnlyVirtual() { m_only_virtual = true; }
 	[[nodiscard]] bool IsOnlyVirtual() const { return m_only_virtual; }
+	// Before Begin, for a test: MayNotOpenSteamPad's folders, so that nothing depends on what is plugged into the machine.
+	void HidFolders(const std::filesystem::path& listed, const std::filesystem::path& devices) {
+		m_listed  = listed;
+		m_devices = devices;
+	}
 
 	// Before Begin: a number that none of these pads gets, for somebody else's. `perhaps`: who may never come, so the pads get the numbers that they would have without him.
 	uint8_t Reserve(bool perhaps = false) {
@@ -106,6 +113,8 @@ private:
 	GripSounds        m_grips; // the pads' thread's
 	PadEvents         m_events;
 	bool              m_only_virtual = false;
+	std::filesystem::path m_listed   = HID_LISTED;
+	std::filesystem::path m_devices  = HID_DEVICES;
 	SDL_Thread*       m_thread = nullptr;
 	PadsLink*         m_link   = nullptr;
 

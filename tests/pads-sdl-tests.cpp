@@ -15,11 +15,17 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <numbers>
 #include <string>
 #include <vector>
+
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 using namespace KytyLink;
 
@@ -218,7 +224,8 @@ struct Desk {
 	Error          error;
 
 	explicit Desk(bool to_title = true): Desk(to_title, NONE) {}
-	Desk(bool to_title, GripPorts& ports): pads(places, ports) {
+	Desk(bool to_title, GripPorts& ports, const std::filesystem::path& hid = "made-up, and not there"): pads(places, ports) {
+		pads.HidFolders(hid / "listed", hid / "dev");
 		link.Connect();
 		pads.ToTitle(to_title);
 		CHECK(pads.Begin(link, error));
@@ -448,6 +455,36 @@ void SteamInput() {
 	SDL_DetachVirtualJoystick(steams.id);
 	desk.pads.Set({.controllers = Controllers::SteamInput});
 	CHECK(Until([&] { return desk.pads.Now().other_way; }) && desk.Count() == 1 && desk.link.Of(0).description->way == PadWay::Direct);
+}
+
+// A Steam Controller that this user may not open, in made-up folders: said for as long as it is so, and only while none of Valve's is used.
+void NoRight() {
+#if defined(__linux__) && !defined(__ANDROID__)
+	namespace fs = std::filesystem;
+	if (geteuid() == 0) {
+		std::printf("no right: not looked at, root may open everything\n");
+		return;
+	}
+	const fs::path hid = fs::temp_directory_path() / ("kytylink-no-right-" + std::to_string(getpid()));
+	const auto     may = [&](fs::perms what) { fs::permissions(hid / "dev" / "hidraw0", what); };
+	fs::create_directories(hid / "listed" / "hidraw0" / "device");
+	fs::create_directories(hid / "dev");
+	std::ofstream(hid / "listed" / "hidraw0" / "device" / "uevent") << "HID_ID=0003:000028DE:00001304\n";
+	std::ofstream(hid / "dev" / "hidraw0") << "x";
+	may(fs::perms::none);
+	{
+		Desk desk(false, NONE, hid);
+		CHECK(Until([&] { return desk.pads.Now().no_right; }));
+		{
+			const VirtualPad valves({VALVE, 0x1302, "Made-up Steam Controller"});
+			CHECK(Until([&] { return desk.pads.Now().steam_pad; }) && !desk.pads.Now().no_right);
+		}
+		CHECK(Until([&] { return desk.pads.Now().no_right; }) && !desk.pads.Now().steam_pad);
+		may(fs::perms::owner_read | fs::perms::owner_write); // the player has put the rules there
+		CHECK(Until([&] { return !desk.pads.Now().no_right; }));
+	}
+	fs::remove_all(hid);
+#endif
 }
 
 // All that there is on a Steam Frame, where its own controllers come as a pad of Steam's: it is used, but for the time that they are read in the headset.
@@ -922,6 +959,7 @@ int main(int argc, char** argv) {
 	TwoSurfaces();
 	ChordAndKeys();
 	SteamInput();
+	NoRight();
 	OnlySteams();
 	Effects();
 	GripHaptics();

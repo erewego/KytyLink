@@ -1,7 +1,5 @@
 #include "app/pads/sdlPads.h"
 
-#include "app/pads/steamPads.h"
-
 #include "transport/sleeper.h"
 
 #include <SDL3/SDL_hints.h>
@@ -97,7 +95,7 @@ void SdlPads::Tick(uint64_t now_us) {
 	look              = look || lost || std::ranges::any_of(events, [](const PadEvent& e) { return e.kind == PadEvent::Kind::PadsChanged; });
 	if (!m_shows && !m_only_virtual && now_us >= m_rights_at) {
 		m_rights_at = now_us + RIGHTS_US;
-		m_no_right  = MayNotOpenSteamPad();
+		m_no_right  = MayNotOpenSteamPad(m_listed, m_devices);
 	}
 	if (look) {
 		m_look_at = now_us + LOOK_US;
