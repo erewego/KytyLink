@@ -50,8 +50,8 @@ public:
 	// Or other pixels, four bytes each, of coded_width * coded_height, both even.
 	bool Code(std::span<const uint8_t> rgba, const KytyLink::PictureFacts& facts, std::span<const uint16_t> tables, size_t bytes, MadeUpPicture& picture,
 	          size_t most_packet = KytyLink::PIECE_BYTES);
-	// The same in HDR: three numbers of 10 bits each.
-	bool CodeHdr(std::span<const uint16_t> rgb, const KytyLink::PictureFacts& facts, size_t bytes, MadeUpPicture& picture, size_t most_packet = KytyLink::PIECE_BYTES);
+	// Three numbers of 10 bits each: in HDR, or SDR that is fine, as facts.colour says.
+	bool CodeTen(std::span<const uint16_t> rgb, const KytyLink::PictureFacts& facts, size_t bytes, MadeUpPicture& picture, size_t most_packet = KytyLink::PIECE_BYTES);
 
 private:
 	struct Parts;

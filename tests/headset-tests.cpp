@@ -751,6 +751,81 @@ void BothEyes(MadeUpCoder& coder) {
 	CHECK(s.screen->Figures().refused == 1 && s.headset.See(0, 200, 200).rgba == good.rgba);
 }
 
+// ---- How fine it is
+
+// A dark ramp of 32 greys that are one of 1023 apart, in upright stripes, in each eye. What the eye sees of each stripe on average, against what the title drew: in steps of 8 bits.
+struct Ramp {
+	double middle = 0, most = 0; // how far off
+	int    apart  = 0;           // greys that differ from the one before
+};
+constexpr int RAMP = 32, RAMP_FROM = 40, EYE = 1024;
+void ShowRamp(Stage& s, uint32_t bits) {
+	std::vector<uint16_t> rgb(size_t {2 * EYE} * EYE * 3);
+	for (size_t i = 0; i < rgb.size(); i++) {
+		rgb[i] = static_cast<uint16_t>(RAMP_FROM + i / 3 % EYE * RAMP / EYE);
+	}
+	const PictureFacts facts {.coded_width = 2 * EYE, .coded_height = EYE, .eye_width = EYE, .eye_height = EYE, .lenses = LENSES, .bits = bits};
+	MadeUpPicture      picture;
+	if (bits > USUAL_BITS) {
+		CHECK(s.coder.CodeTen(rgb, facts, size_t {2 * EYE} * EYE / 8, picture));
+	} else { // as an old host makes it, whose image has 8
+		std::vector<uint8_t> rgba(rgb.size() / 3 * 4);
+		for (size_t i = 0; i < rgba.size(); i++) {
+			rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>(std::lround(rgb[i / 4 * 3 + i % 4] / 1023.0 * 255));
+		}
+		CHECK(s.coder.Code(rgba, facts, {}, size_t {2 * EYE} * EYE / 8, picture));
+	}
+	picture.facts.head = s.look.state.head;
+	s.feed.Put(picture);
+	s.Step();
+}
+Ramp LookAtRamp(Stage& s) {
+	const auto seen = s.headset.See(0, EYE, EYE);
+	Ramp       ramp;
+	double     before = -1;
+	for (int k = 0; k < RAMP; k++) {
+		double sum = 0, count = 0;
+		for (int y = 100; y < EYE - 100; y++) {
+			for (int x = k * EYE / RAMP + 6; x < (k + 1) * EYE / RAMP - 6; x++, count += 3) {
+				const auto* p = &seen.rgba[(static_cast<size_t>(y) * EYE + static_cast<size_t>(x)) * 4];
+				sum += p[0] + p[1] + p[2];
+			}
+		}
+		const double is = sum / count, off = std::abs(is - (RAMP_FROM + k) / 1023.0 * 255);
+		ramp.middle += off / RAMP;
+		ramp.most = std::max(ramp.most, off);
+		ramp.apart += k > 0 && is > before + 0.1 ? 1 : 0;
+		before = is;
+	}
+	return ramp;
+}
+
+void Fine(MadeUpCoder& coder) {
+	const auto say = [](const char* what, const Ramp& r) { std::printf("a dark ramp, %s: %.3f of an 8-bit step off in the middle, %.3f at most; %d of %d greys apart\n", what, r.middle, r.most, r.apart, RAMP - 1); };
+	Ramp before, fine, switched;
+	{
+		Stage s(coder);
+		s.Steps(3);
+		ShowRamp(s, 8);
+		before = LookAtRamp(s);
+		ShowRamp(s, 10);
+		fine = LookAtRamp(s);
+	}
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_BITS", "8", true); // the way back; and as an older app shows such a picture
+	{
+		Stage s(coder);
+		s.Steps(3);
+		ShowRamp(s, 10);
+		switched = LookAtRamp(s);
+	}
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_BITS");
+	say("8 bits as before", before);
+	say("10 bits, dithered", fine);
+	say("10 bits, unpacked with 8", switched);
+	CHECK(fine.most < 0.25 && fine.middle < 0.15 && fine.apart >= RAMP - 3); // (the coder has its part in it)
+	CHECK(before.most > 0.4 && before.apart < 13 && switched.most > 0.4 && switched.most < 1.5 && switched.apart < 20);
+}
+
 // ---- How sharp it is
 
 // Small letters all over an eye, by the place in it from 0 to 1: light. `size`: the display's pixels across, and a letter is ten of them high.
@@ -2358,10 +2433,12 @@ int main(int argc, char** argv) {
 	} else {
 		FlatPicture(coder);
 		BothEyes(coder);
+		Fine(coder);
 		Menu(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);
 		BothEyes(coder);
+		Fine(coder);
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();
 		Seats(coder);

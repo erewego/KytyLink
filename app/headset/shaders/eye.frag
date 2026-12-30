@@ -18,6 +18,7 @@ layout(push_constant) uniform Push {
 	int   columns; // 0: evenly spaced already
 	int   rows;
 	int   way;     // RoomPipes::Way
+	float noise;   // which pattern, from 1 on; 0: none
 };
 const int PIXEL_FOR_PIXEL = 0, PLAIN = 1, SHARP = 2;
 layout(location = 0) out vec4 result;
@@ -74,8 +75,15 @@ vec3 Sharp() {
 	vec2 at = s * part;
 	return Coloured(each.x * each.y > 1.5 ? Wide(at, each) : Exact(at), at);
 }
+// The planes are finer than the image that is drawn on, which has 8 bits a colour. Rounded, a dark sky would become stripes; with half a step of noise before that the mean of
+// some pixels, and of some pictures, is the colour itself. The pattern (Jorge Jimenez, "interleaved gradient noise") has all values in each few pixels beside each other.
+vec3 Noise() {
+	vec2 at = gl_FragCoord.xy + 5.588238 * noise;
+	return fract(52.9829189 * fract(vec3(dot(at, vec2(0.06711056, 0.00583715)), dot(at + 47.0, vec2(0.06711056, 0.00583715)), dot(at + 101.0, vec2(0.06711056, 0.00583715))))) - 0.5;
+}
 void main() {
 	vec3 sum = way == SHARP ? Sharp() : way == PLAIN ? Plain() : Coloured(Bright(gl_FragCoord.xy), gl_FragCoord.xy);
+	if (noise > 0.0) sum += Noise() / 255.0;
 	sum    = clamp(sum, 0.0, 1.0);
 	result = vec4(mix(sum / 12.92, pow((sum + 0.055) / 1.055, vec3(2.4)), greaterThan(sum, vec3(0.04045))), 1.0);
 }

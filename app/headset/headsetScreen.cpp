@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace KytyLink {
@@ -74,6 +75,12 @@ EyesWish WishForEyes() {
 	return {static_cast<uint32_t>(std::clamp(std::strtol(v, nullptr, 10), 100L, 200L)) * EyeSize::OWN / 100, true};
 }
 
+// KYTYLINK_BITS=8: a title's picture is unpacked with 8 bits a colour, also when it had more.
+bool WantsFine() {
+	const char* const v = SDL_getenv("KYTYLINK_BITS");
+	return v == nullptr || std::strcmp(v, "8") != 0;
+}
+
 class HeadsetVulkan final: public HeadsetScreen {
 public:
 	explicit HeadsetVulkan(XrWay way): m_runtime(way) {}
@@ -123,6 +130,7 @@ private:
 	void FollowTime();
 	bool ReadyEyes();
 
+	void     SetWay();
 	VkResult LookAtCard();
 	VkResult Fill(bool title, ImDrawData* pages);
 	VkResult TakeTitle();
@@ -174,6 +182,7 @@ private:
 	bool                 m_menu_due    = false;   // it is not yet in m_menu_image as it is now
 	uint32_t             m_menu_step   = 0;
 	bool                 m_shows_title = false; // in the last frame
+	bool                 m_said_fine   = false; // that pictures come with more than 8 bits a colour
 	bool                 m_due         = false; // Look has waited for a picture, and Draw has to make it
 	bool                 m_decoded     = false; // the frame that is out unpacks a picture
 	uint64_t             m_printed     = 0;     // PagesDrawing::Print of what is in m_pages_image
@@ -237,7 +246,7 @@ bool HeadsetVulkan::Start(Error& error) {
 	m_choice.Begin(m_gpu);
 	m_figures.looks = m_choice.Looks();
 	m_decoder.Begin(m_gpu);
-	m_decoder.Set(m_choice.Way());
+	SetWay();
 	m_menu.Begin(m_gpu);
 	if (const VkResult r = m_pipes.Begin(m_gpu, m_format); r != VK_SUCCESS) {
 		SayResult(error, "No GPU memory", r);
@@ -482,6 +491,9 @@ VkResult HeadsetVulkan::TakeTitle() {
 	if ((r = UnlessNoRoom(m_pipes.SetTitle(f, m_picture->tables, m_decoder.Planes()))) != VK_SUCCESS) {
 		return r;
 	}
+	if (f.bits > USUAL_BITS && !std::exchange(m_said_fine, true) && m_report != nullptr) {
+		m_report->Line("the title's pictures have %u bits a colour, unpacked with %s", f.bits, m_decoder.Planes()[0].Format() == VK_FORMAT_R16_UNORM ? "16; what the headset's images cannot hold is dithered" : "8");
+	}
 	m_draws_title = f.flat_width != 0 ? Ready(m_flat, f.flat_width, f.flat_height)
 	                                  : ReadyEyes();
 	return VK_SUCCESS;
@@ -544,11 +556,16 @@ void HeadsetVulkan::DrawPages(ImDrawData& pages) {
 	Barrier(commands, m_pages_picture.Image(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
+void HeadsetVulkan::SetWay() {
+	m_decoder.Set(m_choice.Way());
+	m_decoder.Fine(WantsFine() && PictureDecoder::CanHdr(m_gpu, m_choice.Way()));
+}
+
 // While no title is shown.
 VkResult HeadsetVulkan::LookAtCard() {
 	const VkResult r = m_choice.Look();
 	if (r == VK_SUCCESS && !m_choice.Looks()) {
-		m_decoder.Set(m_choice.Way());
+		SetWay();
 		m_undecoded = m_picture != nullptr;
 	}
 	return r;

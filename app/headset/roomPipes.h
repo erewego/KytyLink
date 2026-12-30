@@ -56,6 +56,7 @@ private:
 		int32_t              columns = 0;
 		int32_t              rows    = 0;
 		Way                  way     = Way::PixelForPixel;
+		float                noise   = 0;
 	};
 
 	VkResult Make(VkPipeline& pipeline, std::span<const uint32_t> code, VkFormat format);
@@ -73,7 +74,9 @@ private:
 	GpuBuffer                         m_tables;
 	TitlePush                         m_title;
 	std::array<float, 2>              m_finest = {};
+	uint32_t                          m_drawn  = 0; // titles' pictures
 	bool                              m_sharp  = true;
+	bool                              m_fine   = false; // the planes are finer than the headset's images
 };
 
 } // namespace KytyLink

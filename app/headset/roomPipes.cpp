@@ -23,6 +23,7 @@ constexpr uint32_t RAY_FRAG[] = {
 
 constexpr uint32_t TABLES    = 3; // the binding of the tables, after three pictures
 constexpr uint32_t MOST_STEP = 8;
+constexpr uint32_t NOISES    = 64; // so many patterns take turns
 
 struct PicturePush {
 	std::array<int32_t, 2> last = {};
@@ -159,6 +160,7 @@ VkResult RoomPipes::SetTitle(const PictureFacts& f, std::span<const uint8_t> tab
 	m_title.coded  = {static_cast<float>(f.coded_width), static_cast<float>(f.coded_height)};
 	m_title.part   = {static_cast<float>(flat ? f.flat_width : f.eye_width), static_cast<float>(flat ? f.flat_height : f.eye_height)};
 	m_finest       = m_title.part;
+	m_fine         = f.colour == Colour::Sdr709 && planes[0].Format() == VK_FORMAT_R16_UNORM;
 	if (places != 0) {
 		m_finest[0] *= FinestOf(tables.first(size_t {f.columns} * 2)); // (of the left eye: both are drawn alike)
 		m_finest[1] *= FinestOf(tables.subspan(size_t {f.columns} * 2, size_t {f.rows} * 2));
@@ -203,9 +205,11 @@ void RoomPipes::DrawTitle(const HeadsetImage& to) {
 		push.made      = {static_cast<float>(to.UsedWidth()), static_cast<float>(to.UsedHeight())};
 		push.left      = static_cast<float>(eye) * m_title.part[0];
 		push.first     = static_cast<int32_t>(eye) * (m_title.columns + m_title.rows);
+		push.noise     = m_fine ? static_cast<float>(1 + m_drawn % NOISES) : 0;
 		push.way       = push.made == push.part && push.columns == 0 ? Way::PixelForPixel : m_sharp ? Way::Sharp : Way::Plain;
 		Draw(TITLE, TITLE_SET, &push, sizeof(push), to, eye);
 	}
+	m_drawn++;
 }
 
 void RoomPipes::DrawPicture(Hanging which, const GpuImage& picture, uint32_t step, const HeadsetImage& to) {
