@@ -85,6 +85,12 @@ bool WantsFine() {
 	return v == nullptr || std::strcmp(v, "8") != 0;
 }
 
+// KYTYLINK_PANEL=1: the eyes of a VR title are shown as the PS VR2's panel shows their numbers, by gamma 2.2 and in P3's colours. Without it they are taken for sRGB and BT.709.
+bool WantsPanel() {
+	const char* const v = SDL_getenv("KYTYLINK_PANEL");
+	return v != nullptr && std::strcmp(v, "1") == 0;
+}
+
 class HeadsetVulkan final: public HeadsetScreen {
 public:
 	explicit HeadsetVulkan(XrWay way): m_runtime(way) {}
@@ -285,6 +291,7 @@ bool HeadsetVulkan::Start(Error& error) {
 	m_most_eighths  = eyes.eighths;
 	m_eye_size.Begin(m_most_eighths);
 	m_pipes.Sharp(eyes.sharp);
+	m_pipes.OfPanel(WantsPanel());
 	m_pipes.Brighter(m_wish.brightness);
 	m_undecoded = m_picture != nullptr;
 	m_began_at  = NowUs();

@@ -22,7 +22,7 @@ layout(push_constant) uniform Push {
 	int   way;     // RoomPipes::Way
 	float noise;   // which pattern, from 1 on; 0: none
 	float curve;   // the numbers to this power; 1: as they are
-	int   hdr;     // 1: the picture's numbers are PQ, 2: those of what is drawn on
+	int   hdr;     // 1: the picture's numbers are PQ, 2: those of what is drawn on, 4: the picture's are made for the PS VR2's panel
 	float nits;    // of 1.0 of an SDR picture, in HDR
 };
 const int PIXEL_FOR_PIXEL = 0, PLAIN = 1, SHARP = 2;
@@ -86,15 +86,32 @@ vec3 Noise() {
 	vec2 at = gl_FragCoord.xy + 5.588238 * noise;
 	return fract(52.9829189 * fract(vec3(dot(at, vec2(0.06711056, 0.00583715)), dot(at + 47.0, vec2(0.06711056, 0.00583715)), dot(at + 101.0, vec2(0.06711056, 0.00583715))))) - 0.5;
 }
+// What a title for the PS VR2 draws goes to that panel as it is: gamma 2.2 and the colours of P3 (D65). Taken for sRGB and BT.709 its dark parts are too bright and its colours too
+// pale. Here is its light, 0 to 1, in P3.
+vec3 PanelLight(vec3 c) {
+	return pow(clamp(c, 0.0, 1.0), vec3(2.2));
+}
+// As sRGB's numbers in BT.709. A colour that only P3 has ends at the edge of these.
+vec3 PanelOnSdr(vec3 c) {
+	const mat3 TO_709 = mat3(1.224940, -0.042057, -0.019638, -0.224940, 1.042057, -0.078636, 0.0, 0.0, 1.098274);
+	vec3 light = clamp(TO_709 * PanelLight(c), 0.0, 1.0);
+	return mix(light * 12.92, 1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, greaterThan(light, vec3(0.0031308)));
+}
+// In PQ, whose BT.2020 has all of them.
+vec3 PanelOnHdr(vec3 c, float white_nits) {
+	const mat3 TO_2020 = mat3(0.753833, 0.045744, -0.001210, 0.198597, 0.941777, 0.017602, 0.047570, 0.012479, 0.983609);
+	return PqOf(TO_2020 * PanelLight(c) * (white_nits / 10000.0));
+}
 void main() {
 	vec3 sum = way == SHARP ? Sharp() : way == PLAIN ? Plain() : Coloured(Bright(gl_FragCoord.xy), gl_FragCoord.xy);
 	if ((hdr & 2) != 0) { // it keeps PQ's numbers as they are written, in 10 bits or finer
-		vec3 pq = (hdr & 1) != 0 ? sum : SdrOnHdr(sum, nits);
+		vec3 pq = (hdr & 1) != 0 ? sum : (hdr & 4) != 0 ? PanelOnHdr(sum, nits) : SdrOnHdr(sum, nits);
 		if (noise > 0.0) pq += Noise() / 1023.0;
 		result = vec4(clamp(pq, 0.0, 1.0), 1.0);
 		return;
 	}
 	if ((hdr & 1) != 0) sum = HdrOnSdr(clamp(sum, 0.0, 1.0));
+	else if ((hdr & 4) != 0) sum = PanelOnSdr(sum);
 	if (curve != 1.0) sum = pow(clamp(sum, 0.0, 1.0), vec3(curve));
 	if (noise > 0.0) sum += Noise() / 255.0;
 	sum    = clamp(sum, 0.0, 1.0);

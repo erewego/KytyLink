@@ -1027,6 +1027,74 @@ void Hdr(MadeUpCoder& coder) {
 	CHECK(text.find("HDR: the headset takes images of kind 64 in BT.2020 with PQ") != std::string::npos);
 }
 
+// The eyes by the PS VR2's panel. Beside each other: a dark grey, a middle one, BT.709's red and skin as a title writes them for that panel, by the standard matrix from BT.709 to P3 (D65).
+void Panel(MadeUpCoder& coder) {
+	using Three               = std::array<double, 3>;
+	const auto     of_panel   = [](Three light) { // as the title does it: light of BT.709 into P3, and gamma 2.2
+        const Three p3 {0.822462 * light[0] + 0.177538 * light[1], 0.033194 * light[0] + 0.966806 * light[1], 0.017083 * light[0] + 0.072398 * light[1] + 0.910519 * light[2]};
+        return Three {std::pow(p3[0], 1 / 2.2), std::pow(p3[1], 1 / 2.2), std::pow(p3[2], 1 / 2.2)};
+	};
+	const auto     srgb  = [](double light) { return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * std::pow(light, 1 / 2.4) - 0.055); };
+	constexpr auto LIGHT = std::array {Three {0.004, 0.004, 0.004}, Three {0.2, 0.2, 0.2}, Three {0.6, 0, 0}, Three {0.5, 0.25, 0.15}};
+	const auto     show  = [&](Stage& s, bool eyes) {
+		const uint32_t       across = eyes ? 2 * EYE : EYE;
+		std::vector<uint8_t> rgba(size_t {across} * EYE * 4);
+		for (size_t i = 0; i < rgba.size(); i++) {
+			rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>(std::lround(255 * of_panel(LIGHT[i / 4 % EYE * 4 / EYE])[i % 4]));
+		}
+		PictureFacts facts {.coded_width = across, .coded_height = EYE};
+		(eyes ? facts.eye_width : facts.flat_width)   = EYE;
+		(eyes ? facts.eye_height : facts.flat_height) = EYE;
+		facts.lenses                                  = eyes ? std::optional(LENSES) : std::nullopt;
+		MadeUpPicture picture;
+		CHECK(s.coder.Code(rgba, facts, {}, size_t {across} * EYE / 8, picture));
+		picture.facts.head = s.look.state.head;
+		s.feed.Put(picture);
+		s.Steps(2);
+	};
+	const auto off = [&](Stage& s, const char* what) { // the farthest from what the title meant, in steps of 8 bits
+		const auto all  = s.headset.See(0, EYE, EYE);
+		double     most = 0;
+		for (size_t k = 0; k < LIGHT.size(); k++) {
+			Three mean {};
+			for (size_t i = 0; i < 100 * 100 * 3; i++) {
+				mean[i % 3] += all.rgba[((400 + i / 300) * EYE + k * EYE / 4 + 70 + i / 3 % 100) * 4 + i % 3] / 10000.0;
+			}
+			std::printf("%s: meant (%.0f %.0f %.0f), seen (%.1f %.1f %.1f)\n", what, srgb(LIGHT[k][0]), srgb(LIGHT[k][1]), srgb(LIGHT[k][2]), mean[0], mean[1], mean[2]);
+			for (size_t c = 0; c < 3; c++) {
+				most = std::max(most, std::abs(mean[c] - srgb(LIGHT[k][c])));
+			}
+		}
+		return most;
+	};
+	Seen flat;
+	{
+		Stage s(coder);
+		s.Steps(3);
+		show(s, true);
+		CHECK(off(s, "as sRGB") > 10);
+		show(s, false);
+		flat = s.headset.See(0, 400, 400);
+	}
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", "1", true);
+	{
+		Stage s(coder);
+		s.Steps(3);
+		show(s, true);
+		CHECK(off(s, "as the panel's") < 3);
+		show(s, false);
+		CHECK(s.headset.See(0, 400, 400).rgba == flat.rgba); // a flat picture is no panel's
+	}
+	{ // In HDR no colour is lost: P3's own red has no place in BT.709.
+		Stage s(coder, {.spaces = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY}});
+		s.Steps(3);
+		ShowFields(s, true);
+		const auto white = s.headset.Nits(0, 0.125f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f);
+		CHECK(white && red && std::abs((*white)[0] - 265) < 6 && std::abs((*red)[0] - 265 * 0.7538f) < 5 && std::abs((*red)[1] - 265 * 0.0457f) < 2);
+	}
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
+}
+
 // ---- How sharp it is
 
 // Small letters all over an eye, by the place in it from 0 to 1: light. `size`: the display's pixels across, and a letter is ten of them high.
@@ -2631,6 +2699,8 @@ int main(int argc, char** argv) {
 		for (const char* const wish: {"plain", "100", "125", "150", "200"}) {
 			Save(letters.See(coder, wish, 1, 40).seen, std::string(argv[2]) + "/sharp-" + wish + ".png");
 		}
+	} else if (argc == 2 && std::strcmp(argv[1], "panel") == 0) {
+		Panel(coder);
 	} else {
 		FlatPicture(coder);
 		BothEyes(coder);
@@ -2639,6 +2709,7 @@ int main(int argc, char** argv) {
 		Fine(coder);
 		Brighter(coder);
 		Hdr(coder);
+		Panel(coder);
 		Menu(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);
@@ -2647,6 +2718,7 @@ int main(int argc, char** argv) {
 		Fine(coder);
 		Brighter(coder);
 		Hdr(coder);
+		Panel(coder);
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();
 		Seats(coder);

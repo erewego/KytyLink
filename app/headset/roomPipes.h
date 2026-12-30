@@ -33,6 +33,8 @@ public:
 	// With the filter of the window, or as it was before: four looks at each pixel, whatever falls on it. A picture of the very size is never changed.
 	void Sharp(bool is) { m_sharp = is; }
 	void Brighter(int steps) { m_steps = steps; } // shownLight.h
+	// The eyes of a title have the numbers of the PS VR2's panel (shaders/eye.frag).
+	void OfPanel(bool is) { m_panel = is; }
 	// Of the picture that was set: so many pixels an even one has that is as fine all over as this one is where it is finest.
 	[[nodiscard]] float FinestWidth() const { return m_finest[0]; }
 	[[nodiscard]] float FinestHeight() const { return m_finest[1]; }
@@ -65,7 +67,7 @@ private:
 		Way                  way     = Way::PixelForPixel;
 		float                noise   = 0;
 		float                curve   = 1;
-		int32_t              hdr     = 0; // 1: the title's numbers are PQ, 2: those of the image that is drawn on
+		int32_t              hdr     = 0; // 1: the title's numbers are PQ, 2: those of the image that is drawn on, 4: the title's are the panel's
 		float                nits    = 0; // of 1.0 of an SDR picture, in HDR
 	};
 
@@ -86,6 +88,7 @@ private:
 	TitlePush                         m_title;
 	std::array<float, 2>              m_finest = {};
 	int                               m_steps  = 0;
+	bool                              m_panel  = false;
 	bool                              m_is_hdr = false; // the title's picture
 	bool                              m_eyes   = false;
 	uint32_t                          m_drawn  = 0; // titles' pictures
