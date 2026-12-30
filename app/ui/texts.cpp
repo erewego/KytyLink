@@ -43,6 +43,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::WatchOnly, "Watch only"},
 	{Text::Vr, "VR"},
 	{Text::FilesAway, "Missing"}, // on a title
+	{Text::DesktopMode, "Desktop mode"}, // on the system's own screen: that shows its desktop now, and no games
 	{Text::Running, "Running"},
 	{Text::Starting, "Starting"},
 	{Text::Loading, "Loading"},
@@ -57,6 +58,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Automatic, "Automatic"},
 	{Text::Now, "Now"},
 	{Text::Hdr, "HDR"},
+	{Text::Sdr, "SDR"}, // of the picture that comes, when the screen has HDR
 	{Text::FullColour, "Full colour"},
 	{Text::FrameRate, "Frame rate"},
 	{Text::Bitrate, "Bitrate"},

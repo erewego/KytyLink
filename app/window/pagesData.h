@@ -114,6 +114,8 @@ private:
 	static constexpr uint64_t PATIENCE_US  = 2000000; // a connection that comes back sooner is not spoken of: the last picture stays meanwhile
 	static constexpr uint64_t SAYS_US      = 3000000; // after the end of the session the library has said by then what became of the title
 	static constexpr uint64_t ANSWERS_US   = 10000000; // and what becomes of a start. A host answers at once
+	static constexpr uint64_t COMES_BACK_US = 100000000; // the system's own screen, after a title: Steam may have to be started first
+	static constexpr uint64_t ASKS_US       = 1000000;
 	static constexpr uint32_t ANY_RUN      = UINT32_MAX;
 
 	// How the system that was picked is seen.
@@ -137,6 +139,8 @@ private:
 		bool        accepted = false;
 		bool        cut      = false; // the library's connection was lost before the answer came: Now has to say it
 		bool        closes   = false; // the one before is being closed for it
+		uint64_t    back_us  = 0;     // the way back to the system's own screen, which nobody has pressed: until then it is asked for again when it cannot be yet; 0: a player's start
+		uint64_t    ask_at   = 0;     // when that is
 	};
 
 	// The one whose picture was here last.
@@ -159,7 +163,10 @@ private:
 	void FollowLibrary(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
 	void FollowHeadset(const LibraryStatus& library, SessionStatus& status);
 	[[nodiscard]] bool HeadsetFirst(const SystemNow& now) const; // the title that runs is for one, and nobody has looked for it yet
+	void FollowOver(const LibraryStatus& library, SessionStatus& status);
 	void FollowStart(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
+	void GoBack(uint64_t now_us); // to the system's own screen, m_screen
+	[[nodiscard]] bool IsScreen(const TitleId& title) const;
 	void FollowEnd(const LibraryStatus& library, SessionStatus& status, uint64_t now_us);
 	void FollowAnswer(const LibraryStatus& library);
 	void FollowTitles(const LibraryStatus& library);
@@ -180,9 +187,12 @@ private:
 	PictureSize          m_asked;                // with the last See
 	PlayerCan            m_said;                 // so the session knows it
 	Show                 m_show = Show::Nothing; // what the player wants; the pages come by themselves when something must be said
+	std::optional<TitleId> m_screen;             // the title that is seen was started on this one, the system's own screen: the player goes back there when it has ended
+	bool                 m_back = false;         // it has ended with something to be said: he goes back when he has read that
 	Trouble              m_trouble;              // with an address that was typed, with pairing, or with a title: the session knows nothing of it
 	bool                 m_kept      = false;    // this connection's address is
 	Problem              m_refused   = Problem::None; // this connection was, and SystemList has been told
+	uint64_t             m_now_us    = 0;        // of the last Follow
 	uint64_t             m_worked_at = 0;        // when either was last connected; 0: not since the last Connect
 	std::string          m_rested;               // the system that was connected before Rest; empty: none
 	std::filesystem::path m_art;

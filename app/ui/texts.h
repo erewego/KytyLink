@@ -16,9 +16,9 @@ enum class Text : uint8_t {
 	// Code
 	CodeOnTv, Checking, WrongCode, WaitAMinute, TooManyTries, Ok, Erase,
 	// Library
-	NoTitles, WatchOnly, Vr, FilesAway, Running, Starting, Loading, Closing, Continue, Close,
+	NoTitles, WatchOnly, Vr, FilesAway, DesktopMode, Running, Starting, Loading, Closing, Continue, Close,
 	// Settings
-	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Hdr, FullColour, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
+	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Hdr, Sdr, FullColour, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
 	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, NotWritten,
 	FullScreen, MuteBehind, ConnectionWarning,
 	// Questions

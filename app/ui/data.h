@@ -48,6 +48,7 @@ struct TitleInfo {
 	uint64_t    last_played = 0; // greater is later; 0: never
 	bool        vr          = false; // can also be played in a headset
 	bool        away        = false; // its files are not there now, so it cannot be started
+	bool        screen      = false; // it is no title but the system's whole screen: the first in the list, and nothing is lost when it is closed. `away`: the system does not show that now
 };
 
 enum class TitleStep : uint8_t { None, Starting, Loading, Running, Closing, NoAnswer };
