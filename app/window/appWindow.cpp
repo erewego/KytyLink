@@ -434,6 +434,7 @@ void AppWindow::OpenReport(const Options& options) {
 	m_panel.ByFile() ? m_report.Line("KYTYLINK_PANEL=file: a file \"panel\" beside this one says how a title's numbers are read") : void();
 	m_report.Line("system: %s", ThisSystem::Version().c_str());
 	m_report.Line("processor: %s, %d cores, %d MB", sizeof(void*) == 8 ? SDL_GetPlatform() : "32 bits", SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
+	!options.in_memory.empty() ? m_report.Line(options.in_memory.c_str()) : void();
 }
 
 template <typename... T>
@@ -725,7 +726,9 @@ bool AppWindow::Step(Error& error) {
 		m_report.Fault(error.Text());
 		return false;
 	}
-	return !m_over && !m_data->IsOver() && (m_end_at == 0 || now < m_end_at);
+	const bool over = m_over || m_data->IsOver() || (m_end_at != 0 && now >= m_end_at);
+	over ? m_report.Asked(m_data->IsOver() ? "by the player" : m_over ? "the headset has ended it" : "its time is up") : void();
+	return !over;
 }
 
 // What the system and the player want of the app beside playing.
@@ -973,8 +976,9 @@ void AppWindow::TakeEvents() {
 		SDL_GetWindowSize(m_window, &width, &height);
 	}
 	for (SDL_Event e; SDL_PollEvent(&e);) {
-		if (e.type == SDL_EVENT_QUIT) {
+		if (e.type == SDL_EVENT_QUIT) { // (SDL makes that of SIGTERM as well)
 			m_over = true;
+			m_report.Asked("it was closed");
 		}
 		m_pointer.Take(e);
 		if (m_headset != nullptr) {

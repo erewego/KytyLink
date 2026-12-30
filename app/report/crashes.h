@@ -5,8 +5,11 @@
 
 namespace KytyLink {
 
+// Begins the line that says that the program was asked to end. What breaks after it is no crash for the player.
+inline constexpr const char* ASKED_TO_END = "asked to end: ";
+
 // While `file` (a descriptor; on Windows a handle) is watched, a crash of the program writes a line into it before the system does what it always does.
-// -1: none is. One at a time.
+// -1: none is. One at a time. The same when something else than the program itself ends it by exit(), as Xlib does when the screen has gone: that is written as ASKED_TO_END.
 void WatchCrashes(intptr_t file);
 
 } // namespace KytyLink

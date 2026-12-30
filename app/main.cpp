@@ -1,6 +1,7 @@
 #include "app/system/thisSystem.h"
 #include "app/window/appWindow.h"
 #ifdef KYTYLINK_INSTALLS
+#include "app/system/programInMemory.h"
 #include "app/system/throughSteam.h"
 #include "app/window/installWindow.h"
 #endif
@@ -56,6 +57,7 @@ int main(int argc, char** argv) {
 	if (options.task != Task::Play) {
 		return RunInstall(options);
 	}
+	options.in_memory = TakeIntoMemory(); // (as long as there is no other thread)
 	if (!options.hidden || !options.steam.empty()) { // (hidden, it has nothing to do with the player's Steam)
 		options.has_steam = std::make_shared<const SteamHere>(FindSteam(options.steam));
 		auto steam        = StartThroughSteam(*options.has_steam, options.plain);

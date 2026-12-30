@@ -51,6 +51,7 @@ struct Options {
 	// No option, but what was tried before (app/system/throughSteam.h).
 	std::shared_ptr<const SteamHere> has_steam;   // what is known of Steam since then; null: it was not asked
 	std::string           not_by_steam;           // why Steam was not asked to start it, or in vain; for the log
+	std::string           in_memory;              // what is said of it in the report (app/system/programInMemory.h)
 	bool                  no_controllers = false; // and the player has to know, because the headset's controllers do nothing
 };
 

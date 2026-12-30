@@ -110,10 +110,11 @@ ReportFile::Ended ReportFile::HowEnded(const std::filesystem::path& file) {
 	const auto last = [&](const char* line) { return text.rfind(std::string("  ") + line + "\n"); };
 	const auto none = std::string::npos;
 	const bool hung = last(HANGS) != none && (last(GOES_ON) == none || last(GOES_ON) < last(HANGS));
-	if (text.find(CRASHED) != none) {
-		return Ended::Badly;
+	const auto asked = text.find(ASKED_TO_END);
+	if (const auto crashed = text.find(CRASHED); crashed != none) {
+		return asked < crashed ? Ended::ByForce : Ended::Badly;
 	}
-	return last(THE_END) != none ? Ended::Well : hung || last(STARTED) == none ? Ended::Badly : Ended::ByForce; // (whoever closes it while it runs does no harm)
+	return last(THE_END) != none ? Ended::Well : asked != none ? Ended::ByForce : hung || last(STARTED) == none ? Ended::Badly : Ended::ByForce; // (whoever closes it while it runs does no harm)
 }
 
 bool ReportFile::Open(const std::filesystem::path& folder) {
@@ -136,6 +137,7 @@ bool ReportFile::Open(const std::filesystem::path& folder) {
 	m_bytes = 0;
 	m_began = NowUs();
 	m_end   = false;
+	m_asked = false;
 	Beat();
 	WatchCrashes(m_file);
 	m_watch.Start<&ReportFile::Watch>(*this, "report"); // (without it only a hang is not told)
@@ -164,6 +166,12 @@ void ReportFile::Step(const char* what) {
 
 void ReportFile::Started() {
 	Write(STARTED, true);
+}
+
+void ReportFile::Asked(const char* why) {
+	if (!std::exchange(m_asked, true)) {
+		Write(std::string(ASKED_TO_END) + why, true);
+	}
 }
 
 void ReportFile::Fault(std::string_view what) {
