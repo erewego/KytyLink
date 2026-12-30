@@ -46,6 +46,7 @@ struct Options {
 	std::optional<bool>   full_colour; // none: as the player has set it
 	bool                  grip_haptics    = false; // PadSettings::grips
 	bool                  plain_vibration = false; // not that, whatever grip_haptics says
+	bool                  stereo          = false; // the title's sound comes in two channels, however many loudspeakers there are
 	uint32_t              seconds        = 0; // 0: until it is closed
 	bool                  plain          = false; // as the menu's entry starts it: nothing, or only --fullscreen
 	// No option, but what was tried before (app/system/throughSteam.h).

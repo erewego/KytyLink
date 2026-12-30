@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_PLAYER_PLAYER_H_
 
 #include "app/parts.h"
+#include "app/player/loudspeakers.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -101,6 +102,7 @@ struct SoundFigures {
 	uint32_t dry        = 0; // times that the store was empty
 	uint32_t cut        = 0; // times that something was left out, because too much was waiting
 	float    loud       = 0; // so much of it is heard: 1 is all, 0 with Silent
+	uint32_t channels   = 2; // of what comes
 };
 
 class PlayerSound: public SoundOut {
@@ -108,8 +110,16 @@ public:
 	[[nodiscard]] virtual SoundFigures Figures() const = 0; // any thread
 	// While the app is put away the device is given back: an open one plays silence, and that takes power. False: it does not come back.
 	virtual bool Rest(bool rests) = 0;
+	// How many loudspeakers the output has now, as the system says it: 2, 6 or 8. Fewer than 6, or an output that is a pair of headphones and says two: 2. It goes on as another output becomes
+	// the usual one. The window's thread, each time round: it also opens the output anew for as many channels as come.
+	virtual uint8_t Speakers(uint64_t now_us) = 0;
 };
-std::unique_ptr<PlayerSound> MakeSound();
+// What the system says of its outputs. For a test: asked in its place.
+struct SoundOutputs {
+	SoundOutput              (*usual)(int opened_with) = nullptr; // 0: it is closed
+	std::vector<SoundOutput> (*others)()               = nullptr; // all but the usual one
+};
+std::unique_ptr<PlayerSound> MakeSound(SoundOutputs outputs = {});
 
 // Full screen by F11 or Alt and Enter, and on a pad by View (Create, Select) held and the left stick pressed. Escape is the pages'.
 class FullscreenKeys {

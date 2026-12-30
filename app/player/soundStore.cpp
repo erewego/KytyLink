@@ -32,7 +32,7 @@ float Sample(std::span<const uint8_t> piece, size_t i) {
 
 } // namespace
 
-SoundStore::SoundStore(): m_ring(FRAMES), m_shares(size_t {PHASES + 1} * TAPS) {
+SoundStore::SoundStore(): m_ring(SAMPLES), m_shares(size_t {PHASES + 1} * TAPS) {
 	// A sinc in Kaiser's window. In the middle of a sample it gives that sample alone.
 	constexpr double BETA = 8.0;
 	for (uint32_t phase = 0; phase <= PHASES; phase++) {
@@ -63,37 +63,43 @@ void SoundStore::Stop() {
 	m_crossing = 0;
 }
 
-void SoundStore::Begin(uint32_t rate) {
+void SoundStore::Begin(uint32_t rate, uint32_t channels) {
 	Stop();
 	m_rate     = rate;
+	m_channels = channels;
+	m_frames   = SAMPLES / channels;
 	m_end      = TAPS; // some silence before the first one, for the filter
 	m_at       = TAPS;
 	m_part     = 0;
 	m_level    = TARGET_MS;
 	m_looked   = 0;
-	std::fill(m_ring.begin(), m_ring.end(), Frame {});
+	std::fill(m_ring.begin(), m_ring.end(), 0.0f);
 }
 
 bool SoundStore::Put(const SoundFormat& format, uint32_t missing, std::span<const uint8_t> piece) {
 	const uint32_t channels = format.channels;
-	if (format.coding != SoundCoding::Pcm16 || format.rate < LEAST_RATE || format.rate > MOST_RATE || channels == 0 || piece.size() < size_t {channels} * 2) {
+	const uint32_t out      = channels == 6 || channels == 8 ? channels : 2; // of any other number the first two
+	if (format.coding != SoundCoding::Pcm16 || format.rate < LEAST_RATE || format.rate > MOST_RATE || channels == 0 || piece.size() < size_t {channels} * 2 ||
+	    uint64_t {format.rate} * out > uint64_t {MOST_RATE} * 2) {
 		return false;
 	}
-	const auto frames = static_cast<uint32_t>(std::min<size_t>(piece.size() / (size_t {channels} * 2), FRAMES / 8));
-	if (format.rate != m_rate) {
-		Begin(format.rate);
+	if (format.rate != m_rate || out != m_channels) {
+		Begin(format.rate, out);
 	}
+	const auto frames = static_cast<uint32_t>(std::min<size_t>(piece.size() / (size_t {channels} * 2), m_frames / 8));
 	m_pieces++;
 	m_missing += missing;
 	if (missing != 0 && m_end > TAPS) {
 		Fill(static_cast<uint32_t>(std::min<uint64_t>(uint64_t {missing} * frames, Frames(MOST_FILLED_MS))), piece, channels);
 	}
 	for (uint32_t i = 0; i < frames; i++) {
-		const float left = Sample(piece, size_t {i} * channels);
-		Slot(m_end++)    = {left, channels > 1 ? Sample(piece, size_t {i} * channels + 1) : left};
+		float* const slot = Slot(m_end++);
+		for (uint32_t c = 0; c < m_channels; c++) {
+			slot[c] = Sample(piece, size_t {i} * channels + (channels > 1 ? c : 0));
+		}
 	}
 	// Nobody has taken anything for long, a title's film standing still in a window that is moved perhaps: the newest counts.
-	if (Waiting() + TAPS > FRAMES / 2) {
+	if (Waiting() + TAPS > m_frames / 2) {
 		m_at       = m_end - Frames(TARGET_MS);
 		m_crossing = 0;
 		m_cut++;
@@ -107,21 +113,23 @@ void SoundStore::Fill(uint32_t frames, std::span<const uint8_t> piece, uint32_t 
 	const uint32_t fade  = std::max(std::min(frames, FADE), 1u);
 	const uint64_t start = m_end;
 	for (uint32_t i = 0; i < frames; i++) {
-		Frame now;
+		Frame now = {};
 		if (i < fade) {
-			const float share = 1 - Rise(static_cast<float>(i + 1) / static_cast<float>(fade + 1));
-			const Frame before = Slot(start - 1 - i);
-			now                = {before.left * share, before.right * share};
+			const float        share  = 1 - Rise(static_cast<float>(i + 1) / static_cast<float>(fade + 1));
+			const float* const before = Slot(start - 1 - i);
+			for (uint32_t c = 0; c < m_channels; c++) {
+				now[c] = before[c] * share;
+			}
 		}
 		const uint32_t to_end = frames - 1 - i;
 		if (to_end < fade && to_end < after) {
 			const uint32_t room  = std::min(fade, after);
 			const float    share = 1 - Rise(static_cast<float>(to_end + 1) / static_cast<float>(room + 1));
-			const float    left  = Sample(piece, size_t {to_end} * channels);
-			now.left += left * share;
-			now.right += (channels > 1 ? Sample(piece, size_t {to_end} * channels + 1) : left) * share;
+			for (uint32_t c = 0; c < m_channels; c++) {
+				now[c] += Sample(piece, size_t {to_end} * channels + (channels > 1 ? c : 0)) * share;
+			}
 		}
-		Slot(m_end++) = now;
+		std::copy_n(now.begin(), m_channels, Slot(m_end++));
 	}
 }
 
@@ -132,12 +140,13 @@ SoundStore::Frame SoundStore::At(uint64_t frame, float part) const {
 	const float* a     = &m_shares[size_t {phase} * TAPS];
 	const float* b     = a + TAPS;
 	const uint64_t first = frame - (TAPS / 2 - 1);
-	Frame        sum;
+	Frame        sum = {};
 	for (uint32_t k = 0; k < TAPS; k++) {
-		const float  share = a[k] + (b[k] - a[k]) * between;
-		const Frame& f     = m_ring[(first + k) % FRAMES];
-		sum.left += f.left * share;
-		sum.right += f.right * share;
+		const float        share = a[k] + (b[k] - a[k]) * between;
+		const float* const f     = &m_ring[(first + k) % m_frames * m_channels];
+		for (uint32_t c = 0; c < m_channels; c++) {
+			sum[c] += f[c] * share;
+		}
 	}
 	return sum;
 }
@@ -179,14 +188,14 @@ void SoundStore::LookAtLevel(uint32_t frames) {
 }
 
 void SoundStore::Take(std::span<float> out) {
-	const auto frames = static_cast<uint32_t>(out.size() / 2);
+	const auto frames = static_cast<uint32_t>(out.size() / m_channels);
 	if (m_rate != 0) {
 		LookAtLevel(frames);
 	}
 	const double speed = 1.0 + static_cast<double>(MOST_SPEED * std::clamp((m_level - TARGET_MS) / TARGET_MS, -1.0f, 1.0f));
 	const float  step  = 1.0f / static_cast<float>(2 * FADE);
 	for (uint32_t i = 0; i < frames; i++) {
-		Frame now;
+		Frame now = {};
 		if (m_plays && m_at + TAPS / 2 >= m_end) {
 			m_dry++;
 			Stop();
@@ -196,12 +205,16 @@ void SoundStore::Take(std::span<float> out) {
 			if (m_crossing != 0) {
 				const float share = Rise(static_cast<float>(m_crossing) / static_cast<float>(FADE + 1));
 				const Frame old   = At(m_from, static_cast<float>(m_part));
-				now               = {now.left + (old.left - now.left) * share, now.right + (old.right - now.right) * share};
+				for (uint32_t c = 0; c < m_channels; c++) {
+					now[c] = now[c] + (old[c] - now[c]) * share;
+				}
 				m_crossing--;
 			}
 			if (m_begins != 0) {
 				const float share = 1 - Rise(static_cast<float>(m_begins) / static_cast<float>(FADE + 1));
-				now               = {now.left * share, now.right * share};
+				for (uint32_t c = 0; c < m_channels; c++) {
+					now[c] *= share;
+				}
 				m_begins--;
 			}
 			m_part += speed;
@@ -216,14 +229,16 @@ void SoundStore::Take(std::span<float> out) {
 			const float    share = Rise(static_cast<float>(m_ends) / static_cast<float>(FADE + 1));
 			if (back < m_said_last) {
 				const Frame& last = m_said[(m_said_last - 1 - back) % m_said.size()];
-				now.left += last.left * share;
-				now.right += last.right * share;
+				for (uint32_t c = 0; c < m_channels; c++) { // (also what was said in another number of channels: what those had more is silent)
+					now[c] += last[c] * share;
+				}
 			}
 			m_ends--;
 		}
 		m_loud             = std::clamp(m_loud + (m_silent ? -step : step), 0.0f, 1.0f);
-		out[size_t {i} * 2]     = now.left * m_loud;
-		out[size_t {i} * 2 + 1] = now.right * m_loud;
+		for (uint32_t c = 0; c < m_channels; c++) {
+			out[size_t {i} * m_channels + c] = now[c] * m_loud;
+		}
 	}
 }
 
