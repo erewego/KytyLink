@@ -139,6 +139,19 @@ CloseTitle, and Now says so; when it does not answer, the start is off and NoAns
 between the title's last word and the end of its program, for a start in its place comes right behind that word: the service says with it which title that was. It asks again each second, for 90 seconds at most. The step is Starting
 meanwhile, and the two minutes count from when it was done. When a title runs that does not take part, that is no NotYet but Failed, with a word for the player.
 
+## The system's own screen
+
+An emulator may offer the whole screen of the system as one entry of its list (`TitleFacts::screen`), for whatever else is played there. A program of the emulator's shows it, which attaches as a title does, with entry 5 of Attach; so apps start, see and close it as any other,
+also those that do not know of it. It differs in one thing: **a title that takes part shows itself better, and gets its place.**
+
+| When | Then |
+|---|---|
+| A title is started at the system while the screen is seen | the service hears of it from the emulator (`TitlesHere::Begins`, asked five times a second), before the title attaches. It says EndTitle to the screen, whose controllers have to be gone at once: the title would take them for further players. Now has the title, Starting, with a run of its own. Nothing is said of an end, for the player has ended nothing |
+| The screen does not go | nobody waits for it. Its place is free at once, and what it still says is not heard; after ten seconds its socket is closed |
+| A title attaches that nobody has spoken of | the same, at that moment |
+| The screen attaches while a title is there or on its way | it is hung up on |
+| The title ends or does not get so far as to run | as with any title. The screen is not there by itself: an app that wants it back starts it |
+
 ## On the machine
 
 Two sockets lie in the folder of the pairing, which only the user can open (0700). Both ends look who the other one is (`SO_PEERCRED`): the same user, or for `control` also root, which the Decky plugin runs as.
@@ -167,6 +180,7 @@ because the two are often not of the same build: a title that was started before
 | 2* | text | the title's id |
 | 3 | text | its name |
 | 4 | 1 | 1: it was there a moment ago and goes on |
+| 5 | 1 | 1: it is the system's own screen, and goes as soon as a title comes ("The system's own screen") |
 
 ### Welcome
 

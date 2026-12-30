@@ -53,6 +53,14 @@ public:
 		RunEnd      why  = RunEnd::Unknown;
 		LibraryText text = {};
 	};
+	struct Begun {
+		TitleId     title = {};
+		LibraryText name  = {};
+	};
+	// A title that somebody has started at the system itself, as soon as that is known, and that has not attached yet. Asked some times in a second, but only while the system's own screen is seen
+	// (TitleFacts::screen): that has to be gone before the title is there, for its pads would be further players. An emulator without such a screen leaves it as it is.
+	virtual std::optional<Begun> Begins() { return std::nullopt; }
+
 	// Of one that was started and has not attached, for as long as that is so, or whose connection to the service has just ended without a word. None: it still goes on, or is not known yet; it
 	// is asked again. Not for ever: when nothing of the title is there STARTS_US after its start, or after EndFromOutside, it has ended.
 	virtual std::optional<Ended> HasEnded(const TitleId& title) = 0;

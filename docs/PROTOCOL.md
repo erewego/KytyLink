@@ -378,6 +378,7 @@ that draws little. It is only for the app's own display. A host may leave it out
 | 5 | 1 | 1: it can be played in a headset |
 | 6 | 1 | Here or Away |
 | 7 | 24 | for icon, background and logo a number of 8 bytes that is another one when the picture is; 0: there is none |
+| 8 | 1 | 1: it is no title but the whole screen of the system, with whatever is started there. Started, seen and closed as a title. When a title that takes part is started there, that one is in Now with a run of its own, Starting at first, and nothing is said of an end. Not there: a title |
 
 ### Now
 

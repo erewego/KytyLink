@@ -1849,6 +1849,7 @@ void Libraries() {
 	SetText(title.name, "Made-up title \xc3\xa9");
 	Message("title", title, 6, WriteTitleFacts, ReadTitleFacts);
 	Message("title, least", TitleFacts {.list = 1, .id = IdOf("1")}, 6, WriteTitleFacts, ReadTitleFacts);
+	Message("title, the system's screen", TitleFacts {.list = 1, .id = IdOf("SCREEN"), .screen = true}, 6, WriteTitleFacts, ReadTitleFacts);
 	SystemNow now {.step = RunStep::Running, .run = 1790000001, .title = title.id, .name = title.name, .headset = true, .takes_app = true, .other_app = true, .may_start = true, .second = PlaceTwo::Taken,
 	               .last = SystemNow::Last {.run = 1790000000, .why = RunEnd::OutOfMemory, .title = IdOf("MADE00002")}};
 	SetText(now.last->text, "Memory ran out");
@@ -1965,6 +1966,7 @@ void OnOneMachine() {
 	Attach attach {.handed = 1, .title = IdOf("MADE00001"), .goes_on = true};
 	SetText(attach.name, "Made-up");
 	Message("attach", attach, 6, WriteAttach, ReadAttach);
+	Message("attach, the system's screen", Attach {.handed = 1, .title = IdOf("SCREEN"), .yields = true}, 6, WriteAttach, ReadAttach);
 	Message("welcome", Welcome {.run = 5}, 6, WriteWelcome, ReadWelcome);
 	Message("welcome, with the door", Welcome {.run = 5, .door = true}, 6, WriteWelcome, ReadWelcome);
 	Message("taken", Taken {.number = 7}, 6, WriteTaken, ReadTaken);

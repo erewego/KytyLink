@@ -252,7 +252,7 @@ void Messages(const Document& d) {
 	SetText(id, "MADE00001");
 	Message(d, "Enter", ControlKind::Enter, [](auto out) { return WriteEnter({.instance = {1}}, out); }, [](auto in) { Enter e; return ReadEnter(in, e); });
 	Message(d, "Library", ControlKind::Library, [](auto out) { return WriteLibraryHead({1, 2}, out); }, [](auto in) { LibraryHead h; return ReadLibraryHead(in, h); });
-	Message(d, "Title", ControlKind::Title, [&](auto out) { return WriteTitleFacts({.list = 1, .id = id}, out); }, [](auto in) { TitleFacts f; return ReadTitleFacts(in, f); });
+	Message(d, "Title", ControlKind::Title, [&](auto out) { return WriteTitleFacts({.list = 1, .id = id, .screen = true}, out); }, [](auto in) { TitleFacts f; return ReadTitleFacts(in, f); });
 	const SystemNow now {.step = RunStep::Running, .run = 1, .title = id, .second = PlaceTwo::Free, .last = SystemNow::Last {.run = 1, .title = id}};
 	Message(d, "Now", ControlKind::Now, [&](auto out) { return WriteSystemNow(now, out); }, [](auto in) { SystemNow n; return ReadSystemNow(in, n); });
 	Message(d, "Start", ControlKind::Start, [&](auto out) { return WriteStartAsk({.number = 1, .title = id}, out); }, [](auto in) { StartAsk a; return ReadStartAsk(in, a); });
@@ -270,7 +270,7 @@ void OnOneMachine(const Document& d) {
 	const auto of = [](LocalKind kind) { return static_cast<ControlKind>(kind); };
 	TitleId    id = {};
 	SetText(id, "MADE00001");
-	Message(d, "Attach", of(LocalKind::Attach), [&](auto out) { return WriteAttach({.handed = 1, .title = id}, out); }, [](auto in) { Attach a; return ReadAttach(in, a); });
+	Message(d, "Attach", of(LocalKind::Attach), [&](auto out) { return WriteAttach({.handed = 1, .title = id, .yields = true}, out); }, [](auto in) { Attach a; return ReadAttach(in, a); });
 	Message(d, "Welcome", of(LocalKind::Welcome), [](auto out) { return WriteWelcome({1}, out); }, [](auto in) { Welcome w; return ReadWelcome(in, w); });
 	Message(d, "TitleNow", of(LocalKind::TitleNow), [](auto out) { return WriteTitleNow({.device = LocalKey {1}, .second = PlaceTwo::Free}, out); }, [](auto in) { TitleNow n; return ReadTitleNow(in, n); });
 	Message(d, "EndTitle", of(LocalKind::EndTitle), [](auto out) { return WriteEndTitle({}, out); }, [](auto in) { EndTitle e; return ReadEndTitle(in, e); });
