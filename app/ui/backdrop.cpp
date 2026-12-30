@@ -28,9 +28,13 @@ double Luminance(const uint8_t* rgb) {
 	return 0.2126 * LINEAR[rgb[0]] + 0.7152 * LINEAR[rgb[1]] + 0.0722 * LINEAR[rgb[2]];
 }
 
+bool IsStripe(int width, int height) {
+	return static_cast<float>(std::max(width, height)) > MOST_SHAPE * static_cast<float>(std::min(width, height));
+}
+
 // Whether it can be shown: of a stripe nothing would be left once it is made smaller.
 bool IsUsable(const TitlePicture& p) {
-	return IsRight(p, MOST_ON_SIDE) && static_cast<float>(std::max(p.width, p.height)) <= MOST_SHAPE * static_cast<float>(std::min(p.width, p.height));
+	return IsRight(p, MOST_ON_SIDE) && !IsStripe(p.width, p.height);
 }
 
 // Makes it no larger than asked for, as far as whole steps go, and never larger than is kept.
@@ -69,6 +73,7 @@ void Soften(TitlePicture& p, int over) {
 // nothing is on it, or a piece of the picture instead of a logo, or it is dark and could not be read over a background that was made dark too.
 bool CutOut(TitlePicture& p, Rect& at, Rect& solid) {
 	constexpr float  MOST_OF_BOTH = 0.6f;
+	constexpr float  LEAST_WIDE   = 0.05f; // less is a speck, and says no title's name
 	constexpr double LIGHT        = 0.19; // 3 to 1 against the lightest that can be behind the middle of it (Style::EDGES_SHARE, and more than that on a card)
 	constexpr size_t LEAST_LIGHT  = 4;    // one in so many
 
@@ -97,7 +102,7 @@ bool CutOut(TitlePicture& p, Rect& at, Rect& solid) {
 	const int  w     = x1 - x0;
 	const int  h     = y1 - y0;
 	const auto share = [](int part, int all) { return static_cast<float>(part) / static_cast<float>(all); };
-	if (w < 8 || h < 8 || (share(w, p.width) > MOST_OF_BOTH && share(h, p.height) > MOST_OF_BOTH) || light == 0 || light * LEAST_LIGHT < there) {
+	if (w < 8 || h < 8 || share(w, p.width) < LEAST_WIDE || IsStripe(w, h) || (share(w, p.width) > MOST_OF_BOTH && share(h, p.height) > MOST_OF_BOTH) || light == 0 || light * LEAST_LIGHT < there) {
 		return false;
 	}
 	const int around = std::max({w / 24, h / 8, 4});
