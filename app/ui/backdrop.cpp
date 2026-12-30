@@ -145,6 +145,14 @@ void Lay(TitlePicture& under, const TitlePicture& layer) {
 		const uint8_t* const upper = layer.rgba.data() + y.first * line;
 		const uint8_t* const lower = layer.rgba.data() + y.second * line;
 		for (const auto& x: columns) {
+			if (x.share == 0 && y.share == 0) { // the two are of one size, as they nearly always are: the same, and much quicker
+				const uint8_t* const one = upper + x.first * 4;
+				for (size_t c = 0; one[3] != 0 && c < 3; c++) {
+					to[c] = static_cast<uint8_t>((uint32_t {one[3]} * one[c] + (255u - one[3]) * to[c] + 127) / 255);
+				}
+				to += 4;
+				continue;
+			}
 			const std::array<const uint8_t*, 4> from  = {upper + x.first * 4, upper + x.second * 4, lower + x.first * 4, lower + x.second * 4};
 			const std::array<uint32_t, 4>       share = {(256 - x.share) * (256 - y.share), x.share * (256 - y.share), (256 - x.share) * y.share, x.share * y.share};
 			std::array<uint32_t, 4>             part  = {}; // how much of each covers: what is clear has no colour

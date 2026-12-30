@@ -5526,6 +5526,14 @@ void HowLong() {
 		const auto took = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - before).count();
 		std::printf("  a frame that takes a background of %dx%d: %lld us\n", width, height, static_cast<long long>(took));
 	}
+	const auto whole = [](int width, int height, uint32_t colour) {
+		TitlePicture made {width, height, {}};
+		made.rgba.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+		for (size_t at = 0; at < made.rgba.size(); at++) {
+			made.rgba[at] = static_cast<uint8_t>(colour >> (at % 4 * 8));
+		}
+		return made;
+	};
 	const auto layer = [](uint32_t colour) { // the frame that takes one that is all of this colour; the best of some
 		long long best = std::numeric_limits<long long>::max();
 		for (int i = 0; i < 7; i++) {
@@ -5556,6 +5564,28 @@ void HowLong() {
 	const long long covers = layer(0xFF8090A0);
 	const long long clear  = layer(0x008090A0);
 	std::printf("  one that takes a layer: %lld us, a clear one: %lld us\n", covers, clear);
+	const auto lays = [&](int width, int height, uint32_t colour) { // the frame in which such a layer comes to the picture of the start
+		long long best = std::numeric_limits<long long>::max();
+		for (int i = 0; i < 5; i++) {
+			OwnArt data;
+			data.Connected(3);
+			bool there = false;
+			data.start = Two(1920, 1080, 0xFF804020);
+			data.logo  = [&, made = whole(width, height, colour)](TitlePicture& p) mutable {
+				p = there ? std::move(made) : TitlePicture {};
+				return there;
+			};
+			Viewer v(data, 1920, 1080);
+			v.Frames(60);
+			there             = true;
+			const auto before = std::chrono::steady_clock::now();
+			v.pages.Frame(1920, 1080, v.now + 16'000);
+			best = std::min(best, static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - before).count()));
+			CHECK(v.pages.Behind().Here().start_whole);
+		}
+		return best;
+	};
+	std::printf("  one that lays it on the picture of the start: %lld us, a clear one %lld, one of 1280x720 %lld\n", lays(1920, 1080, 0xE08090A0), lays(1920, 1080, 0), lays(1280, 720, 0xE08090A0));
 #ifdef NDEBUG // (what is not optimised is slow everywhere)
 	CHECK(covers < 8 * clear); // (3 times as long; 15 times when each pixel's brightness is worked out anew)
 #endif
