@@ -268,11 +268,13 @@ void Backdrop::Ask(AppData& data, For use, const Page& page) {
 	if (wants(m_here.layer_asked)) {
 		AskForLayer(data, page);
 	}
-	const auto layer_settled = [&](int wide) { return m_here.layer_asked >= wide || data.Lacks(m_here.title, Art::Logo, width, height); };
-	if (wants(m_here.start_asked) && (m_here.start_asked == 0 || layer_settled(width))) { // (a larger one takes the place of one that is whole, so not before its layer is there)
+	const bool none = data.Lacks(m_here.title, Art::Logo, width, height);
+	// A larger one takes the place of one that is whole, so not before its layer is there; and if that has none, the smaller one with its layer stays.
+	if (wants(m_here.start_asked) && (m_here.start_asked == 0 || m_here.layer_asked >= width || (none && m_here.layer_shape <= 0))) {
 		AskForStart(data, size);
 	}
-	if (!m_here.start_whole && !m_here.start.rgba.empty() && layer_settled(m_here.start_asked)) {
+	const bool settled = none || m_here.layer_asked >= m_here.start_asked || (use == For::Start && m_here.layer_asked != 0); // (no larger one is asked for any more)
+	if (!m_here.start_whole && !m_here.start.rgba.empty() && settled) {
 		if (!m_here.layer.rgba.empty() && !m_here.logo_low) {
 			Lay(m_here.start, m_here.layer);
 		}

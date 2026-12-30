@@ -5173,6 +5173,42 @@ void ThePictureOfAStart() {
 		v.Frames(40);
 		CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && is(looks(0.3f, 0.3f, v.Drawn()), GROUND));
 	}
+	g_where = "a window that becomes larger before there is a pic1, and the layer for it is late";
+	{
+		OwnArt data;
+		ready(data);
+		bool       there = true;
+		const auto layer = data.logo;
+		const auto start = data.start;
+		data.logo        = [&](TitlePicture& p) { return there && layer(p); };
+		data.start       = [&](TitlePicture& p) { return !there && start(p); };
+		Viewer v(data, 1280, 800);
+		Looks  looks {v};
+		v.Frames(60);
+		there    = false;
+		v.width  = 1920;
+		v.height = 1080;
+		v.Frames(10);
+		CHECK(!v.pages.Behind().Here().start_whole); // a larger layer may still come
+		begin(v);
+		v.Frames(60);
+		CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && is(looks(0.3f, 0.3f, v.Drawn()), GROUND)); // now none will: the smaller one is taken
+	}
+	g_where = "a window that becomes larger, and there is no layer for it";
+	{
+		OwnArt data;
+		ready(data);
+		Viewer v(data, 1280, 800);
+		Looks  looks {v};
+		v.Frames(60);
+		data.logo = {};
+		v.width   = 1920;
+		v.height  = 1080;
+		v.Frames(40);
+		begin(v);
+		v.Frames(40);
+		CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && is(looks(0.3f, 0.3f, v.Drawn()), GROUND));
+	}
 	g_where = "a window that becomes larger";
 	{
 		OwnArt data;
