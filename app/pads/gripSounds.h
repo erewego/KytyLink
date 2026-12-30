@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_APP_PADS_GRIPSOUNDS_H_
 #define KYTYLINK_APP_PADS_GRIPSOUNDS_H_
 
+#include "app/pads/gripMark.h"
 #include "app/pads/gripStream.h"
 #include "protocol/pads.h"
 
@@ -69,9 +70,10 @@ public:
 		uint16_t    maker   = 0;
 		uint16_t    product = 0;
 		const char* path    = ""; // for the time of the call
+		bool        plays   = false; // else it is only switched off, if one was left on (GripMark)
 	};
 
-	explicit GripSounds(std::shared_ptr<GripPorts> ports): m_ports(std::move(ports)) {}
+	explicit GripSounds(std::shared_ptr<GripPorts> ports, std::shared_ptr<GripMark> mark = std::make_shared<GripMark>()): m_ports(std::move(ports)), m_mark(std::move(mark)) {}
 	~GripSounds() { End(); }
 
 	void                    Set(uint8_t number, const Wish& wish);
@@ -84,10 +86,15 @@ public:
 
 private:
 	struct Hand {
-		Hand(std::shared_ptr<GripPorts> from, GripPlace at, GripFormat format): ports(std::move(from)), place(std::move(at)), stream(format) {}
+		Hand(std::shared_ptr<GripPorts> from, std::shared_ptr<GripMark> its, GripPlace at, GripFormat as, bool does)
+		    : ports(std::move(from)), mark(std::move(its)), place(std::move(at)), format(as), plays(does), stream(as) {}
 
 		const std::shared_ptr<GripPorts> ports;
+		const std::shared_ptr<GripMark>  mark;
 		const GripPlace                  place;
+		const GripFormat                 format;
+		const bool                       plays;
+		bool                             marked = false; // GripMark::On was said. The thread's
 		GripStream                       stream;
 		std::atomic<bool>                open   = false;
 		std::atomic<GripFault>           failed = GripFault::None;
@@ -100,7 +107,8 @@ private:
 		SDL_Thread*                      thread = nullptr;
 	};
 	struct Seat {
-		uint32_t              pad    = 0; // that this was asked for
+		uint32_t              pad    = 0; // that this was asked for,
+		bool                  plays  = false; // and as what
 		uint32_t              looked = 0; // that the next two are of
 		bool                  shares = false; // it comes by a receiver,
 		std::string           receiver;       // this one; empty: not known which
@@ -111,6 +119,7 @@ private:
 
 	static int                       Run(void* self);
 	static std::unique_ptr<GripPort> Work(Hand& hand); // gives back what is to be closed
+	static void                      Cure(Hand& hand, GripPort& port);
 	static void                      Wake(Hand& hand, bool ends);
 	static GripFault                 FaultOf(const Hand& hand);
 	[[nodiscard]] bool               MustWait(const Seat& seat) const; // another one has its receiver
@@ -118,6 +127,7 @@ private:
 	void                             Forget(); // those that are done
 
 	std::shared_ptr<GripPorts>         m_ports;
+	std::shared_ptr<GripMark>          m_mark;
 	std::array<Seat, MAX_PADS>         m_seats;
 	std::vector<std::unique_ptr<Hand>> m_leaving;
 };

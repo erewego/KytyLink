@@ -185,6 +185,7 @@ void SdlPads::Look() {
 void SdlPads::Say(PadWay chosen) {
 	PadsNow now;
 	now.no_right = m_no_right;
+	now.cured    = m_mark->HasCured();
 	for (uint8_t i = 0; i < MAX_PADS; i++) {
 		const Seat& seat = m_seats[i];
 		if (seat.pad != nullptr) {
@@ -326,10 +327,12 @@ void SdlPads::Serve(uint8_t number, uint64_t now_us) {
 		m_chord = true;
 	}
 
-	// The grips are there for as long as there is a connection; nothing is sent to them before the title has something for them.
-	const PadSeen what  = seat.pad->Seen();
-	const bool    may   = connected && m_settings.grips && what.way == PadWay::Direct;
-	m_grips.Set(number, may ? GripSounds::Wish {.pad = seat.pad->Id(), .maker = what.maker, .product = what.product, .path = seat.pad->Path()} : GripSounds::Wish {});
+	// The grips are there for as long as there is a connection; nothing is sent to them before the title has something for them, but for a controller that was left switched on (GripMark).
+	GripSounds::Wish wish;
+	if (const PadSeen what = seat.pad->Seen(); what.way == PadWay::Direct) {
+		wish = {.pad = seat.pad->Id(), .maker = what.maker, .product = what.product, .path = seat.pad->Path(), .plays = connected && m_settings.grips};
+	}
+	m_grips.Set(number, wish);
 	const bool           grips = m_grips.Can(number);
 	const PadSounds::Has has   = m_sounds.Of(number);
 	PadDescription       is  = seat.is;

@@ -34,6 +34,7 @@ struct PadsNow {
 	bool     steam_pad   = false; // one of Valve's own controllers is used directly
 	uint32_t grips       = 0;     // Steam Controllers that feel a title's haptics as they are
 	GripFault no_grips   = GripFault::None; // one of them does not, though it should
+	bool     cured       = false; // one was left switched on, and is off now (GripMark)
 	bool     no_right    = false; // one of them is there and the system does not let this user open it (MayNotOpenSteamPad), and none is used
 	bool     keyboard    = false; // keyboard and mouse are a pad now: the window should hold the mouse while the title is shown
 
@@ -48,7 +49,7 @@ public:
 
 	SdlPads(): SdlPads(m_system_places) {}
 	explicit SdlPads(SoundPlaces& places): SdlPads(places, std::make_shared<SystemGripPorts>()) {} // for a test, as the next one
-	SdlPads(SoundPlaces& places, std::shared_ptr<GripPorts> ports): m_sounds(places), m_grips(std::move(ports)) {}
+	SdlPads(SoundPlaces& places, std::shared_ptr<GripPorts> ports): m_sounds(places), m_grips(std::move(ports), m_mark) {}
 	~SdlPads() override { End(); }
 
 	bool Begin(PadsLink& link, Error& error) override;
@@ -58,6 +59,8 @@ public:
 	// Before Begin: no pad is opened but those that a test has made up.
 	void               OnlyVirtual() { m_only_virtual = true; }
 	[[nodiscard]] bool IsOnlyVirtual() const { return m_only_virtual; }
+	// Before Begin: the file for GripMark.
+	void KeepGripMark(const std::filesystem::path& file) { m_mark->Open(file); }
 	// Before Begin, for a test: MayNotOpenSteamPad's folders, so that nothing depends on what is plugged into the machine.
 	void HidFolders(const std::filesystem::path& listed, const std::filesystem::path& devices) {
 		m_listed  = listed;
@@ -110,6 +113,7 @@ private:
 
 	SystemSoundPlaces m_system_places; // (first: m_sounds ends before it)
 	PadSounds         m_sounds;
+	const std::shared_ptr<GripMark> m_mark = std::make_shared<GripMark>(); // (before m_grips)
 	GripSounds        m_grips; // the pads' thread's
 	PadEvents         m_events;
 	bool              m_only_virtual = false;

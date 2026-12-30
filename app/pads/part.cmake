@@ -7,6 +7,7 @@ target_link_libraries(kytylink_pad_for_title PUBLIC kytylink_protocol)
 add_library(kytylink_pads STATIC
 	app/pads/dualSense.cpp app/pads/dualSense.h
 	app/pads/gamepad.cpp app/pads/gamepad.h
+	app/pads/gripMark.cpp app/pads/gripMark.h
 	app/pads/gripSounds.cpp app/pads/gripSounds.h
 	app/pads/gripStream.cpp app/pads/gripStream.h
 	app/pads/keyboardPad.cpp app/pads/keyboardPad.h

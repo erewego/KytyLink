@@ -483,6 +483,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	}
 	m_report.Step("pads");
 	m_pads = std::make_unique<SdlPads>();
+	m_pads->KeepGripMark(m_own.empty() ? m_own : m_own / "grips-on");
 	if (options.hidden) {
 		m_pads->OnlyVirtual();
 	}
@@ -1023,9 +1024,10 @@ void AppWindow::Report(uint64_t now_us) {
 	}
 	if (pads != m_pads_now) {
 		m_pads_now = pads;
-		Say("%u pads%s%s%s%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
+		Say("%u pads%s%s%s%s%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
 		           pads.needs_cable ? ", a DualSense without its cable" : "", pads.no_right ? ", a Steam Controller that this user may not open" : "",
-		           pads.grips != 0 ? ", fine haptics on a Steam Controller's grips" : "", NameOf(pads.no_grips));
+		           pads.grips != 0 ? ", fine haptics on a Steam Controller's grips" : "", NameOf(pads.no_grips),
+		           pads.cured ? ", a Steam Controller's grips were left switched on, and are off now" : "");
 	}
 	if (screen.lost != m_lost) {
 		m_lost = screen.lost;

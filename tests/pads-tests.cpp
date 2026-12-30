@@ -750,7 +750,8 @@ void GripsRefused() {
 		gone.sent.clear();
 		gone.Run(3000000, true);
 		CHECK(gone.IsBroken() && !gone.stream.IsSlow(gone.now) && !gone.Plays() && gone.sent.size() >= 5 && gone.sent.size() < 130);
-		CHECK(gone.sent.back().at_us - gone.sent.front().at_us > 700000 && gone.sent.back().at_us - gone.sent.front().at_us < 1100000);
+		CHECK(gone.sent.back().at_us - gone.sent.front().at_us > 700000 && gone.sent.back().at_us - gone.sent.front().at_us < 1300000);
+		CHECK(gone.Count(0x86, 1) == 1 && gone.sent.back().report[1] == 1 && gone.stream.IsThereOn()); // the last try is to switch it off
 	}
 	// Off is refused once: said again.
 	Grip off(BY_CABLE);
@@ -777,7 +778,11 @@ void GripsRefused() {
 	CHECK(!stuck.Plays() && stuck.IsBroken() && stuck.stream.IsSlow(stuck.now));
 	stuck.stream.Wrote(given + 900000, true);
 	stuck.now = given + 900001;
-	CHECK(!stuck.Plays() && stuck.stream.IsSlow(stuck.now) && stuck.stream.Next(stuck.now, report, ask) == 0 && ask == GripStream::NEVER);
+	CHECK(!stuck.Plays() && stuck.stream.IsSlow(stuck.now) && stuck.stream.IsThereOn());
+	// It is only switched off, for it may take that all the same.
+	stuck.sent.clear();
+	stuck.Empty();
+	CHECK(stuck.sent.size() == 2 && stuck.Count(0x86, 1) == 2 && !stuck.stream.IsThereOn());
 	// One that takes longer than it may: it is behind, but never hurries after it.
 	Grip slow(BY_RECEIVER);
 	slow.each_us = 12000;

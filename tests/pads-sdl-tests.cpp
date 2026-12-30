@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <numbers>
 #include <string>
@@ -242,9 +243,11 @@ struct Desk {
 	Error          error;
 
 	explicit Desk(bool to_title = true): Desk(to_title, NONE, {}) {}
-	Desk(bool to_title, GripPorts& ports, const PadSettings& settings = {.grips = true}, const std::filesystem::path& hid = "made-up, and not there"): pads(places, std::shared_ptr<GripPorts>(std::shared_ptr<void>(), &ports)) {
+	Desk(bool to_title, GripPorts& ports, const PadSettings& settings = {.grips = true}, const std::filesystem::path& hid = "made-up, and not there", const std::filesystem::path& mark = {})
+	    : pads(places, std::shared_ptr<GripPorts>(std::shared_ptr<void>(), &ports)) {
 		pads.HidFolders(hid / "listed", hid / "dev");
 		pads.Set(settings);
+		pads.KeepGripMark(mark);
 		link.Connect();
 		pads.ToTitle(to_title);
 		CHECK(pads.Begin(link, error));
@@ -952,11 +955,90 @@ void GripHaptics() {
 	}
 }
 
+// A controller that was left switched on by a program that did not come to its end.
+void GripsLeftOn() {
+	namespace fs        = std::filesystem;
+	const fs::path mark = fs::temp_directory_path() / ("kytylink-grips-on-" + std::to_string(NowUs()));
+	const auto     can  = [](Desk& desk) { return desk.Is(0) ? desk.link.Of(0).description->can : 0; };
+	const auto     play = [](Desk& desk) {
+		for (int i = 0, at = 0; i < 20; i++) {
+			desk.link.Put(0, PadSound::Waveform, PAD_WAVEFORM_FORMAT, ToneOf(PAD_WAVEFORM_FORMAT, 100, at));
+			SDL_Delay(5);
+		}
+	};
+	const auto sent = [](MadeUpPorts& ports, size_t which) {
+		const std::lock_guard lock(ports.mutex);
+		return which < ports.all.size() ? ports.all[which]->sent : std::vector<std::vector<uint8_t>> {};
+	};
+	const std::vector<std::vector<uint8_t>> off {{0x86, 1, 2, 8}, {0x86, 1, 5, 8}};
+	{ // It plays: the mark is there from the first sound to the proper end. The next start finds nothing.
+		MadeUpPorts      ports;
+		const VirtualPad pad(BY_CABLE);
+		Desk             desk(true, ports, {.grips = true}, "nowhere", mark);
+		CHECK(Until([&] { return (can(desk) & PAD_WAVEFORM) != 0; }) && !fs::exists(mark));
+		play(desk);
+		CHECK(fs::exists(mark) && Until([&] { return ports.Count(0, 0x86, 1) == 2; }) && fs::exists(mark));
+		desk.pads.End();
+		CHECK(!fs::exists(mark) && !desk.pads.Now().cured);
+	}
+	{ // The end finds it in the middle of a sound, and it does not answer: that is as if the program was killed.
+		MadeUpPorts      ports;
+		const VirtualPad pad(BY_CABLE);
+		Desk             desk(true, ports, {.grips = true}, "nowhere", mark);
+		CHECK(Until([&] { return (can(desk) & PAD_WAVEFORM) != 0; }));
+		play(desk);
+		const std::shared_ptr<MadeUpPorts::One> one = ports.all[0];
+		one->hangs                                  = true;
+		CHECK(Until([&] { return one->inside.load(); }));
+		desk.pads.End();
+		CHECK(fs::exists(mark));
+		one->hangs = false;
+		CHECK(Until([&] { return !one->inside; }));
+		Rest();
+	}
+	{ // Another kind of pad, and a controller that is not sure to be one: nothing is sent, and it is not forgotten.
+		MadeUpPorts ports;
+		ports.fault = GripFault::NotIt;
+		const VirtualPad sense(DUALSENSE), pad(BY_CABLE);
+		Desk             desk(true, ports, {.grips = true}, "nowhere", mark);
+		CHECK(Until([&] { return desk.pads.Now().no_grips == GripFault::NotIt; }));
+		desk.pads.End();
+		CHECK(ports.Opened() == 0 && fs::exists(mark));
+	}
+	{ // It is switched off also when it is to vibrate simply: twice, and that is all it gets. Then the mark goes.
+		MadeUpPorts      ports;
+		const VirtualPad pad(BY_CABLE);
+		Desk             desk(true, ports, {}, "nowhere", mark);
+		CHECK(Until([&] { return desk.pads.Now().cured; }) && Until([&] { return (can(desk) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS; }));
+		play(desk);
+		CHECK(ports.Opened() == 1 && sent(ports, 0) == off && desk.pads.Now().no_grips == GripFault::None);
+		desk.pads.End();
+		CHECK(!fs::exists(mark));
+	}
+	std::ofstream(mark).put('\n');
+	{ // And before it plays.
+		MadeUpPorts      ports;
+		const VirtualPad pad(BY_CABLE);
+		Desk             desk(true, ports, {.grips = true}, "nowhere", mark);
+		CHECK(Until([&] { return desk.pads.Now().cured && (can(desk) & PAD_WAVEFORM) != 0; }));
+		Rest();
+		std::vector<std::vector<uint8_t>> all;
+		for (size_t i = 0; i < ports.Opened(); i++) {
+			std::ranges::copy(sent(ports, i), std::back_inserter(all));
+		}
+		CHECK(all == off);
+		play(desk);
+		CHECK(ports.Count(ports.Opened() - 1, 0x86, 2) >= 2);
+		desk.pads.End();
+		CHECK(!fs::exists(mark));
+	}
+}
+
 // Which controllers wait for another one: only those of the same receiver, and not for one that has failed.
 void GripReceivers() {
 	const auto        ports = std::make_shared<MadeUpPorts>();
 	GripSounds        grips(ports);
-	const auto        set   = [&](uint8_t number, uint32_t pad, const char* path) { grips.Set(number, {.pad = pad, .maker = VALVE, .product = BY_RECEIVER.product, .path = path}); };
+	const auto        set   = [&](uint8_t number, uint32_t pad, const char* path) { grips.Set(number, {.pad = pad, .maker = VALVE, .product = BY_RECEIVER.product, .path = path, .plays = true}); };
 	const auto        can   = [&](uint8_t number) { return Until([&] { return grips.Can(number); }); };
 	set(0, 1, "a/1");
 	set(1, 2, "a/2");
@@ -1052,6 +1134,7 @@ int main(int argc, char** argv) {
 	Effects();
 	GripHaptics();
 	GripReceivers();
+	GripsLeftOn();
 	Stuck();
 	Sound();
 	SDL_Quit();

@@ -70,6 +70,12 @@ public:
 	void   Wrote(uint64_t now_us, bool well); // each that Next gave
 	// The last thing: what Next gives from here on switches the sound off, if it is on, and then there is nothing more.
 	void End();
+	// Whether the controller is switched on as far as is known: also when "off" was refused.
+	[[nodiscard]] bool IsThereOn() const { return m_there_on; }
+
+	// Reports that switch it on or off, for whoever has nothing to play. `which`: there are SWITCHES of them.
+	static constexpr size_t SWITCHES = 2;
+	static size_t           SwitchReport(GripFormat format, bool on, size_t which, std::array<uint8_t, REPORT>& report);
 
 private:
 	// So that a sine feels as strong as on a DualSense: 5 dB less up to 500 Hz, and 20 dB less at 800. By feel, one person and one controller; nobody has measured what is between them or
@@ -113,6 +119,8 @@ private:
 	bool                 m_switch_on = false;
 	bool                 m_command   = false; // the last one was no sound
 	bool                 m_again     = false; // a report was refused
+	bool                 m_there_on  = false;
+	bool                 m_parts     = false; // it is broken, and "off" is tried for the last time
 	uint64_t             m_switched_at = 0;
 	uint64_t             m_try_at      = 0;
 	uint64_t             m_refused_at  = 0; // the first one since it took one; 0: it took the last

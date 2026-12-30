@@ -14,7 +14,7 @@ namespace {
 constexpr uint8_t SWITCH = 0x86, SOUND = 0x88;
 constexpr uint8_t OFF = 1, ON = 2;
 // Any of them works, and it does not matter which grip is meant: these two are the ones that were tried most.
-constexpr std::array<uint8_t, 2> CHANNELS = {2, 5};
+constexpr std::array<uint8_t, GripStream::SWITCHES> CHANNELS = {2, 5};
 
 constexpr uint16_t CABLE = 0x1302, BLUETOOTH = 0x1303, RECEIVER = 0x1304;
 
@@ -150,8 +150,13 @@ void GripStream::Switch(bool on) {
 
 size_t GripStream::Command(std::array<uint8_t, REPORT>& report) {
 	m_commands--;
-	m_command = true;
-	report = {SWITCH, m_switch_on ? ON : OFF, CHANNELS[m_commands], m_format.code};
+	m_command  = true;
+	m_there_on = m_there_on || m_switch_on;
+	return SwitchReport(m_format, m_switch_on, m_commands, report);
+}
+
+size_t GripStream::SwitchReport(GripFormat format, bool on, size_t which, std::array<uint8_t, REPORT>& report) {
+	report = {SWITCH, on ? ON : OFF, CHANNELS[which], format.code};
 	return 4;
 }
 
@@ -164,6 +169,12 @@ size_t GripStream::Next(uint64_t now_us, std::array<uint8_t, REPORT>& report, ui
 size_t GripStream::Make(uint64_t now_us, std::array<uint8_t, REPORT>& report, uint64_t& at_us) {
 	at_us = now_us;
 	if (IsBroken(now_us)) {
+		if (!std::exchange(m_parts, true)) { // it may take "off" all the same, and whether it vibrates simply while it is on nobody knows
+			Switch(false);
+		}
+		if (m_there_on && m_commands != 0) {
+			return Command(report);
+		}
 		const std::lock_guard lock(m_mutex);
 		m_commands = 0;
 		m_on       = false;
@@ -253,12 +264,15 @@ void GripStream::Wrote(uint64_t now_us, bool well) {
 	m_given_at         = 0;
 	m_refused_at       = well ? 0 : m_refused_at != 0 ? m_refused_at : now_us;
 	m_refuses          = m_refuses || (!well && now_us >= m_refused_at + MOST_REFUSED_US);
-	if (!well) {
+	if (!well && m_parts) {
+		m_commands = 0;
+	} else if (!well) {
 		m_try_at = now_us + REFUSED_US;
 		m_again  = m_again || !command;
 		m_commands += command ? 1 : 0; // the same one again
 	} else if (command && m_commands == 0 && !m_switch_on) {
-		m_plays = false;
+		m_plays    = false;
+		m_there_on = false;
 	}
 }
 
