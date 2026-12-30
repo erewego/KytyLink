@@ -492,7 +492,9 @@ void AppSession::Look(uint64_t now_us) {
 		             .mbit_per_second   = static_cast<uint32_t>(t.came_bytes * 8 / SECOND_US),
 		             .lost_per_mille    = lost,
 		             .second            = s.figures.second + 1,
-		             .weakness          = why};
+		             .weakness          = why,
+		             .says_due          = f.says_due,
+		             .even_fits         = f.even};
 	});
 }
 

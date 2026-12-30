@@ -652,6 +652,15 @@ const ReceivedPicture* PictureReceiver::HandOut(Slot& slot) {
 	return &m_out;
 }
 
+std::span<const uint8_t> PictureReceiver::FactsOf(uint32_t number) const {
+	for (const auto& slot: m_slots) {
+		if (slot.use == Use::Whole && slot.number == number) {
+			return {slot.bytes.Data(), slot.facts_bytes};
+		}
+	}
+	return {};
+}
+
 const ReceivedPicture* PictureReceiver::TakeWhole() {
 	for (auto& slot: m_slots) {
 		if (slot.use == Use::Whole) { // there is one at most: it ended the older ones

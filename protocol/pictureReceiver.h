@@ -72,6 +72,8 @@ public:
 	size_t                 Next(uint64_t now_us, DatagramEnd& end, std::span<uint8_t> datagram);
 	[[nodiscard]] uint64_t NextDue() const;
 
+	// The facts of the whole picture with this number, while it waits to be taken: until the next call of anything here. Empty: it does not wait.
+	[[nodiscard]] std::span<const uint8_t> FactsOf(uint32_t number) const;
 	// The newest whole picture, once. Null: no newer one is whole.
 	const ReceivedPicture* TakeWhole();
 	// At the last moment for the caller's next refresh: a whole picture, else the fullest one that has its facts and all coarse

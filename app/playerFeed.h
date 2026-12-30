@@ -43,6 +43,7 @@ struct PictureTimes {
 	uint64_t whole_us = 0; // the last piece was here; also 0 when one is missing
 	int64_t  apart_us = 0; // our clock less the host's, right to within half of
 	uint32_t trip_us  = 0; // the shortest way there and back lately
+	bool     paced    = false; // it said when it is due (PictureFacts::due_us), and was let wait for that if it was early
 };
 
 // One coded picture. What it points to stays until TakePicture gives the next one.
@@ -76,6 +77,8 @@ public:
 
 	// Until there is something to take that was not there at the last call, or until then. False: there is nothing new.
 	virtual bool Wait(uint64_t until_us) = 0;
+	// A whole picture is there and waits for its time: TakePicture has none until then, and Wait comes back at that moment.
+	[[nodiscard]] virtual bool Holds() const { return false; }
 	// At the last moment for the next refresh, `next_us` being when it will be asked again. The newest whole picture, or when there is none and none is to be
 	// expected by then, one with holes. Each once. Null: the last one stays on the screen, also after the end of the connection.
 	virtual const PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) = 0;

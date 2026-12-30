@@ -70,6 +70,9 @@ struct PictureSize {
 // How an HDR title becomes SDR for this screen.
 enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
 
+// When the title's pictures go to the screen. Off: as they come. Automatic: those that are here early wait for their time, as far as that costs next to no delay. Even: it may cost some.
+enum class FramePacing : uint8_t { Off, Automatic, Even };
+
 struct Settings {
 	Controllers controllers = Controllers::Direct;
 	PictureSize picture;
@@ -87,6 +90,7 @@ struct Settings {
 	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
 	int         vr_brightness = 0; // the same of a VR title in a headset. One row shows the one that counts now (AppState::Brightness)
 	ToneStyle   tone       = ToneStyle::Natural;
+	FramePacing pacing     = FramePacing::Automatic; // of a flat title in a window
 };
 
 enum class Quality : uint8_t { Good, Weak, Lost };
@@ -114,6 +118,8 @@ struct Figures {
 	bool        hdr_refused       = false; // the headset offered it, and then did not take it
 	bool        full_colour       = false; // it comes in 4:4:4
 	Weakness    weakness          = {};    // None: `quality` is Good
+	bool        says_due          = true;  // false: the host was asked when its pictures are due, and does not say it
+	bool        even_fits         = true;  // false: this screen has too few refreshes for each of its pictures, and Even is not to be had
 };
 
 enum class Show : uint8_t {

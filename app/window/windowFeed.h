@@ -38,6 +38,7 @@ public:
 	[[nodiscard]] Counts All() const { return m_counts; }
 
 	bool                 Wait(uint64_t until_us) override;
+	[[nodiscard]] bool   Holds() const override { return m_feed.Holds(); }
 	const PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) override;
 	void                 Refreshes(uint64_t every_us) override { m_feed.Refreshes(every_us); }
 	void                 Shown(uint32_t number, uint64_t at_us) override;

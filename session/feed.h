@@ -11,6 +11,7 @@
 #include "session/bell.h"
 #include "session/evenness.h"
 #include "session/mediaEnd.h"
+#include "session/pacer.h"
 
 #include <array>
 #include <atomic>
@@ -24,7 +25,8 @@ namespace KytyLink {
 // What the app shows and plays, over all connections: between Begin and End there is one. The picture handed out last outlives it.
 class Feed final: public PlayerFeed {
 public:
-	bool                  Wait(uint64_t until_us) override { return m_news.Wait(until_us); }
+	bool                  Wait(uint64_t until_us) override;
+	[[nodiscard]] bool    Holds() const override { return m_held_until != 0; }
 	const PictureToShow*  TakePicture(uint64_t now_us, uint64_t next_us) override;
 	void                  Refreshes(uint64_t every_us) override { m_refresh_us = every_us; }
 	void                  Shown(uint32_t number, uint64_t at_us) override;
@@ -37,6 +39,9 @@ public:
 	void          Watched(bool is) { m_unwatched = m_unwatched || !is; }
 	bool          TakeUneven(uint64_t now_us, bool over, Evenness::Second& second);
 	Evenness::Sum AllEvenness();
+	// Whether pictures that are here before their time wait for it. For a flat picture in a window: a headset's runtime says itself when it wants one, and there nothing may wait.
+	void     Paces(Pacing pacing);
+	PacedSum TakePaced(); // since the last call
 
 	// The connection's thread.
 
@@ -75,6 +80,8 @@ public:
 		uint32_t   holes     = 0; // of those that were taken, so many had some that can be seen
 		uint32_t   width     = 0; // of the last one
 		uint32_t   height    = 0;
+		bool       says_due = true; // false: the host does not say when its pictures are due, though it was asked
+		bool       even     = true; // Even is to be had on this screen
 	};
 	Figures TakeFigures(uint64_t now_us);
 
@@ -84,6 +91,8 @@ private:
 		uint32_t number     = 0;
 		uint32_t started_us = 0; // the host's clock
 		uint64_t whole_at   = 0; // ours; 0: it is not whole
+		std::optional<uint32_t> due_us = {}; // the host's
+		bool     paced      = false; // it was let wait, if it had to
 	};
 	struct Asked { // the headset
 		uint64_t state = 0;
@@ -93,6 +102,11 @@ private:
 	static constexpr int64_t NOT_KNOWN = INT64_MIN;
 
 	bool Join(const ReceivedPicture& picture, std::span<const uint8_t> joined);
+	void Hold(Mark& mark);
+	void Drop() { // nothing waits any more
+		m_held       = 0;
+		m_held_until = 0;
+	}
 	void CountNotShown(uint32_t number, uint64_t at_us, bool whole);
 	[[nodiscard]] PictureTimes TimesOf(uint32_t number, uint64_t now_us) const; // with m_picture_mutex
 
@@ -121,6 +135,12 @@ private:
 	std::array<Asked, 32>            m_asked        = {};
 	Evenness                         m_evenness;
 	bool                             m_unwatched = false; // since the last picture that was taken. The window's thread
+	Pacer                            m_pacer;
+	PacedSum                         m_paced;
+	Pacing                           m_pacing   = Pacing::Off;
+	uint32_t                         m_without  = 0;     // whole pictures for a screen, one after the other, that did not say when they are due
+	uint32_t                         m_held     = 0;     // the whole picture that waits for its time; 0: none does
+	std::atomic<uint64_t>            m_held_until {0};   // and that time. Wait looks at it
 	std::atomic<uint64_t>            m_refresh_us {0};
 	std::atomic<int64_t>             m_apart_us {NOT_KNOWN};
 	std::atomic<uint32_t>            m_trip_us {0};

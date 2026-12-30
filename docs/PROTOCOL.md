@@ -337,10 +337,10 @@ A pair of times is the one in the middle and the worst, in microseconds; without
 |---|---|---|
 | 1* | 4 | over how many microseconds, 60 seconds at most |
 | 2 | 8 | pictures shown, how many of them with holes |
-| 3 | 8 | from a picture being whole to its being shown |
+| 3 | 8 | from a picture being whole to its being shown, also while it waited for its time (DueTimes) |
 | 4 | 8 | from the title's picture being ready at the host to its being shown: entry 10 of its facts, and what followed by the host's clock |
 | 5 | 4 | the longest time between two that were shown, or since the last one |
-| 6 | 12 | not shown: lost on the way or not whole in time; whole, but another took its place; the same without a refresh to spare for it |
+| 6 | 12 | not shown: lost on the way or not whole in time; whole, but another took its place, also while it waited for its time; the same without a refresh to spare for it |
 | 7 | 4 | how often a piece of the title's sound was missing |
 | 8 | 4 | of a headset that is worn: pictures it showed, whether the title had new ones or not |
 | 9 | 8 | from asking it where the head is to showing the picture that was drawn for that |
