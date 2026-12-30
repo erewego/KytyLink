@@ -45,6 +45,7 @@ public:
 		bool         start_whole = false; // it does, or there is none
 		Texture      started;             // that picture, while the title starts
 		float        start_seen  = 0;
+		float        logo_alone  = 0; // the title starts without that picture: the logo is seen by itself, and not a second time beside the one on its layer
 	};
 
 	static PictureSize SizeFor(int width, int height); // of the page, in pixels

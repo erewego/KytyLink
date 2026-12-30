@@ -342,6 +342,7 @@ void Backdrop::Follow(AppData& data, const std::string& title, For use, PictureS
 	if (use == For::Start && m_here.start_whole && m_here.started == nullptr && Count() < MOST) {
 		m_here.started = NewTexture(m_here.start);
 	}
+	m_here.logo_alone = std::clamp(m_here.logo_alone + (use == For::Start && !m_here.start_whole ? step : -step), 0.0f, 1.0f);
 	m_here.start_seen = std::clamp(m_here.start_seen + (use == For::Start && m_here.started != nullptr ? step : -step), 0.0f, 1.0f);
 	if (use != For::Start && m_here.start_seen <= 0) {
 		LetStartGo(m_here);

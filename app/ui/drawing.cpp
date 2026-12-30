@@ -325,7 +325,7 @@ void Pages::DrawBackdrop() {
 		const float     h     = logo.h * fits;
 		const float     x     = std::max(std::min(logo.x, room.Right() - w), room.x);
 		const float     y     = std::max(std::min(logo.y, room.Bottom() - h), room.y);
-		m_painter.Picture(WholeLogo(here, {x, y, w, h}), here.logo->GetTexRef(), Seen(WHOLE, whole * here.logo_seen * (1 - here.start_seen)));
+		m_painter.Picture(WholeLogo(here, {x, y, w, h}), here.logo->GetTexRef(), Seen(WHOLE, std::min(whole, here.logo_alone) * here.logo_seen));
 	}
 }
 

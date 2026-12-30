@@ -5121,6 +5121,34 @@ void ThePictureOfAStart() {
 		v.Frames(40);
 		CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && is(looks(0.3f, 0.3f, v.Drawn()), GROUND));
 	}
+	g_where = "the logo is not there twice";
+	{
+		OwnArt data;
+		ready(data);
+		data.start = Two(1920, 1080, 0xFF000000);
+		data.colour = 0xFF000000;
+		data.logo   = Two(1920, 1080, 0, 0xFFFFFFFF, {0.1f, 0.85f, 0.3f, 0.12f}); // so low that by itself it is moved up
+		Viewer v(data, 640, 360);
+		Looks  looks {v};
+		v.Frames(60);
+		begin(v);
+		for (int i = 0; i < 40; i++) {
+			v.Frames(1);
+			CHECK(v.pages.Behind().Here().logo_alone <= 0);
+		}
+		CHECK(Light(looks(0.2f, 0.7f, v.Drawn())) < 20 && Light(looks(0.2f, 0.88f, v.Drawn())) > Light(looks(0.7f, 0.88f, v.Drawn())));
+		OwnArt without;
+		ready(without);
+		without.start  = {};
+		without.colour = 0xFF000000;
+		without.logo   = data.logo;
+		Viewer alone(without, 640, 360);
+		Looks  there {alone};
+		alone.Frames(60);
+		begin(alone);
+		alone.Frames(60);
+		CHECK(Light(there(0.2f, 0.7f, alone.Drawn())) > 200);
+	}
 	g_where = "a window that becomes larger";
 	{
 		OwnArt data;
