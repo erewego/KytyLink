@@ -1459,6 +1459,16 @@ void UnderTheCeiling() {
 	CHECK(run(p, {1000, 15666}, 100) > 340000 && all.back().bytes > 325000 && (all.end() - 2)->bytes > 325000);
 	p.Change(agreed(120000), 0); // none any more
 	CHECK(run(p, {8333, 100}, 2) == 347222);
+	// A low one, and a title that has loaded with 20 a second for a while: also the least size of a picture is under what it leaves each of 120.
+	constexpr uint64_t LOW = 5208333; // 50 Mbit/s
+	HostPictures       low;
+	low.Begin(1, media, {.session = 1, .width = 1920, .height = 1080, .rate = 120000, .picture_bytes = 259200, .picture_pieces = 4000}, LOW, {});
+	run(low, {50000}, 40);
+	now += 3 * SECOND;
+	all.clear();
+	run(low, {8333}, 240);
+	std::printf("50 Mbit/s are 5.2 MB: %.1f at most, in the second in which 20 pictures a second became 120\n", static_cast<double>(most()) / 1e6);
+	CHECK(most() <= LOW + 259200 + LOW / 120); // and what was kept for a title that hands over two at once
 }
 
 // Who is to blame for a picture that was not sent, by a clock that is made up.
