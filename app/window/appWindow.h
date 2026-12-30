@@ -7,6 +7,7 @@
 #include "app/player/player.h"
 #include "app/report/reportFile.h"
 #include "app/system/steamLibrary.h"
+#include "app/window/gamescopeFocus.h"
 #include "app/window/log.h"
 #include "app/window/options.h"
 #include "app/window/pagesData.h"
@@ -71,6 +72,7 @@ public:
 	[[nodiscard]] SDL_Window*        TheWindow() const { return m_window; } // null: drawn into memory
 	HeadsetScreen&                   TheHeadset() { return *m_headset; }
 	void                             PretendFront(bool is) { m_front = is; } // the hidden window
+	void                             PretendGamescope(std::unique_ptr<GamescopeRoot> root) { m_gamescope.Begin(std::move(root), {}); } // that shows it
 
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
@@ -115,6 +117,7 @@ private:
 	void      TakeEvents();
 	void      ShareOut(uint64_t now_us);
 	void      ListenBehind(bool is);
+	void      FollowSteamsMenu();
 	void      Report(uint64_t now_us);
 	void      ReportLibrary();
 	void      Sum();
@@ -154,6 +157,7 @@ private:
 	std::unique_ptr<PlayerSound>  m_sound;
 	std::unique_ptr<SdlPads>      m_pads;
 	FullscreenKeys                m_fullscreen;
+	GamescopeFocus                m_gamescope;
 	WindowPointer                 m_pointer;
 	bool                          m_clicks_through = false; // SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH
 	std::vector<PageEvent>        m_page_events;
@@ -164,6 +168,8 @@ private:
 	bool     m_alone    = false; // the title has the screen, and what is pressed is its
 	bool     m_to_title = false; // and the pads know it,
 	bool     m_keys_to_title = false; // and keyboard and mouse
+	InputOf  m_input_of     = InputOf::App;
+	uint64_t m_steams_until = 0; // no page takes a pad or the pointer before that
 	bool     m_listens_behind = false; // SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS
 	std::atomic<bool> m_behind = false; // the system has put the app away,
 	bool     m_rests    = false; // and all of it knows

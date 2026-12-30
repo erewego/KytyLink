@@ -19,7 +19,7 @@ std::string Said(const char* name) {
 } // namespace
 
 WindowPlace WindowPlace::Here() {
-	WindowPlace place {.edition = ThisSystem::Edition(), .desktop = Said("XDG_CURRENT_DESKTOP")};
+	WindowPlace place {.edition = ThisSystem::Edition(), .desktop = Said("XDG_CURRENT_DESKTOP"), .display = Said("DISPLAY")};
 	place.nested    = !Said("KDE_FULL_SESSION").empty();
 	place.gamescope = place.desktop == GAMESCOPE || !Said("GAMESCOPE_WAYLAND_DISPLAY").empty();
 	return place;

@@ -51,6 +51,27 @@ extern char** environ;
 using namespace KytyLink;
 
 namespace {
+// What a made-up gamescope says, and what is to be said of it.
+struct MadeUpGamescope {
+	GamescopeSays says;
+	bool          gone = false;
+
+	std::unique_ptr<GamescopeRoot> Root() {
+		class Root final: public GamescopeRoot {
+		public:
+			explicit Root(MadeUpGamescope& of): m_of(of) {}
+			bool Read(GamescopeSays& says) override {
+				says = m_of.says;
+				return !m_of.gone;
+			}
+
+		private:
+			MadeUpGamescope& m_of;
+		};
+		return std::make_unique<Root>(*this);
+	}
+};
+
 
 const std::string  SECRET_FILE = OwnName("window-tests.secret");
 constexpr uint64_t SECOND_US   = 1000000;
@@ -2123,6 +2144,73 @@ bool Whole(const SessionSecret& secret) {
 		s.window.PretendFront(true);
 		CHECK(s.Until([&] { return has(true, true); }, SECOND_US));
 	}
+	// Steam's menu over the window: all is let go, nothing more comes, also with "Pads in background"; picture and sound go on, and what is still held afterwards does not count.
+	{
+		MadeUpGamescope    gamescope {{.input_app = 5, .shown_app = 5}};
+		const VirtualPad   pad;
+		const auto         menu     = [&](bool open) { gamescope.says.input_app = open ? 769 : 5; };
+		const auto         behind   = s.window.Data().State().settings;
+		auto               settings = behind;
+		settings.pads_behind = settings.mute_behind = true;
+		s.window.Data().Set(settings);
+		s.window.PretendGamescope(gamescope.Root());
+		CHECK(s.Until([&] { return s.pad.plugged != 0 && s.window.TitleHasPads(); }, 2 * SECOND_US));
+		s.For(100000);
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
+		CHECK(s.Until([&] { return s.pad.state.IsHeld(PadButton::South); }, SECOND_US));
+		const uint8_t  presses = s.Presses(PadButton::South);
+		const uint64_t taken   = s.window.Pictures().taken;
+		menu(true);
+		CHECK(s.Until([&] { return !s.pad.state.IsHeld(PadButton::South); }, SECOND_US) && !s.window.TitleHasPads() && !s.window.TitleHasKeys());
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, true);
+		PushKey(SDL_SCANCODE_F11);
+		PushKey(SDL_SCANCODE_ESCAPE);
+		s.For(400000);
+		CHECK(s.pad.state.held == 0 && s.Presses(PadButton::South) == presses && s.window.ThePages().Alone());
+		CHECK(s.window.Pictures().taken > taken && s.window.Sound().loud == 1 && s.window.Status().link == LinkStep::Connected);
+		menu(false);
+		CHECK(s.Until([&] { return s.window.TitleHasPads(); }, SECOND_US));
+		s.For(200000);
+		CHECK(s.pad.state.held == 0); // they are still down
+		// Two menus right after each other, as they are opened: nothing in between is a press.
+		for (int i = 0; i < 4; i++) {
+			menu(i % 2 == 0);
+			s.For(i % 2 == 0 ? 200000 : 500000);
+			CHECK(s.pad.state.held == 0 && s.Presses(PadButton::South) == presses && s.window.TitleHasPads() == (i % 2 != 0));
+		}
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, false);
+		s.For(50000);
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
+		CHECK(s.Until([&] { return s.pad.state.IsHeld(PadButton::South) && s.Presses(PadButton::South) == static_cast<uint8_t>(presses + 1); }, SECOND_US));
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
+		// The pages take nothing either.
+		s.window.Data().OpenPanel();
+		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US));
+		s.For(400000);
+		const uint64_t focus = s.window.ThePages().Focus();
+		menu(true);
+		for (const SDL_GamepadButton b: {SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH}) {
+			pad.Set(b, true);
+			s.For(40000);
+			pad.Set(b, false);
+			s.For(40000);
+		}
+		CHECK(s.IsAt(Page::Panel) && s.window.ThePages().Focus() == static_cast<int>(focus));
+		PushKey(SDL_SCANCODE_DOWN); // Steam's own keyboard types into the page below it
+		CHECK(s.Until([&] { return s.window.ThePages().Focus() != static_cast<int>(focus); }, SECOND_US) && s.IsAt(Page::Panel));
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, true); // which closes the menu,
+		menu(false);
+		s.For(30000);
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, false);
+		s.For(200000);
+		CHECK(s.IsAt(Page::Panel)); // and not the panel
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, true);
+		CHECK(s.Until([&] { return s.window.ThePages().Alone(); }, SECOND_US));
+		pad.Set(SDL_GAMEPAD_BUTTON_EAST, false);
+		s.window.PretendGamescope(nullptr);
+		s.window.Data().Set(behind);
+	}
 	// No pad is there any more: the keyboard is one from its first key on.
 	s.For(300000);
 	CHECK(s.pad.plugged == 0);
@@ -2256,6 +2344,47 @@ void NoPicture(const SessionSecret& secret) {
 	const auto        at = report.find("pictures come and none can be shown: its pieces cannot be read. ");
 	CHECK(at != std::string::npos && report.find("none can be shown", at + 40) == std::string::npos);
 	std::printf("%s", at != std::string::npos ? report.substr(at, report.find('\n', at) + 1 - at).c_str() : report.c_str());
+}
+
+// Whom pads and keys are meant for, by what gamescope says.
+void InputUnderGamescope() {
+	constexpr uint32_t STEAM = 769, GAME = 3000000001, OTHER = 480, WINDOW = 0x400001;
+	const GamescopeSays ours    = {.input_app = GAME, .shown_app = GAME, .window = WINDOW, .display = ":1"};
+	const auto          changed = [&](const std::function<void(GamescopeSays&)>& how) {
+		auto says = ours;
+		how(says);
+		return says;
+	};
+	const GamescopeSays menu   = changed([](auto& s) { s.input_app = STEAM; });
+	const GamescopeSays nobody = changed([](auto& s) { s.input_app = 0; }); // the menu's window has no number
+	const GamescopeSays home   = {.input_app = STEAM, .shown_app = STEAM, .window = 0x200001, .display = ":0"};
+	const GamescopeSays other  = {.input_app = OTHER, .shown_app = OTHER, .window = 0x600001, .display = ":1"};
+	MadeUpGamescope     made;
+	GamescopeFocus      focus;
+	const auto          look = [&](const GamescopeSays& says) {
+		made.says = says;
+		return focus.Look(WINDOW);
+	};
+	CHECK(focus.Look(WINDOW) == InputOf::App); // there is no gamescope
+	focus.Begin(made.Root(), ":1");
+	// As long as it has not shown this window nobody knows that it is the right one.
+	for (const auto& says: {GamescopeSays {}, home, other}) {
+		CHECK(look(says) == InputOf::App && !focus.Knows());
+	}
+	for (const auto& says: {menu, nobody}) { // the menu was open already when the app came
+		focus.Begin(made.Root(), ":1");
+		CHECK(look(says) == InputOf::Steam && focus.Knows());
+	}
+	focus.Begin(made.Root(), ":1");
+	CHECK(look(ours) == InputOf::App && focus.Knows());
+	CHECK(look(menu) == InputOf::Steam && look(ours) == InputOf::App && look(nobody) == InputOf::Steam && look(home) == InputOf::Steam && look(other) == InputOf::Other);
+	CHECK(look(changed([](auto& s) { s.display = ":2"; })) == InputOf::Other); // the same number on another server is another window
+	CHECK(look({}) == InputOf::App);                                          // it says nothing, or an older one has no such words
+	look(menu);
+	made.gone = true;
+	CHECK(focus.Look(WINDOW) == InputOf::App && !focus.Knows()); // and nobody is locked out
+	made.gone = false;
+	CHECK(look(menu) == InputOf::App);
 }
 
 // Where an emulator would show the code.
@@ -3022,6 +3151,7 @@ int main(int argc, char** argv) {
 	OutsideSteam();
 	WeakNetwork(secret);
 	WhenNoPicture();
+	InputUnderGamescope();
 	NoPicture(secret);
 	std::filesystem::remove(SECRET_FILE);
 	Paired();

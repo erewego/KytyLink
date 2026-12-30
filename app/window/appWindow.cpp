@@ -516,6 +516,11 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	if (m_headset == nullptr) {
 		const auto pointer = WindowPointer::Choose(WindowPlace::Here(), ThisSystem::Switch("KYTYLINK_POINTER"));
 		m_pointer.Begin(pointer.dot);
+		if (const auto place = WindowPlace::Here(); place.IsForOneTitle() && !m_options.hidden) {
+			auto root = FindGamescopeRoot(place.display);
+			Say("%s", root != nullptr ? "gamescope tells when Steam's menu is open: pads and keys rest then" : "gamescope cannot be asked here whether Steam's menu is open: pads that are used directly go on under it");
+			m_gamescope.Begin(std::move(root), place.display);
+		}
 		*pointer.why != '\0' ? Say("the pointer is %s: %s", pointer.dot ? "a dot" : "the system's arrow", pointer.why) : void();
 		m_window_screen = MakeScreen(m_screen_wish);
 		m_screen        = m_window_screen.get();
@@ -640,6 +645,9 @@ void AppWindow::Leave() {
 	m_headset_name.clear();
 	m_plays = m_over = m_alone = m_to_title = m_keys_to_title = m_focused = false;
 	m_listens_behind = false; // (as m_clicks_through)
+	m_gamescope.End();
+	m_input_of     = InputOf::App;
+	m_steams_until = 0;
 	m_worn = m_worn_now = m_controllers_there = m_silent = false;
 	m_front = m_front_said                  = true;
 	m_alone_at = m_front_at                 = 0;
@@ -676,6 +684,7 @@ bool AppWindow::Step(Error& error) {
 		return false;
 	}
 	const uint64_t now = NowUs();
+	FollowSteamsMenu();
 	TakeEvents();
 	Follow(now);
 	const bool chord = m_pads->TakePanelChord();
@@ -1008,7 +1017,7 @@ void AppWindow::TakeEvents() {
 		m_pointer.Take(e);
 		if (m_headset != nullptr) {
 			e.type == SDL_EVENT_WINDOW_EXPOSED && !m_goes_there ? PaintWindow() : void();
-		} else if (m_window != nullptr && m_fullscreen.Take(e, m_window)) {
+		} else if (m_window != nullptr && m_input_of == InputOf::App && m_fullscreen.Take(e, m_window)) {
 			continue;
 		}
 		m_page_events.clear();
@@ -1018,7 +1027,9 @@ void AppWindow::TakeEvents() {
 			m_data->HeadsetGone();
 			continue;
 		}
-		if (m_alone) { // it is the title's, and also the Escape that opens the panel is not to close it at once
+		// A key that comes all the same is the app's: gamescope gives it none that Steam's menu takes, but those of Steam's own keyboard.
+		const bool key = e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP;
+		if (m_alone || (!key && (m_input_of == InputOf::Steam || NowUs() < m_steams_until || (m_input_of == InputOf::Other && !m_listens_behind)))) { // it is the title's, and also the Escape that opens the panel is not to close it at once; or it is Steam's, or another program's
 			continue;
 		}
 		for (auto& to: m_page_events) {
@@ -1035,6 +1046,27 @@ void AppWindow::FollowPointer(bool title) {
 	}
 }
 
+// Steam's menu over the window, where gamescope tells: a pad that is read directly tells us of every press all the same, and it is meant for the menu. All that is held is let go of when the menu comes.
+// Where Steam draws it into our own window, on a desktop, nothing tells us but its own library, which this app does not have.
+void AppWindow::FollowSteamsMenu() {
+	const auto number = m_window != nullptr ? SDL_GetNumberProperty(SDL_GetWindowProperties(m_window), SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0) : 0;
+	const auto is     = m_headset == nullptr ? m_gamescope.Look(static_cast<uint32_t>(number)) : InputOf::App;
+	if (is != InputOf::App && m_input_of == InputOf::App) {
+		m_page_events.clear();
+		m_events->LetGo(m_page_events);
+		for (const auto& to: m_page_events) {
+			m_pages->Take(to);
+		}
+	}
+	if (const bool steams = is == InputOf::Steam; steams != (m_input_of == InputOf::Steam)) {
+		m_log.Line("%s", steams ? "Steam's menu has pads, keys and pointer" : "Steam's menu is gone");
+	}
+	if (is == InputOf::Steam || m_input_of == InputOf::Steam) {
+		m_steams_until = NowUs() + HANDS_US; // (from when it is gone: the press that has closed it may come a little after that)
+	}
+	m_input_of = is;
+}
+
 // Whether SDL gives us the pads while another window has the keyboard.
 void AppWindow::ListenBehind(bool is) {
 	if (is != m_listens_behind) {
@@ -1047,9 +1079,10 @@ void AppWindow::ListenBehind(bool is) {
 void AppWindow::ShareOut(uint64_t now_us) {
 	const Settings& wanted = m_data->State().settings;
 	const bool      front  = m_headset != nullptr ? m_focused : m_window == nullptr || m_options.hidden ? m_front : (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-	const bool      title  = m_alone && front;
+	const bool      ours   = front && m_input_of == InputOf::App;
+	const bool      title  = m_alone && ours;
 	// Behind another window only while there is a title, and for its panel, which a pad that has opened it must be able to close. On the other pages it is most likely another program's pad.
-	const bool behind = wanted.pads_behind && m_headset == nullptr && m_session->Status().link == LinkStep::Connected && (m_alone || m_pages->Where() == Page::Panel || m_pages->Where() == Page::PicturePanel);
+	const bool behind = wanted.pads_behind && m_input_of != InputOf::Steam && m_headset == nullptr && m_session->Status().link == LinkStep::Connected && (m_alone || m_pages->Where() == Page::Panel || m_pages->Where() == Page::PicturePanel);
 	ListenBehind(m_options.hidden || m_headset != nullptr || behind); // (a hidden window is never in front, and whoever wears a headset looks at none)
 	// The pads' thread hears of a press a little after this one: the one that has sent the pages away must not be the title's too.
 	const auto lasts    = [now_us](bool is, uint64_t& since) {
@@ -1057,7 +1090,7 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		return is && now_us >= since + HANDS_US;
 	};
 	const bool alone    = lasts(m_alone, m_alone_at);
-	const bool here     = lasts(front, m_front_at);
+	const bool here     = lasts(ours, m_front_at);
 	const bool to_title = alone && (here || behind);
 	const bool keys     = alone && here;
 	if (to_title != m_to_title || keys != m_keys_to_title) {

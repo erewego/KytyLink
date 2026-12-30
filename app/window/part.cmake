@@ -4,6 +4,7 @@ if (NOT TARGET kytylink_player)
 endif()
 add_library(kytylink_window STATIC
 	app/window/appWindow.cpp app/window/appWindow.h
+	app/window/gamescopeFocus.cpp app/window/gamescopeFocus.h
 	app/window/log.cpp app/window/log.h
 	app/window/options.cpp app/window/options.h
 	app/window/pagesData.cpp app/window/pagesData.h
@@ -16,7 +17,11 @@ add_library(kytylink_window STATIC
 target_link_libraries(kytylink_window PUBLIC kytylink_app_library kytylink_app_session kytylink_player kytylink_headset kytylink_pads kytylink_ui_sdl kytylink_report kytylink_steam kytylink_system)
 target_compile_definitions(kytylink_window PRIVATE KYTYLINK_VERSION="${PROJECT_VERSION}")
 if (CMAKE_SYSTEM_NAME STREQUAL Linux)
-	target_sources(kytylink_window PRIVATE app/window/installWindow.cpp app/window/installWindow.h)
+	include(CheckIncludeFileCXX)
+	check_include_file_cxx(xcb/xcb.h KYTYLINK_HAS_XCB) # it comes with X11's headers; a build for Wayland alone may have none
+	target_sources(kytylink_window PRIVATE $<IF:$<BOOL:${KYTYLINK_HAS_XCB}>,app/window/gamescopeRoot.cpp,app/window/gamescopeNowhere.cpp> app/window/installWindow.cpp app/window/installWindow.h)
+else()
+	target_sources(kytylink_window PRIVATE app/window/gamescopeNowhere.cpp)
 endif()
 if (NOT WIN32 AND NOT ANDROID) # Windows takes the one that is in the program's file (app/icon/icon.cmake)
 	include(cmake/bytes.cmake)

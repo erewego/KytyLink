@@ -15,6 +15,7 @@ public:
 	// Width and height: SDL_GetWindowSize, the measure of its mouse.
 	void Swap(bool is) { m_swaps = is; } // Settings::swaps_buttons
 	void Take(const SDL_Event& e, int width, int height, std::vector<PageEvent>& out);
+	void LetGo(std::vector<PageEvent>& out); // what is held is not for the pages any more
 
 private:
 	struct Pad {

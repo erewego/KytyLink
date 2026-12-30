@@ -9,6 +9,7 @@ namespace KytyLink {
 struct WindowPlace {
 	std::string edition;           // ThisSystem::Edition
 	std::string desktop;           // that the system says the app runs in
+	std::string display;           // the X server that it is on; empty: none
 	bool        nested    = false; // a whole desktop within something else says that it is there
 	bool        gamescope = false; // it says so of itself
 

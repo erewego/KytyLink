@@ -80,8 +80,7 @@ void SdlEvents::Take(const SDL_Event& e, int width, int height, std::vector<Page
 				p.held   = false;
 				p.scroll = 0;
 			}
-			m_finger = 0;
-			Event(out, PageEvent::Kind::LetGo, By::Keys);
+			LetGo(out);
 			break;
 		case SDL_EVENT_WINDOW_MOUSE_LEAVE: Event(out, PageEvent::Kind::PointerGone, By::Pointer); break;
 		case SDL_EVENT_MOUSE_MOTION:
@@ -114,6 +113,12 @@ void SdlEvents::Take(const SDL_Event& e, int width, int height, std::vector<Page
 		case SDL_EVENT_FINGER_CANCELED: TakeFinger(e.tfinger, out); break;
 		default: break;
 	}
+}
+
+// (The sticks stay as they are: one that is still pushed afterwards is no new push.)
+void SdlEvents::LetGo(std::vector<PageEvent>& out) {
+	m_finger = 0;
+	Event(out, PageEvent::Kind::LetGo, By::Keys);
 }
 
 void SdlEvents::TakeKey(const SDL_KeyboardEvent& e, std::vector<PageEvent>& out) {

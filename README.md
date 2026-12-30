@@ -143,6 +143,11 @@ and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Se
 "No access", on Linux: the system does not let you open it, which two rules for udev allow ([what to do](packages/linux/HOWTO.md#a-steam-controller-without-steam)). "Steam runs": Steam may use it at
 the same time and press keys with it. Close Steam, or start KytyLink from Steam.
 
+**Steam's menus** over the app, on a Steam Deck and wherever else Steam's Gaming Mode shows it: as long as one is open, nothing of controllers, keys, pointer, touch or gyro reaches the game or the app's pages;
+only Steam's own keyboard types into the pages. What was held is let go, and a button that is still down when the menu closes counts from its next press on. Picture and sound go on. The Steam button itself is PS for the game, as long as controllers are on "Direct",
+and is there before the menu is. On a desktop, in Windows or Linux, Steam draws its overlay into the app's own
+window, and the app is not told, nor is it by the window that a Steam Frame shows: a controller that it reads itself ("Direct") goes on playing under it. Open the app's own panel first there.
+
 **Player 1 or 2**: a game that you start, and one that you go to with **Play**, has you as player 1: your first controller has that place at once, and whoever had it gets it back when you leave.
 With **Player 2** player 1 stays as it is; it is grey while somebody is player 2 ("Taken") and in a VR game. More controllers join with their PS button.
 With **Watch** you only look on: your controllers take no place, and the machine keeps its sound, HDR and frame rate. To join, press Share and Options together, or the PS button, and Kyty asks who plays; or choose Play. Not in a VR game.
