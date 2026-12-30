@@ -5,6 +5,7 @@
 
 #include "pads-check.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cerrno>
 #include <cstddef>
@@ -118,11 +119,11 @@ int Run(Install& install) {
 	return half / 2;
 }
 
-Install Of(const MadeUpHome& h, const std::string& version) {
+Install Of(const MadeUpHome& h, const std::string& version, InstallAnswer before = InstallAnswer::Yes) {
 	InstallPlaces places = h.places;
 	places.version       = version;
 	places.package       = h.Package(h.places.own / "down.x1" / ("kytylink-" + version + "-frame"), version);
-	return Install(places);
+	return Install(places, before);
 }
 
 bool Says(const Install& install, const std::string& line, InstallLine::Is is) {
@@ -260,13 +261,13 @@ void FromAnotherFolder() {
 	MadeUpHome    h;
 	InstallPlaces places = h.places;
 	places.package       = h.Package(h.home / "kytylink-0.1.0-frame", "0.1.0");
-	Install install(places);
+	Install install(places, InstallAnswer::Yes);
 	Run(install);
 	CHECK(!install.Failed() && h.Version() == "0.1.0" && fs::exists(places.package / "bin/kytylink") && !fs::exists(h.places.own / "app-new"));
 	// And from its own place it only looks after its entries.
 	fs::remove_all(h.places.menu);
 	places.package = h.places.App();
-	Install again(places);
+	Install again(places, InstallAnswer::Yes);
 	Run(again);
 	CHECK(!again.Failed() && h.Version() == "0.1.0" && fs::exists(h.places.menu / "kytylink.desktop") && h.InSteam() == 1);
 }
@@ -283,7 +284,7 @@ void NotInstalled() {
 	}
 	InstallPlaces places = h.places;
 	places.package       = h.Package(h.home / "unpacked", "0.2.0");
-	Install      install(places);
+	Install      install(places, InstallAnswer::Yes);
 	const rlimit none = {0, before.rlim_max};
 	setrlimit(RLIMIT_FSIZE, &none);
 	Run(install);
@@ -407,6 +408,68 @@ void WithoutExchange() {
 	waitpid(child, &how, 0);
 	CHECK(WIFEXITED(how) && WEXITSTATUS(how) == 0);
 	CHECK(h.Version() == "0.2.0" && h.KeptAll() && !fs::exists(h.places.own / "app.old") && !fs::exists(places.package));
+}
+
+// All that is below a folder: names, what is in them, and when they were changed.
+std::string All(const fs::path& folder) {
+	std::vector<std::string> all;
+	for (const auto& at: fs::recursive_directory_iterator(folder)) {
+		all.push_back(at.path().string() + " " + std::to_string(fs::last_write_time(at.path()).time_since_epoch().count()) + " " + (at.is_regular_file() ? Read(at.path()) : ""));
+	}
+	std::ranges::sort(all);
+	std::string text;
+	for (const auto& one: all) {
+		text += one + "\n";
+	}
+	return text;
+}
+
+// Whoever starts it by hand is asked, once, and until then nothing is touched. What it says goes by what is there.
+void Asked() {
+	constexpr const char* GOES = "It goes into your home folder and into Steam.";
+	struct Case {
+		std::string there, question, yes, next;
+	};
+	for (const auto& [there, question, yes, next]: {Case {"", "Install KytyLink 0.2.0?", "Install", GOES}, Case {"0.1.0", "Update KytyLink?", "Update", "0.1.0 is installed, this is 0.2.0. "s + GOES},
+	                                                Case {"0.2.0", "Install again?", "Install", "KytyLink 0.2.0 is installed. "s + GOES}, Case {"none", "Update KytyLink?", "Update", "An older one is installed, this is 0.2.0. "s + GOES},
+	                                                Case {"0.3.0", "KytyLink 0.2.0", "Install older", "This file has the older 0.2.0."}}) {
+		for (const bool says: {false, true}) {
+			MadeUpHome h;
+			if (!there.empty()) {
+				auto first = Of(h, there == "none" ? "0.1.0" : there);
+				Run(first);
+			}
+			if (there == "none") { // of the very first ones, which did not write it down
+				fs::remove(h.places.App() / "version");
+			}
+			auto       install = Of(h, "0.2.0", InstallAnswer::None);
+			const auto before  = All(h.home);
+			const int  steam   = g_asked;
+			for (int i = 0; i < 10; i++) {
+				install.Follow(SECOND_US * (i + 1));
+			}
+			CHECK(install.Asks() && install.Question() == question && install.Yes() == yes && install.Next() == next && install.Lines().size() == (there == "0.3.0" ? 1u : 0u));
+			CHECK(All(h.home) == before && g_asked == steam);
+			install.Answer(says);
+			CHECK(!install.Asks());
+			Run(install);
+			CHECK(install.Failed() == !says && h.KeptAll());
+			if (says) {
+				CHECK(h.Version() == "0.2.0" && Says(install, "Installed", InstallLine::Is::Done) && h.InSteam() == 1);
+			} else { // nobody could be asked
+				CHECK(All(h.home) == before && g_asked == steam && install.Next().find(there == "0.3.0" ? "remove KytyLink first" : "With --yes") != std::string::npos);
+			}
+		}
+	}
+	// Asked before, also about the older one: no question more.
+	MadeUpHome h;
+	{
+		auto newer = Of(h, "0.3.0");
+		Run(newer);
+	}
+	auto install = Of(h, "0.2.0", InstallAnswer::Older);
+	Run(install);
+	CHECK(!install.Failed() && h.Version() == "0.2.0");
 }
 
 // An older file does not take a newer version's place by itself.
@@ -648,6 +711,7 @@ int main(int argc, char** argv) {
 	WhileItRuns();
 	WithoutExchange();
 	OlderOverNewer();
+	Asked();
 	AsAFrameDoesIt();
 	HandedOver();
 	Removed();

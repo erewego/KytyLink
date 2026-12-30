@@ -42,7 +42,8 @@ const char USAGE[] = "kytylink [...]\n"
                      "  --report FOLDER    for report.txt, which is written at each start; if not said, the app's own. With --hidden there is none\n"
                      "\n"
                      "Only from the package for a Steam Frame:\n"
-                     "  --install          puts the package where it stays, ~/.local/share/kytylink/app, in place of an older one, and adds it to the menu and to Steam\n"
+                     "  --install          asks, then puts the package where it stays, ~/.local/share/kytylink/app, in place of an older one, and adds it to the menu and to Steam\n"
+                     "  --yes              with --install: it does not ask, but leaves a newer version alone; with --older not that either\n"
                      "  --remove           asks, and takes all of that away again\n"
                      "\n"
                      "For tests:\n"
@@ -71,6 +72,14 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 		}
 		if (word == "--install" || word == "--remove") {
 			options.task = word == "--install" ? Task::Install : Task::Remove;
+			continue;
+		}
+		if (word == "--yes") {
+			options.yes = true;
+			continue;
+		}
+		if (word == "--older") {
+			options.older = true;
 			continue;
 		}
 		if (word == "--headset") {

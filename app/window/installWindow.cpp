@@ -117,7 +117,8 @@ InstallPage::Shown PageOf(const Install& install) {
 	if (install.IsOver()) {
 		shown.buttons = {"Close"};
 	} else if (install.Asks()) {
-		shown.buttons = {"Cancel", "Install older"};
+		shown.head    = install.Question();
+		shown.buttons = {"Cancel", install.Yes()};
 	}
 	return shown;
 }
@@ -127,7 +128,7 @@ int Result(bool failed, bool seen) {
 }
 
 int Put(InstallWindow* window, const Options& options, InstallPlaces places) {
-	Install        install(std::move(places));
+	Install        install(std::move(places), options.older ? InstallAnswer::Older : options.yes ? InstallAnswer::Yes : InstallAnswer::None);
 	const uint64_t end    = options.seconds != 0 ? NowUs() + options.seconds * uint64_t {1000000} : ~uint64_t {0};
 	bool           closed = false;
 	bool           seen   = false; // how it ended
@@ -142,7 +143,7 @@ int Put(InstallWindow* window, const Options& options, InstallPlaces places) {
 		if (install.Asks() && (window == nullptr || closed || press >= 0 || NowUs() >= end)) {
 			if (window != nullptr && press != 1) {
 				std::printf("Cancelled.\n");
-				return INSTALL_SEEN;
+				return INSTALL_CANCELLED;
 			}
 			install.Answer(window != nullptr);
 			press = -1;

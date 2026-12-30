@@ -9,7 +9,8 @@ All in the headset. No PC, no developer mode, no password.
 1. Open the dashboard, choose **+**, then **Desktop**.
 2. There, in the browser, go to the [page of releases](https://github.com/erewego/KytyLink/releases) and download **`install-kytylink-frame.desktop`**. If the browser asks whether to keep it, keep it.
 3. Open the folder Downloads. Firefox puts `.download` behind the file's name: take that off again (F2), so that it ends in `.desktop`.
-4. Open the file. The desktop asks what to do with it, and whether you trust it: **Execute**, then **Continue**. A window says "Installed" and "In Steam". Close it.
+4. Open the file. The desktop asks what to do with it, and whether you trust it: **Execute**, then **Continue**. Then KytyLink asks whether to install it: **Install**. **Cancel**, or closing that window, leaves
+   everything as it was; so does Cancel while it downloads. At the end a window says "Installed" and "In Steam". Close it.
 5. Start **KytyLink** from Steam's library, among the non-Steam games. Only so its window gets the controllers. The desktop's menu has it too, and hands it over to Steam.
 
 Leave Steam Input on for it. Its pictures show in Steam after the headset has restarted once.
@@ -22,9 +23,10 @@ Leave Steam Input on for it. Its pictures show in Steam after the headset has re
 | "No answer" | Steam was asked and has not answered. Look in the library. If KytyLink is not there: Steam, Games, **Add a Non-Steam Game to My Library**, KytyLink |
 | "Old entry" | Steam has a KytyLink that is not there any more, or that is not ours to change. Remove it from the library, and open the file again |
 | "Outside Steam" | KytyLink was opened in the desktop, and Steam could not start it instead: so the headset's controllers do nothing in it. Quit it, and start it from Steam's library |
-| "0.2.0 installed" | you have a newer version than this file's. **Cancel** leaves it; **Install older** puts the older one in its place |
+| "Nobody can be asked here" | it was started where there is neither a window nor a terminal, over SSH for example. With `--yes` it installs without asking: `sh frame.sh --yes` |
+| "0.2.0 is installed" | you have a newer version than this file's. **Cancel** leaves it; **Install older** puts the older one in its place |
 
-**A newer version**: the same steps with the file of that version. Pairing and settings stay, and so does the entry in Steam. If something goes wrong on the way, the version that you have stays as it is.
+**A newer version**: the same steps with the file of that version. The question is "Update KytyLink?" then, and names both. Pairing and settings stay, and so does the entry in Steam. If something goes wrong on the way, the version that you have stays as it is.
 
 **If KytyLink was in Steam before, from another folder**: that entry stays, because nobody can change it while Steam runs. In its folder there is a link to the new KytyLink from then on, and what was
 in the link's place lies beside it, with `.before-kytylink` at the end of its name. **Keep that folder**: without it the entry starts nothing and has no picture. If you want to be rid of it, remove
@@ -80,7 +82,7 @@ in the same network:
 ```
 scp kytylink-0.1.0-frame.tar.gz steamos@frame:
 ssh steamos@frame "tar xzf kytylink-0.1.0-frame.tar.gz"
-ssh steamos@frame ./kytylink-0.1.0-frame/kytylink.sh --install --hidden    # as the file above does it. What it did is written there
+ssh steamos@frame ./kytylink-0.1.0-frame/kytylink.sh --install --yes --hidden    # as the file above does it, without its question. What it did is written there
 ssh steamos@frame ./kytylink-0.1.0-frame/kytylink.sh                       # or without that: it starts as it lies there, while the headset is worn
 ```
 

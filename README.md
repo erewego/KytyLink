@@ -79,7 +79,7 @@ Take one file from the [page of releases](https://github.com/erewego/KytyLink/re
 1. Dashboard, **+**, **Desktop**.
 2. In the browser there, download the file from the page of releases.
 3. In the folder Downloads, take `.download` off the end of its name, if it is there.
-4. Open it. When the desktop asks: **Execute**, then **Continue**. Wait for "In Steam".
+4. Open it. When the desktop asks: **Execute**, then **Continue**. Then **Install**, and wait for "In Steam".
 5. Start KytyLink from Steam's library.
 
 [If something of that is different, a newer version, and how to remove it](packages/frame/HOWTO.md)

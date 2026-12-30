@@ -50,15 +50,20 @@ struct InstallLine {
 	Is          is = Is::Waits;
 };
 
-// It goes on by itself, step by step, so that a window can say how far it is.
+// What the player has said before: nothing; that it is to be installed; and that also in place of a newer version.
+enum class InstallAnswer : uint8_t { None, Yes, Older };
+
+// It goes on by itself, step by step, so that a window can say how far it is. Nothing is put anywhere before the player has said yes.
 class Install {
 public:
-	explicit Install(InstallPlaces places);
+	explicit Install(InstallPlaces places, InstallAnswer before = InstallAnswer::None);
 
 	void Follow(uint64_t now_us);
-	// A newer version is there, and this one goes in its place only if the player says so.
-	[[nodiscard]] bool Asks() const { return m_step == Step::Ask; }
-	void               Answer(bool older);
+	// One question, and what is there now is in it. packages/frame/install.sh asks the same, before it fetches the package.
+	[[nodiscard]] bool               Asks() const { return m_step == Step::Ask; }
+	[[nodiscard]] const std::string& Question() const { return m_question; }
+	[[nodiscard]] const std::string& Yes() const { return m_yes; } // the button
+	void                             Answer(bool yes);
 
 	[[nodiscard]] const std::vector<InstallLine>& Lines() const { return m_lines; }
 	[[nodiscard]] const std::string&              Next() const { return m_next; } // what the player does now; empty until it is over
@@ -74,6 +79,9 @@ private:
 	void NotInSteam(const char* why, const char* next);
 
 	InstallPlaces                 m_places;
+	InstallAnswer                 m_before;
+	std::string                   m_question;
+	std::string                   m_yes;
 	std::unique_ptr<SteamLibrary> m_steam;
 	std::vector<InstallLine>      m_lines;
 	std::string                   m_next;

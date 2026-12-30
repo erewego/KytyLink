@@ -300,6 +300,9 @@ int main(int argc, char** argv) {
 	}
 	using Mark = InstallPage::Mark;
 	for (const auto& [name, shown]: std::initializer_list<std::pair<const char*, InstallPage::Shown>> {
+	         {"install-asks", {"Install KytyLink 0.1.0?", {}, "It goes into your home folder and into Steam.", {"Cancel", "Install"}}},
+	         {"install-update", {"Update KytyLink?", {}, "0.1.0 is installed, this is 0.2.0. It goes into your home folder and into Steam.", {"Cancel", "Update"}}},
+	         {"install-again", {"Install again?", {}, "KytyLink 0.1.0 is installed. It goes into your home folder and into Steam.", {"Cancel", "Install"}}},
 	         {"install-begins", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Asking Steam"}}, "", {}}},
 	         {"install-done", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "In Steam"}}, "Start KytyLink from Steam. Its pictures show after the headset restarts.", {"Close"}}},
 	         {"install-silent", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Fault, "No answer"}}, "Look in Steam. If KytyLink is not there: Add a Non-Steam Game.", {"Close"}}},

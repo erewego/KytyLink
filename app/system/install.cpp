@@ -258,7 +258,7 @@ Removal RemoveApp(const InstallPlaces& places, bool all, Error& error) {
 	return error.Any() ? Removal::Failed : Removal::Done;
 }
 
-Install::Install(InstallPlaces places): m_places(std::move(places)), m_lines {{"Installing"}} {}
+Install::Install(InstallPlaces places, InstallAnswer before): m_places(std::move(places)), m_before(before), m_lines {{"Installing"}} {}
 
 void Install::Follow(uint64_t now_us) {
 	switch (m_step) {
@@ -266,9 +266,25 @@ void Install::Follow(uint64_t now_us) {
 		case Step::Look:
 			m_step = Step::Files;
 			if (const auto there = InstalledVersion(m_places); !m_places.version.empty() && CompareVersions(m_places.version, there) < 0) {
-				m_lines[0] = {there + " installed", InstallLine::Is::Fault};
-				m_next     = "This file has the older " + m_places.version + ".";
-				m_step     = Step::Ask;
+				if (m_before != InstallAnswer::Older) {
+					m_question = "KytyLink " + m_places.version;
+					m_yes      = "Install older";
+					m_lines[0] = {there + " installed", InstallLine::Is::Fault};
+					m_next     = "This file has the older " + m_places.version + ".";
+					m_step     = Step::Ask;
+				}
+			} else if (m_before == InstallAnswer::None) {
+				std::error_code ignored;
+				const bool      same = !there.empty() && CompareVersions(m_places.version, there) == 0;
+				const bool      any  = fs::exists(m_places.App(), ignored);
+				m_question           = same ? "Install again?" : any ? "Update KytyLink?" : "Install KytyLink " + m_places.version + "?";
+				m_yes                = any && !same ? "Update" : "Install";
+				m_next               = same  ? "KytyLink " + there + " is installed. "
+				                       : any ? (there.empty() ? "An older one" : there) + " is installed, this is " + m_places.version + ". "
+				                             : "";
+				m_next += "It goes into your home folder and into Steam.";
+				m_lines.clear();
+				m_step = Step::Ask;
 			}
 			break;
 		case Step::Ask: break;
@@ -281,14 +297,18 @@ void Install::Follow(uint64_t now_us) {
 	}
 }
 
-void Install::Answer(bool older) {
+void Install::Answer(bool yes) {
 	if (!Asks()) {
 		return;
 	}
-	m_step = older ? Step::Files : Step::Over;
-	if (older) {
-		m_lines[0] = {"Installing"};
+	m_step = yes ? Step::Files : Step::Over;
+	if (yes) {
+		m_lines = {{"Installing"}};
 		m_next.clear();
+	} else if (m_lines.empty()) {
+		m_lines  = {{"Not installed", InstallLine::Is::Fault}};
+		m_next   = "Nobody can be asked here. With --yes it installs without asking.";
+		m_failed = true;
 	} else {
 		m_next += " To have that one, remove KytyLink first."; // (for when nobody could be asked)
 		m_failed = true;

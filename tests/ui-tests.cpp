@@ -3879,6 +3879,8 @@ void ThePageThatInstalls() {
 	                                {"Close"}};
 	const InstallPage::Shown remove {"Remove KytyLink?", {}, "Pairing and settings can stay for a later install.", {"Cancel", "Keep pairing", "Remove all"}};
 	const InstallPage::Shown turns {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Asking Steam"}}, "", {}};
+	const InstallPage::Shown asks {"Install KytyLink 0.10.10?", {}, "It goes into your home folder and into Steam.", {"Cancel", "Install"}};
+	const InstallPage::Shown updates {"Update KytyLink?", {}, "An older one is installed, this is 0.10.10. It goes into your home folder and into Steam.", {"Cancel", "Update"}};
 	for (const auto [width, height]: {std::pair {880, 500}, {1920, 1080}, {640, 480}, {3840, 2160}}) {
 		g_where = "installing at " + std::to_string(width) + "x" + std::to_string(height);
 		InstallPage page;
@@ -3914,6 +3916,13 @@ void ThePageThatInstalls() {
 			CHECK(press(Kind::Press) == i && press(Kind::Move) == -1);
 		}
 		CHECK(press(Kind::Press) == 2 && press(Kind::Back) == 0 && press(Kind::PointerPress, 0.5f, 0.1f) == -1);
+		for (const auto& question: {asks, updates}) { // it stands on the one that changes nothing
+			frame(turns);
+			frame(question);
+			CHECK(page.Cut().empty() && page.Buttons().size() == 2 && press(Kind::Press) == -1);
+			frame(question, 5);
+			CHECK(press(Kind::Press) == 0 && press(Kind::Back) == 0 && press(Kind::Move) == -1 && press(Kind::Press) == 1 && press(Kind::Back) == 0);
+		}
 	}
 }
 

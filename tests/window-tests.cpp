@@ -84,6 +84,7 @@ void TheOptions() {
 	CHECK(Reads({"--window", "--fullscreen"}, o) && o.face == Face::Window && o.fullscreen == true && Reads({"--fullscreen", "--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--window"}, o) && o.face == Face::Window && o.fullscreen == false);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && o.task == Task::Play && !Reads({"--steam"}, o));
+	CHECK(Reads({"--install"}, o) && !o.yes && !o.older && Reads({"--install", "--yes"}, o) && o.yes && !o.older && Reads({"--install", "--yes", "--older"}, o) && o.yes && o.older);
 	CHECK(Reads({"--install", "--hidden"}, o) && o.task == Task::Install && o.hidden && Reads({"--fullscreen", "--remove"}, o) && o.task == Task::Remove && Reads({}, o) && o.task == Task::Play);
 	CHECK(Reads({}, o) && o.plain && Reads({"--fullscreen"}, o) && o.plain); // what may be handed over to Steam: nothing that was said by hand
 	for (const auto& words: std::initializer_list<std::vector<const char*>> {{"--window"}, {"--headset"}, {"--hidden"}, {"--fullscreen", "--headset"}, {"--fullscreen", "--hidden"}, {"--connect", "192.0.2.7"}, {"--log", "l"}, {"--install"}, {"--fullscreen", "--remove"}, {"--seconds", "1"}}) {
