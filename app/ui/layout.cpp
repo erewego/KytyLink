@@ -848,15 +848,14 @@ void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice
 	m_choices = std::move(choices);
 }
 
-// Over the lower edge of the title's picture, which fills the page as it does behind the library.
+// Over the title's picture, which fills the page as it does behind the library; its lower edge is made dark for this (DrawDark).
 void Pages::BuildStarting() {
-	constexpr float HEIGHT = Style::START_BAR;
+	constexpr float HEIGHT = Style::START_ROOM;
 
 	const float w     = std::max(m_painter.Width(Say(Text::Back), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST);
 	const float y     = m_height - Style::BOTTOM - HEIGHT;
 	const float right = m_width - Style::MARGIN - w;
 	const float room  = right - 24 - Style::MARGIN;
-	Add(Look::Bar, {0, y, m_width, m_height - y}).top                                 = true;
 	Add(Look::Name, {Style::MARGIN, y + 10, room, 38}, TitleName(State().title)).top   = true;
 	Add(Look::Spinner, {Style::MARGIN, y + 48, room, 30}, StepText(State().step)).top = true;
 	auto& back = AddAct(Look::Button, {right, y + (HEIGHT - BUTTON) / 2, w, BUTTON}, Text::Back, Act::Answer);
