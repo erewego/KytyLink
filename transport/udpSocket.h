@@ -26,6 +26,7 @@ struct UdpGot {
 	size_t send_bytes    = 0;
 	bool   whole         = false; // no datagram is cut up on its way, and what routers say about sizes is not listened to
 	bool   marked        = false;
+	bool   stamped       = false; // it notes when each datagram came (DatagramBatch::Came). Linux and Android do, Windows only with some network cards, and there it is not asked for
 };
 
 struct UdpCounts {
@@ -35,6 +36,7 @@ struct UdpCounts {
 	uint64_t send_calls    = 0;
 	uint64_t received      = 0;
 	uint64_t receive_calls = 0;
+	uint64_t dropped       = 0; // that came, but too many waited already, for a thread that did not take them. Known with the next one that is received; Linux only
 };
 
 // Never waits (Sleeper does), and knows nothing of what is in a datagram. One thread at a time.
@@ -78,6 +80,8 @@ private:
 	Sent SendSome(const System::SocketAddress& to, const DatagramBatch& batch, size_t first, size_t groups_from, size_t& count, int& code);
 	// How many from `first` on the system can send as one: neighbours of one size, and a smaller one behind them.
 	[[nodiscard]] size_t GroupAt(const DatagramBatch& batch, size_t first, size_t groups_from) const;
+	// Linux: how far the time of day, by which the system notes when a datagram came, is ahead of NowUs. False: it was set just now, or this thread was held up between the two.
+	bool Apart(int64_t& us);
 
 	System::Socket m_socket     = System::NO_SOCKET;
 	bool           m_connected  = false;
@@ -86,6 +90,8 @@ private:
 	uint32_t       m_bad_groups = 0;      // in a row that were refused though each of their datagrams went alone
 	size_t         m_too_large  = 0;
 	bool           m_mark      = false;   // still to be done
+	int64_t        m_apart_us  = 0;       // Apart, the last time
+	uint32_t       m_dropped   = 0;       // as the system counts, which wraps around
 	void*          m_event     = nullptr; // Windows: something came
 	void*          m_marking   = nullptr; // Windows
 	UdpGot         m_got;

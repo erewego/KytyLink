@@ -2971,6 +2971,91 @@ void SmallRooms() {
 	CHECK(agreed.RoomNow().bytes < room.bytes / 2 + 2000 && agreed.RoomNow().bytes > room.bytes / 3);
 }
 
+// Two apps get the same datagrams. The thread of one takes them as they come, that of the other is away for half of the time, up to 9 ms at once. When its system says when each one came, both say the same
+// of the network to the last number, whatever that is like. When it does not, the late one takes itself for the network.
+void LateReceivers() {
+	constexpr uint32_t PERIOD = 11111, PICTURES = 120;
+	struct Kept {
+		uint64_t             came;
+		Header               header;
+		std::vector<uint8_t> body;
+	};
+	struct Way {
+		const char*     name;
+		NetworkSettings down;
+	};
+	const auto say = [&](const Way& way, bool stamps) {
+		Joined                                           j;
+		PictureReceiver                                  late({});
+		MadeUpNetwork                                    down(way.down, 5);
+		Dice                                             dice(7);
+		std::array<std::map<uint32_t, PictureReport>, 2> said;
+		std::vector<Kept>                                waiting;
+		Buffer                                           buffer;
+		uint64_t                                         away_from = 0, away_to = 0;
+		const auto                                       says = [&](size_t who, PictureReceiver& receiver, uint64_t now) {
+			while (const size_t size = receiver.Next(now, j.app_end, buffer)) {
+				Opened  opened;
+				Reports reports;
+				CHECK(j.host_end.Open(std::span<uint8_t>(buffer).first(size), opened));
+				if (opened.header.kind == static_cast<uint8_t>(PictureKind::Report)) {
+					CHECK(ReadReports(opened.body, reports));
+					for (size_t i = 0; i < reports.count; i++) {
+						said[who].emplace(reports.list[i].picture, reports.list[i]);
+					}
+				}
+				if (who == 0) {
+					j.sender.Receive(now, opened);
+				}
+			}
+		};
+		for (uint64_t now = 1; now < uint64_t {PERIOD} * PICTURES; now += 50) {
+			if (now / PERIOD >= j.sender.Number()) {
+				CHECK(Begins(j.sender, Pictures().Make(j.sender.Number() + 1, 250000, 5000), now, PERIOD));
+			}
+			while (const size_t size = j.sender.Next(now, j.host_end, buffer)) {
+				down.Send(now, std::span<const uint8_t>(buffer).first(size));
+			}
+			for (uint64_t came = down.NextAt(); came <= now; came = down.NextAt()) {
+				Opened opened;
+				CHECK(j.app_end.Open(down.Arrive(now, buffer), opened));
+				opened.came_us = came;
+				j.receiver.Receive(now, opened);
+				waiting.push_back({came, opened.header, {opened.body.begin(), opened.body.end()}});
+			}
+			says(0, j.receiver, now);
+			if (now >= away_to) {
+				away_from = now + 1000 + dice.Below(8000);
+				away_to   = away_from + 1000 + dice.Below(8000);
+			}
+			if (now < away_from) {
+				for (const auto& one: waiting) {
+					late.Receive(now, {one.header, one.body, stamps ? one.came : 0});
+				}
+				waiting.clear();
+				says(1, late, now);
+			}
+		}
+		uint32_t both = 0, same = 0, waited = 0;
+		for (const auto& [number, a]: said[0]) {
+			const auto found = said[1].find(number);
+			if (found == said[1].end()) { // the last ones
+				continue;
+			}
+			const auto& b = found->second;
+			both++;
+			same += a.whole == b.whole && a.lost == b.lost && a.waited_us == b.waited_us && a.behind_us == b.behind_us && a.arrived_us == b.arrived_us && a.arrived_bytes == b.arrived_bytes && a.on_way_us == b.on_way_us ? 1 : 0;
+			waited += b.waited_us > b.behind_us + 800 ? 1 : 0;
+		}
+		std::printf("  %-12s %s: %u of %u pictures the same, %u waited as the late one says\n", way.name, stamps ? "with times   " : "without times", same, both, waited);
+		CHECK(both > PICTURES - 5 && (stamps ? same == both : same < both / 2));
+	};
+	for (const Way& way: {Way {"1000 Mbit/s", {.mbit = 1000, .unrest_us = 300}}, {"300 Mbit/s", {.mbit = 300, .unrest_us = 300}}, {"in clumps", {.mbit = 1000, .unrest_us = 300, .clump_us = 4000}}}) {
+		say(way, true);
+		say(way, false);
+	}
+}
+
 // Whatever is due at the same moment, what goes out at once is little enough for a small queue on the way.
 void AtOnce() {
 	struct One {
@@ -3223,6 +3308,7 @@ int main(int argc, char** argv) {
 		{"spells", Spells},
 		{"small rooms", SmallRooms},
 		{"at once", AtOnce},
+		{"late receivers", LateReceivers},
 		{"late callers", LateCallers},
 		{"busy host", BusyHost},
 		{"how long it took", HowLongItTook},
