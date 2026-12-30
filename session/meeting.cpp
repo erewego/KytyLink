@@ -60,6 +60,9 @@ size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
 	if (can.player != 1) {
 		w.Number(Capability::Player, can.player);
 	}
+	if (can.fine) { // (one without it says nothing, as one of before)
+		w.Number(Capability::Fine, 1);
+	}
 	w.Number(Capability::Head, can.head ? 1 : 0);
 	w.Number(Capability::Eyes, can.eyes ? 1 : 0);
 	w.Number(Capability::TwoEyes, can.two_eyes ? 1 : 0);
@@ -103,6 +106,7 @@ bool ReadAppGreeting(std::span<const uint8_t> message, AppCan& can) {
 	can.two_eyes      = Number(r, Capability::TwoEyes, 0) != 0;
 	can.head          = Number(r, Capability::Head, 0) != 0;
 	can.eyes          = Number(r, Capability::Eyes, 0) != 0;
+	can.fine          = Number(r, Capability::Fine, 0) != 0;
 	can.pads          = static_cast<uint8_t>(std::min<uint32_t>(Number(r, Capability::Pads, 0), MAX_PADS));
 	can.player        = r.Number(Capability::Player, 1) == 2 ? 2 : 1;
 	can.ceiling_kbit  = CheckedCeiling(r.Number(Capability::Ceiling, 0));

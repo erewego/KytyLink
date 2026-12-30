@@ -114,7 +114,7 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	const auto other_rate = [this](uint32_t rate) { return m_state.headset ? std::max(rate, m_said.rate) - std::min(rate, m_said.rate) > m_said.rate / 50 : rate != m_said.rate; };
 	// (While the window has the pages, what the host was told of the headset stays: the title goes on in there.)
 	const bool other_screen = m_may_headset && status.link == LinkStep::Connected && status.headset != m_state.headset;
-	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && !other_screen && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player)) {
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && !other_screen && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player || wish.fine != m_said.fine)) {
 		m_said = wish; // another screen, or another wish of the player's
 		m_session.Wish(wish);
 	}

@@ -43,7 +43,7 @@ uint32_t HostPictures::CeilingNow(uint64_t now_us) {
 	return static_cast<uint32_t>(std::clamp<uint64_t>(m_unspent, 1, m_agreed.picture_bytes));
 }
 
-void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, uint64_t a_second, const SdrLook& look) {
+void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, uint64_t a_second, const SdrLook& look, bool fine) {
 	const std::lock_guard lock(m_mutex);
 	const uint32_t        packets = std::min(agreed.picture_pieces, MAX_PACKETS);
 	m_sender.emplace(PictureSenderSettings {.most_packets = packets, .app_room = agreed.picture_pieces});
@@ -58,6 +58,7 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 	m_most_packets = packets;
 	m_packet_bytes = PACKET_BYTES;
 	m_look         = look;
+	m_fine         = fine;
 	m_tries        = false;
 	m_media        = &media;
 	m_next_at      = 0;
@@ -85,9 +86,10 @@ void HostPictures::Change(const Agreement& agreed, uint64_t a_second) {
 	}
 }
 
-void HostPictures::Change(const SdrLook& look) {
+void HostPictures::Change(const SdrLook& look, bool fine) {
 	const std::lock_guard lock(m_mutex);
 	m_look = look;
+	m_fine = fine;
 }
 
 void HostPictures::TryFullColour(bool on) {
@@ -174,6 +176,7 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	        .codec       = m_agreed.codec,
 	        .colour      = m_agreed.colour,
 	        .look        = m_look,
+	        .fine        = m_fine && m_agreed.colour == Colour::Sdr709,
 	        .bytes       = bytes,
 	        .most_packet = MostPiece(),
 	        .why         = NotWanted::No};
@@ -183,8 +186,10 @@ uint32_t HostPictures::MostPiece() const {
 	return static_cast<uint32_t>(std::min(m_media->PathBytes() - AROUND_PIECE, PIECE_BYTES));
 }
 
-PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& facts, std::span<const uint16_t> tables,
+PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, const PictureFacts& made, std::span<const uint16_t> tables,
                                const CoderOutput& output, Replaced* replaced) {
+	PictureFacts facts = made;
+	facts.bits         = wanted.fine ? made.bits : USUAL_BITS; // (an app that did not ask for more is not told a word of it)
 	const std::lock_guard lock(m_mutex);
 	if (m_connection == 0 || wanted.connection != m_connection) {
 		return PictureSent::Nobody;

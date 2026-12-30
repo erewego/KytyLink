@@ -174,6 +174,7 @@ private:
 	EyeSize        m_eye_size;
 	uint32_t       m_most_eighths = EyeSize::OWN;
 	DecoderChoice  m_choice;
+	bool           m_unpacks_ten = false; // the card has planes for more than 8 bits a colour. While it is lost: the last one had
 	PictureDecoder m_decoder;
 	MenuPicture    m_menu;
 	PagesDrawing   m_pages;
@@ -481,6 +482,7 @@ float HeadsetVulkan::EyeAcross(float tangent) const {
 PlayerCan HeadsetVulkan::Can() {
 	PlayerCan can;
 	can.two_eyes = true;
+	can.fine     = WantsFine() && m_unpacks_ten;
 	can.hdr      = m_hdr.Is(); // a flat title that is HDR then comes so. (How bright the display goes it does not say: can.light stays empty)
 	can.rate     = m_headset.MostRate() != 0 ? m_headset.MostRate() : m_headset.Rate() != 0 ? m_headset.Rate() : ANY_RATE;
 	if (!m_runtime.Is()) {
@@ -688,8 +690,9 @@ void HeadsetVulkan::DrawPages(ImDrawData& pages) {
 }
 
 void HeadsetVulkan::SetWay() {
+	m_unpacks_ten = PictureDecoder::CanHdr(m_gpu, m_choice.Way());
 	m_decoder.Set(m_choice.Way());
-	m_decoder.Fine(WantsFine() && PictureDecoder::CanHdr(m_gpu, m_choice.Way()));
+	m_decoder.Fine(WantsFine() && m_unpacks_ten);
 }
 
 // While no title is shown.
