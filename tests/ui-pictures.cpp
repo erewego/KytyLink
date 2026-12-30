@@ -1,4 +1,6 @@
-// Every page as a PNG at the sizes that matter, drawn without a window: ui_pictures <folder> [part of a name]
+// Every page as a PNG at the sizes that matter, drawn without a window: ui_pictures <folder> [part of a name] [folder with pictures of one's own]
+// The last: what is there of <title>-icon.png, -background, -logo and -start, and <title>-name.txt, is taken instead of what is made up for MADE10000
+// and so on; of a title with any such file, what is missing is nowhere.
 #include "app/ui/pages.h"
 
 #include "ui-made-up-data.h"
@@ -8,7 +10,10 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_surface.h>
 
+#include <cstddef>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <string>
@@ -17,6 +22,36 @@
 using namespace KytyLink;
 
 namespace {
+struct OwnPictures: MadeUpData {
+	std::filesystem::path folder; // empty: none
+
+	bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) override {
+		if (folder.empty() || !std::filesystem::exists(folder / (title + "-name.txt"))) {
+			return MadeUpData::Picture(title, kind, width, height, picture);
+		}
+		const char* const  what  = kind == Art::Icon ? "-icon.png" : kind == Art::Background ? "-background.png" : "-logo.png";
+		SDL_Surface* const file  = SDL_LoadPNG((folder / (title + what)).string().c_str());
+		SDL_Surface* const plain = file != nullptr ? SDL_ConvertSurface(file, SDL_PIXELFORMAT_RGBA32) : nullptr;
+		if (plain != nullptr) {
+			const auto* const from = static_cast<const uint8_t*>(plain->pixels);
+			picture                = {.width = plain->w, .height = plain->h, .rgba = {}};
+			for (int y = 0; y < plain->h; y++) {
+				picture.rgba.insert(picture.rgba.end(), from + static_cast<ptrdiff_t>(y) * plain->pitch, from + static_cast<ptrdiff_t>(y) * plain->pitch + static_cast<ptrdiff_t>(plain->w) * 4);
+			}
+		}
+		SDL_DestroySurface(plain);
+		SDL_DestroySurface(file);
+		return plain != nullptr;
+	}
+	void Names() {
+		for (auto& t: state.titles) {
+			if (std::ifstream file(folder / (t.id + "-name.txt")); !folder.empty() && file) {
+				std::getline(file, t.name);
+			}
+		}
+	}
+};
+
 class Player {
 public:
 	Player(MadeUpData& data, int width, int height): m_data(data), m_pages(data), m_width(width), m_height(height) {
@@ -247,7 +282,7 @@ int main(int argc, char** argv) {
 	NoErrorWindows();
 	SDL_SetHintWithPriority(SDL_HINT_ASSERT, "abort", SDL_HINT_OVERRIDE); // SDL has a window of its own for that
 	if (argc < 2) {
-		std::fprintf(stderr, "ui_pictures <folder> [part of a name]\n");
+		std::fprintf(stderr, "ui_pictures <folder> [part of a name] [folder with pictures of one's own]\n");
 		return 2;
 	}
 	int failed = 0;
@@ -257,8 +292,10 @@ int main(int argc, char** argv) {
 			if ((argc > 2 && name.find(argv[2]) == std::string::npos) || (!all && name != "library-running" && name != "code" && name != "library-pointer" && name != "library" && name != "starting")) {
 				continue;
 			}
-			MadeUpData data;
+			OwnPictures data;
+			data.folder = argc > 3 ? argv[3] : "";
 			s.before(data);
+			data.Names();
 			Player player(data, width, height);
 			player.by  = s.by;
 			player.pad = s.pad;
