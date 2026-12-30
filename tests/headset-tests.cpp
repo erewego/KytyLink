@@ -784,6 +784,13 @@ void Colours(MadeUpCoder& coder) {
 	text = ReportOf(coder, {.names_colours = true, .spaces = {0, 2}}, &named);
 	CHECK(says("HDR: none: the headset takes no image in BT.2020 with PQ"));
 	CHECK(says("kinds of images: 37 43 126 64; used: 43") && says("images of kind 43: 0") && says("images of kind 64: 0 2") && says("the display's own colours: 5") && named == -1);
+	// It is told which colours the pictures have only when that is asked for, and only one that asks.
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_COLOURS", "709", true);
+	text = ReportOf(coder, {.names_colours = true}, &named);
+	CHECK(says("KYTYLINK_COLOURS=709: the pictures are said to have BT.709's colours: taken") && named == XR_COLOR_SPACE_REC709_FB);
+	text = ReportOf(coder, {}, &named);
+	CHECK(!says("KYTYLINK_COLOURS") && named == -1);
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_COLOURS");
 }
 
 // The picture test: before all else for its time, and then no more. This headset cuts light off at white and shows 8 bits, so its fields are alike and both ramps have steps.

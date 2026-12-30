@@ -13,6 +13,7 @@
 #include "app/player/pagesDrawing.h"
 #include "app/player/pictureDecoder.h"
 #include "app/report/reportFile.h"
+#include "app/system/thisSystem.h"
 #include "app/ui/sizes.h"
 #include "transport/sleeper.h"
 
@@ -69,20 +70,19 @@ struct EyesWish {
 	bool     sharp   = true;
 };
 EyesWish WishForEyes() {
-	const char* const v = SDL_getenv("KYTYLINK_EYES");
-	if (v == nullptr || *v == '\0') {
+	const std::string v = ThisSystem::Switch("KYTYLINK_EYES");
+	if (v.empty()) {
 		return {};
 	}
-	if (std::strcmp(v, "plain") == 0) {
+	if (v == "plain") {
 		return {EyeSize::OWN, false};
 	}
-	return {static_cast<uint32_t>(std::clamp(std::strtol(v, nullptr, 10), 100L, 200L)) * EyeSize::OWN / 100, true};
+	return {static_cast<uint32_t>(std::clamp(std::strtol(v.c_str(), nullptr, 10), 100L, 200L)) * EyeSize::OWN / 100, true};
 }
 
 // KYTYLINK_BITS=8: a title's picture is unpacked with 8 bits a colour, also when it had more.
 bool WantsFine() {
-	const char* const v = SDL_getenv("KYTYLINK_BITS");
-	return v == nullptr || std::strcmp(v, "8") != 0;
+	return ThisSystem::Switch("KYTYLINK_BITS") != "8";
 }
 
 class HeadsetVulkan final: public HeadsetScreen {
@@ -126,6 +126,7 @@ public:
 private:
 	bool Start(Error& error);
 	void DescribeDisplay();
+	void NameColours();
 	void Stop();
 	void Lose();
 	bool StartAgain(Error& error);
@@ -259,6 +260,7 @@ bool HeadsetVulkan::Start(Error& error) {
 	m_format           = HeadsetImage::FormatOf(formats);
 	m_can_test         = std::ranges::find(formats, int64_t {TEST_FORMAT}) != formats.end();
 	DescribeDisplay();
+	NameColours();
 	DescribeColours(formats);
 	if (m_format == VK_FORMAT_UNDEFINED) {
 		error.Set("Headset unsuited");
@@ -320,6 +322,16 @@ void HeadsetVulkan::DescribeDisplay() {
 	if (m_report != nullptr && m_runtime.Colours()) {
 		m_report->Line("the display's own colours: %d of XrColorSpaceFB", static_cast<int>(*m_runtime.Colours()));
 	}
+}
+
+// KYTYLINK_COLOURS=709: a headset that asks (XR_FB_color_space) is told that the pictures are made for BT.709's colours, as all of them are. By itself it is told nothing, because none has shown yet
+// what it makes of that.
+void HeadsetVulkan::NameColours() {
+	if (!m_runtime.Colours() || m_runtime.Calls().SetColorSpaceFB == nullptr || ThisSystem::Switch("KYTYLINK_COLOURS") != "709") {
+		return;
+	}
+	const XrResult r = m_runtime.Calls().SetColorSpaceFB(m_headset.Session(), XR_COLOR_SPACE_REC709_FB);
+	m_report != nullptr ? m_report->Line("KYTYLINK_COLOURS=709: the pictures are said to have BT.709's colours: %s", XR_SUCCEEDED(r) ? "taken" : m_runtime.Calls().Name(m_runtime.Instance(), r).c_str()) : void();
 }
 
 // For whoever reads the report: what the headset's software has, whether this app uses it or not. HDR would have to be in it.
