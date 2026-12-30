@@ -788,6 +788,9 @@ void OnThePage() {
 			frame();
 			return pages.Behind().Title() == id && pages.Behind().Here().start_whole;
 		}));
+		for (int f = 0; f < 20; f++) { // a page that has just come takes no press for a quarter of a second of its own time: the pictures may be there sooner
+			frame();
+		}
 		const auto& here = pages.Behind().Here();
 		CHECK((here.logo != nullptr) == (i < 2) && here.start.width == 1920);
 		if (here.logo != nullptr) { // where it lies on the layer
