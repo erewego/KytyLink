@@ -5,17 +5,18 @@
 #   quest     kytylink-V-quest.apk                on Windows or Linux
 #   linux     kytylink-V-linux-x86_64.AppImage    on Linux
 #   frame     kytylink-V-frame.tar.gz             on Linux; with install-kytylink-frame.desktop and frame.sh, which fetch it from RELEASE_AT and know its checksum
-#   sums      SHA256SUMS, when all of these are in FOLDER (what was made elsewhere is copied there first, with FOLDER/commits)
+#   sums      SHA256SUMS, when all of these are in FOLDER (what was made elsewhere is copied there first, with FOLDER/commits), and the install files are for the package beside them
+#   published   after the upload: fetches all of it once from where the install files look, and compares
 #
 # What each part needs its own build.sh says (packages/PART/build.sh). CMAKE_WORDS: more words for cmake, for all parts.
-# RELEASE_AT: https://... of the folder in which the files of this version will lie, without the last slash; for "frame".
+# RELEASE_AT: https://.../vV, the folder in which the files of this version will lie, without the last slash; for "frame". The version's tag is "v" and the version, and nothing else is taken.
 # It refuses a checkout with changes, a notice that is missing, a text in which something is still open (@OPEN...@), a package with a path of this machine in it, and
 # packages that are not from the same commit. --trial lets the open texts, a missing AppImage and a missing RELEASE_AT pass; "sums" without it then refuses those packages.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/.." && pwd)
 fail() { echo "release.sh: $*" >&2; exit 1; }
 trial=; [ "${1:-}" != --trial ] || { trial=trial; shift; }
-[ $# -ge 2 ] || { sed -n '2,8p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,9p' "$0"; exit 2; }
 mkdir -p "$1/commits"; folder=$(cd "$1" && pwd); shift
 cd "$repo"
 VERSION=$(sed -n 's/^project(KytyLink VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
@@ -48,6 +49,9 @@ take() { # PART FILE: into the folder, when nothing in it says where it was buil
 	echo "$1: $(basename "$2")"
 }
 
+at_its_tag() { [[ $1 == https://?*/v$VERSION ]] || fail "this is not https://.../v$VERSION: $1"; }
+value() { sed -n "s/^$1='\(.*\)'\$/\1/p" "$folder/frame.sh"; }
+
 make() { # PART: from the beginning
 	rm -rf "$folder/build/$1"; mkdir -p "$folder/build"
 	# shellcheck disable=SC2086
@@ -67,8 +71,10 @@ for part in "$@"; do
 			fi ;;
 		frame)
 			[ -n "${RELEASE_AT:-}" ] || [ -n "$trial" ] || fail "RELEASE_AT is not said: where the files of this version will lie"
+			at=${RELEASE_AT:-https://not-published.invalid/v$VERSION}
+			at_its_tag "$at"
 			RELEASE_AT='' make frame; take frame "$folder/build/frame/${wanted[2]}"
-			bash packages/frame/installer.sh "$folder/${wanted[2]}" "${RELEASE_AT:-https://not-published.invalid}" "$folder"
+			bash packages/frame/installer.sh "$folder/${wanted[2]}" "$at" "$folder"
 			for file in "${wanted[@]:4}"; do echo "$commit $trial" > "$folder/commits/$file"; done ;;
 		quest) make quest; take quest "$folder/build/quest/${wanted[3]}" ;;
 		sums)
@@ -79,7 +85,22 @@ for part in "$@"; do
 				[ "$from" = "$commit" ] || fail "$file is from ${from:0:12} and not from ${commit:0:12}"
 				[ -z "$how" ] || [ -n "$trial" ] || fail "$file was made with --trial"
 			done
+			sed -n 's/^#://p' "$folder/${wanted[4]}" | cmp -s - "$folder/frame.sh" || fail "${wanted[4]} and frame.sh do not do the same"
+			[ "$(value PACKAGE) $(value SHA256)  -" = "${wanted[2]} $(sha256sum < "$folder/${wanted[2]}")" ] || fail "the install files are for another ${wanted[2]} than the one here"
+			at=$(value ADDRESS); at_its_tag "$at"
+			if [ -z "$trial" ]; then
+				[[ $at != *.invalid/* ]] || fail "the install files look at $at"
+				grep -qF "$at/frame.sh" packages/frame/HOWTO.md || fail "packages/frame/HOWTO.md does not name $at/frame.sh"
+			fi
 			(cd "$folder" && sha256sum --text "${wanted[@]}" | tee SHA256SUMS) ;;
+		published)
+			at=$(value ADDRESS); there=$(mktemp -d); trap 'rm -rf "$there"' EXIT
+			for file in SHA256SUMS $(awk '{print $2}' "$folder/SHA256SUMS"); do # (as the install file does it: a redirect is none)
+				code=$(curl -q -sS --proto '=https' -o "$there/$file" -w '%{http_code}' "$at/$file") || true
+				[ "$code" = 200 ] || fail "$at/$file: the server's answer is $code"
+				cmp -s "$there/$file" "$folder/$file" || fail "$at/$file is not the $file that is here"
+				echo "as here: $at/$file"
+			done ;;
 		*) fail "there is no part $part" ;;
 	esac
 	rm -rf "$folder/build/$part" # (the log stays)
