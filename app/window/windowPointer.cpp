@@ -1,7 +1,5 @@
 #include "app/window/windowPointer.h"
 
-#include "app/system/thisSystem.h"
-
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -11,9 +9,6 @@
 namespace KytyLink {
 
 namespace {
-
-constexpr const char* HEADSETS_EDITION = "steamos vr"; // SteamOS for a headset, which has no screen but its own
-constexpr const char* GAMESCOPE        = "gamescope";
 
 constexpr float USUAL_SIZE = 32; // pixels of the picture, where the window's scale is 1
 constexpr int   LEAST_SIZE = 16;
@@ -26,29 +21,17 @@ constexpr float PRESSED = 0.7f;  // it is so much smaller then
 
 constexpr float LEAST_EDGE = 1.5f; // pixels: a thinner one is grey
 
-std::string Said(const char* name) {
-	const char* const value = SDL_getenv(name);
-	return value != nullptr ? value : "";
-}
-
 } // namespace
 
-WindowPointer::Place WindowPointer::Here() {
-	Place place {.edition = ThisSystem::Edition(), .desktop = Said("XDG_CURRENT_DESKTOP")};
-	place.nested    = !Said("KDE_FULL_SESSION").empty();
-	place.gamescope = place.desktop == GAMESCOPE || !Said("GAMESCOPE_WAYLAND_DISPLAY").empty();
-	return place;
-}
-
-// Such a desktop is itself a window of the headset's gamescope, and hands on what that one says of itself: so it is asked first. It has its own arrow for all that is in it.
-WindowPointer::Look WindowPointer::Choose(const Place& place, std::string_view wish) {
+// A desktop has its own arrow for all that is in it.
+WindowPointer::Look WindowPointer::Choose(const WindowPlace& place, std::string_view wish) {
 	if (wish == "dot" || wish == "arrow") {
 		return {wish == "dot", "that is wanted"};
 	}
-	if (place.edition != HEADSETS_EDITION) {
+	if (!place.IsHeadset()) {
 		return {false, place.gamescope ? "gamescope shows the window, and nothing says that it does so in a headset" : ""};
 	}
-	if (place.nested || (!place.desktop.empty() && place.desktop != GAMESCOPE)) {
+	if (place.IsDesktop()) {
 		return {false, "the window is on the headset's desktop"};
 	}
 	if (!place.gamescope) {

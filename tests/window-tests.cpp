@@ -1425,6 +1425,14 @@ void TheSettings() {
 	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true, .mute_behind = true, .warns = false}));
 	const Settings wrong  = SettingsFile::Read("full-screen 2\nmute-in-background 2\nconnection-warning 2\n");
 	CHECK(window.fullscreen && window.mute_behind && !window.warns && !wrong.fullscreen && !wrong.mute_behind && wrong.warns);
+	// Whether the player has chosen how the window opens. A file of 0.1.0 has "Off" there also when nobody has.
+	const auto chosen = [](const char* text) { return SettingsFile::Read(text).fullscreen_chosen; };
+	CHECK(!chosen("") && !chosen("full-screen 0\n") && chosen("full-screen 1\n") && chosen("full-screen 0\nfull-screen-chosen 1\n") && !chosen("full-screen 0\nfull-screen-chosen 2\n"));
+	for (const bool is: {false, true}) {
+		const Settings kept_so = SettingsFile::Read(SettingsFile::Text({.fullscreen = is, .fullscreen_chosen = true}));
+		CHECK(kept_so.fullscreen == is && kept_so.fullscreen_chosen);
+	}
+	CHECK(SettingsFile::Text({}).find("full-screen 0\n") != std::string::npos && SettingsFile::Text({}).find("chosen") == std::string::npos);
 	std::filesystem::remove_all(folder);
 }
 
@@ -1675,7 +1683,7 @@ private:
 
 // The dot in place of the arrow: where, and how it looks.
 void ThePointer() {
-	using Place = WindowPointer::Place;
+	using Place = WindowPlace;
 	const auto dot = [](const Place& place, std::string_view wish = "") { return WindowPointer::Choose(place, wish).dot; };
 	const auto why = [](const Place& place) { return std::string(WindowPointer::Choose(place, "").why); };
 	const Place frame = {.edition = "steamos vr", .desktop = "gamescope", .gamescope = true};
@@ -1691,6 +1699,11 @@ void ThePointer() {
 	    {.edition = "steamos vr", .desktop = "", .nested = true, .gamescope = true},
 	    {.edition = "steamos vr"},                                                                        // nobody knows who shows it
 	};
+	// Only on a screen, and only where nothing is beside the window: there it opens in full screen. Not in a headset, whose gamescope says the same.
+	const auto whole = [](const Place& place) { return place.IsForOneTitle(); };
+	CHECK(!whole(frame) && std::ranges::count_if(others, whole) == 3);
+	CHECK(whole({.edition = "steamos steamdeck", .desktop = "gamescope", .gamescope = true}) && whole({.edition = "", .gamescope = true}) && !whole({.edition = "steamos steamdeck", .nested = true, .gamescope = true}));
+	CHECK(!whole({.edition = "steamos steamdeck", .desktop = "KDE", .gamescope = true})); // gamescope on a desktop, for one title of many
 	for (const auto& place: others) {
 		CHECK(!dot(place) && dot(place, "dot") && !dot(place, "round"));
 	}
@@ -1811,8 +1824,80 @@ void OutsideSteam() {
 	}
 }
 
+// What the system says of the desktop, for as long as this is there.
+class DesktopIs {
+public:
+	explicit DesktopIs(const char* name) {
+		for (size_t i = 0; i < NAMES.size(); i++) {
+			const char* const was = SDL_getenv(NAMES[i]);
+			m_was[i]              = was != nullptr ? std::optional<std::string>(was) : std::nullopt;
+			Set(NAMES[i], i == 0 ? std::optional<std::string>(name) : std::nullopt);
+		}
+	}
+	~DesktopIs() {
+		for (size_t i = 0; i < NAMES.size(); i++) {
+			Set(NAMES[i], m_was[i]);
+		}
+	}
+	DesktopIs(const DesktopIs&)            = delete;
+	DesktopIs& operator=(const DesktopIs&) = delete;
+
+private:
+	static constexpr std::array NAMES = {"XDG_CURRENT_DESKTOP", "KDE_FULL_SESSION", "GAMESCOPE_WAYLAND_DISPLAY"};
+
+	static void Set(const char* name, const std::optional<std::string>& value) {
+		value ? SDL_SetEnvironmentVariable(SDL_GetEnvironment(), name, value->c_str(), true) : SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), name);
+		value ? SDL_setenv_unsafe(name, value->c_str(), 1) : SDL_unsetenv_unsafe(name); // (SDL reads the program's anew after SDL_Quit)
+	}
+
+	std::array<std::optional<std::string>, 3> m_was;
+};
+
+// Where gamescope shows the window by itself it opens in full screen, until the player says otherwise: on the page, or at the start.
+void InGamingMode() {
+	if (ThisSystem::Edition() == "steamos vr") {
+		return; // a headset
+	}
+	for (const char* const desktop: {"gamescope", "KDE", ""}) {
+		const DesktopIs here(desktop);
+		for (const char* const kept: {"", "full-screen 0\n", "full-screen 0\nfull-screen-chosen 1\n", "full-screen 1\n"}) {
+			for (const auto said: {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
+				const OwnFolder folder({});
+				const std::string text = kept;
+				Error             error;
+				CHECK(WriteOwnFile(folder.path / "settings", {reinterpret_cast<const uint8_t*>(text.data()), text.size()}, true, error));
+				AppWindow         window;
+				Options           o = Hidden("", "");
+				o.keys              = folder.path;
+				o.fullscreen        = said;
+				CHECK(window.Begin(o, error));
+				if (window.TheWindow() == nullptr) {
+					return;
+				}
+				const auto full   = [&] { return (SDL_GetWindowFlags(window.TheWindow()) & SDL_WINDOW_FULLSCREEN) != 0; };
+				const bool chosen = std::strstr(kept, " 1") != nullptr;
+				const bool opens  = said.value_or(chosen ? std::strstr(kept, "full-screen 1") != nullptr : std::strcmp(desktop, "gamescope") == 0);
+				CHECK(window.Step(error) && window.Step(error) && full() == opens && window.Data().State().fullscreen == opens); // which the row says
+				if (said || !opens) {
+					continue;
+				}
+				// One press on the row, and it is a window, also from the next start on.
+				auto settings       = window.Data().State().settings;
+				settings.fullscreen = false;
+				settings.fullscreen_presses++;
+				settings.fullscreen_chosen = true; // (as the page does it: ui-tests)
+				window.Data().Set(settings);
+				CHECK(window.Step(error) && window.Step(error) && !full());
+				window.End();
+				CHECK(window.Begin(o, error) && !full());
+			}
+		}
+	}
+}
+
 // How the window opens, and what changes it then. A hidden one is not seen in either way, but SDL knows how it would be.
 void FullScreen() {
+	const DesktopIs desktop("");
 	for (const bool set: {false, true}) {
 		for (const auto said: {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
 			const OwnFolder folder({.fullscreen = set});
@@ -2899,6 +2984,15 @@ int main(int argc, char** argv) {
 		PointerInTheApp();
 		return Result();
 	}
+	if (argc == 2 && std::strcmp(argv[1], "opens") == 0) { // (only where windows can be made)
+		if (MadeUpCoder coder; !coder.Begin()) {
+			std::printf("no graphics card to test it with\n");
+			return 77;
+		}
+		FullScreen();
+		InGamingMode();
+		return Result();
+	}
 	TheOptions();
 	TheData();
 	TheLibrary();
@@ -2922,6 +3016,7 @@ int main(int argc, char** argv) {
 	}
 	InSteam();
 	FullScreen();
+	InGamingMode();
 	SaidOfFullColour();
 	PointerInTheApp();
 	OutsideSteam();

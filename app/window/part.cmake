@@ -11,6 +11,7 @@ add_library(kytylink_window STATIC
 	app/window/pictureSign.h
 	app/window/settingsFile.cpp app/window/settingsFile.h
 	app/window/windowFeed.cpp app/window/windowFeed.h
+	app/window/windowPlace.cpp app/window/windowPlace.h
 	app/window/windowPointer.cpp app/window/windowPointer.h)
 target_link_libraries(kytylink_window PUBLIC kytylink_app_library kytylink_app_session kytylink_player kytylink_headset kytylink_pads kytylink_ui_sdl kytylink_report kytylink_steam kytylink_system)
 target_compile_definitions(kytylink_window PRIVATE KYTYLINK_VERSION="${PROJECT_VERSION}")
@@ -66,6 +67,10 @@ if (PROJECT_IS_TOP_LEVEL)
 		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wno-missing-field-initializers>)
 	endforeach()
 	add_test(NAME window_tests COMMAND window_tests)
+	if (CMAKE_SYSTEM_NAME STREQUAL Linux) # where nothing has a screen: SDL makes windows there that nobody sees
+		add_test(NAME window_opens_tests COMMAND window_tests opens)
+		set_tests_properties(window_opens_tests PROPERTIES ENVIRONMENT SDL_VIDEO_DRIVER=offscreen SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics)
+	endif()
 	# The packages for headsets begin with a bitrate of their own: what their build scripts say is built here once more, and looked at.
 	foreach (package frame quest)
 		set(script "${CMAKE_CURRENT_SOURCE_DIR}/packages/${package}/build.sh")

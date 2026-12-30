@@ -5,6 +5,7 @@
 #include "app/ui/look.h"
 #include "app/ui/pages.h"
 #include "app/ui/sdlEvents.h"
+#include "app/window/windowPlace.h"
 #include "session/secretFile.h"
 #include "transport/sleeper.h"
 
@@ -469,7 +470,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	m_kept.Open(m_own.empty() ? m_own : m_own / "settings", settings);
 	m_whole              = settings.fullscreen;
 	m_presses            = settings.fullscreen_presses;
-	m_options.fullscreen = m_options.fullscreen.value_or(settings.fullscreen); // (at once: a window that grows after it was seen flickers)
+	m_options.fullscreen = m_options.fullscreen.value_or(OpensWhole(settings)); // (at once: a window that grows after it was seen flickers)
 	if (!MakeWindow(error)) {
 		return false;
 	}
@@ -513,7 +514,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		Say("%s", ONLY_THERE);
 	}
 	if (m_headset == nullptr) {
-		const auto pointer = WindowPointer::Choose(WindowPointer::Here(), ThisSystem::Switch("KYTYLINK_POINTER"));
+		const auto pointer = WindowPointer::Choose(WindowPlace::Here(), ThisSystem::Switch("KYTYLINK_POINTER"));
 		m_pointer.Begin(pointer.dot);
 		*pointer.why != '\0' ? Say("the pointer is %s: %s", pointer.dot ? "a dot" : "the system's arrow", pointer.why) : void();
 		m_window_screen = MakeScreen(m_screen_wish);
@@ -799,6 +800,11 @@ void AppWindow::FollowPadTrouble(uint64_t now_us) {
 		Say("%s", too ? "Steam runs too while a Steam Controller is used directly: it may press keys and move the mouse with it" : "no more: Steam beside a Steam Controller that is used directly");
 	}
 	m_data->HasPadTrouble(pads.no_right ? PadTrouble::NoRight : m_steam_too ? PadTrouble::SteamToo : PadTrouble::None);
+}
+
+// The window, when nobody has said at the start how. In a window of 1280x720 on a screen where nothing is beside it there would only be a border.
+bool AppWindow::OpensWhole(const Settings& settings) {
+	return settings.fullscreen_chosen ? settings.fullscreen : WindowPlace::Here().IsForOneTitle();
 }
 
 // Only when the player changes it on the page. F11 and what was said at the start are for now, and stay until then.

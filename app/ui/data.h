@@ -76,6 +76,7 @@ struct Settings {
 	bool        pads_behind = false; // they are the title's also while the window is not in front; keyboard and mouse never are. Not in a headset
 	PictureSize picture;
 	bool        fullscreen = false; // how the window opens. Not in a headset
+	bool        fullscreen_chosen = false; // the player has: else it is as it suits the place (AppWindow::OpensWhole)
 	uint32_t    fullscreen_presses = 0; // so often has the player set that. The window follows each time, also when it is what was set before. Not kept
 	SoundAt     sound = SoundAt::Here;
 	bool        mute_behind = false; // the title is silent here while the window is not in front. Not in a headset

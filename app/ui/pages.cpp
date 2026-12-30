@@ -737,6 +737,7 @@ void Pages::Change(int setting, int by) {
 		case SETTING_FULLSCREEN: // the other one of what is seen
 			settings.fullscreen = !State().fullscreen.value_or(settings.fullscreen);
 			settings.fullscreen_presses++;
+			settings.fullscreen_chosen = true;
 			break;
 		case SETTING_SOUND: settings.sound = static_cast<SoundAt>((static_cast<int>(settings.sound) + 3 + by) % 3); break;
 		case SETTING_MUTE_BEHIND: settings.mute_behind = !settings.mute_behind; break;

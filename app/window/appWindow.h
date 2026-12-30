@@ -89,6 +89,7 @@ private:
 	void      FollowSteam(uint64_t now_us);
 	void      FollowPadTrouble(uint64_t now_us);
 	void      FollowFullscreen();
+	[[nodiscard]] static bool OpensWhole(const Settings& settings);
 	template <typename... T>
 	void Say(const char* format, T... values); // into the log and the report
 	static bool Watch(void* self, SDL_Event* event);

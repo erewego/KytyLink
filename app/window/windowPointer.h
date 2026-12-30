@@ -1,6 +1,8 @@
 #ifndef KYTYLINK_APP_WINDOW_WINDOWPOINTER_H_
 #define KYTYLINK_APP_WINDOW_WINDOWPOINTER_H_
 
+#include "app/window/windowPlace.h"
+
 #include <array>
 #include <string>
 #include <string_view>
@@ -16,21 +18,12 @@ namespace KytyLink {
 // pages. It is the system that moves it: nothing of the pages is drawn for it.
 class WindowPointer {
 public:
-	// What is known of the place where the window is shown.
-	struct Place {
-		std::string edition;           // ThisSystem::Edition
-		std::string desktop;           // that the system says the app runs in
-		bool        nested    = false; // a whole desktop within something else says that it is there
-		bool        gamescope = false; // it says so of itself
-	};
-	static Place Here();
-
 	struct Look {
 		bool        dot = false;
 		const char* why = ""; // for the report; empty: there is nothing to be said, as on any PC
 	};
 	// The dot only where all of it says that a laser points. `wish`: KYTYLINK_POINTER, which is "dot" or "arrow" for trying it out.
-	static Look Choose(const Place& place, std::string_view wish);
+	static Look Choose(const WindowPlace& place, std::string_view wish);
 
 	// So many pixels wide and high, with the hot spot in the middle (SDL_PROP_SURFACE_HOTSPOT_X_NUMBER). The dot is as large a part of it on every screen, because gamescope makes every pointer as wide as any other in a headset. Null: SDL says why.
 	static SDL_Surface* Picture(int size, bool pressed);

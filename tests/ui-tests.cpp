@@ -1525,6 +1525,7 @@ void SettingsValues() {
 		p.data.state.plays_on = false;
 		p.Settle();
 		CHECK(sound()->enabled && sound()->note.empty());
+		CHECK(!p.data.state.settings.fullscreen_chosen);
 		// On or off, and not there in a headset: how the window opens, and what is heard while it is not in front, and the sign.
 		for (const auto& [which, name]: {std::pair {SETTING_FULLSCREEN, "Full screen"}, {SETTING_MUTE_BEHIND, "Mute in background"}, {SETTING_PADS_BEHIND, "Pads in background"}, {SETTING_WARNS, "Connection warning"}}) {
 			const auto value = [&, which = which] { return p.Find(Act::Change, which)->value; };
@@ -1540,6 +1541,7 @@ void SettingsValues() {
 			p.data.state.headset = false;
 			p.Settle();
 		}
+		CHECK(p.data.state.settings.fullscreen_chosen);
 		CHECK(!p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind && !p.data.state.settings.pads_behind && p.data.state.settings.warns);
 		p.Press(p.Find(Act::Change, SETTING_FULLSCREEN));
 		CHECK(p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind);
