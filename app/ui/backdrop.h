@@ -26,7 +26,8 @@ public:
 		std::string title;
 		Texture     picture;
 		Texture     logo;
-		Rect        logo_at;             // of the layer that it is on, 0 to 1
+		Rect        logo_at;             // of the layer that it is on, 0 to 1. A little of what lies around the logo is in it:
+		Rect        logo_solid;          // the logo itself, of that
 		float       layer_shape = 0;     // that layer's width by its height
 		int         asked       = 0;     // width of the background
 		bool        has_none    = false; // the layer is there, but no logo that could be read

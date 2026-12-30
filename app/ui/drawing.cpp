@@ -19,6 +19,13 @@ std::string_view FirstLetter(std::string_view name) {
 	return name.substr(0, length);
 }
 
+// Where the whole cut lies, when the logo itself is to lie there.
+Rect WholeLogo(const Backdrop::Side& of, const Rect& logo) {
+	const float w = logo.w / of.logo_solid.w;
+	const float h = logo.h / of.logo_solid.h;
+	return {logo.x - of.logo_solid.x * w, logo.y - of.logo_solid.y * h, w, h};
+}
+
 constexpr float FADE        = 6; // no more than lies below a name at rest
 constexpr ImU32 WHOLE       = IM_COL32_WHITE;
 constexpr ImU32 PICTURE_DIM = IM_COL32(255, 255, 255, 90); // of one that cannot be started
@@ -282,12 +289,14 @@ void Pages::DrawBackdrop() {
 		constexpr float APART = 16;
 		const Rect      layer = place(here.layer_shape);
 		const Rect      room  = {APART, APART, m_width - 2 * APART, m_height - BOTTOM - START_ROOM - 2 * APART};
-		const float     fits  = std::min({1.0f, room.w / (here.logo_at.w * layer.w), room.h / (here.logo_at.h * layer.h)});
-		const float     w     = here.logo_at.w * layer.w * fits;
-		const float     h     = here.logo_at.h * layer.h * fits;
-		const float     x     = std::max(std::min(layer.x + here.logo_at.x * layer.w, room.Right() - w), room.x);
-		const float     y     = std::max(std::min(layer.y + here.logo_at.y * layer.h, room.Bottom() - h), room.y);
-		m_painter.Picture({x, y, w, h}, here.logo->GetTexRef(), clear(whole * here.logo_seen));
+		const Rect      cut   = {layer.x + here.logo_at.x * layer.w, layer.y + here.logo_at.y * layer.h, here.logo_at.w * layer.w, here.logo_at.h * layer.h};
+		const Rect      logo  = {cut.x + here.logo_solid.x * cut.w, cut.y + here.logo_solid.y * cut.h, here.logo_solid.w * cut.w, here.logo_solid.h * cut.h};
+		const float     fits  = std::min({1.0f, room.w / logo.w, room.h / logo.h});
+		const float     w     = logo.w * fits;
+		const float     h     = logo.h * fits;
+		const float     x     = std::max(std::min(logo.x, room.Right() - w), room.x);
+		const float     y     = std::max(std::min(logo.y, room.Bottom() - h), room.y);
+		m_painter.Picture(WholeLogo(here, {x, y, w, h}), here.logo->GetTexRef(), clear(whole * here.logo_seen));
 	}
 }
 

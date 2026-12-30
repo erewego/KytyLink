@@ -60,6 +60,13 @@ inline constexpr float START_DARK  = 44;  // and here, between the name and the 
 inline constexpr float EDGES_SHARE = 0.15f; // the tabs and the help
 inline constexpr float NAMES_SHARE = 0.27f;
 
+// A card about a title: its picture above, which goes over into the card downwards. Where the middle of a logo of full height lies, 98 % of what
+// is seen is the card: the darkest logo that is taken has 3 to 1 there over a white picture, and a white one 7 to 1 at its upper edge.
+inline constexpr float CARD_WIDTH     = 800;
+inline constexpr float CARD_PICTURE   = CARD_WIDTH * 9 / 16;
+inline constexpr float CARD_FADE      = 150; // it begins so far down,
+inline constexpr float CARD_FADED     = 400; // and is the card from here on
+
 } // namespace KytyLink::Style
 
 #endif // KYTYLINK_APP_UI_LOOK_H_

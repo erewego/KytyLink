@@ -13,8 +13,8 @@ constexpr uint64_t STAYS_US     = 300'000; // longer than the steps of a directi
 constexpr float    FADE         = 0.35f;   // seconds
 constexpr int      MOST_ON_SIDE = 4096;    // of what comes
 constexpr float    MOST_SHAPE   = 16;      // the longer side by the shorter one
-constexpr uint8_t  THERE        = 24;      // alpha from which on a pixel of a logo counts,
-constexpr uint8_t  SOLID        = 128;     // and from which on its colour does: a soft shadow is no dark logo
+constexpr uint8_t  THERE        = 24;      // alpha from which on a pixel can be seen,
+constexpr uint8_t  SOLID        = 200;     // and from which on it is of a logo: haze and soft shadows are none, however wide they lie
 
 double Luminance(const uint8_t* rgb) {
 	static const auto LINEAR = [] { // (a layer has half a million pixels to look at)
@@ -43,11 +43,33 @@ void Fit(TitlePicture& p, PictureSize size, bool clear) {
 	}
 }
 
-// Cuts the logo out of its layer. False: nothing is on it, or a piece of the picture instead of a logo, or it is dark and could not be read over a
-// background that was made dark too.
-bool CutOut(TitlePicture& p, Rect& at) {
+// Where the cut runs through something that can be seen, that becomes clear towards it, over so many pixels.
+void Soften(TitlePicture& p, int over) {
+	const auto alpha = [&p](int x, int y) -> uint8_t& { return p.rgba[(static_cast<size_t>(y) * static_cast<size_t>(p.width) + static_cast<size_t>(x)) * 4 + 3]; };
+	const auto side  = [&](int along, int across, const auto& at) { // `at`: the pixel so far along this side, and so far from it
+		bool seen = false;
+		for (int i = 0; i < along && !seen; i++) {
+			seen = at(i, 0) >= THERE;
+		}
+		for (int d = 0; seen && d < std::min(over, across); d++) {
+			const float t     = (static_cast<float>(d) + 0.5f) / static_cast<float>(over);
+			const float share = t * t * (3 - 2 * t);
+			for (int i = 0; i < along; i++) {
+				at(i, d) = static_cast<uint8_t>(share * static_cast<float>(at(i, d)));
+			}
+		}
+	};
+	side(p.height, p.width, [&](int i, int d) -> uint8_t& { return alpha(d, i); });
+	side(p.height, p.width, [&](int i, int d) -> uint8_t& { return alpha(p.width - 1 - d, i); });
+	side(p.width, p.height, [&](int i, int d) -> uint8_t& { return alpha(i, d); });
+	side(p.width, p.height, [&](int i, int d) -> uint8_t& { return alpha(i, p.height - 1 - d); });
+}
+
+// Cuts the logo out of its layer, with a little of what is around it: `at` is where that lies in the layer, `solid` the logo itself in the cut. False:
+// nothing is on it, or a piece of the picture instead of a logo, or it is dark and could not be read over a background that was made dark too.
+bool CutOut(TitlePicture& p, Rect& at, Rect& solid) {
 	constexpr float  MOST_OF_BOTH = 0.6f;
-	constexpr double LIGHT        = 0.19; // 3 to 1 against the lightest that can be behind it (Style::EDGES_SHARE)
+	constexpr double LIGHT        = 0.19; // 3 to 1 against the lightest that can be behind the middle of it (Style::EDGES_SHARE, and more than that on a card)
 	constexpr size_t LEAST_LIGHT  = 4;    // one in so many
 
 	int    x0    = p.width;
@@ -59,14 +81,14 @@ bool CutOut(TitlePicture& p, Rect& at) {
 	for (int y = 0; y < p.height; y++) {
 		const uint8_t* pixel = p.rgba.data() + static_cast<size_t>(y) * static_cast<size_t>(p.width) * 4;
 		for (int x = 0; x < p.width; x++, pixel += 4) {
-			if (pixel[3] < THERE) {
+			if (pixel[3] < SOLID) {
 				continue;
 			}
 			x0 = std::min(x0, x);
 			x1 = std::max(x1, x + 1);
 			y0 = std::min(y0, y);
 			y1 = y + 1;
-			if ((x + y) % 4 == 0 && pixel[3] >= SOLID) { // some do
+			if ((x + y) % 4 == 0) { // some do
 				there++;
 				light += Luminance(pixel) >= LIGHT ? 1 : 0;
 			}
@@ -78,13 +100,20 @@ bool CutOut(TitlePicture& p, Rect& at) {
 	if (w < 8 || h < 8 || (share(w, p.width) > MOST_OF_BOTH && share(h, p.height) > MOST_OF_BOTH) || light == 0 || light * LEAST_LIGHT < there) {
 		return false;
 	}
-	at = {share(x0, p.width), share(y0, p.height), share(w, p.width), share(h, p.height)};
-	for (int y = 0; y < h; y++) {
-		std::memmove(p.rgba.data() + static_cast<size_t>(y) * static_cast<size_t>(w) * 4,
-			p.rgba.data() + (static_cast<size_t>(y0 + y) * static_cast<size_t>(p.width) + static_cast<size_t>(x0)) * 4, static_cast<size_t>(w) * 4);
+	const int around = std::max({w / 24, h / 8, 4});
+	const int left   = std::max(x0 - around, 0);
+	const int top    = std::max(y0 - around, 0);
+	const int wide   = std::min(x1 + around, p.width) - left;
+	const int high   = std::min(y1 + around, p.height) - top;
+	at               = {share(left, p.width), share(top, p.height), share(wide, p.width), share(high, p.height)};
+	solid            = {share(x0 - left, wide), share(y0 - top, high), share(w, wide), share(h, high)};
+	for (int y = 0; y < high; y++) {
+		std::memmove(p.rgba.data() + static_cast<size_t>(y) * static_cast<size_t>(wide) * 4,
+			p.rgba.data() + (static_cast<size_t>(top + y) * static_cast<size_t>(p.width) + static_cast<size_t>(left)) * 4, static_cast<size_t>(wide) * 4);
 	}
-	p.width  = w;
-	p.height = h;
+	p.width  = wide;
+	p.height = high;
+	Soften(p, around);
 	return true;
 }
 } // namespace
@@ -164,7 +193,7 @@ void Backdrop::Ask(AppData& data, PictureSize size) {
 		if (TitlePicture p; data.Picture(m_here.title, Art::Logo, width, height, p) && IsUsable(p)) {
 			Fit(p, size, true);
 			m_here.layer_shape = static_cast<float>(p.width) / static_cast<float>(p.height);
-			if (CutOut(p, m_here.logo_at)) {
+			if (CutOut(p, m_here.logo_at, m_here.logo_solid)) {
 				m_here.logo = NewTexture(p);
 			} else {
 				m_here.has_none = true;

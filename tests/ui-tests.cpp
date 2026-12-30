@@ -4336,6 +4336,20 @@ void LogosInsteadOfNames() {
 			return true;
 		};
 	};
+	// So much of one colour where nothing else is.
+	const auto hazy = [](std::function<bool(TitlePicture&)> logo, Rect at, uint32_t colour) {
+		return [=](TitlePicture& p) {
+			logo(p);
+			for (size_t i = 0; i < p.rgba.size(); i += 4) {
+				const auto x = static_cast<float>(i / 4 % static_cast<size_t>(p.width)) / static_cast<float>(p.width);
+				const auto y = static_cast<float>(i / 4 / static_cast<size_t>(p.width)) / static_cast<float>(p.height);
+				for (size_t c = 0; at.Holds(x, y) && p.rgba[i + 3] != 255 && c < 4; c++) {
+					p.rgba[i + c] = static_cast<uint8_t>(colour >> (8 * c));
+				}
+			}
+			return true;
+		};
+	};
 	struct Case {
 		const char*                        name;
 		std::function<bool(TitlePicture&)> logo;
@@ -4353,6 +4367,12 @@ void LogosInsteadOfNames() {
 		{"a soft shadow around it", shadowed(box(0.15f, 0.65f, 0.25f, 0.015f, GOLD), 40), true, true},
 		{"a soft shadow around a black one", shadowed(box(0.15f, 0.65f, 0.25f, 0.06f, 0xFF101010), 40), false},
 		{"a shadow alone", box(0.1f, 0.6f, 0.3f, 0.2f, 0x60000000), false},
+		// As real layers are.
+		{"a faint haze over the whole layer", hazy(box(0.11f, 0.8f, 0.78f, 0.1f, GOLD), {0, 0, 1, 1}, 0x30FFC080), true},
+		{"thick haze around it, and up to the layer's edge", hazy(box(0.3f, 0, 0.4f, 0.42f, GOLD), {0, 0, 1, 0.5f}, 0xA0FFC080), true},
+		{"a figure over most of the layer", hazy(box(0.17f, 0, 0.83f, 1, GOLD), {0, 0.2f, 1, 0.3f}, 0x60FFC080), false},
+		{"a whole picture", box(0, 0, 1, 1, GOLD), false},
+		{"haze alone", hazy(box(0, 0, 0, 0, GOLD), {0, 0, 1, 0.5f}, 0xA0FFC080), false},
 	};
 	for (const auto& c: cases) {
 		for (const auto [width, height]: {std::pair {1280, 800}, {3840, 2160}}) {
@@ -4369,6 +4389,35 @@ void LogosInsteadOfNames() {
 				CHECK(here.logo->Width < 1920 && here.logo_seen >= 1); // only the piece that something is on
 			}
 			CHECK(data.Asked(" logo ") == (c.logo ? 1 : data.asked_for.size() - data.Asked(" background ") - data.Asked(" icon ")));
+		}
+	}
+	for (const auto [width, height]: {std::pair {1280, 800}, {1920, 1080}}) {
+		g_where = "no hard edge where the cut runs through haze, at " + std::to_string(width);
+		OwnArt data;
+		data.colour = 0xFF000000;
+		data.logo   = hazy(box(0.4f, 0.2f, 0.2f, 0.2f, GOLD), {0, 0, 1, 0.5f}, 0xA0C0C0C0);
+		data.Connected(9);
+		Viewer v(data, width, height);
+		v.Frames(60);
+		v.Send(Kind::Press);
+		v.Frames(60);
+		const auto drawn = v.Drawn();
+		const auto step  = [&](float x0, float y0, float dx, float dy, int count) { // the largest, up to the logo
+			int most  = 0;
+			int light = Light(v.At(drawn, x0, y0));
+			for (int i = 1; i < count; i++) {
+				const int next = Light(v.At(drawn, x0 + dx * static_cast<float>(i), y0 + dy * static_cast<float>(i)));
+				most           = std::max(most, std::abs(next - light));
+				light          = next;
+			}
+			return std::pair {most, light};
+		};
+		const float w = static_cast<float>(width) / v.pages.Scale();
+		const float h = static_cast<float>(height) / v.pages.Scale();
+		const float l = std::max(w, h * 16 / 9);
+		CHECK(v.pages.Asked() == Question::Starting);
+		for (const auto [most, light]: {step((w - l) / 2 + 0.3f * l, 0.3f * h, 1, 0, static_cast<int>(0.1f * l) - 3), step(w / 2, 0.1f * h, 0, 1, static_cast<int>(0.1f * h) - 3)}) {
+			CHECK(light > 60 && most < 40); // (the haze is seen, 360 of it; without softening all of that at once)
 		}
 	}
 	g_where = "one that comes late";
