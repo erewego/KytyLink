@@ -27,6 +27,8 @@ struct PadsNow {
 	uint32_t pads        = 0;     // without the keyboard
 	bool     other_way   = false; // one of them is not there in the way that was chosen, and is used in the other one
 	bool     needs_cable = false; // a DualSense is there by Bluetooth: without waveform, speaker and microphone
+	bool     steam_pad   = false; // one of Valve's own controllers is used directly
+	bool     no_right    = false; // one of them is there and the system does not let this user open it (MayNotOpenSteamPad), and none is used
 	bool     keyboard    = false; // keyboard and mouse are a pad now: the window should hold the mouse while the title is shown
 
 	bool operator==(const PadsNow&) const = default;
@@ -63,6 +65,7 @@ public:
 private:
 	static constexpr uint64_t LOOK_US = 100000; // for pads that came or went, what they can and how full they are
 	static constexpr uint64_t TICK_US = 1000;
+	static constexpr uint64_t RIGHTS_US = 2000000; // for a controller that may not be opened, while the title does not have the pads
 	static constexpr uint64_t REST_US = 8000;   // without a connection: only the pages want them
 
 	struct Seat {
@@ -112,6 +115,8 @@ private:
 	bool                        m_shows      = false; // m_to_title in this tick
 	uint32_t                    m_connection = 0;
 	uint64_t                    m_look_at    = 0;
+	uint64_t                    m_rights_at  = 0;
+	bool                        m_no_right   = false;
 	PadNumbers                  m_numbers;
 	std::array<Seat, MAX_PADS>  m_seats;
 	std::array<Known, 64>       m_known;

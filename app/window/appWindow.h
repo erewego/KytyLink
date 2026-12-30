@@ -73,6 +73,7 @@ private:
 	static constexpr uint64_t HANDS_US  = 50000; // from the pages to the title
 
 	static constexpr uint64_t MINUTE_US = 60 * SECOND_US;
+	static constexpr uint64_t STEAM_US  = 5 * SECOND_US; // it is looked for so often, while that is said on a page
 
 	bool      BeginFace(const Options& options, Error& error);
 	void      Leave(); // End without the report's
@@ -81,6 +82,7 @@ private:
 	void      ReportPlaying(uint64_t now_us);
 	void      Follow(uint64_t now_us);
 	void      FollowSteam(uint64_t now_us);
+	void      FollowPadTrouble(uint64_t now_us);
 	void      FollowFullscreen();
 	template <typename... T>
 	void Say(const char* format, T... values); // into the log and the report
@@ -192,6 +194,9 @@ private:
 	uint64_t    m_frames            = 0;
 	uint64_t    m_report_at         = 0;
 	uint64_t    m_minute_at         = 0;
+	bool (*m_steam_runs)()          = nullptr; // null: it does not matter, for it has started this app, or there is none that may be asked about
+	uint64_t    m_steam_look_at     = 0;
+	bool        m_steam_too         = false;
 	FewLines    m_uneven_lines;
 	NetworkSign m_network;
 	FewLines    m_network_lines;

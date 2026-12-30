@@ -443,7 +443,9 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	ReadyForPages(*m_pages->Context());
 	m_data->HasReport(WhereReport());
 	if (!options.hidden || !options.steam.empty()) {
-		m_steam = MakeSteamLibrary(FindSteam(options.steam));
+		const SteamHere here = FindSteam(options.steam);
+		m_steam_runs         = here.from_it ? nullptr : here.runs;
+		m_steam              = MakeSteamLibrary(here);
 	}
 	if (m_report.BrokeBefore()) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
@@ -665,6 +667,7 @@ void AppWindow::Follow(uint64_t now_us) {
 		MakeReport();
 	}
 	FollowSteam(now_us);
+	FollowPadTrouble(now_us);
 	FollowFullscreen();
 	if (const bool wants = m_data->State().settings.full_colour; status.connection != m_connection || wants != m_wants_full) {
 		m_connection = status.connection;
@@ -701,6 +704,21 @@ void AppWindow::FollowSteam(uint64_t now_us) {
 	if (const std::string news = m_steam->TakeNews(); !news.empty()) {
 		Say("Steam: %s", news.c_str());
 	}
+}
+
+// Only while the pages are seen, which is where it is said: to look for Steam takes some milliseconds.
+void AppWindow::FollowPadTrouble(uint64_t now_us) {
+	const PadsNow pads = m_pads->Now();
+	bool          too  = m_steam_too && pads.steam_pad;
+	if (pads.steam_pad && m_steam_runs != nullptr && !m_alone && now_us >= m_steam_look_at) {
+		m_steam_look_at = now_us + STEAM_US;
+		too             = m_steam_runs();
+	}
+	if (too != m_steam_too) {
+		m_steam_too = too;
+		Say("%s", too ? "Steam runs too while a Steam Controller is used directly: it may press keys and move the mouse with it" : "no more: Steam beside a Steam Controller that is used directly");
+	}
+	m_data->HasPadTrouble(pads.no_right ? PadTrouble::NoRight : m_steam_too ? PadTrouble::SteamToo : PadTrouble::None);
 }
 
 // Only when the player changes it on the page. F11 and what was said at the start are for now, and stay until then.
@@ -990,8 +1008,8 @@ void AppWindow::Report(uint64_t now_us) {
 	}
 	if (pads != m_pads_now) {
 		m_pads_now = pads;
-		Say("%u pads%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
-		           pads.needs_cable ? ", a DualSense without its cable" : "");
+		Say("%u pads%s%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
+		           pads.needs_cable ? ", a DualSense without its cable" : "", pads.no_right ? ", a Steam Controller that this user may not open" : "");
 	}
 	if (screen.lost != m_lost) {
 		m_lost = screen.lost;

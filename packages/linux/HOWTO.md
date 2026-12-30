@@ -23,6 +23,19 @@ games out of a headset, `--help` says what else there is. To quit: Settings > Qu
 
 HDR needs a desktop or gamescope that offers it to the app. That has not been tried.
 
+## A Steam Controller, without Steam
+
+Close Steam and start KytyLink: the app talks to the controller itself, by its cable, its receiver (the Puck) or Bluetooth. Buttons, sticks, both trackpads as the two halves of a DualSense's
+touchpad, gyro and vibration are in. With the one of 2015 the right trackpad is the right stick, and it does not vibrate. This has not been tried with a real one yet.
+
+Settings > Controllers says what is in the way, if the app can see it:
+
+- **No access**: the controller or its receiver is there, and the system does not let you open it. Valve's rules for udev allow it. They come with Steam, and many distributions have them as a package
+  of their own, `steam-devices`. By hand: put [60-steam-input.rules](https://github.com/ValveSoftware/steam-devices/blob/master/60-steam-input.rules) into `/etc/udev/rules.d`, run
+  `sudo udevadm control --reload`, and plug the controller or the receiver in again. KytyLink changes nothing of that by itself.
+- **Steam runs**: Steam may use the controller at the same time, and by its layout for the desktop press keys and move the mouse with it, so that a press counts twice on the app's pages. Close
+  Steam, or add KytyLink to Steam and start it from there.
+
 ## If something is wrong
 
 Press Settings > Report while the fault is there. Then send `~/.local/share/kytylink/report.txt`, and `report-before.txt` if it is there. There are no names, addresses or titles in it, and it can be read before it is sent. The files beside them are

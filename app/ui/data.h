@@ -122,6 +122,9 @@ enum class SteamEntry : uint8_t { NotHere /* no such library on this system: no 
 // After a press. CloseFirst: done by itself as soon as Steam has ended. Asked: Steam runs and was asked to do it.
 enum class SteamStep : uint8_t { None, CloseFirst, Asked, Failed };
 
+// What is in the way of a Steam Controller. NoRight: the system does not let this user open it. SteamToo: one is used directly while Steam runs, which has not started this app. Whether Steam does anything with it nobody can tell from here.
+enum class PadTrouble : uint8_t { None, NoRight, SteamToo };
+
 struct AppState {
 	Show                   show    = Show::Pages;
 	bool                   headset      = false; // the pages are a plane in one
@@ -160,6 +163,7 @@ struct AppState {
 	bool                   reporting     = false; // it is being made anew
 	SteamEntry             steam         = SteamEntry::NotHere;
 	SteamStep              steam_step    = SteamStep::None;
+	PadTrouble             pad_trouble   = PadTrouble::None;
 	Figures                figures;
 	bool                   weak_network  = false; // for some seconds: the sign for it is shown while the title has the screen alone
 };

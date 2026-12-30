@@ -123,6 +123,10 @@ unpairing the machine deletes them.
 **Controllers**: one at the device with the app is one of Kyty's, with its own kind, buttons, touchpad and gyro. Vibration, light and trigger effects come back to it, and on a DualSense
 also its fine haptics and its speaker, where the system lets the app do that. "Xbox pad" in the settings takes the controller as Steam Input gives it.
 
+**A Steam Controller** (2015, 2026) or a Steam Deck's own controls work without Steam too, by SDL's drivers; not tried with real ones yet. If something is in the way, **Controllers** in the settings says it.
+"No access", on Linux: the system does not let you open it, which Valve's rules for udev allow ([what to do](packages/linux/HOWTO.md#a-steam-controller-without-steam)). "Steam runs": Steam may use it at
+the same time and press keys with it. Close Steam, or start KytyLink from Steam.
+
 **Player 1 or 2**: a game that you start, and one that you go to with **Play**, has you as player 1: your first controller has that place at once, and whoever had it gets it back when you leave.
 With **Play as Player 2** player 1 stays as it is; it is grey while somebody is player 2 ("Taken") and in a VR game. More controllers join with their PS button.
 
@@ -137,7 +141,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 
 | Row | |
 |---|---|
-| Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad |
+| Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad. Beside it, what is in the way of a [Steam Controller](#play) |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |

@@ -1,5 +1,7 @@
 #include "app/pads/sdlPads.h"
 
+#include "app/pads/steamPads.h"
+
 #include "transport/sleeper.h"
 
 #include <SDL3/SDL_hints.h>
@@ -92,6 +94,10 @@ void SdlPads::Tick(uint64_t now_us) {
 	bool       lost   = false;
 	const auto events = m_events.Take(lost);
 	look              = look || lost || std::ranges::any_of(events, [](const PadEvent& e) { return e.kind == PadEvent::Kind::PadsChanged; });
+	if (!m_shows && !m_only_virtual && now_us >= m_rights_at) {
+		m_rights_at = now_us + RIGHTS_US;
+		m_no_right  = MayNotOpenSteamPad();
+	}
 	if (look) {
 		m_look_at = now_us + LOOK_US;
 		Look();
@@ -179,10 +185,15 @@ void SdlPads::Look() {
 
 void SdlPads::Say(PadWay chosen) {
 	PadsNow now;
+	now.no_right = m_no_right;
 	for (const Seat& seat: m_seats) {
 		if (seat.pad != nullptr) {
 			now.pads++;
 			now.other_way   = now.other_way || seat.is.way != chosen;
+			if (const PadSeen what = seat.pad->Seen(); what.maker == VALVE) {
+				now.steam_pad = now.steam_pad || what.way == PadWay::Direct;
+				now.no_right  = false;
+			}
 			now.needs_cable = now.needs_cable || (seat.pad->IsDualSense() && seat.pad->IsWireless());
 		}
 	}

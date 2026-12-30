@@ -14,6 +14,7 @@ add_library(kytylink_pads STATIC
 	app/pads/padSounds.cpp app/pads/padSounds.h
 	app/pads/pieceBuffer.cpp app/pads/pieceBuffer.h
 	app/pads/sdlPads.cpp app/pads/sdlPads.h
+	app/pads/steamPads.cpp app/pads/steamPads.h
 	app/pads/soundPlaces.cpp app/pads/soundPlaces.h $<IF:$<BOOL:${WIN32}>,app/pads/soundPlacesWindows.cpp,app/pads/soundPlacesLinux.cpp>
 	app/pads/whichPads.cpp app/pads/whichPads.h)
 target_link_libraries(kytylink_pads PUBLIC kytylink_pad_for_title kytylink_app_parts SDL3::SDL3-static Threads::Threads)

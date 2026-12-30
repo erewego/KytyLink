@@ -386,6 +386,12 @@ void SteamInput() {
 	CHECK(is.way == PadWay::SteamInput && is.maker == VALVE && is.can == (PAD_MOTORS | PAD_HAPTICS));
 	desk.pads.Set({});
 	CHECK(Until([&] { return desk.Is(0) && !desk.Is(1); }));
+	CHECK(!desk.pads.Now().steam_pad);
+	{
+		const VirtualPad valves({VALVE, 0x1302, "Made-up Steam Controller", false, false, false, 2, 1}); // its own, used directly
+		CHECK(Until([&] { return desk.pads.Now().steam_pad; }) && !desk.pads.Now().no_right);
+	}
+	CHECK(Until([&] { return !desk.pads.Now().steam_pad; }));
 	// Chosen, and Steam has none: the pad does all the same, and that is said.
 	SDL_DetachVirtualJoystick(steams.id);
 	desk.pads.Set({.controllers = Controllers::SteamInput});

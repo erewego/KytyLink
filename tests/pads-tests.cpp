@@ -7,6 +7,7 @@
 #include "app/pads/padNumbers.h"
 #include "app/pads/pieceBuffer.h"
 #include "app/pads/soundPlaces.h"
+#include "app/pads/steamPads.h"
 #include "app/pads/whichPads.h"
 #include "protocol/padSound.h"
 
@@ -17,10 +18,16 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <numbers>
 #include <set>
 #include <string>
 #include <vector>
+
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 using namespace KytyLink;
 
@@ -469,6 +476,48 @@ void Pieces() {
 	CHECK(std::ranges::all_of(few, [](float x) { return x == 0; }));
 }
 
+// Controllers that the system lists and does not let this user open: made-up folders in place of /sys/class/hidraw and /dev.
+void Rights() {
+#ifdef __linux__
+	namespace fs     = std::filesystem;
+	const fs::path root = fs::temp_directory_path() / ("kytylink-rights-" + std::to_string(getpid()));
+	const fs::path listed = root / "listed", devices = root / "dev";
+	fs::remove_all(root);
+	fs::create_directories(devices);
+	CHECK(!MayNotOpenSteamPad(listed, devices)); // no such list
+	const auto add = [&](const std::string& name, const std::string& uevent, bool may, bool there = true) {
+		fs::create_directories(listed / name / "device");
+		std::ofstream(listed / name / "device" / "uevent") << uevent;
+		if (there) {
+			std::ofstream(devices / name) << "x";
+			fs::permissions(devices / name, may ? fs::perms::owner_read | fs::perms::owner_write : fs::perms::none);
+		}
+	};
+	const auto of = [](const char* id) { return std::string("DRIVER=hid-generic\nHID_ID=") + id + "\nHID_NAME=Made up\n"; };
+	if (geteuid() == 0) {
+		std::printf("rights: not looked at, root may open everything\n");
+		return;
+	}
+	add("hidraw0", of("0003:0000054C:00000CE6"), false);
+	add("hidraw1", of("0003:000028DE:00001100"), false); // Valve's too, and no controller
+	add("hidraw2", "nothing", false);
+	fs::create_directories(listed / "hidraw3");
+	add("hidraw4", of("0003:000028DE:00001304"), false, false); // it is listed, and has no device here: rights would not help
+	CHECK(!MayNotOpenSteamPad(listed, devices));
+	add("hidraw5", of("0003:000028DE:00001304"), false);
+	CHECK(MayNotOpenSteamPad(listed, devices));
+	add("hidraw6", of("0003:000028DE:00001304"), true); // one of its several can be opened
+	CHECK(!MayNotOpenSteamPad(listed, devices));
+	add("hidraw7", of("0005:000028DE:00001303"), false); // another controller, by Bluetooth
+	CHECK(MayNotOpenSteamPad(listed, devices));
+	add("hidraw7", of("0005:000028DE:00001303"), true);
+	CHECK(!MayNotOpenSteamPad(listed, devices));
+	fs::remove_all(root);
+#else
+	CHECK(!MayNotOpenSteamPad()); // no other system has such rights
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -482,6 +531,7 @@ int main() {
 	Devices();
 	Keyboard();
 	Batteries();
+	Rights();
 	Pieces();
 	return Result();
 }

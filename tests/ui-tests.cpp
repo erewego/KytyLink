@@ -3663,6 +3663,21 @@ void SteamInputSaysWhatItIs() {
 	CHECK(note().empty());
 	p.Move(Direction::Right);
 	CHECK(p.Says("Steam Input") && note() == "Xbox pad");
+	// What is in the way of a Steam Controller: Steam beside the app matters only for one that is used directly, a right that is missing in both ways.
+	p.data.state.pad_trouble = PadTrouble::SteamToo;
+	p.Settle();
+	CHECK(note() == "Xbox pad");
+	p.data.state.pad_trouble = PadTrouble::NoRight;
+	p.Settle();
+	CHECK(note() == "No access");
+	p.Move(Direction::Right);
+	CHECK(p.Says("Direct") && note() == "No access");
+	p.data.state.pad_trouble = PadTrouble::SteamToo;
+	p.Settle();
+	CHECK(note() == "Steam runs");
+	p.data.state.pad_trouble = PadTrouble::None;
+	p.Settle();
+	CHECK(note().empty());
 }
 
 void HowToPlay() {
