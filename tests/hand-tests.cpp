@@ -74,6 +74,7 @@ struct Room {
 	HeadsetLook                    look;
 	Error                          error;
 	bool                           begun = false;
+	ImU32                          colour = PAGE;
 
 	explicit Room(const MadeUpHeadset::Wish& wish): headset(wish) {
 		std::filesystem::create_directories(folder);
@@ -128,7 +129,7 @@ struct Room {
 		ImGui::GetIO().DisplaySize = {1280, 720};
 		ImGui::GetIO().DeltaTime   = 0.016f;
 		ImGui::NewFrame();
-		ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, {1280, 720}, PAGE);
+		ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, {1280, 720}, colour);
 		ImGui::Render();
 		return screen->Draw(title, pages ? ImGui::GetDrawData() : nullptr, error);
 	}
@@ -157,6 +158,26 @@ struct Room {
 			}
 		}
 		return std::nullopt;
+	}
+	[[nodiscard]] std::optional<MadeUpHeadset::Layer> Dot() const { // the only one that is so small
+		for (const auto& layer: headset.Layers()) {
+			if (!layer.around && layer.width == 32) {
+				return layer;
+			}
+		}
+		return std::nullopt;
+	}
+	// A place of the page in the room, 0 to 1 from its upper left corner.
+	[[nodiscard]] Vector3 OnPage(float x, float y) const {
+		const auto page = headset.Layers().at(0);
+		return On(page.pose, {(x - 0.5f) * page.size[0], (0.5f - y) * page.size[1], 0});
+	}
+	void Aim(size_t hand, const Vector3& at) {
+		const Vector3 from  = hand == LEFT ? LEFT_HAND.position : RIGHT_HAND.position;
+		const Vector3 way   = {at[0] - from[0], at[1] - from[1], at[2] - from[2]};
+		const float   pitch = std::atan2(way[1], std::hypot(way[0], way[2]));
+		headset.Hold(hand, Joined(Upright(std::atan2(-way[0], -way[2]), from), {{std::sin(pitch / 2), 0, 0, std::cos(pitch / 2)}, {}}));
+		Steps(3);
 	}
 	bool UntilHands(size_t count) {
 		const bool is = Until([&] { return Hands() == count; }) && (Steps(6), Hands() == count);
@@ -288,9 +309,9 @@ void Beams() {
 		Room room({.models = way, .aim = aim});
 		CHECK(room.UntilHands(2) && room.Until([&] { return room.Beam().has_value(); }));
 		CHECK(Near(room.Beam().value_or(Vector3 {}), Joined(RIGHT_HAND, aim).position));
-		// The controllers are nearer than the beam, and the beam than the page.
+		// The controllers are nearer than the beam and its dot, and those than the page.
 		const auto layers = room.headset.Layers();
-		CHECK(layers.size() == 4 && layers[0].width == 1280 && layers[1].width == 16 && layers[2].around && layers[3].around);
+		CHECK(layers.size() == 5 && layers[0].width == 1280 && layers[1].width == 16 && layers[2].width == 32 && layers[3].around && layers[4].around);
 		if (way == Models::None) { // the plain one ends there: its tip is seen just behind that point
 			const auto tip = On(Joined(RIGHT_HAND, aim), {0, 0.002f, 0.012f});
 			CHECK(At(room.headset, room.headset.See(0, SIDE, SIDE), 0, tip) != 'p');
@@ -302,6 +323,100 @@ void Beams() {
 		room.Steps(3);
 		CHECK(Near(room.Beam().value_or(Vector3 {}), Joined(LEFT_HAND, aim).position) && room.Hands() == 2);
 	}
+}
+
+// The dot where the beam meets the page: there, on the page and as large to the eyes all over it, for either hand. Beside the page there is the beam alone.
+void Dot() {
+	const Pose elsewhere = Joined(Upright(0.5f, {0.3f, 1.5f, 0.2f}), {{0.0995037f, 0, 0, 0.9950372f}, {}}); // he has turned away: the page has not
+	const auto away    = [](const Pose& head, const Vector3& at) { return std::hypot(at[0] - head.position[0], at[1] - head.position[1], at[2] - head.position[2]); };
+	for (const bool turned: {false, true}) {
+		Room room({});
+		const Pose sits = turned ? Upright(-1.2f, HEAD.position) : HEAD; // as he sits down: the page hangs before him
+		room.headset.Head(sits);
+		room.Steps(3);
+		CHECK(Near(Turned(room.headset.Layers().at(0).pose.orientation, {0, 0, 1}), Turned(sits.orientation, {0, 0, 1})));
+		for (const size_t hand: {RIGHT, LEFT}) {
+			if (hand == LEFT) { // it takes the pointer over
+				room.Aim(LEFT, room.OnPage(0.5f, 0.5f));
+				room.headset.Set("left/input/trigger/value", 1);
+				room.Steps(3);
+				room.headset.Set("left/input/trigger/value", 0);
+				room.Steps(3);
+			}
+			for (const Pose& head: {sits, elsewhere}) {
+				room.headset.Head(head);
+				for (const auto& [x, y]: std::initializer_list<std::array<float, 2>> {{0.5f, 0.5f}, {0.002f, 0.5f}, {0.998f, 0.5f}, {0.5f, 0.002f}, {0.5f, 0.998f}, {0.998f, 0.998f}}) {
+					const auto to = room.OnPage(x, y);
+					room.Aim(hand, to);
+					const auto dot  = room.Dot();
+					const auto page = room.headset.Layers().at(0);
+					const bool is   = dot && Near(dot->pose.position, to, 2e-3f) && Near(Turned(dot->pose.orientation, {0, 0, 1}), Turned(page.pose.orientation, {0, 0, 1})) &&
+					                Near(Turned(dot->pose.orientation, {0, 1, 0}), Turned(page.pose.orientation, {0, 1, 0})) && dot->size[0] == dot->size[1] &&
+					                std::abs(dot->size[0] / away(head, to) - 0.017f) < 2e-4f && room.Beam().has_value();
+					is ? void() : static_cast<void>(std::printf("hand %zu, %.3f %.3f: %s\n", hand, static_cast<double>(x), static_cast<double>(y), dot ? "the dot is not as it should be" : "no dot"));
+					CHECK(is);
+				}
+				for (const auto& [x, y]: std::initializer_list<std::array<float, 2>> {{-0.002f, 0.5f}, {1.002f, 0.5f}, {0.5f, -0.002f}, {0.5f, 1.002f}}) { // just beside it
+					room.Aim(hand, room.OnPage(x, y));
+					CHECK(!room.Dot() && room.Beam().has_value());
+				}
+			}
+		}
+		// It is smaller for as long as the trigger is held, and stays where it is.
+		const auto to = room.OnPage(0.4f, 0.4f);
+		room.Aim(LEFT, to);
+		const float width = room.Dot().value_or(MadeUpHeadset::Layer {}).size[0];
+		room.headset.Set("left/input/trigger/value", 1);
+		room.Steps(3);
+		const auto pressed = room.Dot().value_or(MadeUpHeadset::Layer {});
+		CHECK(width > 0.03f && std::abs(pressed.size[0] / width - 0.7f) < 1e-3f && Near(pressed.pose.position, to, 2e-3f));
+		room.headset.Set("left/input/trigger/value", 0);
+		room.Steps(3);
+		CHECK(room.Dot().value_or(MadeUpHeadset::Layer {}).size[0] == width);
+		// Without the beam there is none.
+		room.headset.Hold(LEFT, std::nullopt);
+		room.headset.Hold(RIGHT, std::nullopt);
+		room.Steps(3);
+		CHECK(!room.Dot() && !room.Beam());
+	}
+}
+
+// White with a dark edge, on a page of any colour; and nothing is drawn for it however it moves.
+void DotSeen() {
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_HANDS", "off", true);
+	Room room({});
+	for (const ImU32 colour: {PAGE, IM_COL32(236, 238, 244, 255), IM_COL32(200, 60, 40, 255)}) {
+		room.colour = colour;
+		room.Steps(3);
+		const auto to = room.OnPage(0.5f, 0.45f);
+		room.Aim(RIGHT, to);
+		const auto  dot   = room.Dot().value_or(MadeUpHeadset::Layer {});
+		const Seen  seen  = room.headset.See(0, 2700, 2700);
+		const auto  light = [&](float across, float up) { // of the dot's radius
+			const auto        at = room.headset.Find(0, On(dot.pose, {across * dot.size[0] / 2, up * dot.size[0] / 2, 0}));
+			const auto* const p  = seen.At(at[0], at[1]);
+			return std::array<int, 3> {p[0], p[1], p[2]};
+		};
+		const auto page  = light(1.6f, 0);
+		const auto white = light(0, 0.1f);
+		CHECK(std::min({white[0], white[1], white[2]}) > 240);
+		for (const auto& [x, y]: std::initializer_list<std::array<float, 2>> {{0.86f, 0}, {-0.86f, 0}, {0, 0.86f}}) { // (below it is the beam)
+			const auto edge = light(x, y);
+			CHECK(std::max({edge[0], edge[1], edge[2]}) < 90);
+		}
+		for (const auto& [x, y]: std::initializer_list<std::array<float, 2>> {{0.95f, 0.95f}, {-0.95f, 0.95f}}) { // and it is round
+			CHECK(light(x, y) == page);
+		}
+	}
+	const auto drawn = room.headset.Drawn();
+	for (int i = 0; i < 20; i++) {
+		room.Aim(RIGHT, room.OnPage(0.3f + 0.02f * static_cast<float>(i), 0.6f));
+		CHECK(room.Dot().has_value());
+	}
+	CHECK(room.headset.Drawn() == drawn);
+	room.Steps(2, false);
+	CHECK(room.headset.Layers().empty()); // with the pages it goes
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_HANDS");
 }
 
 // No models, or none that can be read: the app's own shape at both grips, and one line for each hand.
@@ -399,7 +514,7 @@ void OverATitle() {
 				room.Step(true, true);
 			}
 			room.Steps(5, true, true);
-			CHECK(room.Hands() == 2 && room.headset.Layers().size() == 5 && room.Beam().has_value()); // the title, the page, the beam and both controllers
+			CHECK(room.Hands() == 2 && room.headset.Layers().size() == 6 && room.Beam().has_value() && room.Dot().has_value()); // the title, the page, the beam, its dot and both controllers
 			// And closes.
 			room.Steps(1, false, true);
 			const auto calls = room.headset.ModelCalls();
@@ -640,7 +755,7 @@ int main(int argc, char** argv) {
 		std::printf("%s\n", screen->Figures().card);
 	}
 	SomeOfThem some(argc, argv);
-	const std::pair<const char*, void (*)()> ALL[] = {{"moving", Moving}, {"whole", Whole}, {"sides", Sides}, {"buttons", Buttons}, {"beams", Beams}, {"fallback", Fallback}, {"title", OverATitle},
+	const std::pair<const char*, void (*)()> ALL[] = {{"moving", Moving}, {"whole", Whole}, {"sides", Sides}, {"buttons", Buttons}, {"beams", Beams}, {"dot", Dot}, {"seen", DotSeen}, {"fallback", Fallback}, {"title", OverATitle},
 	                                                  {"depth", Depth}, {"formats", Formats}, {"coming", ComingAndGoing}, {"late", Late}, {"lost", Lost}, {"still", Still}, {"costs", Costs}};
 	for (const auto& [name, test]: ALL) {
 		if (some.Next(name)) {

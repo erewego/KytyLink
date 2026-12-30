@@ -104,6 +104,10 @@ std::string Version() {
 	       Property("ro.build.version.incremental") + (own.empty() ? "" : ", Horizon OS " + own);
 }
 
+std::string Edition() {
+	return {};
+}
+
 std::string Heat() {
 	void* const lib = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL); // the first version that we run on has none of these yet
 	if (lib == nullptr) {

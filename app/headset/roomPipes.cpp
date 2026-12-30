@@ -20,6 +20,9 @@ constexpr uint32_t PLANE_FRAG[] = {
 constexpr uint32_t RAY_FRAG[] = {
 #include "app/headset/shaders/ray.inc"
 };
+constexpr uint32_t DOT_FRAG[] = {
+#include "app/headset/shaders/dot.inc"
+};
 
 constexpr uint32_t TEST_FRAG[] = {
 #include "app/headset/shaders/test.inc"
@@ -83,7 +86,7 @@ VkResult RoomPipes::Begin(Gpu& gpu, VkFormat format) {
 	const VkPipelineLayoutCreateInfo layout {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &m_set, 1, &push};
 	if ((r = vkCreatePipelineLayout(device, &layout, nullptr, &m_layout)) != VK_SUCCESS || (r = MakeShader(device, WHOLE_VERT, m_whole)) != VK_SUCCESS ||
 	    (r = Make(m_pipes[TITLE], EYE_FRAG, format)) != VK_SUCCESS || (r = Make(m_pipes[PICTURE], PLANE_FRAG, format)) != VK_SUCCESS ||
-	    (r = Make(m_pipes[RAY], RAY_FRAG, format)) != VK_SUCCESS) {
+	    (r = Make(m_pipes[RAY], RAY_FRAG, format)) != VK_SUCCESS || (r = Make(m_pipes[DOT], DOT_FRAG, format)) != VK_SUCCESS) {
 		return r;
 	}
 	const std::array<VkDescriptorPoolSize, 2> sizes {VkDescriptorPoolSize {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLES * SETS},
@@ -232,10 +235,10 @@ void RoomPipes::DrawPicture(Hanging which, const GpuImage& picture, uint32_t ste
 	Draw(PICTURE, which == Hanging::Menu ? MENU_SET : PAGES_SET, &push, sizeof(push), to, 0);
 }
 
-void RoomPipes::DrawRay(const HeadsetImage& to) {
+void RoomPipes::DrawShape(Pipe pipe, const HeadsetImage& to) {
 	const std::array<float, 2> size = {static_cast<float>(to.Width()), static_cast<float>(to.Height())};
 	Barrier(m_gpu->Commands(), to.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-	Draw(RAY, TITLE_SET, &size, sizeof(size), to, 0);
+	Draw(pipe, TITLE_SET, &size, sizeof(size), to, 0);
 }
 
 VkResult RoomPipes::ForTest(VkFormat format) {

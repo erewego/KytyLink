@@ -1247,7 +1247,7 @@ void TheRay() {
 		pointer.Take(hands, plane, out);
 	};
 	take();
-	CHECK(out.size() == 1 && out[0].kind == Kind::Point && out[0].dot && Near(out[0].x, 0.75f));
+	CHECK(out.size() == 1 && out[0].kind == Kind::Point && !out[0].dot && Near(out[0].x, 0.75f));
 	hands[0].trigger = true;
 	take();
 	CHECK(out.size() == 1 && out[0].kind == Kind::Point && Near(out[0].x, 0.25f)); // the left has it now, and that is all

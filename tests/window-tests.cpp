@@ -4,6 +4,7 @@
 // lower button is held. "window_tests pairs ASKS_AT ADDRESS LOG COMMANDS FOLDER" finds that program, is paired by it and connected by the keys, and
 // each unpairs the other: its output goes to LOG, and it is told by lines that are added to COMMANDS.
 // "window_tests library MADE_UP_SERVICE" starts that program and does with it all that a player does with the library, once with the keys, once with a pad and once with a pointer (Linux).
+// "window_tests pointer" is short: the pointer of the window alone.
 // "window_tests pictures FOLDER" writes what is on the screen, to be looked at.
 #include "app/window/appWindow.h"
 
@@ -1668,6 +1669,105 @@ private:
 	std::thread                m_plays;
 };
 
+// The dot in place of the arrow: where, and how it looks.
+void ThePointer() {
+	using Place = WindowPointer::Place;
+	const auto dot = [](const Place& place, std::string_view wish = "") { return WindowPointer::Choose(place, wish).dot; };
+	const auto why = [](const Place& place) { return std::string(WindowPointer::Choose(place, "").why); };
+	const Place frame = {.edition = "steamos vr", .desktop = "gamescope", .gamescope = true};
+	CHECK(dot(frame) && dot({.edition = "steamos vr", .gamescope = true}) && !why(frame).empty());
+	const std::initializer_list<Place> others = {
+	    {},                                                                                               // a PC, with whatever headset on it
+	    {.edition = "", .desktop = "KDE"},
+	    {.edition = "steamos steamdeck", .desktop = "gamescope", .gamescope = true},                      // a screen that is touched, or has a mouse
+	    {.edition = "fedora vr", .desktop = "gamescope", .gamescope = true},
+	    {.edition = "", .desktop = "gamescope", .gamescope = true},
+	    {.edition = "steamos vr", .desktop = "KDE", .gamescope = true},                                   // the headset's desktop, in which gamescope's words are still there
+	    {.edition = "steamos vr", .desktop = "KDE", .nested = true, .gamescope = true},
+	    {.edition = "steamos vr", .desktop = "", .nested = true, .gamescope = true},
+	    {.edition = "steamos vr"},                                                                        // nobody knows who shows it
+	};
+	for (const auto& place: others) {
+		CHECK(!dot(place) && dot(place, "dot") && !dot(place, "round"));
+	}
+	CHECK(!dot(frame, "arrow") && why({}).empty() && !why({.edition = "steamos vr"}).empty());
+	CHECK(ThisSystem::Edition() == "steamos vr" || !dot({.edition = ThisSystem::Edition(), .desktop = "gamescope", .gamescope = true}));
+
+	// By the window's scale, and always even.
+	CHECK(WindowPointer::SizeFor(1) == 32 && WindowPointer::SizeFor(2) == 64 && WindowPointer::SizeFor(1.25f) == 40 && WindowPointer::SizeFor(0) == 32 && WindowPointer::SizeFor(100) == 128 && WindowPointer::SizeFor(0.1f) == 16);
+	for (const float scale: {0.77f, 1.1f, 1.33f, 1.7f, 2.45f}) {
+		CHECK(WindowPointer::SizeFor(scale) % 2 == 0);
+	}
+	// White in the middle, then dark, then nothing; the same to all sides of the hot spot; and smaller while it is pressed.
+	for (const int size: {16, 32, 64, 128}) {
+		std::array<float, 2> across = {}; // in parts of the picture
+		for (const bool pressed: {false, true}) {
+			SDL_Surface* const picture = WindowPointer::Picture(size, pressed);
+			CHECK(picture != nullptr && picture->w == size && picture->h == size && picture->format == SDL_PIXELFORMAT_ARGB8888);
+			if (picture == nullptr) {
+				return;
+			}
+			const SDL_PropertiesID about = SDL_GetSurfaceProperties(picture);
+			CHECK(SDL_GetNumberProperty(about, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, 0) == size / 2 && SDL_GetNumberProperty(about, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, 0) == size / 2);
+			const auto at = [&](int x, int y) { return reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(picture->pixels) + static_cast<ptrdiff_t>(y) * picture->pitch)[x]; };
+			CHECK(at(size / 2, size / 2) == 0xffffffff && at(0, 0) == 0 && at(size / 2, 0) == 0 && at(0, size / 2) == 0);
+			bool same = true, dark = false;
+			for (int y = 0; y < size; y++) {
+				for (int x = 0; x < size; x++) {
+					same = same && at(x, y) == at(size - 1 - x, y) && at(x, y) == at(y, x);
+				}
+			}
+			for (int x = 0; x < size / 2; x++) {
+				const uint32_t p = at(x, size / 2);
+				across[pressed ? 1 : 0] += static_cast<float>(p >> 24u) / 255 * 2 / static_cast<float>(size);
+				dark = dark || ((p >> 24u) > 200 && (p & 0xffu) < 80);
+			}
+			CHECK(same && dark);
+			SDL_DestroySurface(picture);
+		}
+		CHECK(std::abs(across[0] - 0.64f) < 0.02f && std::abs(across[1] / across[0] - 0.7f) < 0.02f);
+	}
+}
+
+// And in the app: it is SDL's own that is there, so that whoever shows the window moves it.
+void PointerInTheApp() {
+	const auto button = [](Uint32 type, Uint8 which) {
+		SDL_Event e     = {};
+		e.type          = type;
+		e.button.button = which;
+		e.button.down   = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+		e.button.x = e.button.y = 1;
+		SDL_PushEvent(&e);
+	};
+	for (const char* const wish: {"arrow", "dot"}) {
+		SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_POINTER", wish, true);
+		const OwnFolder folder({});
+		AppWindow       window;
+		Error           error;
+		Options         o = Hidden("", "");
+		o.keys            = folder.path;
+		CHECK(window.Begin(o, error) && window.Step(error));
+		SDL_Cursor* const arrow = SDL_GetDefaultCursor();
+		SDL_Cursor* const rests = SDL_GetCursor();
+		CHECK(SDL_CursorVisible() && (rests != arrow) == (std::strcmp(wish, "dot") == 0));
+		button(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_RIGHT);
+		CHECK(window.Step(error) && SDL_GetCursor() == rests);
+		button(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_LEFT);
+		CHECK(window.Step(error));
+		SDL_Cursor* const pressed = SDL_GetCursor();
+		CHECK((pressed != rests) == (rests != arrow) && (pressed != arrow) == (rests != arrow) && window.Step(error) && SDL_GetCursor() == pressed);
+		button(SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+		CHECK(window.Step(error) && SDL_GetCursor() == rests);
+		button(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_LEFT);
+		SDL_Event lost = {};
+		lost.type      = SDL_EVENT_WINDOW_FOCUS_LOST;
+		SDL_PushEvent(&lost);
+		CHECK(window.Step(error) && SDL_GetCursor() == rests); // held, and it is another window's
+		window.End();
+	}
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_POINTER");
+}
+
 // What is said of full colour at the start counts for that start alone.
 void SaidOfFullColour() {
 	for (const bool set: {false, true}) {
@@ -1803,12 +1903,12 @@ bool Whole(const SessionSecret& secret) {
 		};
 		CHECK(s.Until([&] { return s.window.Status().link == LinkStep::Connected; }));
 		s.For(300000);
-		CHECK(s.IsAt(Page::Library) && !s.window.TitleHasPads()); // it loads
+		CHECK(s.IsAt(Page::Library) && !s.window.TitleHasPads() && SDL_CursorVisible()); // it loads
 		const auto clicks_through = [] { return SDL_GetHintBoolean(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, false); };
 		CHECK(clicks_through()); // the pages take the click that brings the window to the front, and the title does not
 		s.sends = true;
 		CHECK(s.Until([&] { return s.window.TitleHasPads() && s.pad.plugged != 0; }));
-		CHECK(s.window.ThePages().Alone() && !clicks_through());
+		CHECK(s.window.ThePages().Alone() && !clicks_through() && !SDL_CursorVisible());
 
 		// To the host and back.
 		CHECK(std::strcmp(s.pad.about.name.data(), "Made-up pad") == 0);
@@ -1824,7 +1924,7 @@ bool Whole(const SessionSecret& secret) {
 		tap(SDL_GAMEPAD_BUTTON_BACK);
 		pad.Set(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false);
 		pad.Set(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false);
-		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US) && !s.window.TitleHasPads() && s.Presses(PadButton::Back) == 0);
+		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US) && !s.window.TitleHasPads() && s.Presses(PadButton::Back) == 0 && SDL_CursorVisible());
 		s.For(400000); // the pages take no press before it could be seen what it is for
 		const uint64_t shown = s.window.Pictures().taken;
 		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
@@ -2707,6 +2807,11 @@ int main(int argc, char** argv) {
 		return WithTheirService(argv[2]);
 	}
 #endif
+	if (argc == 2 && std::strcmp(argv[1], "pointer") == 0) {
+		ThePointer();
+		PointerInTheApp();
+		return Result();
+	}
 	TheOptions();
 	TheData();
 	TheLibrary();
@@ -2715,6 +2820,7 @@ int main(int argc, char** argv) {
 	TheSettings();
 	ThePanel();
 	TheFeed();
+	ThePointer();
 	SessionSecret secret;
 	MakeSecret(secret);
 	if (argc == 3 && std::strcmp(argv[1], "pictures") == 0) {
@@ -2730,6 +2836,7 @@ int main(int argc, char** argv) {
 	InSteam();
 	FullScreen();
 	SaidOfFullColour();
+	PointerInTheApp();
 	OutsideSteam();
 	WeakNetwork(secret);
 	std::filesystem::remove(SECRET_FILE);

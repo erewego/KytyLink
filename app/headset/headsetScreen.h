@@ -31,9 +31,11 @@ struct HeadsetLook {
 };
 
 struct Ray {
-	Vector3 from = {};
-	Vector3 to   = {};
-	size_t  hand = RIGHT; // that points
+	Vector3 from    = {};
+	Vector3 to      = {};
+	size_t  hand    = RIGHT; // that points
+	bool    meets   = false; // it ends on the page, and not somewhere past it
+	bool    pressed = false;
 };
 
 // A screen that is a headset. The title's flat picture hangs in the room and its eyes are all around; the emulator's menu hangs in front of both, and the

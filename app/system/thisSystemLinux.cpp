@@ -5,6 +5,7 @@
 
 #include <array>
 #include <fstream>
+#include <string_view>
 
 namespace KytyLink::ThisSystem {
 
@@ -20,6 +21,19 @@ std::string FirstLine(const char* file) {
 	return line;
 }
 
+// What the system says of itself (os-release(5)). `key`: with its "=".
+std::string OfRelease(std::string_view key) {
+	std::string   value;
+	std::ifstream release("/etc/os-release");
+	for (std::string line; std::getline(release, line);) {
+		if (line.starts_with(key)) {
+			value = line.substr(key.size());
+			std::erase(value, '"');
+		}
+	}
+	return value;
+}
+
 } // namespace
 
 std::string Model() {
@@ -30,17 +44,15 @@ std::string Model() {
 }
 
 std::string Version() {
-	std::string   name = "Linux";
-	std::ifstream release("/etc/os-release");
-	for (std::string line; std::getline(release, line);) {
-		constexpr std::string_view KEY = "PRETTY_NAME=";
-		if (line.starts_with(KEY)) {
-			name = line.substr(KEY.size());
-			std::erase(name, '"');
-		}
-	}
-	utsname kernel {};
+	const std::string own  = OfRelease("PRETTY_NAME=");
+	const std::string name = !own.empty() ? own : "Linux";
+	utsname           kernel {};
 	return uname(&kernel) == 0 ? name + ", kernel " + kernel.release : name; // (never kernel.nodename)
+}
+
+std::string Edition() {
+	const std::string kind = OfRelease("VARIANT_ID=");
+	return kind.empty() ? "" : OfRelease("ID=") + " " + kind;
 }
 
 // (There is no one place that has all three: a Wayland compositor says the brightest at most.)

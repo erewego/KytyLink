@@ -48,6 +48,10 @@ for each hand, into the part of the eyes' view that the hand covers. Nothing is 
 replaced by `PlainHand` with a line in the report. No model of any maker is in this repository or in a test (`tests/made-up-model.h` makes its own). Pictures in KTX2 are not read: such a model is grey. `KYTYLINK_HANDS=plain` shows the
 app's own shape, and `off` the beam alone.
 
+**The pointer** is a dot where a headset's laser points. In the app's own VR pages `HeadsetScreen` hangs it where the beam meets the page, as a layer of its own: the pages draw none and stay as they are while it moves. In the window it is a
+cursor of SDL's (`WindowPointer`), and only on SteamOS for a headset (`VARIANT_ID=vr`) when its gamescope shows the window directly; its desktop, and every other system, keep their arrow. The report says which and why, and
+`KYTYLINK_POINTER=dot` or `arrow` settles it by hand.
+
 **A window that goes into the headset** (`Face::Automatic`): `PagesData::WantsHeadset` says when. With a service that is `SystemNow::headset` of the title that the player is on his way to, as soon as it takes apps and before
 the session is opened, so that there is one connection and the host hears of the headset at once; without one it is `Agreement::eyes`, and the session is opened anew, because what kind of app it is a host hears only
 in the greeting. `AppWindow::FollowTitle` then ends the window's screen, starts the headset's software and gives the feed to its screen, and the other way round. Of the two screens one is begun at a time. A headset

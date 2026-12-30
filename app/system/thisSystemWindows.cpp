@@ -37,6 +37,10 @@ std::string Version() {
 	return std::string(std::atoi(build.c_str()) >= 22000 ? "Windows 11" : "Windows 10") + (named.empty() ? "" : " " + named) + ", build " + build; // (its own name for 11 is 10)
 }
 
+std::string Edition() {
+	return {};
+}
+
 // (By DXGI, which has them of the screen itself, or of Windows' own calibration for it.)
 std::optional<ScreenLight> LightOf(void* monitor) {
 	using Microsoft::WRL::ComPtr;

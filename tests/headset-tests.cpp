@@ -3,7 +3,7 @@
 //
 // "headset_tests pictures FOLDER [plain]" writes what the left eye sees, to be looked at: with controllers of the test's own making (made-up-model.h), or with the app's plain ones. "headset_tests against ADDRESS SECRETFILE FOLDER" plays with a host in another
 // program (made_up_host) and writes that. "headset_tests sharp FOLDER" writes small letters as each of the filters shows them, at the sizes of a real headset. "headset_tests runtime" is short: what the report says of
-// the headset's software. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
+// the headset's software. So is "headset_tests pages": the app's pages in there. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
 #include "app/headset/controllerPad.h"
 #include "app/headset/eyeSize.h"
 #include "app/headset/gripNotes.h"
@@ -2977,7 +2977,7 @@ public:
 	// The right hand points at a place of the pages, 0 to 1.
 	void PointAt(float x, float y) {
 		const auto    layers = headset.Layers();
-		const auto    last   = std::find_if(layers.rbegin(), layers.rend(), [](const auto& l) { return !l.around && l.width != 16; }); // (the beam and the controllers are before it)
+		const auto    last   = std::find_if(layers.rbegin(), layers.rend(), [](const auto& l) { return !l.around && l.width > 32; }); // (the beam, its dot and the controllers are before it)
 		const auto&   page   = last != layers.rend() ? *last : layers.at(0);
 		const Vector3 to     = Joined(page.pose, {{0, 0, 0, 1}, {(x - 0.5f) * page.size[0], (0.5f - y) * page.size[1], 0}}).position;
 		const Vector3 from   = {0.2f, 1.3f, -0.3f};
@@ -3026,6 +3026,31 @@ void Save(const Seen& seen, const std::string& file) {
 	SDL_DestroySurface(picture);
 }
 
+// The pointer goes over a page that stands still, and changes nothing on it: then nothing is drawn. (Without the controllers, for one that moves is drawn anew.)
+void PointerMoves(MadeUpCoder& coder, const SessionSecret& secret) {
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_HANDS", "off", true);
+	{
+		Whole w(coder, secret, {.rate = 90});
+		if (w.Begin() && w.Until([&] { return w.app.Status().link == LinkStep::Connected && w.app.ThePages().Where() == Page::Library; })) {
+			w.For(100000);
+			CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
+			w.PointAt(0.985f, 0.4f); // beside all that is on it
+			w.For(500000);
+			const auto     from  = w.headset.Layers();
+			const uint32_t drawn = w.headset.Drawn();
+			CHECK(from.size() == 3 && from[2].width == 32);
+			for (const float y: {0.5f, 0.6f, 0.7f}) {
+				w.PointAt(0.985f, y);
+			}
+			const auto to = w.headset.Layers();
+			CHECK(to.size() == 3 && from.size() == 3 && to[2].pose.position[1] < from[2].pose.position[1] - 0.1f && w.headset.Drawn() == drawn);
+		} else {
+			CHECK(false);
+		}
+	}
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_HANDS");
+}
+
 void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	Whole w(coder, secret, {.rate = 90, .models = MadeUpHeadset::Wish::Models::Moving});
 	if (!w.Begin()) {
@@ -3039,13 +3064,13 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.headset.Layers().size() >= 1 && Near(w.headset.Layers()[0].pose.position, {0, 1.6f, -2.4f}));
 	w.PointAt(0.5f, 0.5f);
 	const auto hands = [&] { return std::ranges::count_if(w.headset.Layers(), [](const auto& l) { return l.around && l.width <= 640; }); };
-	CHECK(w.Until([&] { return hands() == 2; }, 3 * SECOND_US) && w.headset.Layers().size() == 4 && w.headset.Layers()[1].width == 16 && w.headset.ModelsRead() == 2); // the ray, and both controllers
+	CHECK(w.Until([&] { return hands() == 2; }, 3 * SECOND_US) && w.headset.Layers().size() == 5 && w.headset.Layers()[1].width == 16 && w.headset.Layers()[2].width == 32 && w.headset.ModelsRead() == 2); // the ray, its dot, and both controllers
 	CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
 	{ // With a page, the beam and both controllers before the player nothing is drawn while nothing changes. (In the library a ring turns for as long as the title has sent no picture.)
 		w.For(500000);
 		const uint32_t drawn = w.headset.Drawn(), shown = w.headset.Pictures();
 		w.For(500000);
-		CHECK(w.headset.Drawn() == drawn && w.headset.Pictures() > shown + 10 && w.headset.Layers().size() == 4 && hands() == 2);
+		CHECK(w.headset.Drawn() == drawn && w.headset.Pictures() > shown + 10 && w.headset.Layers().size() == 5 && hands() == 2);
 	}
 	CHECK(w.Until([&] { return w.told.state.gaze.has_value(); }, SECOND_US));
 	CHECK(w.Press(Act::Change, SETTING_EYES) && !w.app.Data().State().settings.eyes);
@@ -3997,6 +4022,10 @@ int main(int argc, char** argv) {
 		OtherHands(coder);
 		Refusals(coder);
 		Wands(coder, secret);
+	} else if (argc == 2 && std::strcmp(argv[1], "pages") == 0) {
+		PointerMoves(coder, secret);
+		InTheHeadset(coder, secret);
+		Standalone(coder, secret);
 	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
 		Colours(coder);
 		PictureTest(coder);
@@ -4046,6 +4075,7 @@ int main(int argc, char** argv) {
 		PictureTestByOption(coder, secret);
 		Standalone(coder, secret);
 		Pairs(coder);
+		PointerMoves(coder, secret);
 		InTheHeadset(coder, secret);
 		Wands(coder, secret);
 		ForATitle(coder, secret);
