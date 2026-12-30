@@ -911,13 +911,15 @@ void Pages::BuildQuestion() {
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
 		case Question::PlayOrClose: {
-			const bool          open    = s.step == TitleStep::Running;
+			const bool open = s.step == TitleStep::Running;
+			const auto as   = [&](Text text, bool two) { // player 2's place may be somebody else's
+				const Text why = !two || s.second_is_ours ? Text::None : s.second == SecondPlace::Taken ? Text::Taken : s.second == SecondPlace::VrGame ? Text::VrGame : Text::None;
+				return Choice {text, open && why == Text::None, why, true};
+			};
 			std::vector<Choice> choices = {{SeeText(), open}};
 			if (s.second != SecondPlace::None) {
-				const bool two    = PlaysAs() == 1;
-				const Text why    = !two ? Text::None : s.second == SecondPlace::Taken ? Text::Taken : s.second == SecondPlace::VrGame ? Text::VrGame : Text::None;
-				choices[0].ends   = true;
-				choices.push_back({two ? Text::PlayAsTwo : Text::PlayAsOne, open && why == Text::None, why, true});
+				const bool two = PlaysAs() == 2;
+				choices        = {as(SeeText(), two), as(two ? Text::PlayAsOne : Text::PlayAsTwo, !two)};
 			}
 			if (s.may_start) {
 				choices.push_back({Text::CloseGame, !s.service_away});

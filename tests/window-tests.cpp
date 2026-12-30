@@ -466,7 +466,7 @@ void TheLibrary() {
 		s.data.Play(2);
 		CHECK(s.Goes() && s.session.can.player == 2);
 		s.Picture();
-		CHECK(s.Shows() && state.player == 2 && s.data.State().title_seen);
+		CHECK(s.Shows() && state.player == 2 && s.data.State().title_seen && state.second_is_ours);
 		s.data.ShowPages();
 		s.Follow();
 		s.data.Continue();
@@ -477,7 +477,7 @@ void TheLibrary() {
 		s.Follow();
 		s.data.Play(1);
 		s.Follow();
-		CHECK(s.session.can.player == 1 && state.player == 1 && s.session.status.connection == connection && s.Shows());
+		CHECK(!state.second_is_ours && s.session.can.player == 1 && state.player == 1 && s.session.status.connection == connection && s.Shows());
 		s.data.Play(2);
 		s.Follow();
 		CHECK(s.session.can.player == 2);
@@ -494,7 +494,7 @@ void TheLibrary() {
 		CHECK(s.Says(Problem::Busy, state.problem_title, "Player 2 taken"));
 		s.data.DismissProblem();
 		s.Follow();
-		CHECK(!s.Goes() && state.problem == Problem::None);
+		CHECK(!s.Goes() && state.problem == Problem::None && state.player == 2 && !state.second_is_ours);
 		s.data.Play(1);
 		CHECK(s.Goes() && s.session.can.player == 1);
 		s.Picture();
