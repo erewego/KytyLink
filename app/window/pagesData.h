@@ -123,6 +123,7 @@ private:
 		Problem     problem = Problem::None;
 		std::string note;
 		std::string title; // its name
+		bool        too_soon = false; // "Connection lost", perhaps said before the host knew that the title has ended
 	};
 	// A start that was asked for here and whose run is not known yet.
 	struct Starting {
