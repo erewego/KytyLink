@@ -128,7 +128,7 @@ not on a Quest. **Not tried with a real controller yet**: it follows what others
 and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Settings, Controllers, as for a controller there. Of two controllers on one receiver only one gets it.
 
 **A Steam Controller** (2015, 2026) or a Steam Deck's own controls work without Steam too, by SDL's drivers; not tried with real ones yet. If something is in the way, **Controllers** in the settings says it.
-"No access", on Linux: the system does not let you open it, which Valve's rules for udev allow ([what to do](packages/linux/HOWTO.md#a-steam-controller-without-steam)). "Steam runs": Steam may use it at
+"No access", on Linux: the system does not let you open it, which two rules for udev allow ([what to do](packages/linux/HOWTO.md#a-steam-controller-without-steam)). "Steam runs": Steam may use it at
 the same time and press keys with it. Close Steam, or start KytyLink from Steam.
 
 **Player 1 or 2**: a game that you start, and one that you go to with **Play**, has you as player 1: your first controller has that place at once, and whoever had it gets it back when you leave.

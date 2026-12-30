@@ -33,9 +33,18 @@ with `--grip-haptics` to try it, and please say how it was. Without that word it
 
 Settings > Controllers says what is in the way, if the app can see it:
 
-- **No access**: the controller or its receiver is there, and the system does not let you open it. Valve's rules for udev allow it. They come with Steam, and many distributions have them as a package
-  of their own, `steam-devices`. By hand: put [60-steam-input.rules](https://github.com/ValveSoftware/steam-devices/blob/master/60-steam-input.rules) into `/etc/udev/rules.d`, run
-  `sudo udevadm control --reload`, and plug the controller or the receiver in again. KytyLink changes nothing of that by itself.
+- **No access**: the controller or its receiver is there, and the system does not let you open it. Two rules for udev allow it, for Valve's devices alone and for whoever sits at the screen. Put them into a
+  file `/etc/udev/rules.d/60-steam-controller.rules`:
+
+  ```
+  KERNEL=="hidraw*", ATTRS{idVendor}=="28de", MODE="0660", TAG+="uaccess"
+  SUBSYSTEM=="hidraw", KERNELS=="000[356]:28DE:*", MODE="0660", TAG+="uaccess"
+  ```
+
+  The first one is for the cable and the receiver, the second one for Bluetooth as well. Then run `sudo udevadm control --reload`, and plug the controller or the receiver in again, or connect it anew.
+  Steam brings Valve's own [60-steam-input.rules](https://github.com/ValveSoftware/steam-devices/blob/master/60-steam-input.rules), which many distributions also have as a package,
+  `steam-devices`; with them it works as well. They open more than this controller: other makers' pads, and `/dev/uinput`, by which every program that you start can make up a keyboard and press its
+  keys. KytyLink needs none of that, and changes no rules by itself.
 - **Steam runs**: Steam may use the controller at the same time, and by its layout for the desktop press keys and move the mouse with it, so that a press counts twice on the app's pages. Close
   Steam, or add KytyLink to Steam and start it from there.
 
