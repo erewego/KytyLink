@@ -2,6 +2,7 @@
 #ifdef _WIN32
 #define _CRT_SECURE_NO_WARNINGS // for strcpy
 #endif
+#include "made-up-network.h"
 #include "made-up-title.h"
 #include "relay.h"
 #include "some-of-them.h"
@@ -2535,6 +2536,297 @@ void TooMuchSound() {
 	sound.End();
 }
 
+// ---- Full colour under a ceiling, by a clock that is made up
+
+// The pictures of one connection from the title to the screen, and back what the app says of them, with a network that is made up. It is settled as HostSession does it. Nothing here waits and no other thread
+// runs, so it is the same on every machine: how late a thread comes is what the test says.
+class ByTheClock {
+public:
+	struct Late { // the thread for the datagrams has no processor
+		uint32_t every_us = 0; // half to one and a half times that lies between two; 0: it is never late
+		uint32_t for_us   = 0;
+	};
+	Late          host, app;
+	MadeUpNetwork down, up;
+
+	uint32_t                pictures = 0, in_full = 0, shown = 0, whole = 0; // since Forget
+	HostPictures::Figures   figures; // of the last second
+	std::vector<HalfColour> seconds; // of each since Forget
+
+	// As the package for a Steam Frame starts: Bitrate is 400 Mbit/s, and full colour is on.
+	ByTheClock(uint32_t rate, double mbit)
+	    : down({.mbit = mbit, .delay_us = 1500, .unrest_us = 300}, 1), up({.delay_us = 1500, .unrest_us = 300}, 2),
+	      m_can({.rate = rate * 1000, .pieces = 2048, .pyrowave = true, .full_colour = true, .sdr = true, .ceiling_kbit = 400000}), m_offer(Offer(1920, 1080)), m_receiver({}) {
+		m_offer.full_colour = true;
+		m_offer.rate        = rate * 1000;
+		const auto    secret = Secret();
+		Door          door;
+		FirstMessages answered;
+		Line          host_line, app_line;
+		Error         error, app_error;
+		Address       from;
+		TcpSocket     connection;
+		const uint64_t until = NowUs() + 5 * SECOND;
+		const auto     here  = Address::Loopback(Family::V4, 0);
+		CHECK(door.Open(here, {.secret = &secret}, answered, error) && connection.Connect(door.Local(), until, error));
+		std::thread beside([&] { CHECK(app_line.Begin(std::move(connection), secret, until, app_error)); });
+		CHECK(door.Next(until, host_line.Way(), from, error) == Door::Got::App);
+		beside.join();
+		host_line.Begin();
+		std::array<uint8_t, MAX_CONTROL> out;
+		std::span<const uint8_t>         message;
+		SessionKeys                      keys = host_line.TakeKeys();
+		CHECK(host_line.Say(std::span<const uint8_t>(out).first(WriteRecentre(out))) && app_line.Hear(until, message) == Line::Got::Message);
+		m_app_way.emplace(app_line.TakeKeys());
+		CHECK(m_out.Open({.local = here}, error) && m_media->Open(here, 0, error) && m_media->Begin(std::move(keys), m_out.Local(), error));
+		m_colour.Begin();
+		CHECK(SettleNow(m_agreed));
+		m_pictures->Begin(1, *m_media, m_agreed, CeilingBytes(m_can), {});
+		TryFullColour();
+	}
+
+	void Run(uint64_t us) {
+		for (const uint64_t end = m_now + us; m_now < end;) {
+			if (m_now >= m_title_at) {
+				Title();
+			}
+			if (m_now >= std::max(m_host_awake, std::min({m_host_due, up.NextAt(), m_look_at}))) {
+				Host();
+			}
+			if (m_now >= m_refresh_at) {
+				m_refresh_at += 1000000000 / m_can.rate;
+				if (const auto* picture = m_receiver.TakeAtDeadline(m_now, m_refresh_at); picture != nullptr) {
+					shown++;
+					whole += picture->missing == 0 ? 1 : 0;
+				}
+			}
+			if (m_now >= std::max(m_app_awake, std::min(m_receiver.NextDue(), down.NextAt()))) {
+				App();
+			}
+			const uint64_t host_at = std::max(m_host_awake, std::min({m_host_due, up.NextAt(), m_look_at}));
+			const uint64_t app_at  = std::max(m_app_awake, std::min(m_receiver.NextDue(), down.NextAt()));
+			m_now                  = std::max(m_now + 1, std::min({m_title_at, m_refresh_at, host_at, app_at, end}));
+		}
+	}
+	void Forget() {
+		pictures = in_full = shown = whole = 0;
+		seconds.clear();
+	}
+	[[nodiscard]] HalfColour Half() const { return m_half; }
+	[[nodiscard]] uint32_t   Seconds(HalfColour half) const { return static_cast<uint32_t>(std::count(seconds.begin(), seconds.end(), half)); }
+
+private:
+	static constexpr uint64_t GATHERS_US = 200; // AppSession's thread takes what comes in so long at once
+
+	// These are HostSession::Inside's.
+	bool SettleNow(Agreement& agreed) {
+		HalfColour half = HalfColour::No;
+		auto       now  = m_offer;
+		if (!Settle(now, m_can, m_app_way->Session(), agreed, &half)) {
+			return false;
+		}
+		m_may_be_full = IsFullColour(agreed.codec);
+		if (m_may_be_full) {
+			m_colour.Asks(uint64_t {agreed.picture_bytes} * agreed.rate / 125000);
+			if (!m_colour.May()) {
+				half            = m_colour.TooSlow() ? HalfColour::Network : HalfColour::Trying;
+				now.full_colour = false;
+			}
+		}
+		Settle(now, m_can, m_app_way->Session(), agreed, nullptr, m_pace);
+		m_half = half;
+		return true;
+	}
+	void TryFullColour() { m_pictures->TryFullColour(m_may_be_full && !m_colour.Rests()); }
+	void Look() {
+		const auto f    = m_pictures->TakeFigures();
+		const bool ran  = m_colour.May();
+		const bool slow = m_colour.TooSlow();
+		m_colour.Look(m_now, {.pictures = f.begun, .left_out = f.NetworkLeftOut(), .share = f.NetworksShare(), .tried = f.tried.pictures, .waited = f.tried.waited});
+		TryFullColour();
+		const uint32_t pace = f.begun + f.left_out != 0 ? NextPace(m_pace, (f.begun + f.left_out + f.crowded) * 1000) : m_pace;
+		if (m_colour.May() != ran || m_colour.TooSlow() != slow || std::exchange(m_pace, pace) != pace) {
+			m_pace = pace;
+			Agreement next;
+			CHECK(SettleNow(next));
+			if (next != m_agreed) {
+				m_agreed = next;
+				m_pictures->Change(m_agreed, CeilingBytes(m_can));
+			}
+			TryFullColour();
+		}
+		figures = f;
+		seconds.push_back(m_half);
+	}
+
+	void Title() {
+		m_title_at        = BEGIN + ++m_made * 1000000000 / m_offer.rate;
+		const auto wanted = m_pictures->Next(m_now, false);
+		if (wanted.connection == 0) {
+			return;
+		}
+		const auto coded = m_made_up.Next(wanted);
+		if (m_pictures->Send(m_now, wanted, m_made_up.facts, {}, coded) == PictureSent::Yes) {
+			pictures++;
+			in_full += IsFullColour(wanted.codec) ? 1 : 0;
+		}
+	}
+
+	// When it is late for the first time the thread has just woken, the next time it has what is due in its hands, and so on by turns.
+	void Host() {
+		if (m_held) {
+			m_held = false;
+			Leaves();
+			m_pictures->Left(m_now);
+		} else {
+			const bool late = IsLate(host, m_host_late_at, m_host_awake);
+			m_late_there    = late ? !m_late_there : m_late_there;
+			if (late && m_late_there) {
+				return;
+			}
+			std::array<uint8_t, MAX_DATAGRAM> room;
+			for (auto datagram = up.Arrive(m_now, room); !datagram.empty(); datagram = up.Arrive(m_now, room)) {
+				Opened opened;
+				if (m_media->Way().Open(datagram, opened) && opened.header.channel == Channel::Picture) {
+					m_pictures->Receive(m_now, opened);
+				}
+			}
+			m_held = late;
+			while (m_pictures->Fill(m_now, *m_media) && !m_held) {
+				Leaves();
+			}
+			if (m_held) {
+				return;
+			}
+			Leaves();
+		}
+		if (m_now >= m_look_at) {
+			m_look_at += SECOND;
+			Look();
+		}
+		m_host_due = m_pictures->NextDue(m_now);
+	}
+	// What the thread has in its hands goes to the network that is made up. Until there it takes the system's own way to a socket here; its end is known by a datagram that none of ours is as short as.
+	void Leaves() {
+		m_media->Flush(m_now);
+		CHECK(m_media->Put([](std::span<uint8_t> room) {
+			room[0] = 0;
+			return size_t {1};
+		}));
+		m_media->Flush(m_now);
+		Error error;
+		for (const uint64_t until = NowUs() + 2 * SECOND; NowUs() < until; std::this_thread::yield()) {
+			m_out.Receive(m_batch, error);
+			for (size_t i = 0; i < m_batch.Count(); i++) {
+				if (m_batch[i].size() == 1) {
+					return;
+				}
+				down.Send(m_now, m_batch[i]);
+			}
+		}
+		CHECK(!"the system's own way is open");
+	}
+
+	void App() {
+		if (IsLate(app, m_app_late_at, m_app_awake)) {
+			return;
+		}
+		m_app_awake = m_now + GATHERS_US;
+		std::array<uint8_t, MAX_DATAGRAM> room;
+		for (auto datagram = down.Arrive(m_now, room); !datagram.empty(); datagram = down.Arrive(m_now, room)) {
+			Opened opened;
+			if (m_app_way->End().Open(datagram, opened) && opened.header.channel == Channel::Picture) {
+				m_receiver.Receive(m_now, opened);
+			}
+		}
+		while (const size_t size = m_receiver.Next(m_now, m_app_way->End(), room)) {
+			up.Send(m_now, std::span<const uint8_t>(room).first(size));
+		}
+	}
+
+	bool IsLate(const Late& late, uint64_t& at, uint64_t& awake) {
+		if (late.every_us == 0 || m_now < at) {
+			return false;
+		}
+		awake = m_now + late.for_us / 2 + m_dice.Below(late.for_us + 1);
+		at    = awake + late.every_us / 2 + m_dice.Below(late.every_us + 1);
+		return true;
+	}
+
+	static constexpr uint64_t BEGIN = 10 * SECOND;
+
+	AppCan                        m_can;
+	HostOffer                     m_offer;
+	Agreement                     m_agreed;
+	KytyLink::FullColour          m_colour;
+	HalfColour                    m_half        = HalfColour::Trying;
+	bool                          m_may_be_full = false;
+	uint32_t                      m_pace        = 0;
+	std::unique_ptr<MediaEnd>     m_media       = std::make_unique<MediaEnd>();
+	std::unique_ptr<HostPictures> m_pictures    = std::make_unique<HostPictures>();
+	MadeUpPictures                m_made_up;
+	UdpSocket                     m_out;
+	DatagramBatch                 m_batch;
+	std::optional<DatagramWay>    m_app_way;
+	PictureReceiver               m_receiver;
+	Dice                          m_dice {3};
+
+	uint64_t m_now          = BEGIN;
+	uint64_t m_made         = 0;
+	uint64_t m_title_at     = BEGIN;
+	uint64_t m_refresh_at   = BEGIN + 3137;
+	uint64_t m_look_at      = BEGIN + SECOND;
+	uint64_t m_host_due     = BEGIN;
+	uint64_t m_host_awake   = 0; // not before then
+	uint64_t m_host_late_at = 0;
+	uint64_t m_app_awake    = 0;
+	uint64_t m_app_late_at  = 0;
+	bool     m_late_there   = false;
+	bool     m_held         = false;
+};
+
+// A thread that comes late, at the host or in the headset, must not cost full colour: that would be gone for a minute. A network that is slow has to.
+void FullColourUnderTheCeiling(uint32_t rate) {
+	const auto name = [&](const char* what) { return std::to_string(rate) + " a second, " + what; };
+	const auto say  = [&](const char* what, const ByTheClock& b) {
+		std::printf("  %-38s %u of %u pictures in full colour, %u whole; %s\n", name(what).c_str(), b.in_full, b.pictures, b.whole, b.figures.rate.data());
+	};
+	const auto stays = [&](const char* what, ByTheClock& b, uint64_t us) {
+		b.Forget();
+		b.Run(us);
+		say(what, b);
+		CHECK(b.pictures > us / SECOND * rate * 9 / 10 && b.in_full == b.pictures);
+	};
+	{
+		ByTheClock b(rate, 900);
+		b.host = {16000, 8000}; // a third of the time, from the first picture on
+		b.Run(2 * SECOND + 1);
+		CHECK(b.Half() == HalfColour::No && b.in_full + rate * 11 / 10 >= b.pictures); // it is tried for a second
+		stays("host late 8 ms of 24", b, 4 * SECOND);
+		b.host = {600000, 150000};
+		stays("host late 150 ms of 750", b, 8 * SECOND);
+		b.host = {};
+		b.app  = {50000, 10000};
+		stays("headset late 10 ms of 60", b, 4 * SECOND);
+		b.app = {400000, 100000};
+		stays("headset late 100 ms of 500", b, 8 * SECOND);
+		b.app = {};
+		stays("nobody late", b, 2 * SECOND);
+		CHECK(b.whole + 1 >= b.pictures);
+		b.host               = {50000, 5000}; // and the network is really slow now
+		b.down.settings.mbit = 300;
+		b.Forget();
+		b.Run(8 * SECOND);
+		say("300 Mbit/s", b);
+		CHECK(b.Half() == HalfColour::Network && b.Seconds(HalfColour::No) <= 6);
+	}
+	ByTheClock b(rate, 300); // from the start: it is not shown for a moment
+	b.host = {50000, 5000};
+	b.Run(5 * SECOND);
+	say("300 Mbit/s from the start", b);
+	CHECK(b.Half() == HalfColour::Network && b.in_full == 0);
+}
+
 // ---- Often
 
 size_t InUse() {
@@ -2700,6 +2992,8 @@ int main(int argc, char** argv) {
 	run("colour on a slow network", ColourOnASlowNetwork);
 	run("colour on a busy machine", ColourOnABusyMachine);
 	run("colour in clumps", ColourInClumps);
+	run("full colour under the ceiling, 90", [] { FullColourUnderTheCeiling(90); });
+	run("full colour under the ceiling, 120", [] { FullColourUnderTheCeiling(120); });
 	run("wishes", Wishes);
 	run("which player", WhichPlayer);
 	run("frame rate", FrameRates);
