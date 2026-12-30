@@ -391,7 +391,11 @@ void AppWindow::OpenReport(const Options& options) {
 template <typename... T>
 void AppWindow::Say(const char* format, T... values) {
 	std::array<char, 400> text;
-	std::snprintf(text.data(), text.size(), format, values...);
+	if constexpr (sizeof...(values) == 0) {
+		std::snprintf(text.data(), text.size(), "%s", format);
+	} else {
+		std::snprintf(text.data(), text.size(), format, values...);
+	}
 	m_log.Line(text.data());
 	m_report.Line(WithoutPlaces(text.data()).c_str());
 }
