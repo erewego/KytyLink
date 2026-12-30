@@ -295,9 +295,9 @@ int main(int argc, char** argv) {
 	using Mark = InstallPage::Mark;
 	for (const auto& [name, shown]: std::initializer_list<std::pair<const char*, InstallPage::Shown>> {
 	         {"install-begins", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Asking Steam"}}, "", {}}},
-	         {"install-done", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "In Steam"}}, "Start KytyLink from Steam.", {"Close"}}},
+	         {"install-done", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "In Steam"}}, "Start KytyLink from Steam. Its pictures show after the headset restarts.", {"Close"}}},
 	         {"install-silent", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Fault, "No answer"}}, "Look in Steam. If KytyLink is not there: Add a Non-Steam Game.", {"Close"}}},
-	         {"install-led", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "In Steam"}}, "Start it from Steam. Keep the folder ~/kytylink-0.1.0-frame.", {"Close"}}},
+	         {"install-led", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "In Steam"}}, "Start it from Steam. Keep the folder ~/kytylink-0.1.0-frame. Its pictures show after the headset restarts.", {"Close"}}},
 	         {"install-older", {"KytyLink 0.1.0", {{Mark::Fault, "0.2.0 installed"}}, "This file has the older 0.1.0.", {"Cancel", "Install older"}}},
 	         {"install-failed", {"KytyLink 0.1.0", {{Mark::Fault, "Not installed"}}, "Make some room, then open the file again.", {"Close"}}},
 	         {"install-remove", {"Remove KytyLink?", {}, "Pairing and settings can stay for a later install.", {"Cancel", "Keep pairing", "Remove all"}}},

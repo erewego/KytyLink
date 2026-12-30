@@ -12,7 +12,7 @@ All in the headset. No PC, no developer mode, no password.
 4. Open the file. The desktop asks what to do with it, and whether you trust it: **Execute**, then **Continue**. A window says "Installed" and "In Steam". Close it.
 5. Start **KytyLink** from Steam's library, among the non-Steam games. Always from there: only so its window gets the controllers.
 
-Leave Steam Input on for it.
+Leave Steam Input on for it. Its pictures show in Steam after the headset has restarted once.
 
 | If | Then |
 |---|---|

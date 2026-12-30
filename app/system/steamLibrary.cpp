@@ -75,7 +75,8 @@ public:
 	Pictures(const Pictures&)            = delete;
 	Pictures& operator=(const Pictures&) = delete;
 
-	void Keep() { m_made.clear(); }
+	void               Keep() { m_made.clear(); }
+	[[nodiscard]] bool AreNew() const { return !m_made.empty(); }
 
 	// Without `anew` only those that are missing: the player may have others.
 	bool Write(uint32_t number, bool anew, bool icon, Error& error) {
@@ -183,6 +184,7 @@ private:
 	bool Look(SteamShortcuts& list, uint32_t& number, Error& error) {
 		m_entry             = SteamEntry::NoSteam;
 		m_starts.clear();
+		m_number = 0;
 		const auto userdata = m_here.folder / "userdata";
 		if (m_here.folder.empty() || !IsOwnFolder(userdata)) {
 			error.Set("there is none of this user's");
@@ -212,7 +214,8 @@ private:
 			error.Set("its list of other programs is broken");
 			return false;
 		}
-		const auto has = list.Look(NAME, program, number, &m_starts, m_here.own.native());
+		const auto has = list.Look(NAME, program, number, &m_starts, Text(m_here.own));
+		m_number       = number;
 		m_entry        = has == SteamShortcuts::Has::Program || (has == SteamShortcuts::Has::Name && LeadsHere()) ? SteamEntry::There
 		                 : has == SteamShortcuts::Has::Name                                                       ? SteamEntry::Moved
 		                                                                                                          : SteamEntry::Missing;
@@ -325,11 +328,12 @@ private:
 		m_news = PicturesFor(number, error) ? "it has taken this app into its library" : std::string("it has taken this app into its library, without pictures: ") + error.Text();
 	}
 
-	bool PicturesFor(uint32_t number, Error& error) const {
+	bool PicturesFor(uint32_t number, Error& error) {
 		Pictures pictures(m_config / "grid");
 		if (number == 0 || !pictures.Write(number, false, false, error)) {
 			return false;
 		}
+		m_pictures_wait = m_pictures_wait || (pictures.AreNew() && m_here.runs());
 		pictures.Keep();
 		return true;
 	}

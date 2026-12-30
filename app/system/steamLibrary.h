@@ -58,6 +58,8 @@ public:
 	virtual void AddPictures()           = 0; // those that an entry which is there does not have
 
 	[[nodiscard]] const std::string& Starts() const { return m_starts; } // the path of what its entry starts; empty: there is none
+	[[nodiscard]] uint32_t   Number() const { return m_number; } // Steam's for that entry; 0: it has none yet
+	[[nodiscard]] bool       PicturesWait() const { return m_pictures_wait; } // pictures were written while Steam runs. It looks at new ones only when it starts
 	[[nodiscard]] SteamEntry Entry() const { return m_entry; }
 	[[nodiscard]] SteamStep  Step() const { return m_step; }
 	// What has happened, for the log, without names and places; empty: nothing new.
@@ -68,6 +70,8 @@ protected:
 	SteamStep   m_step  = SteamStep::None;
 	std::string m_news;
 	std::string m_starts;
+	uint32_t    m_number        = 0;
+	bool        m_pictures_wait = false;
 };
 
 // Null: this system has no such library.

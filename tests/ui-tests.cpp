@@ -3678,7 +3678,7 @@ void ThePageThatInstalls() {
 	using Mark = InstallPage::Mark;
 	const InstallPage::Shown fault {"KytyLink 0.10.10",
 	                                {{Mark::Tick, "Installed"}, {Mark::Fault, "No menu entry"}, {Mark::Fault, "No answer"}},
-	                                "Look in Steam. If KytyLink is not there: Add a Non-Steam Game.",
+	                                "Start it from Steam. Keep the folder ~/kytylink-0.1.0-frame. Its pictures show after the headset restarts.",
 	                                {"Close"}};
 	const InstallPage::Shown remove {"Remove KytyLink?", {}, "Pairing and settings can stay for a later install.", {"Cancel", "Keep pairing", "Remove all"}};
 	const InstallPage::Shown turns {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Asking Steam"}}, "", {}};

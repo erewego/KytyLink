@@ -41,6 +41,8 @@ void Write(const fs::path& file, const std::string& bytes) {
 	std::ofstream(file, std::ios::binary) << bytes;
 }
 
+constexpr const char* PICTURES = " Its pictures show after the headset restarts.";
+
 int  g_asked   = 0;
 bool g_answers = true; // Steam does what it is asked
 
@@ -139,7 +141,7 @@ void FreshThenTwiceThenNewer() {
 		CHECK(install.Lines().size() == 1 && install.Lines()[0].text == "Installing" && !install.IsOver());
 		Run(install);
 		CHECK(!install.Failed() && install.Lines().size() == 2 && Says(install, "Installed", InstallLine::Is::Done) && Says(install, "In Steam", InstallLine::Is::Done));
-		CHECK(install.Next() == "Start KytyLink from Steam.");
+		CHECK(install.Next() == "Start KytyLink from Steam."s + (turn == 0 ? PICTURES : "")); // only what is new has to wait
 		CHECK(h.Version() == version && h.KeptAll() && h.InSteam() == 1 && g_asked == 1);
 		CHECK(!fs::exists(h.places.own / "app-before") && !fs::exists(h.places.own / "down.x1" / ("kytylink-"s + version + "-frame")));
 		CHECK(!fs::exists(h.places.asked));
@@ -170,11 +172,12 @@ void OlderEntry() {
 			MadeUpHome::Take(h.List(), at.string(), at.filename() == "kytylink.sh" && gone ? "PS5" : "KytyLink"); // (its player's own name for it)
 			const auto list = Read(h.List());
 			for (const char* version: {"0.1.0", "0.2.0"}) {
+				const std::string pictures = fs::exists(h.Config() / "grid") ? "" : PICTURES;
 				auto install = Of(h, version);
 				Run(install);
 				CHECK(Says(install, "In Steam", InstallLine::Is::Done) && g_asked == 0 && Read(h.List()) == list);
 				CHECK(fs::read_symlink(at) == h.places.App() / "kytylink.sh" && Read(at).find(version) != std::string::npos);
-				CHECK(install.Next() == (at.parent_path() == h.places.own ? "Start KytyLink from Steam." : "Start it from Steam. Keep the folder ~/kytylink-0.1.0-frame."));
+				CHECK(install.Next() == (at.parent_path() == h.places.own ? "Start KytyLink from Steam." : "Start it from Steam. Keep the folder ~/kytylink-0.1.0-frame.") + pictures);
 				CHECK(gone ? !fs::exists(kept) : Read(kept) == script);
 			}
 			if (!gone) { // its player puts another one there: that is kept too, and the first one stays
@@ -464,7 +467,7 @@ mv "$list.new" "$list"
 				install.Follow(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()));
 				usleep(10000);
 			}
-			CHECK(install.IsOver() && !install.Failed() && Says(install, "In Steam", InstallLine::Is::Done) && install.Next() == "Start KytyLink from Steam.");
+			CHECK(install.IsOver() && !install.Failed() && Says(install, "In Steam", InstallLine::Is::Done) && install.Next() == "Start KytyLink from Steam."s + (version == "0.1.0"s ? PICTURES : ""));
 			CHECK(h.InSteam() == 1 && Read(h.home / "asked") == "asked\n" && h.Version() == version);
 		};
 		run("0.1.0");

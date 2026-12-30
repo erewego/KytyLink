@@ -346,6 +346,7 @@ void Install::Steam(uint64_t now_us) {
 			}
 			m_next = "Start it from Steam. Keep the folder " + folder + ".";
 		}
+		m_next += m_steam->PicturesWait() ? " Its pictures show after the headset restarts." : "";
 		m_step         = Step::Over;
 		std::error_code ignored;
 		fs::remove(m_places.asked, ignored);
