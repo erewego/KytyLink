@@ -394,6 +394,41 @@ void States() {
 	CHECK(Until([&] { return desk.Last(0).presses[1] == 202; }));
 }
 
+// A and B, and X and Y, as the player wants them. The keyboard has no such letters.
+void ButtonsSwapped() {
+	Desk             desk;
+	const VirtualPad pad(XBOX);
+	const auto       bit   = [](PadButton b) { return 1u << static_cast<uint32_t>(b); };
+	const auto       swap  = [&](bool on) { desk.pads.Set({.swaps = on}); };
+	const auto       press = [&](SDL_GamepadButton b, PadButton is) {
+		pad.Button(b, true);
+		const bool there = Until([&] { return desk.Last(0).held == bit(is); });
+		pad.Button(b, false);
+		return Until([&] { return desk.Last(0).held == 0; }) && there;
+	};
+	CHECK(Until([&] { return desk.Is(0); }));
+	CHECK(press(SDL_GAMEPAD_BUTTON_SOUTH, PadButton::South));
+	swap(true);
+	Rest();
+	CHECK(press(SDL_GAMEPAD_BUTTON_SOUTH, PadButton::East) && press(SDL_GAMEPAD_BUTTON_EAST, PadButton::South) && press(SDL_GAMEPAD_BUTTON_WEST, PadButton::North) &&
+	      press(SDL_GAMEPAD_BUTTON_NORTH, PadButton::West) && press(SDL_GAMEPAD_BUTTON_START, PadButton::Start) && press(SDL_GAMEPAD_BUTTON_DPAD_UP, PadButton::Up));
+	const VirtualPad second(DUALSENSE); // one that comes later
+	CHECK(Until([&] { return desk.Is(1); }));
+	second.Button(SDL_GAMEPAD_BUTTON_EAST, true);
+	CHECK(Until([&] { return desk.Last(1).held == bit(PadButton::South); }));
+	// It is changed while one is held, as the button is that changes it on the page: nothing stays held, and the next press counts.
+	desk.pads.ToTitle(false);
+	Rest();
+	pad.Button(SDL_GAMEPAD_BUTTON_EAST, true);
+	Rest();
+	swap(false);
+	Rest();
+	pad.Button(SDL_GAMEPAD_BUTTON_EAST, false);
+	desk.pads.ToTitle(true);
+	Rest();
+	CHECK(desk.Last(0).held == 0 && press(SDL_GAMEPAD_BUTTON_SOUTH, PadButton::South) && press(SDL_GAMEPAD_BUTTON_EAST, PadButton::East));
+}
+
 void TwoSurfaces() {
 	Desk             desk;
 	const VirtualPad pad({.product = 0x0b13, .name = "Two touchpads", .surfaces = 2, .fingers = 1});
@@ -1170,6 +1205,7 @@ int main(int argc, char** argv) {
 	ComingAndGoing();
 	Many();
 	States();
+	ButtonsSwapped();
 	TwoSurfaces();
 	ChordAndKeys();
 	SteamInput();

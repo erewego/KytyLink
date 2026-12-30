@@ -28,6 +28,7 @@ public:
 
 	// Each refresh. `events` are for the pages, and are of no use while they do not have the controllers.
 	void Take(const ControllersNow& now, bool focused, const Plane& pages, uint64_t now_us, std::vector<PageEvent>& events);
+	void Swap(bool is) { m_swap = is; } // Settings::swaps_buttons
 	void ToTitle(bool to_title);
 	// To the host what it does not know yet.
 	void Serve(PadsLink& link);
@@ -54,6 +55,7 @@ private:
 
 	static constexpr uint64_t GONE_US = 1000000; // both are off for so long: the pad is gone. While the headset's own menu is open it only rests
 
+	[[nodiscard]] ControllersNow Meant(const ControllersNow& now);
 	void     Point(const ControllersNow& now, const Plane& pages, std::vector<PageEvent>& events);
 	void     Press(uint32_t held, const ControllersNow& now, std::vector<PageEvent>& events) const;
 	uint32_t MenuButton(const ControllersNow& now);
@@ -65,6 +67,8 @@ private:
 	std::optional<Ray>            m_ray;
 	uint32_t                      m_held     = 0; // on the controllers
 	uint32_t                      m_menu_is  = 0; // what the menu button was when it was pressed; 0: it is up
+	bool                          m_swap     = false; // is wanted,
+	bool                          m_swaps    = false; // and is so since none of the four was held
 	bool                          m_to_title = false;
 	std::array<Parts, 2>          m_parts       = {};
 	std::array<uint32_t, 2>       m_felt        = {};

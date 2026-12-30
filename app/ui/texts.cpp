@@ -57,6 +57,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::AsXboxPad, "Xbox pad"},
 	{Text::NoAccess, "No access"}, // to a Steam Controller
 	{Text::SteamToo, "Steam runs"},
+	{Text::SwapButtons, "Swap A/B, X/Y"},
 	{Text::PictureSize, "Picture size"},
 	{Text::Automatic, "Automatic"},
 	{Text::Now, "Now"},

@@ -17,12 +17,16 @@ constexpr float SYMBOL  = 6;  // half the size of a shape in it
 constexpr float KEY     = 28; // height of a key or a shoulder button
 constexpr float KEY_PAD = 9;
 
+// The four buttons by the letters of an Xbox pad, and their shapes on a PlayStation's.
+enum class Face : uint8_t { A, B, X, Y };
+
 struct Name {
-	const char* text = nullptr; // null: a shape
+	const char* text  = nullptr; // null: a shape
 	bool        round = false;
+	Face        face  = Face::A; // whose shape
 };
 
-Name NameOf(Control control, By by, PadLook pad) {
+Name NameOf(Control control, By by, PadLook pad, bool swaps) {
 	if (by == By::Keys) {
 		switch (control) {
 			case Control::Press: return {Say(Text::KeyEnter)};
@@ -32,11 +36,16 @@ Name NameOf(Control control, By by, PadLook pad) {
 			default: return {};
 		}
 	}
-	const bool shapes = pad == PadLook::PlayStation;
+	const bool other = swaps && pad != PadLook::Nintendo; // (there the letters lie the other way round, and the right one, which presses then, is its A as before)
+	const auto face  = [&](Face usual, Face swapped) {
+		static constexpr std::array<const char*, 4> LETTERS = {"A", "B", "X", "Y"};
+		const Face                                  is      = other ? swapped : usual;
+		return Name {pad == PadLook::PlayStation ? nullptr : LETTERS[static_cast<size_t>(is)], true, is};
+	};
 	switch (control) {
-		case Control::Press: return {shapes ? nullptr : "A", true};
-		case Control::Back: return {shapes ? nullptr : "B", true};
-		case Control::Erase: return {shapes ? nullptr : "X", true};
+		case Control::Press: return face(Face::A, Face::B);
+		case Control::Back: return face(Face::B, Face::A);
+		case Control::Erase: return face(Face::X, Face::Y);
 		case Control::TabBefore: return {pad == PadLook::Xbox ? "LB" : pad == PadLook::Nintendo ? "L" : "L1"};
 		case Control::TabNext: return {pad == PadLook::Xbox ? "RB" : pad == PadLook::Nintendo ? "R" : "R1"};
 		case Control::Sideways: return {};
@@ -183,14 +192,14 @@ bool Painter::Write(const Rect& r, std::string_view text, float size, ImU32 colo
 	return false;
 }
 
-float Painter::ButtonWidth(Control control, By by, PadLook pad) const {
-	const Name name = NameOf(control, by, pad);
+float Painter::ButtonWidth(Control control, By by, PadLook pad, bool swaps) const {
+	const Name name = NameOf(control, by, pad, swaps);
 	return name.round || name.text == nullptr ? 2 * BUTTON : std::max(Width(name.text, Style::TEXT_SMALL) + 2 * KEY_PAD, KEY);
 }
 
-float Painter::Button(float x, float y, Control control, By by, PadLook pad) {
-	const Name  name  = NameOf(control, by, pad);
-	const float width = ButtonWidth(control, by, pad);
+float Painter::Button(float x, float y, Control control, By by, PadLook pad, bool swaps) {
+	const Name  name  = NameOf(control, by, pad, swaps);
+	const float width = ButtonWidth(control, by, pad, swaps);
 	const float cx    = x + width / 2;
 	if (control == Control::Sideways) {
 		if (by == By::Keys) {
@@ -211,11 +220,13 @@ float Painter::Button(float x, float y, Control control, By by, PadLook pad) {
 	Disc(cx, y, BUTTON, Style::RAISED);
 	if (name.text != nullptr) {
 		WriteLine({x, y - BUTTON, width, 2 * BUTTON}, name.text, Style::TEXT_SMALL, Style::WHITE, Align::Middle);
-	} else if (control == Control::Press) {
+	} else if (name.face == Face::A) {
 		Line(cx - SYMBOL, y - SYMBOL, cx + SYMBOL, y + SYMBOL, Style::WHITE, 2.4f);
 		Line(cx - SYMBOL, y + SYMBOL, cx + SYMBOL, y - SYMBOL, Style::WHITE, 2.4f);
-	} else if (control == Control::Back) {
+	} else if (name.face == Face::B) {
 		Ring(cx, y, SYMBOL + 1, Style::WHITE, 2.4f);
+	} else if (name.face == Face::Y) {
+		m_list->AddTriangle(At(cx, y - SYMBOL - 1), At(cx + SYMBOL + 1, y + SYMBOL - 1), At(cx - SYMBOL - 1, y + SYMBOL - 1), Style::WHITE, 2.4f * m_scale);
 	} else {
 		Outline({cx - SYMBOL, y - SYMBOL, 2 * SYMBOL, 2 * SYMBOL}, Style::WHITE, 2.4f, 0);
 	}

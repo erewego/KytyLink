@@ -481,6 +481,7 @@ void Pages::DrawHelp() {
 	const bool  panel = OverTitle();
 	const bool  tabs  = m_page == Page::Systems || m_page == Page::Library || m_page == Page::Settings;
 	const bool  asked = m_question != Question::None;
+	const bool  swaps = State().settings.swaps_buttons;
 	const float y     = panel && !asked ? m_view.Bottom() - 32 : m_height - BOTTOM / 2;
 	float       x     = panel && !asked ? m_view.x + 24 : MARGIN;
 	if (!panel && HasHelp() && m_question != Question::Starting) {
@@ -492,8 +493,8 @@ void Pages::DrawHelp() {
 			right = t.act == Act::GoTo ? std::max(right, t.rect.Right()) : right;
 		}
 		const float middle = m_elements[0].rect.CentreY();
-		m_painter.Button(m_elements[0].rect.x - 10 - m_painter.ButtonWidth(Control::TabBefore, m_by, m_pad), middle, Control::TabBefore, m_by, m_pad);
-		m_painter.Button(right + 10, middle, Control::TabNext, m_by, m_pad);
+		m_painter.Button(m_elements[0].rect.x - 10 - m_painter.ButtonWidth(Control::TabBefore, m_by, m_pad, swaps), middle, Control::TabBefore, m_by, m_pad, swaps);
+		m_painter.Button(right + 10, middle, Control::TabNext, m_by, m_pad, swaps);
 	}
 	if (HasHelp()) {
 		std::vector<Hint> hints;
@@ -511,7 +512,7 @@ void Pages::DrawHelp() {
 			hints.push_back({Control::TabNext, Text::Tabs});
 		}
 		for (const auto& h: hints) {
-			x += m_painter.Button(x, y, h.control, m_by, m_pad) + 10;
+			x += m_painter.Button(x, y, h.control, m_by, m_pad, swaps) + 10;
 			const float w = m_painter.Width(Say(h.text), TEXT_SMALL) + 1;
 			m_painter.Write({x, y - 14, w, 28}, Say(h.text), TEXT_SMALL, GREY);
 			x += w + 30;

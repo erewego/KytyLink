@@ -201,6 +201,16 @@ void SdlEvents::TakeButton(const SDL_GamepadButtonEvent& e, std::vector<PageEven
 		event(Kind::Tab).down = button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
 		return;
 	}
+	// Swapped, by its place, on every pad: the one on the right is Cross for the title too.
+	if (m_swaps) {
+		switch (button) {
+			case SDL_GAMEPAD_BUTTON_EAST: event(Kind::Press); break;
+			case SDL_GAMEPAD_BUTTON_SOUTH: event(Kind::Back); break;
+			case SDL_GAMEPAD_BUTTON_NORTH: event(Kind::Text).character = '\b'; break;
+			default: break;
+		}
+		return;
+	}
 	// By what is written on it: on a Nintendo pad "A" is on the right.
 	switch (SDL_GetGamepadButtonLabelForType(pad.type, button)) {
 		case SDL_GAMEPAD_BUTTON_LABEL_A:

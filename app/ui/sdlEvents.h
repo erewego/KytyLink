@@ -13,6 +13,7 @@ namespace KytyLink {
 class SdlEvents {
 public:
 	// Width and height: SDL_GetWindowSize, the measure of its mouse.
+	void Swap(bool is) { m_swaps = is; } // Settings::swaps_buttons
 	void Take(const SDL_Event& e, int width, int height, std::vector<PageEvent>& out);
 
 private:
@@ -34,6 +35,7 @@ private:
 	void TakeFinger(const SDL_TouchFingerEvent& e, std::vector<PageEvent>& out);
 
 	std::vector<Pad> m_pads;
+	bool             m_swaps  = false;
 	SDL_FingerID     m_finger = 0; // the one that is down; 0: none
 	bool             m_drags  = false;
 	float            m_down_x = 0;

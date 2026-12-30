@@ -1169,7 +1169,7 @@ void ShortTexts() {
 		const std::string text = Say(static_cast<Text>(i));
 		g_where                = text;
 		CHECK(!text.empty() && text.size() <= 18);
-		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind ||
+		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind || static_cast<Text>(i) == Text::SwapButtons ||
 		                   static_cast<Text>(i) == Text::InVr || static_cast<Text>(i) == Text::OnScreen || static_cast<Text>(i) == Text::RunningInVr || static_cast<Text>(i) == Text::InTheHeadset;
 		CHECK(std::count(text.begin(), text.end(), ' ') <= (three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
@@ -1394,6 +1394,37 @@ void SignOverTitle() {
 			p.Settle();
 			CHECK(p.pages->Alone() && p.pages->Sign().w == 0 && drawn() == 0);
 		}
+	}
+}
+
+// A and B, X and Y swapped: the row, in a headset too, and the signs in the line of help say what then does it.
+void SwappedSigns() {
+	for (const auto look: {PadLook::Xbox, PadLook::PlayStation, PadLook::Steam, PadLook::Nintendo}) {
+		g_where = "swapped, on the pad " + std::to_string(static_cast<int>(look));
+		Player    p(By::Pad, [](MadeUpData& d) { d.Connected(1); });
+		PageEvent of_it; // (it does nothing there)
+		of_it.kind      = Kind::Digit;
+		of_it.character = '1';
+		of_it.pad       = look;
+		p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
+		const auto row = [&] { return p.Find(Act::Change, SETTING_SWAP); };
+		CHECK(row() != nullptr && row()->value == "Off" && p.Says("Swap A/B, X/Y"));
+		CHECK(p.Reach(row()->key));
+		p.Send(of_it);
+		const auto signs = [&] { // all of the line of help, whose words stay the same
+			const auto            all  = p.Drawn();
+			const size_t          from = all.size() * 74 / 80;
+			return std::vector<uint32_t>(all.begin() + static_cast<std::ptrdiff_t>(from), all.end());
+		};
+		const auto before                  = signs();
+		p.data.state.settings.swaps_buttons = true;
+		p.Settle();
+		CHECK(row()->value == "On" && (signs() == before) == (look == PadLook::Nintendo)); // (what presses there is "A" either way)
+		p.data.state.headset = true;
+		p.Settle();
+		CHECK(row() != nullptr && row()->enabled);
+		p.Press(row());
+		CHECK(!p.data.state.settings.swaps_buttons);
 	}
 }
 
@@ -3597,7 +3628,7 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_SWAP, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";
@@ -5754,6 +5785,7 @@ int main(int argc, char** argv) {
 		{"short texts", ShortTexts},
 		{"more fonts", MoreFonts},
 		{"only a text", OnlyAText},
+		{"swapped signs", SwappedSigns},
 		{"settings' values", SettingsValues},
 		{"picture over the title", PictureOverTitle},
 		{"what the picture is", WhatThePictureIs},

@@ -18,6 +18,13 @@ constexpr uint32_t Bit(PadButton b) {
 	return 1u << static_cast<uint32_t>(b);
 }
 
+constexpr uint32_t FACES = Bit(PadButton::South) | Bit(PadButton::East) | Bit(PadButton::West) | Bit(PadButton::North);
+
+// Two single bits of it, each in the other's place.
+constexpr uint32_t Exchanged(uint32_t bits, uint32_t a, uint32_t b) {
+	return (bits & ~(a | b)) | ((bits & a) != 0 ? b : 0) | ((bits & b) != 0 ? a : 0);
+}
+
 int16_t Stick(float x) {
 	return static_cast<int16_t>(std::lround(std::clamp(x, -1.0f, 1.0f) * 32767));
 }
@@ -43,7 +50,23 @@ uint32_t ControllerPad::MenuButton(const ControllersNow& now) {
 	return m_menu_is;
 }
 
-void ControllerPad::Take(const ControllersNow& now, bool focused, const Plane& pages, uint64_t now_us, std::vector<PageEvent>& events) {
+// What is held and touched, by its meaning: with the four buttons swapped, if that is wanted.
+ControllersNow ControllerPad::Meant(const ControllersNow& now) {
+	ControllersNow is = now;
+	if ((now.held & FACES) == 0) { // else the press that has changed the setting would become another one
+		m_swaps = m_swap;
+	}
+	if (m_swaps) {
+		is.held = Exchanged(Exchanged(now.held, Bit(PadButton::South), Bit(PadButton::East)), Bit(PadButton::West), Bit(PadButton::North));
+		for (auto& hand: is.hands) {
+			hand.felt = Exchanged(Exchanged(hand.felt, PART_A, PART_B), PART_X, PART_Y);
+		}
+	}
+	return is;
+}
+
+void ControllerPad::Take(const ControllersNow& seen, bool focused, const Plane& pages, uint64_t now_us, std::vector<PageEvent>& events) {
+	const ControllersNow now = Meant(seen);
 	const bool there = now.hands[LEFT].there || now.hands[RIGHT].there;
 	m_seen_at        = there || (!focused && m_there) ? now_us : m_seen_at;
 	m_there          = there || (m_there && now_us - m_seen_at < GONE_US);

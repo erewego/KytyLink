@@ -933,6 +933,7 @@ bool AppWindow::LookAround(Error& error) {
 		m_session->Recentre();
 	}
 	m_page_events.clear();
+	m_controllers->Swap(m_data->State().settings.swaps_buttons);
 	m_controllers->Take(look.controllers, look.focused, m_headset->PagesPlane(), NowUs(), m_page_events);
 	for (const auto& to: m_page_events) {
 		if (!m_alone) {
@@ -972,6 +973,7 @@ void AppWindow::TakeEvents() {
 	if (m_window != nullptr) {
 		SDL_GetWindowSize(m_window, &width, &height);
 	}
+	m_events->Swap(m_data->State().settings.swaps_buttons);
 	for (SDL_Event e; SDL_PollEvent(&e);) {
 		if (e.type == SDL_EVENT_QUIT) {
 			m_over = true;
@@ -1049,7 +1051,7 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	}
 
 	const Settings& wanted = m_data->State().settings;
-	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
+	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .swaps = wanted.swaps_buttons, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
 		m_pad_settings = pads_as;
 		m_pads->Set(pads_as);
 	}

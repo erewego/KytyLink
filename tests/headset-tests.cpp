@@ -647,6 +647,30 @@ void Buttons() {
 		now.held = 0;
 		take();
 	}
+	// A and B, X and Y swapped: held and felt, for the title and on the pages. The press that has changed the setting stays what it was.
+	now.held = bit(PadButton::South);
+	take();
+	pad.Swap(true);
+	take();
+	CHECK(state().held == bit(PadButton::South) && !has(PageEvent::Kind::Back) && !has(PageEvent::Kind::Press));
+	now.held = 0;
+	take();
+	now.held              = bit(PadButton::South) | bit(PadButton::North) | bit(PadButton::LeftShoulder);
+	now.hands[RIGHT].felt = PART_A | PART_THUMB_REST;
+	now.hands[LEFT].felt  = PART_Y;
+	take();
+	CHECK(state().held == (bit(PadButton::East) | bit(PadButton::West) | bit(PadButton::LeftShoulder)) && (state().felt == std::array<uint32_t, 2> {PART_X, PART_B | PART_THUMB_REST}));
+	CHECK(has(PageEvent::Kind::Back) && has(PageEvent::Kind::Press)); // the lower one on the right, the upper one on the left
+	now.held = 0;
+	take();
+	now.held = bit(PadButton::East);
+	take();
+	CHECK(state().held == bit(PadButton::South) && has(PageEvent::Kind::Press) && !has(PageEvent::Kind::Back));
+	now.held              = 0;
+	now.hands[RIGHT].felt = PART_THUMB_REST;
+	now.hands[LEFT].felt  = 0;
+	pad.Swap(false);
+	take();
 	// The Steam Frame's have both, and a cross.
 	now.hands[LEFT].has |= bit(PadButton::Back) | bit(PadButton::Up);
 	CHECK(menu(bit(PadButton::LeftStick)) == bit(PadButton::Start));

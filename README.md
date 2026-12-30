@@ -227,6 +227,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Row | |
 |---|---|
 | Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad. Beside it, what is in the way of a [Steam Controller](#play) |
+| Swap A/B, X/Y | Off or On: the lower and the right button change places, and so do the left and the upper one, for whoever is used to a Nintendo pad. In games and on these pages alike, on every controller, a headset's too; the signs at the bottom of a page follow. Not on the keyboard. Kyty's own settings for buttons come after it |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
