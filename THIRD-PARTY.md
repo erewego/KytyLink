@@ -7,7 +7,7 @@ copy that is handed on. The build puts this file, LICENSE and Roboto-LICENSE.txt
 |---|---|---|---|
 | [PyroWave](https://github.com/Themaister/pyrowave) and its base [Granite](https://github.com/Themaister/Granite) | Hans-Kristian Arntzen | MIT | codes and unpacks the pictures; a library of its own beside the program. Changed in one place, which `cmake/pyrowave.cmake` shows |
 | [libsodium](https://libsodium.org) 1.0.23 | Frank Denis | ISC | encrypts all that goes over the network |
-| [SDL](https://libsdl.org) 3.4.16 | Sam Lantinga and others | Zlib | window, pads, sound |
+| [SDL](https://libsdl.org) 3.4.22 | Sam Lantinga and others | Zlib | window, pads, sound |
 | [Dear ImGui](https://github.com/ocornut/imgui) 1.92.9b | Omar Cornut | MIT | makes the triangles of the pages |
 | [OpenXR](https://github.com/KhronosGroup/OpenXR-SDK) 1.1.63: headers and loader | The Khronos Group | Apache 2.0; parts of it MIT as well | finds the headset |
 | [JsonCpp](https://github.com/open-source-parsers/jsoncpp), in OpenXR's loader | Baptiste Lepilleur and the JsonCpp authors | public domain or MIT, here MIT | |
