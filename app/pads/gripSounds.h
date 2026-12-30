@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct SDL_Thread;
@@ -24,7 +25,8 @@ enum class GripFault : uint8_t {
 	None,
 	NotOpened, // the system did not open it a second time
 	NotIt,     // what was opened is another device, or one that does not know these reports
-	Refused    // it did not take them
+	Refused,   // it did not take them for a second
+	Slow       // one took it longer than a title can wait
 };
 
 struct GripPlace {
@@ -56,7 +58,7 @@ public:
 };
 
 // The waveforms that Valve's controllers of 2026 play with their grips (GripStream says more). Each has a thread of its own, because a report takes up to some milliseconds until it is gone,
-// and it has to come with an even pace. All calls come back at once, but for End. The pads' thread, and no other.
+// and it has to come with an even pace. All calls come back at once, and End soon, whatever the controller does. The pads' thread, and no other.
 class GripSounds {
 public:
 	struct Wish {
@@ -66,7 +68,7 @@ public:
 		const char* path    = ""; // for the time of the call
 	};
 
-	explicit GripSounds(GripPorts& ports): m_ports(ports) {}
+	explicit GripSounds(std::shared_ptr<GripPorts> ports): m_ports(std::move(ports)) {}
 	~GripSounds() { End(); }
 
 	void                    Set(uint8_t number, const Wish& wish);
@@ -79,34 +81,36 @@ public:
 
 private:
 	struct Hand {
-		Hand(GripPorts& from, GripPlace at, GripFormat format): ports(from), place(std::move(at)), stream(format) {}
+		Hand(std::shared_ptr<GripPorts> from, GripPlace at, GripFormat format): ports(std::move(from)), place(std::move(at)), stream(format) {}
 
-		GripPorts&              ports;
-		const GripPlace         place;
-		GripStream              stream;
-		std::atomic<bool>       open   = false;
-		std::atomic<GripFault>  failed = GripFault::None;
-		std::atomic<bool>       done   = false;
-		std::mutex              mutex; // for these
-		std::condition_variable news;
-		bool                    look = false;
-		bool                    ends = false;
-		SDL_Thread*             thread = nullptr;
+		const std::shared_ptr<GripPorts> ports;
+		const GripPlace                  place;
+		GripStream                       stream;
+		std::atomic<bool>                open   = false;
+		std::atomic<GripFault>           failed = GripFault::None;
+		std::atomic<bool>                done   = false; // (this and the next one change with the mutex)
+		std::atomic<bool>                left   = false; // nobody waits for it any more, and SDL may be gone
+		std::mutex                       mutex; // for these
+		std::condition_variable          news;
+		bool                             look = false;
+		bool                             ends = false;
+		SDL_Thread*                      thread = nullptr;
 	};
 	struct Seat {
 		uint32_t              pad      = 0; // that this was asked for
 		bool                  receiver = false;
 		std::unique_ptr<Hand> hand;
 	};
-	static constexpr size_t MOST_LEAVING = 8; // those that hang in the system's hands, for whatever reason: no more are begun then
+	static constexpr size_t   MOST_LEAVING = 8; // those that hang in the system's hands, for whatever reason: no more are begun then
+	static constexpr uint64_t END_US       = 500000; // for all together. To switch one off takes some milliseconds
 
-	static int  Run(void* hand);
-	static void Work(Hand& hand);
-	static void Wake(Hand& hand, bool ends);
-	void        Leave(Seat& seat);
-	void        Forget(bool all); // those that are done
+	static int                       Run(void* self);
+	static std::unique_ptr<GripPort> Work(Hand& hand); // gives back what is to be closed
+	static void                      Wake(Hand& hand, bool ends);
+	void                             Leave(Seat& seat);
+	void                             Forget(); // those that are done
 
-	GripPorts&                         m_ports;
+	std::shared_ptr<GripPorts>         m_ports;
 	std::array<Seat, MAX_PADS>         m_seats;
 	std::vector<std::unique_ptr<Hand>> m_leaving;
 };

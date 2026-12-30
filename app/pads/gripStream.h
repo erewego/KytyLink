@@ -47,8 +47,9 @@ public:
 	static constexpr uint64_t TAIL_US      = 100000;
 	static constexpr uint64_t AGAIN_US     = 3000000; // "on" once more while it plays: it is lost when the controller was off for a moment or the PC slept, and nothing says so
 	static constexpr uint32_t LEAVE_OUT    = 25000;   // one of so many in a row is left out, or an engine that never stops comes 20 ms later every ten minutes
-	static constexpr uint32_t MOST_REFUSED = 100;     // in a row: it is gone, or does not take them
-	static constexpr uint64_t REFUSED_US   = 8000;    // until the next try
+	static constexpr uint64_t REFUSED_US     = 8000;    // until the next try
+	static constexpr uint64_t MOST_REFUSED_US = 1000000; // without one that it took: it is gone, or does not take them
+	static constexpr uint64_t SLOW_US        = 250000;  // for one: the system waits for a controller that does not answer, on Windows a second, on Linux some
 	static constexpr uint64_t NEVER        = UINT64_MAX;
 
 	explicit GripStream(GripFormat format): m_format(format), m_period_ns(uint64_t {SAMPLES} * 1000000000 / format.rate) {}
@@ -56,8 +57,13 @@ public:
 	// The pads' thread. True: there is something to feel in it, so whoever writes should look now.
 	bool               Put(uint64_t now_us, const SoundFormat& format, std::span<const uint8_t> piece);
 	void               Silent(); // at once, whatever still waits here
-	[[nodiscard]] bool Plays() const { return m_plays; } // the sound is switched on: the controller's own vibration has to wait
-	[[nodiscard]] bool IsBroken() const { return m_refused >= MOST_REFUSED; }
+	[[nodiscard]] bool Plays(uint64_t now_us) const { return m_plays && !IsBroken(now_us); } // the sound is switched on: the controller's own vibration has to wait
+	// It got too slow, also while a report has not come back yet; or it refuses them. Neither is taken back.
+	[[nodiscard]] bool IsSlow(uint64_t now_us) const {
+		const uint64_t at = m_given_at;
+		return m_slow || (at != 0 && now_us > at + SLOW_US);
+	}
+	[[nodiscard]] bool IsBroken(uint64_t now_us) const { return m_refuses || IsSlow(now_us); }
 
 	// The thread that writes. How long the report is, 0: there is none now, and `at_us` is when to ask again (NEVER: when Put says so).
 	size_t Next(uint64_t now_us, std::array<uint8_t, REPORT>& report, uint64_t& at_us);
@@ -83,6 +89,7 @@ private:
 		float                m_x = 0, m_y = 0;
 	};
 
+	size_t Make(uint64_t now_us, std::array<uint8_t, REPORT>& report, uint64_t& at_us); // Next's
 	void   Switch(bool on);
 	size_t Command(std::array<uint8_t, REPORT>& report);
 	bool   Sound(uint64_t now_us, std::array<uint8_t, REPORT>& report); // whether there is something to feel in it
@@ -91,7 +98,9 @@ private:
 	const uint64_t        m_period_ns;
 	PieceBuffer           m_pieces;
 	std::atomic<bool>     m_plays   = false;
-	std::atomic<uint32_t> m_refused = 0;
+	std::atomic<uint64_t> m_given_at = 0; // the report that has not come back yet; 0: there is none
+	std::atomic<bool>     m_slow     = false;
+	std::atomic<bool>     m_refuses  = false;
 
 	std::mutex m_mutex; // between Put, Silent and Next, for these
 	uint64_t   m_felt_at = 0; // the last time that there was something to feel
@@ -106,6 +115,7 @@ private:
 	bool                 m_again     = false; // a report was refused
 	uint64_t             m_switched_at = 0;
 	uint64_t             m_try_at      = 0;
+	uint64_t             m_refused_at  = 0; // the first one since it took one; 0: it took the last
 	uint64_t             m_next_ns     = 0;
 	uint32_t             m_in_a_row    = 0;
 	std::array<Level, 2> m_levels {Level(m_format.rate), Level(m_format.rate)};

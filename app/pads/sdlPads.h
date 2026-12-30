@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 struct SDL_Thread;
 
@@ -45,9 +46,9 @@ public:
 	// Before SDL is asked for gamepads: Steam tells it to leave out the pads that it handles itself, and then "Direct" would find none.
 	static void BeforeSdl();
 
-	SdlPads(): SdlPads(m_system_places, m_system_ports) {}
-	explicit SdlPads(SoundPlaces& places): SdlPads(places, m_system_ports) {} // for a test, as the next one
-	SdlPads(SoundPlaces& places, GripPorts& ports): m_sounds(places), m_grips(ports) {}
+	SdlPads(): SdlPads(m_system_places) {}
+	explicit SdlPads(SoundPlaces& places): SdlPads(places, std::make_shared<SystemGripPorts>()) {} // for a test, as the next one
+	SdlPads(SoundPlaces& places, std::shared_ptr<GripPorts> ports): m_sounds(places), m_grips(std::move(ports)) {}
 	~SdlPads() override { End(); }
 
 	bool Begin(PadsLink& link, Error& error) override;
@@ -108,7 +109,6 @@ private:
 	void       Say(PadWay chosen);
 
 	SystemSoundPlaces m_system_places; // (first: m_sounds ends before it)
-	SystemGripPorts   m_system_ports;
 	PadSounds         m_sounds;
 	GripSounds        m_grips; // the pads' thread's
 	PadEvents         m_events;

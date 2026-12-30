@@ -172,6 +172,8 @@ public:
 		std::vector<std::vector<uint8_t>> sent;
 		bool                              open  = true;
 		bool                              takes = true;
+		std::atomic<bool>                 hangs = false; // what is sent does not come back
+		std::atomic<bool>                 inside = false;
 	};
 
 	std::unique_ptr<GripPort> Open(const GripPlace& place, GripFault& why) override {
@@ -207,9 +209,19 @@ private:
 			m_one->open = false;
 		}
 		bool Write(std::span<const uint8_t> report) override {
-			const std::lock_guard lock(m_of.mutex);
-			m_one->sent.emplace_back(report.begin(), report.end());
-			return m_one->takes;
+			const auto one = m_one;
+			bool       well = false;
+			one->inside     = true;
+			{
+				const std::lock_guard lock(m_of.mutex);
+				one->sent.emplace_back(report.begin(), report.end());
+				well = one->takes;
+			}
+			while (one->hangs) {
+				SDL_Delay(1);
+			}
+			one->inside = false;
+			return well;
 		}
 
 	private:
@@ -227,7 +239,7 @@ struct Desk {
 	Error          error;
 
 	explicit Desk(bool to_title = true): Desk(to_title, NONE) {}
-	Desk(bool to_title, GripPorts& ports, const std::filesystem::path& hid = "made-up, and not there"): pads(places, ports) {
+	Desk(bool to_title, GripPorts& ports, const std::filesystem::path& hid = "made-up, and not there"): pads(places, std::shared_ptr<GripPorts>(std::shared_ptr<void>(), &ports)) {
 		pads.HidFolders(hid / "listed", hid / "dev");
 		link.Connect();
 		pads.ToTitle(to_title);
@@ -861,7 +873,35 @@ void GripHaptics() {
 		desk.link.Put(0, PadEffects {.haptics = {{{1, 50}, {}}}});
 		CHECK(Until([&] { return pad.Turns() == Motors {65535, 0}; }));
 		Rest();
-		CHECK(ports.Opened() == 1 && ports.Count(0, 0x86) + ports.Count(0, 0x88) == GripStream::MOST_REFUSED);
+		const size_t tried = ports.Count(0, 0x86) + ports.Count(0, 0x88);
+		CHECK(ports.Opened() == 1 && tried > 10 && tried < 160);
+		Rest();
+		CHECK(ports.Count(0, 0x86) + ports.Count(0, 0x88) == tried);
+	}
+	{ // It does not answer: a report does not come back. The pad vibrates simply soon, and the program ends without waiting for it.
+		MadeUpPorts ports;
+		VirtualPad  pad(BY_CABLE);
+		Desk        desk(true, ports);
+		CHECK(Until([&] { return (can(desk, 0) & PAD_WAVEFORM) != 0; }));
+		desk.link.Put(0, PadEffects {.low_motor = 9000});
+		play(desk, 0, 20);
+		CHECK(pad.Turns() == Motors {});
+		const std::shared_ptr<MadeUpPorts::One> one = ports.all[0];
+		one->hangs                                  = true;
+		const uint64_t since                        = NowUs();
+		CHECK(Until([&] { return pad.Turns() == Motors {9000, 0}; }) && NowUs() - since < 1000000);
+		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS; }) && Until([&] { return desk.pads.Now().no_grips == GripFault::Slow; }));
+		const uint64_t end = NowUs();
+		desk.pads.End();
+		const uint64_t took = NowUs() - end;
+		std::printf("a controller that does not answer: ended after %.0f ms\n", static_cast<double>(took) / 1000);
+		CHECK(took < 1500000 && one->inside && one->open);
+		// It comes back when all is over: nothing more is sent, and it is not closed by us.
+		const size_t sent = ports.Count(0, 0x86) + ports.Count(0, 0x88);
+		one->hangs        = false;
+		CHECK(Until([&] { return !one->inside; }));
+		Rest();
+		CHECK(ports.Count(0, 0x86) + ports.Count(0, 0x88) == sent && one->open);
 	}
 	for (const GripFault fault: {GripFault::NotOpened, GripFault::NotIt}) { // It cannot be opened a second time, or is another device then.
 		MadeUpPorts ports;

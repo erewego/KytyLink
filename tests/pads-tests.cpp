@@ -553,6 +553,8 @@ struct Grip {
 			ask = now;
 		}
 	}
+	[[nodiscard]] bool Plays() const { return stream.Plays(now); }
+	[[nodiscard]] bool IsBroken() const { return stream.IsBroken(now); }
 	// Until there is nothing more.
 	void Empty() {
 		for (uint64_t ask = now; ask != GripStream::NEVER;) {
@@ -616,10 +618,10 @@ void GripsPlay() {
 	for (const GripFormat& format: {BY_CABLE, BY_RECEIVER}) {
 		Grip g(format);
 		g.Run(2000000, false);
-		CHECK(g.sent.empty() && !g.stream.Plays()); // nothing to feel: the controller hears nothing of us
+		CHECK(g.sent.empty() && !g.Plays()); // nothing to feel: the controller hears nothing of us
 		const uint64_t begun = g.now;
 		g.Run(1000000, true);
-		CHECK(g.stream.Plays() && g.sent.size() > 10);
+		CHECK(g.Plays() && g.sent.size() > 10);
 		// Switched on first, both channels, in the coding of this way to it.
 		CHECK((g.sent[0].report == std::vector<uint8_t> {0x86, 2, 5, format.code}) && (g.sent[1].report == std::vector<uint8_t> {0x86, 2, 2, format.code}) && g.sent[2].report[0] == 0x88);
 		CHECK(g.sent[0].at_us - begun < 6000);
@@ -640,7 +642,7 @@ void GripsPlay() {
 		g.sent.clear();
 		const uint64_t over = g.now;
 		g.Run(1000000, false);
-		CHECK(!g.stream.Plays() && g.Count(0x86, 1) == 2 && g.Count(0x86, 2) == 0 && g.sent.back().report == (std::vector<uint8_t> {0x86, 1, 2, format.code}));
+		CHECK(!g.Plays() && g.Count(0x86, 1) == 2 && g.Count(0x86, 2) == 0 && g.sent.back().report == (std::vector<uint8_t> {0x86, 1, 2, format.code}));
 		CHECK(g.sent.back().at_us > over + 90000 && g.sent.back().at_us < over + 140000);
 		// The next one begins at once: no silence from before stands in its way.
 		g.sent.clear();
@@ -673,7 +675,7 @@ void GripsHoldNothing() {
 	Grip g(BY_CABLE);
 	g.offset = 0.4;
 	g.Run(1000000, false);
-	CHECK(g.sent.empty() && !g.stream.Plays());
+	CHECK(g.sent.empty() && !g.Plays());
 	// Under a tone it is taken out, and it does not keep the sound on when the tone is over.
 	g.Run(300000, true);
 	g.sent.clear();
@@ -686,7 +688,7 @@ void GripsHoldNothing() {
 	}
 	CHECK(count > 1000 && std::abs(sum / count) < 0.01 && g.Felt(0).first < 0.35f);
 	g.Run(500000, false);
-	CHECK(!g.stream.Plays() && g.Count(0x86, 1) == 2);
+	CHECK(!g.Plays() && g.Count(0x86, 1) == 2);
 }
 
 void GripsKeepOn() {
@@ -699,18 +701,18 @@ void GripsKeepOn() {
 	g.sent.clear();
 	g.Run(300000, false, false);
 	g.sent.erase(g.sent.begin(), g.sent.begin() + 1); // (the filter's last millisecond)
-	CHECK(g.Count(0x88) > 5 && g.Felt(0).first < 0.01f && g.Count(0x86, 1) == 2 && !g.stream.Plays());
+	CHECK(g.Count(0x88) > 5 && g.Felt(0).first < 0.01f && g.Count(0x86, 1) == 2 && !g.Plays());
 	// Pieces that stop coming, as when the connection is lost.
 	g.Run(200000, true);
-	CHECK(g.stream.Plays());
+	CHECK(g.Plays());
 	g.Run(300000, false, false);
-	CHECK(!g.stream.Plays() && g.Count(0x86, 1) == 4);
+	CHECK(!g.Plays() && g.Count(0x86, 1) == 4);
 	// The end in the middle of a sound: off is the last that it hears, and nothing begins any more.
 	g.Run(200000, true);
 	g.stream.End();
 	g.sent.clear();
 	g.Empty();
-	CHECK(g.sent.size() == 2 && g.Count(0x86, 1) == 2 && !g.stream.Plays());
+	CHECK(g.sent.size() == 2 && g.Count(0x86, 1) == 2 && !g.Plays());
 	g.Run(200000, true);
 	CHECK(g.sent.size() == 2);
 
@@ -738,12 +740,18 @@ void GripsRefused() {
 	g.takes = true;
 	g.sent.clear();
 	g.Run(500000, true);
-	CHECK(!g.stream.IsBroken() && g.stream.Plays() && g.Count(0x86, 2) >= 2 && g.Count(0x88) > 100 && tried < 200);
-	// It never comes back: given up after a hundred, within about a second, and then nothing more is tried.
-	g.takes = false;
-	g.sent.clear();
-	g.Run(3000000, true);
-	CHECK(g.stream.IsBroken() && !g.stream.Plays() && g.sent.size() == GripStream::MOST_REFUSED && g.sent.back().at_us - g.sent.front().at_us < 1200000);
+	CHECK(!g.IsBroken() && g.Plays() && g.Count(0x86, 2) >= 2 && g.Count(0x88) > 100 && tried < 200);
+	// It never comes back: given up after a second, however long each of them takes, and then nothing more is tried.
+	for (const uint64_t each_us: {uint64_t {0}, uint64_t {200000}}) {
+		Grip gone(BY_CABLE);
+		gone.Run(200000, true);
+		gone.takes   = false;
+		gone.each_us = each_us;
+		gone.sent.clear();
+		gone.Run(3000000, true);
+		CHECK(gone.IsBroken() && !gone.stream.IsSlow(gone.now) && !gone.Plays() && gone.sent.size() >= 5 && gone.sent.size() < 130);
+		CHECK(gone.sent.back().at_us - gone.sent.front().at_us > 700000 && gone.sent.back().at_us - gone.sent.front().at_us < 1100000);
+	}
 	// Off is refused once: said again.
 	Grip off(BY_CABLE);
 	off.Run(200000, true);
@@ -754,7 +762,22 @@ void GripsRefused() {
 	off.Ask(ask);
 	off.takes = true;
 	off.Empty();
-	CHECK(off.Count(0x86, 1) == 3 && !off.stream.Plays());
+	CHECK(off.Count(0x86, 1) == 3 && !off.Plays());
+	// One that does not come back: after a quarter of a second it does not play any more, though nobody has said how that went. And it stays so when it comes back after all.
+	Grip stuck(BY_CABLE);
+	stuck.Run(200000, true);
+	std::array<uint8_t, GripStream::REPORT> report;
+	for (ask = stuck.now; stuck.stream.Next(stuck.now, report, ask) == 0;) {
+		stuck.now = ask;
+	}
+	const uint64_t given = stuck.now;
+	stuck.now            = given + GripStream::SLOW_US;
+	CHECK(stuck.Plays() && !stuck.IsBroken());
+	stuck.now++;
+	CHECK(!stuck.Plays() && stuck.IsBroken() && stuck.stream.IsSlow(stuck.now));
+	stuck.stream.Wrote(given + 900000, true);
+	stuck.now = given + 900001;
+	CHECK(!stuck.Plays() && stuck.stream.IsSlow(stuck.now) && stuck.stream.Next(stuck.now, report, ask) == 0 && ask == GripStream::NEVER);
 	// One that takes longer than it may: it is behind, but never hurries after it.
 	Grip slow(BY_RECEIVER);
 	slow.each_us = 12000;

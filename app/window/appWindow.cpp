@@ -97,6 +97,7 @@ const char* NameOf(GripFault why) {
 		case GripFault::NotOpened: return ", a Steam Controller vibrates simply: the system does not open it a second time";
 		case GripFault::NotIt: return ", a Steam Controller vibrates simply: it does not say that it knows the reports for its grips";
 		case GripFault::Refused: return ", a Steam Controller vibrates simply: its grips did not take what was sent";
+		case GripFault::Slow: return ", a Steam Controller vibrates simply: its grips took too long";
 	}
 	return "";
 }

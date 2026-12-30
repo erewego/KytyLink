@@ -119,7 +119,7 @@ bool GripStream::Put(uint64_t now_us, const SoundFormat& format, std::span<const
 	}
 	const bool            felt = sides[0].Felt() || sides[1].Felt();
 	const std::lock_guard lock(m_mutex);
-	if (m_ends || IsBroken() || (!felt && !m_on && !m_wanted)) { // (silence that waited here would only make what follows late)
+	if (m_ends || IsBroken(now_us) || (!felt && !m_on && !m_wanted)) { // (silence that waited here would only make what follows late)
 		return false;
 	}
 	m_pieces.Put(now_us, format, piece);
@@ -156,8 +156,14 @@ size_t GripStream::Command(std::array<uint8_t, REPORT>& report) {
 }
 
 size_t GripStream::Next(uint64_t now_us, std::array<uint8_t, REPORT>& report, uint64_t& at_us) {
+	const size_t size = Make(now_us, report, at_us);
+	m_given_at        = size != 0 ? now_us : 0;
+	return size;
+}
+
+size_t GripStream::Make(uint64_t now_us, std::array<uint8_t, REPORT>& report, uint64_t& at_us) {
 	at_us = now_us;
-	if (IsBroken()) {
+	if (IsBroken(now_us)) {
 		const std::lock_guard lock(m_mutex);
 		m_commands = 0;
 		m_on       = false;
@@ -243,7 +249,10 @@ bool GripStream::Sound(uint64_t now_us, std::array<uint8_t, REPORT>& report) {
 
 void GripStream::Wrote(uint64_t now_us, bool well) {
 	const bool command = std::exchange(m_command, false);
-	m_refused          = well ? 0 : m_refused + 1;
+	m_slow             = IsSlow(now_us);
+	m_given_at         = 0;
+	m_refused_at       = well ? 0 : m_refused_at != 0 ? m_refused_at : now_us;
+	m_refuses          = m_refuses || (!well && now_us >= m_refused_at + MOST_REFUSED_US);
 	if (!well) {
 		m_try_at = now_us + REFUSED_US;
 		m_again  = m_again || !command;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <new>
 #include <utility>
 
@@ -59,7 +60,7 @@ std::unique_ptr<GripPort> SystemGripPorts::Open(const GripPlace& place, GripFaul
 }
 
 void GripSounds::Set(uint8_t number, const Wish& wish) {
-	Forget(false);
+	Forget();
 	Seat& seat = m_seats[number];
 	if (seat.pad == wish.pad) {
 		return;
@@ -90,12 +91,12 @@ bool GripSounds::Can(uint8_t number) const {
 
 GripFault GripSounds::Failed(uint8_t number) const {
 	const Hand* hand = m_seats[number].hand.get();
-	return hand != nullptr ? hand->failed.load() : GripFault::None;
+	return hand == nullptr ? GripFault::None : hand->failed == GripFault::None && hand->stream.IsSlow(NowUs()) ? GripFault::Slow : hand->failed.load();
 }
 
 bool GripSounds::Plays(uint8_t number) const {
 	const Hand* hand = m_seats[number].hand.get();
-	return hand != nullptr && hand->stream.Plays();
+	return hand != nullptr && hand->stream.Plays(NowUs());
 }
 
 void GripSounds::Play(uint8_t number, uint64_t now_us, const SoundFormat& format, std::span<const uint8_t> piece) {
@@ -114,7 +115,22 @@ void GripSounds::End() {
 	for (Seat& seat: m_seats) {
 		Leave(seat);
 	}
-	Forget(true);
+	const uint64_t until = NowUs() + END_US;
+	for (std::unique_ptr<Hand>& hand: m_leaving) {
+		std::unique_lock lock(hand->mutex);
+		const uint64_t   now = NowUs();
+		if (hand->news.wait_for(lock, std::chrono::microseconds(until > now ? until - now : 0), [&] { return hand->done.load(); })) {
+			lock.unlock();
+			SDL_WaitThread(hand->thread, nullptr);
+		} else { // the program is to end, and not to wait for a controller that does not answer
+			hand->left = true;
+			lock.unlock();
+			SDL_hid_init(); // one more that nobody takes back: the system's part of it stays for the call that is still in there
+			SDL_DetachThread(hand->thread);
+			static_cast<void>(hand.release()); // it is the thread's now, for good: what is in it is SDL's in part, and SDL may be gone when the call comes back
+		}
+	}
+	m_leaving.clear();
 }
 
 void GripSounds::Leave(Seat& seat) {
@@ -126,9 +142,9 @@ void GripSounds::Leave(Seat& seat) {
 	seat.pad = 0;
 }
 
-void GripSounds::Forget(bool all) {
-	std::erase_if(m_leaving, [&](const std::unique_ptr<Hand>& hand) {
-		if (!all && !hand->done) {
+void GripSounds::Forget() {
+	std::erase_if(m_leaving, [](const std::unique_ptr<Hand>& hand) {
+		if (!hand->done) {
 			return false;
 		}
 		SDL_WaitThread(hand->thread, nullptr);
@@ -145,18 +161,25 @@ void GripSounds::Wake(Hand& hand, bool ends) {
 	hand.news.notify_all();
 }
 
-int GripSounds::Run(void* hand) {
-	Work(*static_cast<Hand*>(hand));
-	static_cast<Hand*>(hand)->done = true;
+int GripSounds::Run(void* self) {
+	Hand&                     hand = *static_cast<Hand*>(self);
+	std::unique_ptr<GripPort> port = Work(hand);
+	const std::lock_guard     lock(hand.mutex);
+	if (hand.left) {
+		static_cast<void>(port.release()); // not even closed: that would be a call to SDL. The system does it when the program is over
+	}
+	port.reset();
+	hand.done = true;
+	hand.news.notify_all();
 	return 0;
 }
 
-void GripSounds::Work(Hand& hand) {
-	GripFault  why  = GripFault::None;
-	const auto port = hand.ports.Open(hand.place, why);
-	if (port == nullptr) {
+std::unique_ptr<GripPort> GripSounds::Work(Hand& hand) {
+	GripFault why  = GripFault::None;
+	auto      port = hand.ports->Open(hand.place, why);
+	if (port == nullptr || hand.left) {
 		hand.failed = why == GripFault::None ? GripFault::NotOpened : why;
-		return;
+		return port;
 	}
 	hand.open = true;
 	SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH); // (if the system lets it)
@@ -167,12 +190,15 @@ void GripSounds::Work(Hand& hand) {
 		const size_t size  = hand.stream.Next(now, report, at_us);
 		if (size != 0) {
 			const bool well = port->Write(std::span<const uint8_t>(report).first(size));
-			now             = NowUs();
+			if (hand.left) {
+				return port;
+			}
+			now = NowUs();
 			hand.stream.Wrote(now, well);
 			continue;
 		}
-		if (hand.stream.IsBroken()) {
-			hand.failed = GripFault::Refused;
+		if (hand.stream.IsBroken(now)) {
+			hand.failed = hand.stream.IsSlow(now) ? GripFault::Slow : GripFault::Refused;
 		}
 		if (at_us != GripStream::NEVER) {
 			now = sleeper.Until(at_us);
@@ -180,7 +206,7 @@ void GripSounds::Work(Hand& hand) {
 		}
 		std::unique_lock lock(hand.mutex);
 		if (hand.ends || hand.failed != GripFault::None) {
-			return;
+			return port;
 		}
 		hand.news.wait(lock, [&] { return hand.look; });
 		hand.look = false;
