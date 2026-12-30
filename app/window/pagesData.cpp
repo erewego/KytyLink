@@ -357,7 +357,7 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 		}
 		if (problem != Problem::None) {
 			m_trouble = {problem, std::move(note), m_run_name};
-		} else if (m_trouble.problem == Problem::Lost) { // said below, before the host knew that the title has ended
+		} else if (m_trouble.too_soon) { // said below
 			m_trouble = {};
 		}
 		SendOff(status);
@@ -371,7 +371,7 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 			m_watched.reset();
 			m_run = 0;
 		} else if (now.step == RunStep::Loading || now.step == RunStep::Running) { // it goes on, and has only sent this app away
-			m_trouble = {Problem::Lost, m_ended_note, {}};
+			m_trouble = {Problem::Lost, m_ended_note, {}, true};
 		}
 	}
 }
