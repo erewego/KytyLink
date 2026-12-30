@@ -1626,6 +1626,9 @@ void Messages() {
 	std::span<const uint8_t> places;
 	const auto               read_facts = [&](std::span<const uint8_t> in, PictureFacts& f) { return ReadPictureFacts(in, f, places); };
 	Message("facts, two eyes", eyes, 0, write_facts, read_facts);
+	auto fine = eyes; // with ten bits a colour
+	fine.bits = 10;
+	Message("facts, ten bits", fine, 0, write_facts, read_facts);
 	Message("facts, flat", PictureFacts {.frame = 1, .coded_width = 1280, .coded_height = 800, .flat_width = 1280, .flat_height = 800}, 0, write_facts, read_facts);
 	Message("facts, black", PictureFacts {.frame = 1}, 0, write_facts, read_facts);
 	{
@@ -1645,10 +1648,17 @@ void Messages() {
 		refused([](PictureFacts& f) { f.rows = 0; });
 		refused([](PictureFacts& f) { f.columns = MAX_TABLE + 1; });
 		refused([](PictureFacts& f) { f.codec = Codec {}; });
+		refused([](PictureFacts& f) { f.bits = 7; });
+		refused([](PictureFacts& f) { f.bits = MOST_BITS + 1; });
 		refused([](PictureFacts& f) { f.head->orientation = {}; });                        // turned nowhere
 		refused([](PictureFacts& f) { f.head->position[1] = NOT_A_NUMBER; });
 		refused([](PictureFacts& f) { f.lenses->top = ENDLESS; });
 		CHECK(WritePictureFacts(eyes, std::span<const uint16_t>(tables).first(100), out) == 0);
+
+		// The usual bits are not said, so such a picture has the bytes that it always had; others are one entry more, which one who does not know it skips.
+		const size_t longer = write_facts(fine, out);
+		CHECK(longer == size + 4 + 1 && read_facts(std::span<const uint8_t>(out).first(longer), back) && back.bits == 10);
+		CHECK(write_facts(eyes, out) == size && read_facts(std::span<const uint8_t>(out).first(size), back) && back.bits == USUAL_BITS);
 
 		// Packets that were cut.
 		const std::array<uint16_t, 3> pieces {1, 2, 700};

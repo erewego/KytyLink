@@ -573,6 +573,7 @@ HDR, the first picture that says so is the first in HDR, whether the Agreement h
 | 9 | 8 | places in the tables for one eye's columns (4) and rows (4), which spread out a picture that was squeezed at its edges: left columns, left rows, right columns, right rows |
 | 10 | 4 | microseconds from the title's picture being ready to the coded one |
 | 11 | 2 each | packets (from 0, as pieces without the facts') that belong to the one before them |
+| 12 | 1 | bits a colour, 9 to 16, that an SDR picture had before it was coded; not there: 8. The bitstream is the same: planes of 16 bits show what is in it, planes of 8 a picture as before |
 
 A **pose**: a quaternion x, y, z, w and a place x, y, z in metres, right-handed, y up, -z forward. **Lenses**: tangents of the left eye's view outwards,
 inwards, up, down, and the distance from the middle to an eye in metres.
