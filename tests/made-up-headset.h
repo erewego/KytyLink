@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -42,6 +43,8 @@ public:
 		float       stuck_at     = 0; // its display has this rate, whatever it says; 0: the one that it says
 		uint32_t    obeys_from   = 0; // the how manieth wish for a rate changes that; 0: none does
 		bool        has_levels   = false; // it takes hints how fast it is to be
+		bool        knows_bounds = true;  // it has the call for the size of the room
+		bool        knows_speeds = true;  // false: it refuses to say where something is when it is asked for its speeds as well
 	};
 
 	explicit MadeUpHeadset(const Wish& wish);
@@ -65,6 +68,20 @@ public:
 	void Set(const std::string& input, float value);                   // as in "right/input/a/click"
 	void Stick(size_t hand, float x, float y);
 	void Gaze(const std::optional<KytyLink::Vector3>& direction); // as the head sees it
+	// What is said of a hand's place from now on, whatever it is: 0 is a controller that is on and nowhere. None: all of it again.
+	void Flags(size_t hand, const std::optional<XrSpaceLocationFlags>& flags);
+	// How something moves in the room, by the time that it is asked for in seconds, and the speeds that are given for it.
+	struct Moved {
+		KytyLink::Pose       pose;
+		KytyLink::Vector3    speed   = {};
+		KytyLink::Vector3    turning = {};
+		XrSpaceVelocityFlags gives   = XR_SPACE_VELOCITY_LINEAR_VALID_BIT | XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
+		bool                 as_is   = false; // against the rules: they are given as they stand here, and not along the axes of what it is seen from
+	};
+	static constexpr size_t HEAD = 2;
+	void                    Moves(size_t what, const std::function<Moved(double)>& how); // a hand, or HEAD. None: it rests, and no speeds are given
+	void                    RoomIs(float width, float depth);                            // 0: nobody has drawn one
+	void                    SpaceMoves(XrReferenceSpaceType type, const std::optional<KytyLink::Pose>& pose, uint64_t in_us); // the event alone
 	// The next so many pictures are refused, or the images for them come too late.
 	void RefusePictures(uint32_t count);
 	void HoldBackImages(uint32_t count);
@@ -91,6 +108,7 @@ public:
 	};
 	[[nodiscard]] std::vector<Layer> Layers() const; // of the last picture
 	[[nodiscard]] uint32_t           Pictures() const;
+	[[nodiscard]] uint32_t           RoomAsked() const; // how often its size was
 	[[nodiscard]] uint32_t           Sessions() const; // that were begun so far
 	[[nodiscard]] bool               IsRunning() const;
 	[[nodiscard]] uint32_t           Chains() const; // of images that were made so far

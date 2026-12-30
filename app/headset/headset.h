@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_HEADSET_HEADSET_H_
 
 #include "app/headset/handControls.h"
+#include "app/headset/headsetFacts.h"
 #include "app/headset/poses.h"
 #include "app/headset/runtime.h"
 #include "app/headset/trueRate.h"
@@ -70,6 +71,7 @@ public:
 	// The player has looked straight ahead anew. Once each time.
 	bool          TakeRecentred() { return std::exchange(m_recentred, false); }
 	HandControls& Hands() { return m_controllers; }
+	HeadsetFacts& Facts() { return m_facts; } // for the report
 
 	// While no title counts on the seat it goes after the player who sits down somewhere else, or who cannot see the pages any more. False at the beginning.
 	void MayFollow(bool may) { m_may_follow = may; }
@@ -92,6 +94,7 @@ private:
 	void FollowRate();
 	void Tell(const std::string& news);
 	void MeasureLenses();
+	void AskRoom();
 
 	static constexpr uint64_t LINGERS_US   = 1000000; // a short moment without pictures is not taking it off
 	static constexpr uint64_t SETTLES_US   = 2000000; // some runtimes say at the start that the player has recentred
@@ -117,6 +120,9 @@ private:
 	uint64_t       m_unseen_at   = 0;      // since then the pages are out of sight; 0: they are not
 
 	HandControls m_controllers;
+	HeadsetFacts m_facts;
+	bool         m_ask_room      = false; // how large it is, now, and
+	XrTime       m_ask_room_from = 0;     // once more from this time on; 0: no
 	State        m_state       = State::Rests;
 	bool         m_focused     = false;
 	bool         m_begun       = false; // a picture was

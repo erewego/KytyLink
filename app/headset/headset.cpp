@@ -82,6 +82,8 @@ bool Headset::Begin(const Runtime& runtime, const Gpu& gpu, Error& error) {
 		return false;
 	}
 	MakeSpace(XR_REFERENCE_SPACE_TYPE_STAGE, m_stage);
+	m_facts.Begin(runtime.KnowsWorn());
+	m_ask_room = true;
 	AskRates();
 	return m_controllers.Begin(runtime, m_session, error);
 }
@@ -181,6 +183,7 @@ void Headset::End() {
 			m_runtime->Calls().RequestDisplayRefreshRateFB(m_session, m_usual);
 		}
 		m_runtime->Calls().DestroySession(m_session);
+		m_facts.End();
 	}
 	m_controllers.End();
 	m_session     = XR_NULL_HANDLE;
@@ -204,6 +207,8 @@ void Headset::End() {
 	m_twice                                              = false;
 	m_refused_now                                        = 0;
 	m_lenses                                             = {};
+	m_ask_room                                           = false;
+	m_ask_room_from                                      = 0;
 	m_true.Begin();
 	m_rates.clear();
 	m_paced.reset();
@@ -213,6 +218,8 @@ void Headset::End() {
 void Headset::Changed(XrSessionState state) {
 	const auto& xr = m_runtime->Calls();
 	m_focused      = state == XR_SESSION_STATE_FOCUSED;
+	m_ask_room     = m_ask_room || m_focused; // the player may have drawn it anew meanwhile
+	m_facts.State(state);
 	switch (state) {
 		case XR_SESSION_STATE_READY: {
 			const XrSessionBeginInfo begin {XR_TYPE_SESSION_BEGIN_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
@@ -253,6 +260,7 @@ Headset::State Headset::Listen() {
 			case XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED: Changed(reinterpret_cast<const XrEventDataSessionStateChanged&>(event).state); break;
 			case XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT:
 				m_present = reinterpret_cast<const XrEventDataUserPresenceChangedEXT&>(event).isUserPresent == XR_TRUE;
+				m_facts.Present(m_present);
 				break;
 			case XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB: {
 				const auto& change = reinterpret_cast<const XrEventDataDisplayRefreshRateChangedFB&>(event);
@@ -263,6 +271,8 @@ Headset::State Headset::Listen() {
 			case XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED: m_controllers.ProfileChanged(); break;
 			case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING: {
 				const auto& change = reinterpret_cast<const XrEventDataReferenceSpaceChangePending&>(event);
+				m_facts.Moves(change, m_time);
+				m_ask_room_from = std::max({m_ask_room_from, change.changeTime, XrTime {1}});
 				if (change.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL && m_seat != XR_NULL_HANDLE && NowUs() - m_sat_at > SETTLES_US) {
 					m_move      = true;
 					m_move_from = change.changeTime;
@@ -429,27 +439,55 @@ void Headset::Sit(uint64_t now_us) {
 	m_still_at = m_unseen_at = 0;
 }
 
+// How large the room is, for the report: it is asked for at the start, when a space has moved and when the player comes back.
+void Headset::AskRoom() {
+	const bool moved = m_ask_room_from != 0 && (m_state != State::Runs || m_time >= m_ask_room_from);
+	if (!m_ask_room && !moved) {
+		return;
+	}
+	m_ask_room       = false;
+	m_ask_room_from  = moved ? 0 : m_ask_room_from;
+	const auto& xr   = m_runtime->Calls();
+	XrExtent2Df size = {};
+	if (xr.GetReferenceSpaceBoundsRect == nullptr) {
+		m_facts.Room("this runtime has no call for its size", {});
+		return;
+	}
+	const XrResult r = xr.GetReferenceSpaceBoundsRect(m_session, XR_REFERENCE_SPACE_TYPE_STAGE, &size);
+	m_facts.Room(xr.Name(m_runtime->Instance(), r), size);
+}
+
 HeadsetState Headset::Read(ControllersNow& controllers) {
 	HeadsetState state;
 	state.number = ++m_number;
 	controllers  = {};
+	const uint64_t now = NowUs();
+	m_facts.At(now);
+	if (m_session != XR_NULL_HANDLE) {
+		AskRoom();
+	}
 	if (m_state != State::Runs) {
+		m_session != XR_NULL_HANDLE ? m_facts.Worn(false, false) : void();
 		return state;
 	}
-	const auto&    xr  = m_runtime->Calls();
-	const uint64_t now = NowUs();
+	const auto& xr     = m_runtime->Calls();
 	m_worn_at          = (m_runtime->KnowsWorn() ? m_present : m_shows) ? now : m_worn_at;
 	state.worn         = m_worn_at != 0 && now - m_worn_at < LINGERS_US;
+	m_facts.Worn(m_shows, state.worn);
 	if (state.worn) {
 		Sit(now);
 	}
 	MeasureLenses();
-	state.head         = Locate(xr, m_head, m_seat, m_time, TURNED);
+	Sight sight;
+	state.head         = Locate(xr, m_head, m_seat, m_time, TURNED, m_facts, sight);
+	if (m_seat != XR_NULL_HANDLE) {
+		m_facts.See(HeadsetFacts::Device::Head, HeadsetFacts::Grip::There, sight, m_seat, m_time);
+	}
 	state.seat_in_room = Locate(xr, m_seat, m_stage, m_time, PLACED);
 	if (m_lenses != Lenses {}) {
 		state.lenses = m_lenses;
 	}
-	controllers    = m_controllers.Read(m_focused, Seat(), m_head, m_time);
+	controllers    = m_controllers.Read(m_focused, Seat(), m_head, m_time, m_facts);
 	state.hands[0] = controllers.hands[0].grip;
 	state.hands[1] = controllers.hands[1].grip;
 	state.aims[0]  = controllers.hands[0].aim;
