@@ -2558,6 +2558,41 @@ const Element* Find(const Pages& pages, Look look) {
 	return at != pages.Elements().end() ? &*at : nullptr;
 }
 
+// The card is open, and what it offers changes: the focus stays where it was, and what cannot be any more does nothing.
+void TheCardChanges() {
+	const auto open = [](Player& p, int right) {
+		p.Send(Kind::Press);
+		for (int i = 0; i < right; i++) {
+			p.Move(Direction::Right);
+		}
+		p.Settle();
+	};
+	const auto card = [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Running); d.state.second = SecondPlace::Free; d.state.watch = true; };
+	g_where = "the second place is taken";
+	{
+		Player p(By::Pad, card);
+		open(p, 1);
+		CHECK(p.Focused()->text == "Player 2" && p.Focused()->enabled);
+		p.data.state.second = SecondPlace::Taken;
+		p.Settle();
+		const size_t wishes = p.data.wishes.size();
+		p.Send(Kind::Press);
+		CHECK(p.pages->Asked() == Question::PlayOrClose && !p.Choice("Player 2")->enabled && p.data.wishes.size() == wishes);
+	}
+	g_where = "from now on it is at the TV alone";
+	for (const int at: {0, 1, 2}) {
+		Player p(By::Pad, card);
+		open(p, at);
+		p.data.state.tv_only = true;
+		p.Settle();
+		CHECK(p.pages->Asked() == Question::PlayOrClose && !p.Choice("Play")->enabled && p.Choice("Player 2") == nullptr && p.Choice("Watch") == nullptr && p.Choice("Close game")->enabled);
+		CHECK(p.Focused() != nullptr && p.Focused()->text == "Play"); // (and not on what closes it)
+		const size_t wishes = p.data.wishes.size();
+		p.Send(Kind::Press);
+		CHECK(p.pages->Asked() == Question::PlayOrClose && p.data.wishes.size() == wishes);
+	}
+}
+
 void QuestionsAboutATitle() {
 	const std::string long_name = "The Long Way Home from the Island of Forgotten Lighthouses: Complete Edition with All the Letters and the Diary of the Keeper's Daughter";
 	const std::map<std::string, std::pair<std::vector<std::string>, std::string>> expected = { // the buttons, "-" before a grey one, and what the line says
@@ -5639,6 +5674,7 @@ int main(int argc, char** argv) {
 		{"who plays", WhoPlays},
 		{"who watches", WhoWatches},
 		{"questions about a title", QuestionsAboutATitle},
+		{"a card changes", TheCardChanges},
 		{"the card's picture", TheCardsPicture},
 		{"questions are in front", QuestionsAreInFront},
 		{"the same twice", TheSameTwice},
