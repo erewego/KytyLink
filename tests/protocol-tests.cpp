@@ -1697,6 +1697,14 @@ void Messages() {
 		rests.felt     = hands.felt;
 		rests.nearness = hands.nearness;
 		CHECK(!IsMoved(state, rests) && IsMoved(rests, hands));
+		// Pressed further than there is: not written, and thrown away where it comes all the same. They are the last of the message.
+		const size_t size = WritePadState(hands, buffer);
+		PadState     back;
+		CHECK(size != 0 && ReadPadState(std::span<const uint8_t>(buffer).first(size), back) && back.second_stages[0] == 32767);
+		for (uint8_t& byte: std::span<uint8_t>(buffer).subspan(size - 4, 2)) { // 32767 becomes 32768
+			byte = static_cast<uint8_t>(byte + 1);
+		}
+		CHECK(!ReadPadState(std::span<const uint8_t>(buffer).first(size), back) && back == PadState {});
 		hands.second_stages[0] = 32768;
 		CHECK(WritePadState(hands, buffer) == 0);
 	}
@@ -1745,6 +1753,17 @@ void Messages() {
 		points.aims = {SomePose(0.5f), SomePose(1)};
 		Message("headset state, aims", points, 0, WriteHeadsetState, ReadHeadsetState);
 		OldAndNew("headset state", points, headset, 0, {9, 10}, WriteHeadsetState, ReadHeadsetState);
+		// One that is no direction, of the length 2: not written, and thrown away where it comes all the same.
+		points.aims[1]    = Pose {};
+		const size_t size = WriteHeadsetState(points, buffer);
+		HeadsetState back;
+		CHECK(size != 0 && ReadHeadsetState(std::span<const uint8_t>(buffer).first(size), back) && back.aims[1] == Pose {});
+		int changed = 0;
+		for (uint8_t& byte: std::span<uint8_t>(buffer).subspan(size - 28, 28)) { // the last of the message: seven numbers, and 1 is the only one that is not 0
+			changed += byte != 0 ? 1 : 0;
+			byte = byte == 0x3f ? 0x40 : 0; // 1 becomes 2
+		}
+		CHECK(changed == 2 && !ReadHeadsetState(std::span<const uint8_t>(buffer).first(size), back) && back == HeadsetState {});
 		points.aims[0]->orientation = {0, 0, 0, 2};
 		CHECK(WriteHeadsetState(points, buffer) == 0);
 	}
