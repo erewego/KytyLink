@@ -85,12 +85,6 @@ bool WantsFine() {
 	return v == nullptr || std::strcmp(v, "8") != 0;
 }
 
-// KYTYLINK_PANEL=1: the eyes of a VR title are shown as the PS VR2's panel shows their numbers, by gamma 2.2 and in P3's colours. Without it they are taken for sRGB and BT.709.
-bool WantsPanel() {
-	const char* const v = SDL_getenv("KYTYLINK_PANEL");
-	return v != nullptr && std::strcmp(v, "1") == 0;
-}
-
 class HeadsetVulkan final: public HeadsetScreen {
 public:
 	explicit HeadsetVulkan(XrWay way): m_runtime(way) {}
@@ -203,6 +197,7 @@ private:
 	bool                 m_menu_due    = false;   // it is not yet in m_menu_image as it is now
 	uint32_t             m_menu_step   = 0;
 	bool                 m_shows_title = false; // in the last frame
+	bool                 m_said_panel  = false;
 	bool                 m_said_fine   = false; // that pictures come with more than 8 bits a colour
 	bool                 m_due         = false; // Look has waited for a picture, and Draw has to make it
 	bool                 m_decoded     = false; // the frame that is out unpacks a picture
@@ -291,7 +286,7 @@ bool HeadsetVulkan::Start(Error& error) {
 	m_most_eighths  = eyes.eighths;
 	m_eye_size.Begin(m_most_eighths);
 	m_pipes.Sharp(eyes.sharp);
-	m_pipes.OfPanel(WantsPanel());
+	m_pipes.OfPanel(m_wish.panel);
 	m_pipes.Brighter(m_wish.brightness);
 	m_undecoded = m_picture != nullptr;
 	m_began_at  = NowUs();
@@ -461,8 +456,12 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 }
 
 void HeadsetVulkan::Set(const ScreenWish& wish) {
-	if (wish.brightness != m_wish.brightness || wish.hdr != m_wish.hdr) {
+	if (wish.panel && !std::exchange(m_said_panel, true) && m_report != nullptr) {
+		m_report->Line("the eyes of a VR title are shown as the PS VR2's panel shows them");
+	}
+	if (wish.brightness != m_wish.brightness || wish.hdr != m_wish.hdr || wish.panel != m_wish.panel) {
 		m_pipes.Brighter(wish.brightness);
+		m_pipes.OfPanel(wish.panel);
 		m_undecoded = m_picture != nullptr; // the one that is seen now, too: the title may stand still
 	}
 	m_wish = wish;

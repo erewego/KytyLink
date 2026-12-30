@@ -45,5 +45,8 @@ Bitrate is 400 Mbit/s at first: over the Frame's Wi-Fi more brought no more, and
 
 ## If something is wrong
 
+To compare a VR game's colours, while it plays: `ssh steamos@frame "echo 5 > .local/share/kytylink/panel"` shows them for five seconds as the PS VR2's panel does and for five as before, in turn. `1` in
+place of `5` keeps the first, `0` the second, and without the file it is the second.
+
 Send `~/.local/share/kytylink/report.txt`, and `report-before.txt` if it is there. The app writes the first at each start, and keeps the one before if that start was cut off; Settings > Report adds
 how it runs now. There are no names, addresses or serial numbers in it, and it can be read before it is sent. The files beside them are this headset's key and its pairing: give them to nobody.

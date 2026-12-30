@@ -1073,26 +1073,26 @@ void Panel(MadeUpCoder& coder) {
 		s.Steps(3);
 		show(s, true);
 		CHECK(off(s, "as sRGB") > 10);
+		const auto before = s.headset.See(0, 400, 400).rgba;
+		for (const bool is: {true, false}) { // while the title's picture stands still
+			s.screen->Set({.panel = is});
+			s.Steps(2);
+			CHECK(is ? off(s, "as the panel's") < 3 : s.headset.See(0, 400, 400).rgba == before);
+		}
 		show(s, false);
 		flat = s.headset.See(0, 400, 400);
-	}
-	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", "1", true);
-	{
-		Stage s(coder);
-		s.Steps(3);
-		show(s, true);
-		CHECK(off(s, "as the panel's") < 3);
+		s.screen->Set({.panel = true});
 		show(s, false);
 		CHECK(s.headset.See(0, 400, 400).rgba == flat.rgba); // a flat picture is no panel's
 	}
 	{ // In HDR no colour is lost: P3's own red has no place in BT.709.
 		Stage s(coder, {.spaces = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY}});
+		s.screen->Set({.panel = true});
 		s.Steps(3);
 		ShowFields(s, true);
 		const auto white = s.headset.Nits(0, 0.125f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f);
 		CHECK(white && red && std::abs((*white)[0] - 265) < 6 && std::abs((*red)[0] - 265 * 0.7538f) < 5 && std::abs((*red)[1] - 265 * 0.0457f) < 2);
 	}
-	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
 }
 
 // ---- How sharp it is
@@ -2350,6 +2350,13 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.app.ThePages().Asked() == Question::Problem && w.app.Data().State().problem == Problem::Crashed);
 	CHECK(w.app.Data().State().problem_note.ends_with("report-before.txt") && Read(folder / "report-before.txt").ends_with("signal 11\n"));
 	CHECK(w.Press(Act::Answer) && w.app.ThePages().Asked() == Question::None);
+
+	// The PS VR2's panel, by a file that somebody puts beside the report while the app runs.
+	const char* const PANEL = "the eyes of a VR title are shown as the PS VR2's panel shows them";
+	CHECK(!says(PANEL));
+	std::ofstream(folder / "panel") << "1\n";
+	CHECK(w.Until([&] { return says(PANEL); }));
+	std::filesystem::remove(folder / "panel");
 
 	// While it is found out how the card unpacks best the pages go on, and then nothing is drawn as long as nothing changes. It is measured as fast as it is
 	// when a title plays.

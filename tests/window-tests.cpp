@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -1046,6 +1047,36 @@ void TheLibrary() {
 		s.Now(runs(Runs::Loading, 6, "MADE2", true));
 		CHECK(s.Goes());
 	}
+}
+
+// The PS VR2's panel, to be compared while a title plays: by a file that comes and goes.
+void ThePanel() {
+	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-panel-" + std::to_string(NowUs()));
+	const auto file   = folder / "panel";
+	std::filesystem::create_directories(folder);
+	const auto  put = [&](const char* text) { std::ofstream(file, std::ios::binary) << text; };
+	PanelSwitch panel;
+	panel.Begin(folder);
+	CHECK(!panel.Is(SECOND_US));
+	put("");
+	CHECK(!panel.Is(SECOND_US + 1000) && panel.Is(2 * SECOND_US)); // (looked at once a second)
+	put("0\n");
+	CHECK(!panel.Is(3 * SECOND_US));
+	put("5\r\n");
+	CHECK(panel.Is(10 * SECOND_US) && panel.Is(14 * SECOND_US) && !panel.Is(15 * SECOND_US) && !panel.Is(19 * SECOND_US) && panel.Is(20 * SECOND_US));
+	std::filesystem::remove(file);
+	CHECK(!panel.Is(30 * SECOND_US));
+	for (const char* const odd: {"yes", "-1", "61", "1 2", "99999999999999999"}) {
+		CHECK(!PanelSwitch::Read(odd));
+	}
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", "1", true);
+	panel.Begin({});
+	CHECK(panel.Is(SECOND_US));
+	panel.Begin(folder);
+	put("0");
+	CHECK(!panel.Is(2 * SECOND_US)); // the file goes before
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
+	std::filesystem::remove_all(folder);
 }
 
 // What was set is there again at the next start.
@@ -2328,6 +2359,7 @@ int main(int argc, char** argv) {
 	TheLibrary();
 	TheHeadset();
 	TheSettings();
+	ThePanel();
 	TheFeed();
 	SessionSecret secret;
 	MakeSecret(secret);

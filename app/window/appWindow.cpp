@@ -378,6 +378,7 @@ std::string AppWindow::WhereReport() const {
 
 void AppWindow::OpenReport(const Options& options) {
 	m_folder = !options.report.empty() ? options.report : options.hidden ? std::filesystem::path() : ThisSystem::OpenFolder();
+	m_panel.Begin(m_folder);
 	if (!m_report.Open(m_folder)) {
 		m_folder.clear();
 		return;
@@ -627,6 +628,7 @@ bool AppWindow::Step(Error& error) {
 		m_screen_wish.hdr         = state.settings.hdr;
 		m_screen_wish.title_light = status.agreed.title_light;
 		m_screen_wish.brightness = state.brightens_here ? state.settings.brightness : 0;
+		m_screen_wish.panel      = m_panel.Is(now);
 		m_headset->Set(m_screen_wish);
 	}
 	FollowNetwork(status, now);

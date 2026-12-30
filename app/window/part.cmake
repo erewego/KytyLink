@@ -7,6 +7,7 @@ add_library(kytylink_window STATIC
 	app/window/log.cpp app/window/log.h
 	app/window/options.cpp app/window/options.h
 	app/window/pagesData.cpp app/window/pagesData.h
+	app/window/panelSwitch.cpp app/window/panelSwitch.h
 	app/window/settingsFile.cpp app/window/settingsFile.h
 	app/window/windowFeed.cpp app/window/windowFeed.h)
 target_link_libraries(kytylink_window PUBLIC kytylink_app_library kytylink_app_session kytylink_player kytylink_headset kytylink_pads kytylink_ui_sdl kytylink_report kytylink_steam kytylink_system)
