@@ -2,14 +2,18 @@
 // things. Then the whole app in it, hidden, against a host in the same program.
 //
 // "headset_tests pictures FOLDER" writes what the left eye sees, to be looked at. "headset_tests against ADDRESS SECRETFILE FOLDER" plays with a host in another
-// program (made_up_host) and writes that. "headset_tests sharp FOLDER" writes small letters as each of the filters shows them, at the sizes of a real headset. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
+// program (made_up_host) and writes that. "headset_tests sharp FOLDER" writes small letters as each of the filters shows them, at the sizes of a real headset. "headset_tests runtime" is short: what the report says of
+// the headset's software. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
 #include "app/headset/controllerPad.h"
 #include "app/headset/eyeSize.h"
 #include "app/headset/gripNotes.h"
+#include "app/headset/handControls.h"
 #include "app/headset/handDrive.h"
+#include "app/headset/headsetFacts.h"
 #include "app/headset/headsetScreen.h"
 #include "app/headset/mayBeThere.h"
 #include "app/headset/roomPipes.h"
+#include "app/headset/speedCheck.h"
 #include "app/headset/trueRate.h"
 #include "app/report/reportFile.h"
 #include "app/ui/pages.h"
@@ -271,6 +275,144 @@ void Grips() {
 		CHECK(pulls == 10 && says(notes, "10 pulls did not press the second stage"));
 		GripNotes plain;
 		CHECK(!rest(plain, {.value = 1}, 400) && rest(plain, {}, 1) && says(plain, "it feels no finger;") && says(plain, "it has no second stage"));
+	}
+}
+
+// ---- What the runtime does, for the report
+
+// Something that moves and turns about all axes, and its speeds as they are.
+MadeUpHeadset::Moved Waved(double at) {
+	const auto  turned = [](double t) {
+		const auto about = [](size_t axis, double angle) {
+			Pose p;
+			p.orientation       = {0, 0, 0, static_cast<float>(std::cos(angle / 2))};
+			p.orientation[axis] = static_cast<float>(std::sin(angle / 2));
+			return p;
+		};
+		return Joined(Joined(about(1, 1 + 0.4 * std::sin(5 * t)), about(0, 0.8 + 0.4 * std::sin(4 * t + 1))), about(2, 0.4 * std::sin(6 * t + 2)));
+	};
+	const auto            f = [](double x) { return static_cast<float>(x); };
+	MadeUpHeadset::Moved  now;
+	now.pose          = turned(at);
+	now.pose.position = {f(0.2 * std::sin(5 * at)), f(1.3 + 0.2 * std::sin(4 * at + 1)), f(-0.3 + 0.2 * std::sin(6 * at + 2))};
+	now.speed         = {f(std::cos(5 * at)), f(0.8 * std::cos(4 * at + 1)), f(1.2 * std::cos(6 * at + 2))};
+	const auto step   = Joined(turned(at + 0.005), Inverse(turned(at - 0.005))).orientation;
+	const float side  = step[3] < 0 ? -200.0f : 200.0f; // twice the sine of half the angle, in 0.01 s
+	now.turning       = {step[0] * side, step[1] * side, step[2] * side};
+	return now;
+}
+
+void Speeds() {
+	using Change = std::function<Vector3(const Vector3&, const Pose&)>;
+	const auto says = [](const Change& change, double begins = 1) {
+		SpeedCheck  check;
+		std::string all;
+		for (double at = begins; at < begins + 20 && !check.IsDone(); at += 1.0 / 90) {
+			const auto now   = Waved(at);
+			const bool leaps = at > begins + 0.3 && at < begins + 0.31; // it was seen somewhere else for a moment
+			const Pose pose  = leaps ? Pose {now.pose.orientation, {40, 0, 0}} : now.pose;
+			for (const auto& line: check.See({.at_s = at, .pose = pose, .speed = change(now.speed, now.pose), .turning = change(now.turning, now.pose), .placed = true, .turned = true})) {
+				all += line.empty() ? "" : line + "\n";
+			}
+		}
+		begins == 1 ? static_cast<void>(std::printf("%s", all.c_str())) : void();
+		return all;
+	};
+	const auto both = [](const std::string& said, const std::string& what) {
+		return said.find("the speed " + what) != std::string::npos && said.find("the turning speed " + what) != std::string::npos;
+	};
+	CHECK(both(says([](const Vector3& v, const Pose&) { return v; }), "agrees with the change of place, "));
+	CHECK(both(says([](const Vector3& v, const Pose&) { return Vector3 {2 * v[0], 2 * v[1], 2 * v[2]}; }), "has the right way, and is "));
+	CHECK(both(says([](const Vector3&, const Pose&) { return Vector3 {}; }), "is valid but zero"));
+	CHECK(both(says([](const Vector3& v, const Pose&) { return Vector3 {-v[0], -v[1], -v[2]}; }), "has the wrong sign"));
+	CHECK(both(says([](const Vector3& v, const Pose& p) { return Turned(Inverse(p).orientation, v); }), "is in its own axes"));
+	CHECK(both(says([](const Vector3& v, const Pose&) { return Vector3 {v[0], v[2], -v[1]}; }), "has wrong axes: x is given as x, y is given as -z, z is given as y"));
+	CHECK(says([](const Vector3&, const Pose&) { return Vector3 {NAN, 0, 0}; }).empty()); // no number at all
+	for (int i = 2; i < 40; i++) { // wherever in its way it is seen first
+		const double begins = i * 1.37;
+		CHECK(both(says([](const Vector3& v, const Pose&) { return v; }, begins), "agrees with the change of place, "));
+		CHECK(both(says([](const Vector3& v, const Pose& p) { return Turned(Inverse(p).orientation, v); }, begins), "is in its own axes"));
+	}
+	SpeedCheck rests; // whatever is given for it
+	for (int i = 0; i < 9000; i++) {
+		const auto lines = rests.See({.at_s = i / 90.0, .pose = {}, .speed = {1, 1, 1}, .turning = {1, 1, 1}, .placed = true, .turned = true});
+		CHECK(lines[0].empty() && lines[1].empty());
+	}
+}
+
+// Whatever flickers, the report has room for the rest; and how it is in the end stands in it, with the number of changes that do not.
+void Bounds() {
+	constexpr uint64_t MS   = 1000;
+	const auto         seen = [](XrSpaceLocationFlags flags) { return Sight {.flags = flags}; };
+	const auto         left = [](const std::string& line) {
+		const auto at = line.find(" changes before this");
+		return at == std::string::npos ? 0ul : std::strtoul(line.c_str() + line.find_last_of(" (", at - 1) + 1, nullptr, 10);
+	};
+	auto* const nowhere = XrSpace {};
+	{
+		HeadsetFacts  facts;
+		uint64_t      now     = SECOND_US;
+		size_t        lines   = 0;
+		unsigned long counted = 0;
+		std::string   last;
+		const auto    take = [&] {
+			for (const auto& line: facts.Take()) {
+				lines++;
+				counted += 1 + left(line);
+				last = line;
+			}
+		};
+		unsigned long changes = 0;
+		for (; now < 601 * SECOND_US; now += 11 * MS) { // ten minutes
+			facts.At(now);
+			facts.See(HeadsetFacts::Device::Left, HeadsetFacts::Grip::There, seen(changes % 2 == 0 ? PLACED : TURNED), nowhere, 1);
+			changes++;
+			take();
+		}
+		std::printf("%lu changes in ten minutes, %zu lines, the last: %s\n", changes, lines, last.c_str());
+		CHECK(changes > 50000 && lines > 20 && lines < 60);
+		facts.See(HeadsetFacts::Device::Left, HeadsetFacts::Grip::Missing, seen(0), nowhere, 1); // and then it rests
+		changes++;
+		const size_t before = lines;
+		for (const uint64_t end = now + 300 * SECOND_US; now < end; now += 11 * MS) {
+			facts.At(now);
+			facts.See(HeadsetFacts::Device::Left, HeadsetFacts::Grip::Missing, seen(0), nowhere, 1);
+			take();
+		}
+		CHECK(lines == before + 1 && last.starts_with("left hand: grip not active; orientation not valid") && last.find("(so for ") != std::string::npos && counted == changes);
+		facts.Finish();
+		CHECK(facts.Take().empty());
+	}
+	{ // At the end nothing waits any more.
+		HeadsetFacts facts;
+		facts.At(SECOND_US);
+		for (int i = 0; i < 100; i++) {
+			facts.Room("ROOM " + std::to_string(i), {});
+		}
+		CHECK(facts.Take().size() == 10);
+		facts.Finish();
+		const auto rest = facts.Take();
+		CHECK(rest.size() == 1 && rest[0] == "room: ROOM 99 (so for 0.0 s; 89 changes before this were left out)");
+	}
+	{ // All at once, for days.
+		HeadsetFacts facts;
+		size_t       bytes = 0;
+		std::string  last;
+		for (uint64_t i = 0; i < 400000; i++) {
+			facts.At((i + 1) * SECOND_US);
+			facts.State(i % 2 == 0 ? XR_SESSION_STATE_VISIBLE : XR_SESSION_STATE_FOCUSED);
+			facts.Worn(i % 2 == 0, true);
+			for (const auto device: {HeadsetFacts::Device::Left, HeadsetFacts::Device::Right, HeadsetFacts::Device::Head}) {
+				facts.See(device, HeadsetFacts::Grip::There, seen(i % 2 == 0 ? PLACED : TURNED), nowhere, 1);
+			}
+			facts.Room(i % 2 == 0 ? "A" : "B", {});
+			facts.Moves({XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING}, 0);
+			for (const auto& line: facts.Take()) {
+				bytes += line.size();
+				last = line;
+			}
+		}
+		CHECK(bytes > HeadsetFacts::MOST_BYTES / 2 && bytes < HeadsetFacts::MOST_BYTES + 200 && last.starts_with("no more of this is written down"));
 	}
 }
 
@@ -1411,35 +1553,168 @@ void EachPlace(MadeUpCoder& coder) {
 	CHECK(hand.trigger == 1 && hand.has == bit(PadButton::Start) && hand.feels == 0 && hand.grip_is == GripKind::Unknown && hand.aim);
 }
 
+// The lines of the report that begin with `what`, after a time with this headset.
+std::string Told(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish, const std::string& what, const std::function<void(Stage&)>& play) {
+	const std::filesystem::path folder = OwnName("headset-tests-told");
+	std::filesystem::create_directories(folder);
+	ReportFile report;
+	CHECK(report.Open(folder));
+	{
+		Stage s(coder, wish, &report);
+		play(s);
+	}
+	const auto file = report.File();
+	report.Close();
+	std::ifstream in(file);
+	std::string   said;
+	for (std::string line; std::getline(in, line);) {
+		if (const auto at = line.find(what); at != std::string::npos) {
+			said += line.substr(at) + "\n";
+		}
+	}
+	in.close();
+	std::filesystem::remove_all(folder);
+	return said;
+}
+
+size_t Count(const std::string& in, const std::string& what) {
+	size_t n = 0;
+	for (size_t at = 0; (at = in.find(what, at)) != std::string::npos; at++) {
+		n++;
+	}
+	return n;
+}
+
+// What the runtime does stands in the report: each step that a player is asked for.
+void RuntimeTold(MadeUpCoder& coder) {
+	constexpr XrSpaceLocationFlags TRACKED = XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+	const Pose                     left    = {{0, 0, 0, 1}, {-0.2f, 1.3f, -0.3f}};
+	const Pose                     right   = {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}};
+	const auto                     began   = NowUs();
+	const auto                     rest    = [](uint64_t us) {
+		Sleeper sleeper;
+		sleeper.Until(NowUs() + us);
+	};
+	auto said = Told(coder, {.stops = true}, "runtime: ", [&](Stage& s) {
+		s.headset.Hold(0, left);
+		s.headset.Hold(1, right);
+		s.Steps(20, false);
+		CHECK(s.headset.RoomAsked() == 1 && s.look.state.hands[1]);
+		// A controller is covered: guessed for a while, then only how it is turned is known, then nothing, and it is there all the time.
+		s.headset.Flags(1, PLACED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
+		s.Steps(2, false);
+		CHECK(s.look.state.hands[1] && s.look.controllers.hands[1].there);
+		rest(60000);
+		s.headset.Flags(1, TURNED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
+		s.Steps(2, false);
+		s.headset.Flags(1, 0);
+		s.Steps(2, false);
+		CHECK(!s.look.state.hands[1] && s.look.controllers.hands[1].there); // as it was before there was a log
+		s.headset.Flags(1, std::nullopt);
+		s.Steps(2, false);
+		s.headset.Flags(1, PLACED);
+		s.Steps(2, false);
+		s.headset.Flags(1, PLACED | TRACKED);
+		s.Steps(2, false);
+		s.headset.Hold(1, std::nullopt); // it is switched off
+		s.Steps(2, false);
+		s.headset.OwnMenu(true);
+		s.Steps(2, false);
+		CHECK(s.headset.RoomAsked() == 1);
+		s.headset.OwnMenu(false);
+		s.Steps(20, false);
+		CHECK(s.headset.RoomAsked() == 2);
+		s.headset.RoomIs(2, 1.5f); // another room, from a time on
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, Upright(1.5707963f, {1, 0, 0.5f}), 5 * SECOND_US);
+		s.Steps(2, false);
+		CHECK(s.headset.RoomAsked() == 2);
+		s.headset.PassOver(1000); // it is that time
+		s.Steps(20, false);
+		CHECK(s.headset.RoomAsked() == 3);
+		s.headset.RoomIs(0, 0);
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_LOCAL, std::nullopt, 0);
+		s.Steps(2, false);
+		s.headset.TakeOff();
+		s.Steps(2, false);
+	});
+	std::printf("%s", said.c_str());
+	const auto has = [&](const char* line) { return Count(said, std::string("runtime: ") + line) == 1; };
+	CHECK(has("session: IDLE, READY, SYNCHRONIZED, VISIBLE, FOCUSED\n") && has("presence: yes; pictures: shown; the app takes it for: worn\n"));
+	CHECK(has("head: orientation valid and tracked; position valid and tracked; no speeds\n"));
+	CHECK(has("left hand: profile /interaction_profiles/valve/frame_controller_valve\n") && has("right hand: profile /interaction_profiles/valve/frame_controller_valve\n"));
+	CHECK(has("right hand: grip active; orientation valid and tracked; position valid; no speeds\n"));
+	CHECK(has("right hand: grip active; orientation valid and tracked; position not valid (it was for 0.") && !has("right hand: grip active; orientation valid and tracked; position not valid (it was for 0.00"));
+	CHECK(has("right hand: grip active; orientation not valid (both went at once); position not valid; no speeds\n"));
+	CHECK(has("right hand: grip active; orientation valid and tracked (again after 0."));
+	CHECK(has("right hand: grip not active; orientation not valid (both went at once); position not valid (both went at once); no speeds\n") && has("right hand: no profile\n"));
+	CHECK(has("session: VISIBLE\n") && has("left hand: grip not asked, without focus; ") && has("session: FOCUSED\n"));
+	CHECK(has("room: XR_RESULT_0, 3.00 x 2.50 m\n") && has("STAGE changes in ") && Count(said, ", with a pose: 1.00 0.00 0.50 m from before, turned by 90 degrees\n") == 1);
+	CHECK(has("room: XR_RESULT_0, 2.00 x 1.50 m\n") && has("LOCAL changes at once, without a pose\n") && has("room: XR_RESULT_7, 0.00 x 0.00 m\n"));
+	CHECK(has("session: VISIBLE, SYNCHRONIZED, STOPPING, IDLE\n") && has("presence: no; pictures: not shown; the app takes it for: not worn\n") && has("session: ended by this app\n"));
+
+	// One flag that flickers.
+	said = Told(coder, {}, "runtime: right hand: grip", [&](Stage& s) {
+		s.headset.Hold(1, right);
+		for (int i = 0; i < 301; i++) {
+			s.headset.Flags(1, i % 2 == 0 ? PLACED : TURNED);
+			s.Step(false);
+		}
+	});
+	CHECK(Count(said, "\n") == 11 && said.ends_with(" 290 changes before this were left out)\n"));
+
+	// The speeds, in time that goes by faster than ours: right for the head, not said for one hand, in the wrong axes for the other. They are told once.
+	said = Told(coder, {}, "runtime: ", [&](Stage& s) {
+		double     began_at = 0;
+		const auto waved    = [&](double at) {
+			began_at = began_at == 0 ? at : began_at;
+			return Waved(1 + at - began_at);
+		};
+		s.headset.Moves(MadeUpHeadset::HEAD, waved);
+		s.headset.Moves(0, [&](double at) {
+			auto now  = waved(at);
+			now.gives = XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
+			return now;
+		});
+		s.headset.Moves(1, [&](double at) {
+			auto now    = waved(at);
+			now.speed   = Turned(Inverse(now.pose).orientation, now.speed);
+			now.turning = {};
+			now.as_is   = true;
+			return now;
+		});
+		for (uint32_t i = 0; i < 400; i++) {
+			s.headset.PassOver(3 * i);
+			s.Step(false);
+		}
+		s.screen->End(); // before what moves is gone
+	});
+	std::printf("%s", said.c_str());
+	CHECK(has("head: orientation valid and tracked; position valid and tracked; both speeds\n") && has("left hand: grip active; orientation valid and tracked; position valid and tracked; turning speed, no speed\n"));
+	CHECK(Count(said, "head: the speed agrees with the change of place") == 1 && Count(said, "the turning speed agrees with the change of place") == 2);
+	CHECK(has("right hand: the speed is in its own axes") && has("right hand: the turning speed is valid but zero") && has("left hand: the turning speed agrees ") && has("left hand: the ")); // and none of the speed that is not given
+
+	// One that has none of all that: it plays as ever.
+	said = Told(coder, {.knows_worn = false, .knows_room = false, .knows_bounds = false, .knows_speeds = false}, "runtime: ", [&](Stage& s) {
+		s.headset.Hold(1, right);
+		s.Steps(5, false);
+		CHECK(s.look.state.worn && s.look.state.head && s.look.state.hands[1] && s.look.focused);
+	});
+	std::printf("%s", said.c_str());
+	CHECK(has("room: this runtime has no call for its size\n") && has("speeds: not to be had, the call fails with -1 when it is asked for them\n") && has("presence: not told by this runtime; pictures: shown; the app takes it for: worn\n"));
+	std::printf("what the runtime does: %.2f s\n", static_cast<double>(NowUs() - began) / 1e6);
+}
+
 // A runtime that does not know all of the places: what it can be without goes, the rest stays, and the report says so.
 void Refusals(MadeUpCoder& coder) {
-	const std::filesystem::path folder = OwnName("headset-tests-refusals");
-	const auto                  run    = [&](MadeUpHeadset::Wish wish, const std::function<void(Stage&, const ControllersNow::Hand&)>& look) {
-		std::filesystem::create_directories(folder);
-		ReportFile report;
-		CHECK(report.Open(folder));
-		{
-			Stage s(coder, wish, &report);
+	const auto run = [&](const MadeUpHeadset::Wish& wish, const std::function<void(Stage&, const ControllersNow::Hand&)>& look) {
+		return Told(coder, wish, "controllers: ", [&](Stage& s) {
 			s.headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}});
 			s.headset.Set("right/input/a/click", 1);
 			s.headset.Set("right/input/a/touch", 1);
 			s.Steps(3);
 			look(s, s.look.controllers.hands[1]);
-		}
-		const auto    file = report.File();
-		report.Close();
-		std::ifstream in(file);
-		std::string   said;
-		for (std::string line; std::getline(in, line);) {
-			if (const auto at = line.find("controllers: "); at != std::string::npos) {
-				said += line.substr(at) + "\n";
-			}
-		}
-		in.close();
-		std::filesystem::remove_all(folder);
-		return said;
+		});
 	};
-	const auto count  = [](const std::string& in, const char* what) { size_t n = 0; for (size_t at = 0; (at = in.find(what, at)) != std::string::npos; at++) { n++; } return n; };
 	const auto south  = 1u << static_cast<uint32_t>(PadButton::South);
 	const auto right  = [&](const Stage& s, const ControllersNow::Hand& hand) { return hand.there && s.look.controllers.held == south && (hand.has & south) != 0; };
 	const auto nobody = run({}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && hand.aim && hand.grip_is == GripKind::TwoStages); });
@@ -1447,14 +1722,14 @@ void Refusals(MadeUpCoder& coder) {
 	for (const char* const place: {"/touch", "/squeeze/click", "/menu/touch"}) {
 		const auto said = run({.knows_not = {place}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.feels == 0 && hand.felt == 0 && hand.aim && hand.grip_is == GripKind::Value); });
 		CHECK(said.find("frame_controller_valve: all places: XR_RESULT_-22; without touch and the grip's second stage: taken\n") != std::string::npos);
-		CHECK(count(said, "\n") == (std::string(place) == "/touch" ? 3 : 1)); // both kinds of Touch have none of the others
+		CHECK(Count(said, "\n") == (std::string(place) == "/touch" ? 3 : 1)); // both kinds of Touch have none of the others
 	}
 	auto said = run({.knows_not = {"/aim/pose"}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && !hand.aim && hand.grip && hand.grip_is == GripKind::TwoStages); });
-	CHECK(count(said, "without aim: taken\n") == 4 && count(said, "simple_controller: all places: XR_RESULT_-22; without aim: taken\n") == 1);
+	CHECK(Count(said, "without aim: taken\n") == 4 && Count(said, "simple_controller: all places: XR_RESULT_-22; without aim: taken\n") == 1);
 	said = run({.knows_not = {"/aim/pose", "/touch"}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.feels == 0 && !hand.aim && hand.grip_is == GripKind::Value); });
-	CHECK(count(said, "without all of these: taken\n") == 3);
+	CHECK(Count(said, "without all of these: taken\n") == 3);
 	said = run({.knows_not = {"/a/click"}}, [&](Stage& s, const auto&) { CHECK(s.look.controllers.held == 0); }); // nothing helps there
-	CHECK(count(said, "it is not used\n") == 3);
+	CHECK(Count(said, "it is not used\n") == 3);
 	// One that has never heard of the Steam Frame's is not asked for them.
 	said = run({.knows_frame = false, .controllers = "/interaction_profiles/oculus/touch_controller"}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && hand.aim); });
 	CHECK(said.empty());
@@ -1473,7 +1748,7 @@ void Refusals(MadeUpCoder& coder) {
 		}
 	});
 	std::printf("%s", said.c_str());
-	CHECK(count(said, "\n") == 1 && count(said, "frame_controller_valve, the right grip: a finger was felt from 0.25 on;") == 1 && count(said, "pressed at 0.75 and let go at 0.50\n") == 1);
+	CHECK(Count(said, "\n") == 1 && Count(said, "frame_controller_valve, the right grip: a finger was felt from 0.25 on;") == 1 && Count(said, "pressed at 0.75 and let go at 0.50\n") == 1);
 }
 
 // ---- The whole app in it
@@ -2517,6 +2792,8 @@ int main(int argc, char** argv) {
 	Sizes();
 	Software();
 	Grips();
+	Speeds();
+	Bounds();
 	Buttons();
 	MadeUpCoder coder;
 	{
@@ -2539,6 +2816,9 @@ int main(int argc, char** argv) {
 		for (const char* const wish: {"plain", "100", "125", "150", "200"}) {
 			Save(letters.See(coder, wish, 1, 40).seen, std::string(argv[2]) + "/sharp-" + wish + ".png");
 		}
+	} else if (argc == 2 && std::strcmp(argv[1], "runtime") == 0) {
+		Refusals(coder);
+		RuntimeTold(coder);
 	} else {
 		FlatPicture(coder);
 		BothEyes(coder);
@@ -2558,6 +2838,7 @@ int main(int argc, char** argv) {
 		Hands(coder);
 		EachPlace(coder);
 		Refusals(coder);
+		RuntimeTold(coder);
 		Faces(secret);
 		Standalone(coder, secret);
 		Pairs(coder);

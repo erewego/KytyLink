@@ -5,6 +5,7 @@
 #include "app/headset/gripNotes.h"
 #include "app/headset/handDrive.h"
 #include "app/headset/handPlaces.h"
+#include "app/headset/headsetFacts.h"
 #include "app/headset/runtime.h"
 #include "protocol/pose.h"
 
@@ -25,8 +26,8 @@ public:
 	bool Begin(const Runtime& runtime, XrSession session, Error& error);
 	void End();
 
-	// While the headset is `focused`; else nothing is held.
-	ControllersNow Read(bool focused, XrSpace seat, XrSpace head, XrTime time);
+	// While the headset is `focused`; else nothing is held. What the runtime says of them goes to `facts` all the same.
+	ControllersNow Read(bool focused, XrSpace seat, XrSpace head, XrTime time, HeadsetFacts& facts);
 	void           ProfileChanged() { m_ask = true; }
 	// Lines for the report since the last call: what the runtime refused, and what the grips tell.
 	std::vector<std::string> TakeNews() { return std::exchange(m_news, {}); }
@@ -43,7 +44,8 @@ private:
 	[[nodiscard]] std::optional<float> ReadNumber(HandAct act, size_t hand) const;
 	void                               ReadParts(size_t hand, ControllersNow& now) const;
 	void                               NoteGrip(size_t hand, const ControllersNow::Hand& now);
-	void                               AskProfile();
+	[[nodiscard]] std::string          ProfileOf(size_t hand) const; // empty: none
+	void                               AskProfile(HeadsetFacts& facts);
 
 	const Runtime*                      m_runtime = nullptr;
 	XrSession                           m_session = XR_NULL_HANDLE;
@@ -66,6 +68,8 @@ private:
 
 // Where `what` is, as `base` sees it, if all of `need` is known. A place that is not is 0.
 std::optional<Pose> Locate(const XrCalls& calls, XrSpace what, XrSpace base, XrTime time, XrSpaceLocationFlags need);
+// The same, and all that the runtime says about it, with its speeds.
+std::optional<Pose> Locate(const XrCalls& calls, XrSpace what, XrSpace base, XrTime time, XrSpaceLocationFlags need, HeadsetFacts& facts, Sight& sight);
 
 inline constexpr XrSpaceLocationFlags TURNED = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
 inline constexpr XrSpaceLocationFlags PLACED = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;

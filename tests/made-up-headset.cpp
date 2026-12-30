@@ -151,6 +151,11 @@ struct MadeUpHeadset::Parts {
 	Pose                             local = head;
 	std::array<std::optional<Pose>, 2> hands;
 	std::optional<Vector3>           gaze;
+	std::array<std::optional<XrSpaceLocationFlags>, 2> flags;
+	std::array<std::function<Moved(double)>, 3>        moves;
+	std::array<Moved, 3>             moved;
+	XrExtent2Df                      room       = {3, 2.5f};
+	uint32_t                         room_asked = 0;
 
 	bool                             instance = false;
 	bool                             session  = false;
@@ -606,6 +611,17 @@ XRAPI_ATTR XrResult XRAPI_CALL LocateSpace(XrSpace what, XrSpace base, XrTime ti
 	}
 	const Space* a = g->Of(g->spaces, what, "space");
 	const Space* b = g->Of(g->spaces, base, "space");
+	auto* const  speeds = static_cast<XrSpaceVelocity*>(out->next);
+	RULE(speeds == nullptr || (speeds->type == XR_TYPE_SPACE_VELOCITY && speeds->next == nullptr), "an unknown part of XrSpaceLocation");
+	if (speeds != nullptr && !g->wish.knows_speeds) {
+		return XR_ERROR_VALIDATION_FAILURE;
+	}
+	for (size_t i = 0; i < g->moves.size(); i++) {
+		if (g->moves[i]) {
+			g->moved[i] = g->moves[i](static_cast<double>(time) / 1e9);
+			i == MadeUpHeadset::HEAD ? static_cast<void>(g->head = g->moved[i].pose) : static_cast<void>(g->hands[i] = g->moved[i].pose);
+		}
+	}
 	RULE(time > 0 && out->type == XR_TYPE_SPACE_LOCATION, "xrLocateSpace");
 	out->locationFlags = 0;
 	if (a == nullptr || b == nullptr) {
@@ -620,8 +636,34 @@ XRAPI_ATTR XrResult XRAPI_CALL LocateSpace(XrSpace what, XrSpace base, XrTime ti
 		out->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT |
 		                     XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
 		out->pose = ToXr(Joined(Inverse(*from), *in_room));
+		if (a->kind == Space::Kind::Hand) {
+			out->locationFlags = g->flags[a->hand].value_or(out->locationFlags);
+		}
+	}
+	if (speeds != nullptr) {
+		const size_t i        = a->kind == Space::Kind::Head ? MadeUpHeadset::HEAD : a->hand;
+		const bool   moves    = (a->kind == Space::Kind::Head || a->kind == Space::Kind::Hand) && g->moves[i] && out->locationFlags != 0;
+		speeds->velocityFlags = moves ? g->moved[i].gives : 0;
+		if (moves) {
+			const auto    back    = g->moved[i].as_is ? Pose {}.orientation : Inverse(*from).orientation;
+			const Vector3 speed   = Turned(back, g->moved[i].speed);
+			const Vector3 turning = Turned(back, g->moved[i].turning);
+			speeds->linearVelocity  = {speed[0], speed[1], speed[2]};
+			speeds->angularVelocity = {turning[0], turning[1], turning[2]};
+		}
 	}
 	return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL GetReferenceSpaceBoundsRect(XrSession, XrReferenceSpaceType type, XrExtent2Df* out) {
+	RULE(g->session && type == XR_REFERENCE_SPACE_TYPE_STAGE, "xrGetReferenceSpaceBoundsRect");
+	g->room_asked++;
+	*out = {};
+	if (!g->wish.knows_room) {
+		return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+	}
+	*out = g->room;
+	return g->room.width > 0 ? XR_SUCCESS : XR_SPACE_BOUNDS_UNAVAILABLE;
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL LocateViews(XrSession, const XrViewLocateInfo* info, XrViewState* state, uint32_t room, uint32_t* count, XrView* out) {
@@ -1017,7 +1059,7 @@ XRAPI_ATTR XrResult XRAPI_CALL GetInstanceProcAddr(XrInstance, const char* name,
 	    CALL(EnumerateInstanceExtensionProperties) CALL(CreateInstance) KYTYLINK_XR_CALLS(CALL) KYTYLINK_XR_MAY_CALL(CALL)
 #undef CALL
 	};
-	const auto at = ALL.find(name);
+	const auto at = g != nullptr && !g->wish.knows_bounds && std::strcmp(name, "xrGetReferenceSpaceBoundsRect") == 0 ? ALL.end() : ALL.find(name);
 	*out          = at != ALL.end() ? at->second : nullptr;
 	return at != ALL.end() ? XR_SUCCESS : XR_ERROR_FUNCTION_UNSUPPORTED;
 }
@@ -1113,6 +1155,28 @@ void MadeUpHeadset::Stick(size_t hand, float x, float y) {
 
 void MadeUpHeadset::Gaze(const std::optional<Vector3>& direction) {
 	m->gaze = direction;
+}
+
+void MadeUpHeadset::Flags(size_t hand, const std::optional<XrSpaceLocationFlags>& flags) {
+	m->flags[hand] = flags;
+}
+
+void MadeUpHeadset::Moves(size_t what, const std::function<Moved(double)>& how) {
+	m->moves[what] = how;
+}
+
+void MadeUpHeadset::RoomIs(float width, float depth) {
+	m->room = {width, depth};
+}
+
+void MadeUpHeadset::SpaceMoves(XrReferenceSpaceType type, const std::optional<Pose>& pose, uint64_t in_us) {
+	XrEventDataReferenceSpaceChangePending event {XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING};
+	event.session             = reinterpret_cast<XrSession>(&m->session);
+	event.referenceSpaceType  = type;
+	event.changeTime          = static_cast<XrTime>(NowUs() + in_us) * 1000;
+	event.poseValid           = pose ? XR_TRUE : XR_FALSE;
+	event.poseInPreviousSpace = ToXr(pose.value_or(Pose {}));
+	m->Tell(event);
 }
 
 void MadeUpHeadset::RefusePictures(uint32_t count) {
@@ -1230,6 +1294,10 @@ std::vector<MadeUpHeadset::Layer> MadeUpHeadset::Layers() const {
 
 uint32_t MadeUpHeadset::Pictures() const {
 	return m->pictures;
+}
+
+uint32_t MadeUpHeadset::RoomAsked() const {
+	return m->room_asked;
 }
 
 uint32_t MadeUpHeadset::Sessions() const {

@@ -125,6 +125,7 @@ private:
 	void Step(const char* what) { m_report != nullptr ? m_report->Step(what) : void(); }
 	void Describe();
 	void DescribeRates();
+	void TellFacts();
 	void FollowTime();
 	bool ReadyEyes();
 
@@ -216,6 +217,8 @@ bool HeadsetVulkan::Begin(SDL_Window* /*window*/, PlayerFeed& feed, Error& error
 
 void HeadsetVulkan::End() {
 	Stop();
+	m_headset.Facts().Finish();
+	TellFacts();
 	m_runtime.End();
 	m_feed    = nullptr;
 	m_picture = nullptr;
@@ -289,6 +292,13 @@ void HeadsetVulkan::DescribeRates() {
 	m_report->Line("rates to choose from:%s", rates.empty() ? " none" : rates.c_str());
 }
 
+// What the headset's software does, as it changes.
+void HeadsetVulkan::TellFacts() {
+	for (const auto& line: m_headset.Facts().Take()) {
+		m_report != nullptr ? m_report->Line("runtime: %s", line.c_str()) : void();
+	}
+}
+
 void HeadsetVulkan::StopDrawing() {
 	if (m_gpu.Device() != VK_NULL_HANDLE) {
 		vkDeviceWaitIdle(m_gpu.Device());
@@ -310,6 +320,7 @@ void HeadsetVulkan::StopDrawing() {
 void HeadsetVulkan::Stop() {
 	StopDrawing();
 	m_headset.End();
+	TellFacts();
 	m_gpu.End();
 }
 
@@ -335,6 +346,7 @@ bool HeadsetVulkan::Rest(bool& worn) {
 	}
 	ControllersNow nobodys;
 	worn = m_headset.Read(nobodys).worn;
+	TellFacts();
 	return state != Headset::State::Over && state != Headset::State::Lost;
 }
 
@@ -407,6 +419,7 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 	}
 	look.lost  = m_is_lost;
 	look.state = m_headset.Read(look.controllers);
+	TellFacts();
 	if (!m_due) {
 		m_sleeper.Until(NowUs() + REST_US);
 		return true;

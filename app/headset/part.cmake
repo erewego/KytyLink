@@ -13,12 +13,14 @@ add_library(kytylink_headset STATIC
 	app/headset/handDrive.h
 	app/headset/handPlaces.cpp app/headset/handPlaces.h
 	app/headset/headset.cpp app/headset/headset.h
+	app/headset/headsetFacts.cpp app/headset/headsetFacts.h
 	app/headset/headsetImage.cpp app/headset/headsetImage.h
 	app/headset/headsetScreen.cpp app/headset/headsetScreen.h
 	app/headset/mayBeThere.cpp app/headset/mayBeThere.h
 	app/headset/poses.cpp app/headset/poses.h
 	app/headset/roomPipes.cpp app/headset/roomPipes.h
 	app/headset/runtime.cpp app/headset/runtime.h
+	app/headset/speedCheck.cpp app/headset/speedCheck.h
 	app/headset/trueRate.cpp app/headset/trueRate.h
 	app/headset/xrCalls.cpp app/headset/xrCalls.h app/headset/xrLoader.cpp
 	app/headset/xrStart.cpp app/headset/xrStart.h)

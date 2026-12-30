@@ -27,9 +27,10 @@ using XrWay = PFN_xrGetInstanceProcAddr;
 	X(PollEvent) X(ReleaseSwapchainImage) X(ResultToString) X(StopHapticFeedback) X(StringToPath) X(SuggestInteractionProfileBindings) X(SyncActions)        \
 	X(WaitFrame) X(WaitSwapchainImage)
 
-// These come with extensions, and may be missing.
+// These may be missing: they come with extensions, or are for the report alone.
 #define KYTYLINK_XR_MAY_CALL(X)                                                                                                                              \
-	X(EnumerateDisplayRefreshRatesFB) X(GetDisplayRefreshRateFB) X(PerfSettingsSetPerformanceLevelEXT) X(RequestDisplayRefreshRateFB)
+	X(EnumerateDisplayRefreshRatesFB) X(GetDisplayRefreshRateFB) X(GetReferenceSpaceBoundsRect) X(PerfSettingsSetPerformanceLevelEXT)                        \
+	X(RequestDisplayRefreshRateFB)
 
 struct XrCalls {
 	// These two are there before there is an instance.
