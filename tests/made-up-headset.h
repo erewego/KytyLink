@@ -82,6 +82,8 @@ public:
 	void Hold(size_t hand, const std::optional<KytyLink::Pose>& pose); // none: that controller is off
 	void Set(const std::string& input, float value);                   // as in "right/input/a/click"
 	void Stick(size_t hand, float x, float y);
+	void Finger(size_t hand, float x, float y); // on the trackpad; it does not say that it is felt there
+	void Controllers(const std::string& profile, const std::string& left = {}); // others are in the hands now; `left`: and another kind there
 	void Gaze(const std::optional<KytyLink::Vector3>& direction); // as the head sees it
 	// The models of its controllers. At first each hand has one of made-up-model.h, whose origin is at the grip.
 	void   Model(size_t hand, std::vector<uint8_t> file, const KytyLink::Pose& at = {}); // another file from now on, and where its origin is, as the grip sees it. Empty: it has none
@@ -151,6 +153,7 @@ public:
 		size_t hand     = 0;
 		float  strength = 0; // 0: it was stopped
 		float  ms       = 0;
+		float  hz       = 0; // 0: as the runtime likes
 	};
 	std::vector<Shake> TakeShakes(); // since the last call
 

@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_APP_HEADSET_HANDPLACES_H_
 #define KYTYLINK_APP_HEADSET_HANDPLACES_H_
 
+#include "app/headset/trackpad.h"
 #include "protocol/pads.h"
 
 #ifndef XR_NO_PROTOTYPES
@@ -12,16 +13,21 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace KytyLink {
 
 // What is asked of a headset's controllers, by its meaning. On which place of which kind of controller that is, is data: handPlaces.cpp has a list for each
 // kind, and nothing else in the app knows them apart.
 enum class HandAct : uint8_t {
-	Trigger, Squeeze, SecondStage, Stick, Grip, Aim, Shake,
+	Trigger, Squeeze, SecondStage,
+	Closed, // how far the hand is closed around the grip, where that is not how hard it presses
+	Stick, Trackpad,
+	TrackpadPress, // how hard, or 0 and 1
+	Grip, Aim, Shake,
 	SqueezePress, // the grip in place of a shoulder button, where there is no other
 	Bumper, StickClick, A, B, X, Y, Up, Down, Left, Right, Menu, View,
-	TriggerTouch, SqueezeTouch, BumperTouch, StickTouch, ATouch, BTouch, XTouch, YTouch, UpTouch, DownTouch, LeftTouch, RightTouch, MenuTouch, ViewTouch, ThumbRestTouch
+	TriggerTouch, SqueezeTouch, BumperTouch, StickTouch, ATouch, BTouch, XTouch, YTouch, UpTouch, DownTouch, LeftTouch, RightTouch, MenuTouch, ViewTouch, TrackpadTouch, ThumbRestTouch
 };
 inline constexpr size_t HAND_ACTS = static_cast<size_t>(HandAct::ThumbRestTouch) + 1;
 
@@ -36,7 +42,6 @@ struct HandAction {
 	uint32_t     part;   // HandPart, that a touch of it is; 0: it is no touch
 	HandNeed     need;
 };
-inline constexpr auto NO_BUTTON = PadButton {PAD_BUTTONS};
 
 // In HandAct's order.
 extern const std::array<HandAction, HAND_ACTS> HAND_ACTIONS;
@@ -53,7 +58,17 @@ struct HandProfile {
 };
 
 // For a headset whose controllers are none of these the runtime takes those that it finds the most alike.
-extern const std::array<HandProfile, 4> HAND_PROFILES;
+extern const std::array<HandProfile, 11> HAND_PROFILES;
+
+// What is to be done with a kind beyond its places.
+struct HandKind {
+	const char*         profile;            // null: any other
+	const char*         called   = nullptr; // in the report. Null: the profile says enough
+	const TrackpadRule* trackpad = nullptr; // null: it has none
+	bool                presses_grip = false; // its grip tells how hard, and is a shoulder from a mark of ours on, not from the runtime's
+	float               shake_hz = 0;       // 0: the runtime chooses
+};
+const HandKind& KindOf(std::string_view profile);
 
 } // namespace KytyLink
 

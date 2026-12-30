@@ -42,7 +42,10 @@ private:
 	[[nodiscard]] XrAction ActionOf(HandAct act) const { return m_actions[static_cast<size_t>(act)]; }
 	// None: it has no such thing.
 	[[nodiscard]] std::optional<float> ReadNumber(HandAct act, size_t hand) const;
+	[[nodiscard]] std::array<float, 2> ReadStick(HandAct act, size_t hand) const; // right and up are positive
 	void                               ReadParts(size_t hand, ControllersNow& now) const;
+	void                               ReadTrackpad(size_t hand, XrTime time, ControllersNow& now);
+	void                               ReadHand(size_t hand, XrTime time, ControllersNow& now);
 	void                               NoteGrip(size_t hand, const ControllersNow::Hand& now);
 	[[nodiscard]] std::string          ProfileOf(size_t hand) const; // empty: none
 	void                               AskProfile(HeadsetFacts& facts);
@@ -58,6 +61,11 @@ private:
 	std::string                         m_profile;
 	bool                                m_ask     = true;
 	uint32_t                            m_seen    = 0; // which hands were there
+	// Of each hand: they may be of two kinds.
+	std::array<const HandKind*, 2>      m_kinds   = {&KindOf({}), &KindOf({})};
+	std::array<Trackpad, 2>             m_trackpads;
+	std::array<bool, 2>                 m_pressed = {}; // the grip, by our mark
+	std::array<bool, 2>                 m_closed  = {}; // the hand around it
 	std::array<GripNotes, 2>            m_notes;
 	std::vector<std::string>            m_noted; // kinds whose grips were told
 	std::vector<std::string>            m_news;

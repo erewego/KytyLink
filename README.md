@@ -146,7 +146,66 @@ With **Watch** you only look on: your controllers take no place, and the machine
 **Keyboard and mouse** are a controller too: W A S D and the mouse are the sticks, the mouse's buttons R2 and L2, Space, C, R and F are Cross, Circle, Square and Triangle.
 
 **In a headset** the ray of either controller works the pages, and you see the controllers there as the headset shows them; games show their own hands. While a game runs, both grips and Menu open the panel. On controllers with a single menu button, that button with the left stick
-pressed opens Kyty's menu, with the right stick pressed it is Share. A game that is not in VR hangs before you as a screen.
+pressed opens Kyty's menu, with the right stick pressed it is Share. A game that is not in VR hangs before you as a screen. What stands for what on controllers
+other than the Steam Frame's and Meta's: [below](#controllers-of-other-headsets).
+
+### Controllers of other headsets
+
+**Not tried with a real one**, none of them: the tables come from OpenXR's specification, and the tests use made-up controllers. If something is wrong, the report has their kind ("controllers:").
+On all of them, on the app's pages: point and pull the trigger, or press Cross; Circle goes back, the stick scrolls. Of the kinds with a single menu button, or two that are the same,
+Menu with the right stick pressed is Share, Menu with the left stick pressed opens Kyty's menu, and Menu with both grips held opens the panel. The touchpad's click and the cross are on none.
+The system button is the headset's own. SteamVR lets you put everything elsewhere, under its controller bindings for KytyLink.
+
+**HTC Vive wands**
+
+| On a wand | is |
+|---|---|
+| Finger on the trackpad | the stick: full from half the way out on |
+| Trackpad pressed in the middle, or at its left or right | the stick pressed (L3, R3) |
+| Trackpad pressed at the bottom | right: Cross, left: Square |
+| Trackpad pressed at the top | right: Circle, left: Triangle |
+| Grips | L1, R1 |
+| Trigger | L2, R2 |
+| Menu, either one | Options |
+
+A press stays what it was when it began, wherever the thumb slides. To run and press the stick, press just inside the middle's border. A thumb that comes down moves the stick after a tenth
+of a second, or when it slides; one that comes down and presses only when it slides. So pressing Cross does not turn the camera.
+
+**Valve Index**
+
+| On an Index controller | is |
+|---|---|
+| Stick, and pressed | the stick, L3, R3 |
+| A, B | right: Cross, Circle; left: Square, Triangle |
+| Grip, squeezed | L1, R1. Only to hold it presses nothing |
+| Trigger | L2, R2 |
+| Trackpad pressed hard, either one | Options: that is Menu here |
+
+**Windows Mixed Reality**
+
+| On the controller | is |
+|---|---|
+| Stick, and pressed | the stick, L3, R3 |
+| Trackpad pressed in its lower half | right: Cross, left: Square |
+| Trackpad pressed in its upper half | right: Circle, left: Triangle |
+| Grips | L1, R1 |
+| Trigger | L2, R2 |
+| Menu, either one | Options |
+
+HP's later ones (Reverb G2) have A, B, X and Y and no trackpad: as Meta's Touch, with Menu on either hand.
+
+**Pico Neo 3 and 4**
+
+| On the controller | is |
+|---|---|
+| Stick, and pressed | the stick, L3, R3 |
+| A, B; X, Y | Cross, Circle; Square, Triangle |
+| Grips | L1, R1 |
+| Trigger | L2, R2 |
+| Menu: on the left, on a Neo 3 either one | Options |
+
+That is where the headset's software has Pico's own kind. SteamVR does not: there they come as Meta's Touch, the same but for **Menu, which probably does nothing**. SteamVR's file for them has
+no such button, nor has the one for Meta's. Then Options, Share, Kyty's menu and the panel are out of reach until you give a button that place under SteamVR's controller bindings.
 
 ## Settings
 

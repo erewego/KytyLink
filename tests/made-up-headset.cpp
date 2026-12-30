@@ -133,6 +133,7 @@ struct Pixels {
 
 struct MadeUpHeadset::Parts {
 	Wish                                     wish;
+	std::string                              left_ones; // what the left hand has, if that is another kind
 	std::vector<std::string>                 broken;
 	std::vector<std::string>                 paths = {""}; // XrPath is a place in it
 	std::map<std::string, float>             inputs;
@@ -275,6 +276,7 @@ struct MadeUpHeadset::Parts {
 		Rule(there, std::string("no such ") + what);
 		return there ? p : nullptr;
 	}
+	[[nodiscard]] const std::string& In(size_t hand) const { return hand == 0 && !left_ones.empty() ? left_ones : wish.controllers; }
 	std::string BoundTo(XrAction action, size_t hand);
 	Pixels      Read(const Chain& chain, uint32_t image, uint32_t layer, bool nits = false) const;
 	void        Forget(Chain& chain);
@@ -303,7 +305,7 @@ uint32_t MemoryFor(uint32_t bits, VkMemoryPropertyFlags need) {
 
 // Where this action is on the controllers that are in the hands; empty: nowhere.
 std::string MadeUpHeadset::Parts::BoundTo(XrAction action, size_t hand) {
-	for (const auto& b: bindings[wish.controllers]) {
+	for (const auto& b: bindings[In(hand)]) {
 		if (b.action == action && paths[b.binding].starts_with(SIDES[hand])) {
 			return paths[b.binding];
 		}
@@ -844,7 +846,7 @@ XRAPI_ATTR XrResult XRAPI_CALL AttachSessionActionSets(XrSession, const XrSessio
 XRAPI_ATTR XrResult XRAPI_CALL GetCurrentInteractionProfile(XrSession, XrPath hand, XrInteractionProfileState* out) {
 	const size_t i          = g->paths.at(hand) == "/user/hand/left" ? 0 : 1;
 	out->interactionProfile = XR_NULL_PATH;
-	return g->hands[i] ? StringToPath(XR_NULL_HANDLE, g->wish.controllers.c_str(), &out->interactionProfile) : XR_SUCCESS;
+	return g->hands[i] ? StringToPath(XR_NULL_HANDLE, g->In(i).c_str(), &out->interactionProfile) : XR_SUCCESS;
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL SyncActions(XrSession, const XrActionsSyncInfo* info) {
@@ -901,7 +903,7 @@ size_t HandOf(const XrHapticActionInfo* info) {
 XRAPI_ATTR XrResult XRAPI_CALL ApplyHapticFeedback(XrSession, const XrHapticActionInfo* info, const XrHapticBaseHeader* what) {
 	const auto& shake = reinterpret_cast<const XrHapticVibration&>(*what);
 	RULE(shake.type == XR_TYPE_HAPTIC_VIBRATION && shake.amplitude >= 0 && shake.amplitude <= 1 && shake.duration > 0, "a shake that cannot be");
-	g->shakes.push_back({HandOf(info), shake.amplitude, static_cast<float>(shake.duration) / 1e6f});
+	g->shakes.push_back({HandOf(info), shake.amplitude, static_cast<float>(shake.duration) / 1e6f, shake.frequency});
 	return XR_SUCCESS;
 }
 
@@ -1475,6 +1477,17 @@ void MadeUpHeadset::Set(const std::string& input, float value) {
 void MadeUpHeadset::Stick(size_t hand, float x, float y) {
 	m->inputs[std::string(SIDES[hand]) + "input/thumbstick/x"] = x;
 	m->inputs[std::string(SIDES[hand]) + "input/thumbstick/y"] = y;
+}
+
+void MadeUpHeadset::Finger(size_t hand, float x, float y) {
+	m->inputs[std::string(SIDES[hand]) + "input/trackpad/x"] = x;
+	m->inputs[std::string(SIDES[hand]) + "input/trackpad/y"] = y;
+}
+
+void MadeUpHeadset::Controllers(const std::string& profile, const std::string& left) {
+	m->wish.controllers = profile;
+	m->left_ones        = left;
+	m->Tell(XrEventDataInteractionProfileChanged {XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED, nullptr, reinterpret_cast<XrSession>(&m->session)});
 }
 
 void MadeUpHeadset::Gaze(const std::optional<Vector3>& direction) {

@@ -10,6 +10,7 @@
 #include "app/headset/handControls.h"
 #include "app/headset/handDrive.h"
 #include "app/headset/handPlaces.h"
+#include "app/headset/trackpad.h"
 #include "app/headset/headsetFacts.h"
 #include "app/headset/headsetScreen.h"
 #include "app/headset/mayBeThere.h"
@@ -153,6 +154,82 @@ void Tables() {
 				}
 			}
 		}
+	}
+}
+
+// Where a press falls on a trackpad, and what the stick does meanwhile. `at_ms` is when.
+void Trackpads() {
+	const auto button = [](const TrackpadRule& rule, size_t hand, float x, float y) { return Trackpad().Take(rule, hand, {.on = true, .x = x, .y = y, .press = 1}, 0).button; };
+	const auto ms     = [](int64_t at) { return at * 1000000; };
+	const TrackpadRule& wand  = *KindOf("/interaction_profiles/htc/vive_controller").trackpad;
+	const TrackpadRule& mixed = *KindOf("/interaction_profiles/microsoft/motion_controller").trackpad;
+	const TrackpadRule& index = *KindOf("/interaction_profiles/valve/index_controller").trackpad;
+	{ // The parts, on either side of each border.
+		CHECK(button(wand, RIGHT, 0, 0) == PadButton::RightStick && button(wand, LEFT, 0, 0) == PadButton::LeftStick);
+		CHECK(button(wand, RIGHT, 0, -0.49f) == PadButton::RightStick && button(wand, RIGHT, 0, -0.51f) == PadButton::South && button(wand, LEFT, 0, -0.51f) == PadButton::West);
+		CHECK(button(wand, RIGHT, 0, 0.49f) == PadButton::RightStick && button(wand, RIGHT, 0, 0.51f) == PadButton::East && button(wand, LEFT, 0, 0.51f) == PadButton::North);
+		for (const float side: {-1.0f, 1.0f}) { // the quarters to the sides
+			CHECK(button(wand, RIGHT, 0.61f * side, -0.6f) == PadButton::RightStick && button(wand, RIGHT, 0.59f * side, -0.6f) == PadButton::South);
+			CHECK(button(wand, LEFT, 0.61f * side, 0.6f) == PadButton::LeftStick && button(wand, LEFT, 0.59f * side, 0.6f) == PadButton::North);
+			CHECK(button(wand, LEFT, side, 0) == PadButton::LeftStick && button(mixed, RIGHT, side, -0.01f) == PadButton::South && button(mixed, RIGHT, side, 0.01f) == PadButton::East);
+		}
+		CHECK(button(mixed, RIGHT, 0, 0) == PadButton::South && button(mixed, LEFT, 0, -0.01f) == PadButton::West && button(mixed, LEFT, 0, 0.01f) == PadButton::North);
+		CHECK(button(index, LEFT, 1, 1) == PadButton::Start && button(index, RIGHT, 0, -1) == PadButton::Start && button(index, RIGHT, 0, 0) == PadButton::Start);
+	}
+	{ // It slides from one part to another while it is pressed, and on into a third: that is still the first press. The next one is another.
+		Trackpad pad;
+		CHECK(pad.Take(wand, RIGHT, {.on = true, .y = -0.8f, .press = 1}, 0).button == PadButton::South);
+		for (const float y: {-0.3f, 0.3f, 0.8f}) {
+			CHECK(pad.Take(wand, RIGHT, {.on = true, .y = y, .press = 1}, ms(200)).button == PadButton::South);
+		}
+		CHECK(pad.Take(wand, RIGHT, {.on = true, .y = 0.8f}, ms(210)).button == NO_BUTTON);
+		CHECK(pad.Take(wand, RIGHT, {.on = true, .y = 0.8f, .press = 1}, ms(220)).button == PadButton::East);
+		CHECK(pad.Take(wand, RIGHT, {.press = 1}, ms(230)).button == PadButton::East && pad.Take(wand, RIGHT, {}, ms(240)).button == NO_BUTTON); // the finger is said to be gone first
+	}
+	{ // One that tells how hard is pressed from a mark on, and not let go just below it.
+		Trackpad pad;
+		const auto pressed = [&](float how) { return pad.Take(index, LEFT, {.on = true, .press = how}, 0).button == PadButton::Start; };
+		CHECK(!pressed(0.6f) && pressed(0.7f) && pressed(0.55f) && !pressed(0.45f) && !pressed(0.6f));
+	}
+	{ // The stick: all of it at the border of the middle, and round.
+		Trackpad pad;
+		pad.Take(wand, LEFT, {.on = true, .x = 0.1f, .y = 0.2f}, 0);
+		auto is = pad.Take(wand, LEFT, {.on = true, .x = 0.1f, .y = 0.2f}, ms(100));
+		CHECK(Near(is.stick_x, 0.2f) && Near(is.stick_y, 0.4f) && is.button == NO_BUTTON);
+		is = pad.Take(wand, LEFT, {.on = true, .y = 0.5f}, ms(110));
+		CHECK(Near(is.stick_y, 1));
+		is = pad.Take(wand, LEFT, {.on = true, .x = 0.6f, .y = 0.8f}, ms(120));
+		CHECK(Near(is.stick_x, 0.6f) && Near(is.stick_y, 0.8f));
+		is = pad.Take(wand, LEFT, {.on = true, .x = 0.6f, .y = 0.8f, .press = 1}, ms(130)); // who walks already walks on during a press
+		CHECK(Near(is.stick_y, 0.8f) && is.button == PadButton::North);
+		is = pad.Take(wand, LEFT, {.on = true, .y = 0.49f}, ms(140));
+		is = pad.Take(wand, LEFT, {.on = true, .y = 0.49f, .press = 1}, ms(150)); // to run: the stick pressed, and pushed as good as all the way
+		CHECK(is.button == PadButton::LeftStick && is.stick_y > 0.97f);
+		is = pad.Take(wand, LEFT, {.x = 0.6f, .y = 0.8f}, ms(160)); // nobody touches it: what it says is old
+		CHECK(is.stick_x == 0 && is.stick_y == 0);
+		pad.Take(mixed, LEFT, {.on = true, .y = 0.3f}, ms(170));
+		CHECK(pad.Take(mixed, LEFT, {.on = true, .y = 0.3f}, ms(900)).stick_y == 0);
+	}
+	{ // A thumb that comes down and presses does not move the stick: not before, not during and not after it, until it moves itself.
+		const auto rests = [&](Trackpad& pad, float x, float y, float press, int64_t at) {
+			const auto is = pad.Take(wand, RIGHT, {.on = true, .x = x, .y = y, .press = press}, ms(at));
+			return is.stick_x == 0 && is.stick_y == 0;
+		};
+		for (const auto& [x, y]: {std::pair {0.0f, -0.8f}, std::pair {0.4f, 0.1f}, std::pair {0.9f, 0.0f}}) { // on Cross; and on R3, in the middle and to the side
+			Trackpad pad;
+			CHECK(rests(pad, x, y, 0, 0) && rests(pad, x, y, 0, 60) && rests(pad, x, y, 1, 70) && rests(pad, x, y, 1, 900) && rests(pad, x, y, 0, 910) && rests(pad, x, y + 0.1f, 0, 2000));
+			CHECK(!rests(pad, x, y + 0.25f, 0, 2010) && !rests(pad, x, y, 0, 2020)); // it moves: it steers, and so it stays
+		}
+		Trackpad border; // it trembles over the border of the middle
+		CHECK(rests(border, 0, -0.52f, 0, 0) && rests(border, 0, -0.49f, 0, 11) && rests(border, 0, -0.53f, 0, 22) && rests(border, 0, -0.55f, 1, 33) && rests(border, 0, -0.55f, 1, 300));
+		Trackpad held; // it holds the button, and then steers with the same thumb
+		CHECK(rests(held, 0, 0.8f, 1, 0) && rests(held, 0, 0.8f, 1, 500) && !rests(held, 0.3f, 0.8f, 1, 510) && held.Take(wand, RIGHT, {.on = true, .x = 0.5f, .y = 0.7f, .press = 1}, ms(520)).button == PadButton::East);
+		Trackpad waits; // it was no press
+		CHECK(rests(waits, 0, -0.8f, 0, 200) && rests(waits, 0, -0.8f, 0, 299) && !rests(waits, 0, -0.8f, 0, 300));
+		waits.Take(wand, RIGHT, {}, ms(400));
+		CHECK(rests(waits, 0, 0.4f, 0, 410) && !rests(waits, 0, 0.65f, 0, 420)); // or it slides on at once
+		Trackpad late; // that it is there is said before where it is
+		CHECK(rests(late, 0, 0, 0, 0) && rests(late, 0, -0.8f, 0, 11) && rests(late, 0, -0.8f, 1, 50) && rests(late, 0, -0.8f, 1, 200));
 	}
 }
 
@@ -2225,6 +2302,304 @@ size_t Count(const std::string& in, const std::string& what) {
 	return n;
 }
 
+// The controllers that nobody here has tried: each thing that a player does with one, and what the host is told of it.
+struct Done {
+	std::vector<std::pair<const char*, float>> places; // what the controller says
+	uint32_t                                   held = 0;
+	std::array<float, 4>                       sticks = {}; // up is positive
+	std::array<uint32_t, 2>                    felt   = {};
+};
+
+struct KindOfHands {
+	const char*             profile;
+	std::array<uint32_t, 2> has;
+	std::array<uint32_t, 2> feels;
+	GripKind                grip;
+	std::vector<Done>       done;
+};
+
+const std::vector<KindOfHands>& AllKinds() {
+	static constexpr auto bit = [](auto... b) { return (0u | ... | (1u << static_cast<uint32_t>(b))); };
+	using enum PadButton;
+	const std::vector<Done> sides = {
+	    {.places = {{"left/input/thumbstick/click", 1}}, .held = bit(LeftStick)},
+	    {.places = {{"right/input/thumbstick/click", 1}}, .held = bit(RightStick)},
+	    {.places = {{"left/input/thumbstick/x", 1}, {"left/input/thumbstick/y", -0.5f}}, .sticks = {1, -0.5f, 0, 0}},
+	    {.places = {{"right/input/thumbstick/x", -0.5f}, {"right/input/thumbstick/y", 1}}, .sticks = {0, 0, -0.5f, 1}},
+	};
+	const auto with = [](std::vector<Done> all, const std::vector<Done>& more) {
+		all.insert(all.end(), more.begin(), more.end());
+		return all;
+	};
+	const std::vector<Done> letters = with(sides, {
+	    {.places = {{"right/input/a/click", 1}}, .held = bit(South)}, {.places = {{"right/input/b/click", 1}}, .held = bit(East)},
+	    {.places = {{"left/input/x/click", 1}}, .held = bit(West)}, {.places = {{"left/input/y/click", 1}}, .held = bit(North)},
+	    {.places = {{"left/input/squeeze/value", 1}}, .held = bit(LeftShoulder)}, {.places = {{"right/input/squeeze/value", 1}}, .held = bit(RightShoulder)},
+	    {.places = {{"left/input/menu/click", 1}}, .held = bit(Start)},
+	});
+	const std::vector<Done> felt = {
+	    {.places = {{"right/input/a/touch", 1}}, .felt = {0, PART_A}}, {.places = {{"right/input/b/touch", 1}}, .felt = {0, PART_B}},
+	    {.places = {{"left/input/x/touch", 1}}, .felt = {PART_X, 0}}, {.places = {{"left/input/y/touch", 1}}, .felt = {PART_Y, 0}},
+	    {.places = {{"left/input/trigger/touch", 1}}, .felt = {PART_TRIGGER, 0}}, {.places = {{"right/input/thumbstick/touch", 1}}, .felt = {0, PART_STICK}},
+	};
+	const std::vector<Done> menu = {{.places = {{"right/input/menu/click", 1}}, .held = bit(Start)}};
+	const std::vector<Done> pads = { // by where the trackpad is pressed
+	    {.places = {{"right/input/trackpad/y", -0.8f}, {"right/input/trackpad/touch", 1}, {"right/input/trackpad/click", 1}}, .held = bit(South), .felt = {0, PART_TRACKPAD}},
+	    {.places = {{"right/input/trackpad/y", 0.8f}, {"right/input/trackpad/touch", 1}, {"right/input/trackpad/click", 1}}, .held = bit(East), .felt = {0, PART_TRACKPAD}},
+	    {.places = {{"left/input/trackpad/y", -0.8f}, {"left/input/trackpad/touch", 1}, {"left/input/trackpad/click", 1}}, .held = bit(West), .felt = {PART_TRACKPAD, 0}},
+	    {.places = {{"left/input/trackpad/y", 0.8f}, {"left/input/trackpad/touch", 1}, {"left/input/trackpad/click", 1}}, .held = bit(North), .felt = {PART_TRACKPAD, 0}},
+	    {.places = {{"left/input/squeeze/click", 1}}, .held = bit(LeftShoulder)}, {.places = {{"right/input/squeeze/click", 1}}, .held = bit(RightShoulder)},
+	    {.places = {{"left/input/menu/click", 1}}, .held = bit(Start)}, {.places = {{"right/input/menu/click", 1}}, .held = bit(Start)},
+	};
+	static const std::vector<KindOfHands> ALL = {
+	    {"/interaction_profiles/htc/vive_controller", {bit(LeftStick, West, North, Start), bit(RightStick, South, East, Start)}, {PART_TRACKPAD, PART_TRACKPAD}, GripKind::Click, with(pads, {
+	        {.places = {{"left/input/trackpad/touch", 1}, {"left/input/trackpad/click", 1}}, .held = bit(LeftStick), .felt = {PART_TRACKPAD, 0}},
+	        {.places = {{"right/input/trackpad/touch", 1}, {"right/input/trackpad/click", 1}}, .held = bit(RightStick), .felt = {0, PART_TRACKPAD}},
+	        {.places = {{"left/input/trackpad/x", -0.25f}, {"left/input/trackpad/touch", 1}}, .sticks = {-0.5f, 0, 0, 0}, .felt = {PART_TRACKPAD, 0}},
+	        {.places = {{"right/input/trackpad/x", 0.9f}, {"right/input/trackpad/touch", 1}}, .sticks = {0, 0, 1, 0}, .felt = {0, PART_TRACKPAD}},
+	        {.places = {{"right/input/trackpad/x", 0.9f}}}, // no finger
+	    })},
+	    {"/interaction_profiles/microsoft/motion_controller", {bit(LeftStick, West, North, Start), bit(RightStick, South, East, Start)}, {PART_TRACKPAD, PART_TRACKPAD}, GripKind::Click, with(with(pads, sides), {
+	        {.places = {{"right/input/trackpad/x", 0.9f}, {"right/input/trackpad/touch", 1}}, .felt = {0, PART_TRACKPAD}},
+	    })},
+	    {"/interaction_profiles/valve/index_controller", {bit(LeftStick, West, North, Start), bit(RightStick, South, East, Start)},
+	     {PART_TRIGGER | PART_STICK | PART_X | PART_Y | PART_TRACKPAD | PART_GRIP, PART_TRIGGER | PART_STICK | PART_A | PART_B | PART_TRACKPAD | PART_GRIP}, GripKind::Value, with(sides, {
+	        {.places = {{"right/input/a/click", 1}}, .held = bit(South)}, {.places = {{"right/input/b/click", 1}}, .held = bit(East)},
+	        {.places = {{"left/input/a/click", 1}}, .held = bit(West)}, {.places = {{"left/input/b/click", 1}}, .held = bit(North)},
+	        {.places = {{"left/input/a/touch", 1}}, .felt = {PART_X, 0}}, {.places = {{"right/input/b/touch", 1}}, .felt = {0, PART_B}},
+	        {.places = {{"left/input/trackpad/force", 0.7f}, {"left/input/trackpad/touch", 1}}, .held = bit(Start), .felt = {PART_TRACKPAD, 0}},
+	        {.places = {{"right/input/trackpad/force", 0.7f}, {"right/input/trackpad/y", 0.9f}, {"right/input/trackpad/touch", 1}}, .held = bit(Start), .felt = {0, PART_TRACKPAD}},
+	        {.places = {{"right/input/trackpad/force", 0.3f}, {"right/input/trackpad/touch", 1}}, .felt = {0, PART_TRACKPAD}},
+	        {.places = {{"left/input/squeeze/value", 1}}, .felt = {PART_GRIP, 0}}, // the hand is around it, and pulls nothing
+	        {.places = {{"left/input/squeeze/value", 1}, {"left/input/squeeze/force", 0.6f}}, .held = bit(LeftShoulder), .felt = {PART_GRIP, 0}},
+	        {.places = {{"right/input/squeeze/value", 1}, {"right/input/squeeze/force", 0.6f}}, .held = bit(RightShoulder), .felt = {0, PART_GRIP}},
+	        {.places = {{"right/input/squeeze/force", 0.45f}}},
+	        {.places = {{"right/input/squeeze/value", 0.45f}}},
+	    })},
+	    {"/interaction_profiles/hp/mixed_reality_controller", {bit(LeftStick, West, North, Start), bit(RightStick, South, East, Start)}, {0, 0}, GripKind::Value, with(letters, menu)},
+	    {"/interaction_profiles/bytedance/pico_neo3_controller", {bit(LeftStick, West, North, Start), bit(RightStick, South, East, Start)},
+	     {PART_TRIGGER | PART_STICK | PART_X | PART_Y, PART_TRIGGER | PART_STICK | PART_A | PART_B}, GripKind::Value, with(with(letters, felt), menu)},
+	    {"/interaction_profiles/bytedance/pico4_controller", {bit(LeftStick, West, North, Start), bit(RightStick, South, East)},
+	     {PART_TRIGGER | PART_STICK | PART_X | PART_Y, PART_TRIGGER | PART_STICK | PART_A | PART_B}, GripKind::Value, with(letters, felt)},
+	    {"/interaction_profiles/bytedance/pico_ultra_controller_bd", {bit(LeftStick, West, North, Start), bit(RightStick, South, East)},
+	     {PART_TRIGGER | PART_STICK | PART_X | PART_Y, PART_TRIGGER | PART_STICK | PART_A | PART_B}, GripKind::Value, with(letters, felt)},
+	};
+	return ALL;
+}
+
+// A headset whose controllers are taken as the app takes them, up to what goes to the host.
+struct ToHost {
+	Stage                  s;
+	MadeUpPadsLink         link;
+	ControllerPad          pad {2};
+	std::vector<PageEvent> events;
+
+	explicit ToHost(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish): s(coder, wish) {
+		s.headset.Head(Upright(0, {0, 1.6f, 0}));
+		s.headset.Hold(0, Pose {{0, 0, 0, 1}, {-0.2f, 1.6f, -0.3f}});
+		s.headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.6f, -0.3f}});
+		link.Connect();
+		for (int i = 0; i < 3; i++) {
+			Take();
+		}
+	}
+	const PadState& Take() {
+		s.Step();
+		events.clear();
+		pad.Take(s.look.controllers, s.look.focused, {.centre = {{0, 0, 0, 1}, {0, 0, -2.4f}}, .width = 3, .height = 1.7f}, NowUs(), events);
+		pad.Serve(link);
+		return m_state = link.Of(2).states.empty() ? PadState {} : link.Of(2).states.back();
+	}
+	const PadState& Take(const std::vector<std::pair<const char*, float>>& places, bool on = true) {
+		for (const auto& [place, value]: places) {
+			s.headset.Set(place, on ? value : 0);
+		}
+		return Take();
+	}
+	[[nodiscard]] bool Has(PageEvent::Kind kind) const {
+		return std::ranges::any_of(events, [&](const PageEvent& e) { return e.kind == kind; });
+	}
+
+private:
+	PadState m_state;
+};
+
+void Kinds(MadeUpCoder& coder) {
+	const auto bit   = [](PadButton b) { return 1u << static_cast<uint32_t>(b); };
+	const auto sent  = [](float x) { return static_cast<int>(std::lround(x * 32767)); };
+	const auto close = [](int a, int b) { return std::abs(a - b) <= 2; };
+	for (const auto& kind: AllKinds()) {
+		ToHost t(coder, {.controllers = kind.profile});
+		t.pad.ToTitle(true);
+		t.Take();
+		const auto about = t.link.Of(2).description.value_or(PadDescription {});
+		CHECK(about.profile.data() == std::string(kind.profile) && about.hand_buttons == kind.has && about.hand_feels == kind.feels && about.hand_grips[0] == kind.grip && about.hand_grips[1] == kind.grip);
+		CHECK(t.s.look.state.aims[0] && t.s.look.state.aims[1]);
+		// Everything that a title asks for is there, but for the cross and Share, which are made of others.
+		const uint32_t all = about.hand_buttons[0] | about.hand_buttons[1];
+		for (const PadButton b: {PadButton::South, PadButton::East, PadButton::West, PadButton::North, PadButton::LeftStick, PadButton::RightStick, PadButton::Start}) {
+			CHECK((all & bit(b)) != 0);
+		}
+		for (const auto& done: kind.done) {
+			t.Take(done.places);
+			if (std::ranges::any_of(done.sticks, [](float x) { return x != 0; })) { // a thumb that steers stays a moment
+				Sleeper().Until(NowUs() + 110000);
+				t.s.headset.PassOver(12);
+			}
+			const auto& is    = t.Take();
+			const bool  right = is.held == done.held && is.felt == done.felt && close(is.sticks[0], sent(done.sticks[0])) && close(is.sticks[1], -sent(done.sticks[1])) &&
+			                   close(is.sticks[2], sent(done.sticks[2])) && close(is.sticks[3], -sent(done.sticks[3]));
+			if (!right) {
+				std::printf("%s, %s: held %x, felt %x %x, sticks %d %d %d %d\n", kind.profile, done.places[0].first, is.held, is.felt[0], is.felt[1], is.sticks[0], is.sticks[1], is.sticks[2], is.sticks[3]);
+				CHECK(false);
+			}
+			const auto& then = t.Take(done.places, false);
+			CHECK(then.held == 0 && (then.felt == std::array<uint32_t, 2> {}) && then.sticks == PadState {}.sticks);
+		}
+		CHECK(t.Take({{"left/input/trigger/value", 0.5f}}).triggers[0] > 16000);
+		t.Take({{"left/input/trigger/value", 0}});
+
+		// What is made of the menu button, with this kind's own hands: Share, the emulator's menu, and the app's panel.
+		const auto places = [&](uint32_t held) {
+			return std::ranges::find_if(kind.done, [&](const Done& d) { return d.held == held; })->places;
+		};
+		const auto  menu   = places(bit(PadButton::Start));
+		CHECK(std::string(menu[0].first).starts_with("left")); // the other thumb has the right stick
+		t.Take(places(bit(PadButton::RightStick)));
+		CHECK(t.Take(menu).held == (bit(PadButton::Back) | bit(PadButton::RightStick)));
+		t.Take(menu, false);
+		t.Take(places(bit(PadButton::RightStick)), false);
+		t.Take(places(bit(PadButton::LeftShoulder)));
+		t.Take(places(bit(PadButton::RightShoulder)));
+		t.Take(menu);
+		CHECK(t.pad.TakeChord());
+		t.Take(menu, false);
+		t.Take(places(bit(PadButton::LeftShoulder)), false);
+		t.Take(places(bit(PadButton::RightShoulder)), false);
+		// The emulator's menu takes the left stick's press and Menu, which one thumb cannot do on one hand.
+		const auto by_right = std::ranges::find_if(kind.done, [&](const Done& d) { return d.held == bit(PadButton::Start) && std::string(d.places[0].first).starts_with("right"); });
+		const auto by_other = by_right != kind.done.end() ? by_right->places : menu;
+		t.Take(places(bit(PadButton::LeftStick)));
+		CHECK((t.Take(by_other).held & (bit(PadButton::LeftStick) | bit(PadButton::Start))) == (bit(PadButton::LeftStick) | bit(PadButton::Start)));
+		t.Take(by_other, false);
+		CHECK(t.Take(places(bit(PadButton::LeftStick)), false).held == 0);
+
+		// The app's own pages: point, press, back and scroll.
+		t.pad.ToTitle(false);
+		t.Take();
+		CHECK(t.Has(PageEvent::Kind::Point) && t.pad.Pointing());
+		t.Take({{"right/input/trigger/value", 1}});
+		CHECK(t.Has(PageEvent::Kind::PointerPress));
+		t.Take({{"right/input/trigger/value", 0}});
+		t.Take(places(bit(PadButton::South)));
+		CHECK(t.Has(PageEvent::Kind::Press));
+		t.Take(places(bit(PadButton::South)), false);
+		t.Take(places(bit(PadButton::East)));
+		CHECK(t.Has(PageEvent::Kind::Back));
+		t.Take(places(bit(PadButton::East)), false);
+		const bool wand = std::string(kind.profile).find("vive") != std::string::npos;
+		t.s.headset.Set("right/input/trackpad/touch", wand ? 1 : 0);
+		t.s.headset.Finger(1, 0, wand ? 0.1f : 0);
+		if (wand) { // the thumb comes down, and slides
+			t.Take();
+			t.s.headset.Finger(1, 0, 0.4f);
+		}
+		t.s.headset.Stick(1, 0, wand ? 0 : 0.9f);
+		bool scrolls = false;
+		for (int i = 0; i < 20 && !scrolls; i++) {
+			t.Take();
+			scrolls = t.Has(PageEvent::Kind::ScrollSpeed);
+		}
+		CHECK(scrolls);
+
+		// It shakes, at a frequency where these motors want one.
+		t.s.headset.TakeShakes();
+		CHECK(t.s.screen->Look(t.s.look, t.s.error));
+		t.s.screen->Shake({1, 1});
+		CHECK(t.s.screen->Draw(true, nullptr, t.s.error));
+		const auto shakes = t.s.headset.TakeShakes();
+		CHECK(shakes.size() == 2 && shakes[0].hand != shakes[1].hand && shakes[0].strength > 0);
+		CHECK(std::ranges::all_of(shakes, [&](const auto& shake) { return shake.hz == (std::string(kind.profile).find("index") != std::string::npos ? 170.0f : 0.0f); }));
+	}
+}
+
+// Others in the hands from one moment to the next, and a trackpad that tells no finger.
+void OtherHands(MadeUpCoder& coder) {
+	const auto        bit   = [](PadButton b) { return 1u << static_cast<uint32_t>(b); };
+	const std::string touch = "/interaction_profiles/oculus/touch_controller";
+	const std::string wand  = "/interaction_profiles/htc/vive_controller";
+	const std::string mixed = "/interaction_profiles/microsoft/motion_controller";
+	const auto said = Told(coder, {.controllers = touch}, "controllers: ", [&](Stage& s) {
+		ControllersNow& now = s.look.controllers;
+		s.headset.Hold(0, Pose {{0, 0, 0, 1}, {-0.2f, 1.6f, -0.3f}});
+		s.headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.6f, -0.3f}});
+		s.headset.Set("right/input/a/click", 1);
+		s.headset.Set("right/input/trackpad/click", 1);
+		s.headset.Set("right/input/trackpad/touch", 1);
+		s.headset.Finger(1, 0, 0.8f);
+		s.Steps(3);
+		CHECK(now.profile == touch && now.held == bit(PadButton::South) && now.hands[1].grip_is == GripKind::Value);
+		// Wands: the same place under the thumb is something else from the first look on, and nothing of the old ones is left.
+		s.headset.Controllers(wand);
+		s.Step();
+		CHECK(now.profile == wand && now.held == bit(PadButton::East) && now.hands[1].grip_is == GripKind::Click && now.hands[1].feels == PART_TRACKPAD);
+		s.headset.Finger(1, 0, -0.8f);
+		s.Step();
+		CHECK(now.held == bit(PadButton::East)); // it slides
+		// Others again, during that press. It is a new one for them.
+		s.headset.Controllers(mixed);
+		s.Step();
+		CHECK(now.profile == mixed && now.held == bit(PadButton::South));
+		s.headset.Finger(1, 0, 0.8f);
+		s.Step();
+		CHECK(now.held == bit(PadButton::South));
+		// The headset's own menu, and back: a new press as well.
+		s.headset.OwnMenu(true);
+		s.Steps(2);
+		CHECK(now.held == 0);
+		s.headset.OwnMenu(false);
+		s.Steps(3);
+		CHECK(now.held == bit(PadButton::East));
+		// Switched off and on.
+		s.headset.Finger(1, 0, -0.8f);
+		s.headset.Hold(1, std::nullopt);
+		s.Step();
+		CHECK(now.held == 0);
+		s.headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.6f, -0.3f}});
+		s.Steps(2);
+		CHECK(now.held == bit(PadButton::South));
+		s.headset.Controllers(touch);
+		s.Step();
+		CHECK(now.profile == touch && now.held == bit(PadButton::South) && now.hands[1].grip_is == GripKind::Value && (now.hands[1].feels & PART_TRACKPAD) == 0);
+	});
+	CHECK(said == "controllers: " + wand + ": Vive wands\ncontrollers: " + mixed + ": Windows Mixed Reality controllers\n");
+	{ // Another kind in each hand: each goes by its own.
+		ToHost two(coder, {.controllers = touch});
+		two.s.headset.Controllers("/interaction_profiles/valve/index_controller", wand);
+		two.pad.ToTitle(true);
+		two.Take();
+		const auto about = two.link.Of(2).description.value_or(PadDescription {});
+		CHECK((about.hand_grips == std::array {GripKind::Click, GripKind::Value}) && about.hand_feels[0] == PART_TRACKPAD && (about.hand_feels[1] & PART_GRIP) != 0);
+		CHECK(two.Take({{"left/input/trackpad/y", -0.8f}, {"left/input/trackpad/click", 1}}).held == bit(PadButton::West));
+		two.Take({{"left/input/trackpad/click", 1}}, false);
+		CHECK(two.Take({{"right/input/trackpad/y", -0.8f}, {"right/input/trackpad/force", 0.7f}}).held == bit(PadButton::Start));
+		two.Take({{"right/input/trackpad/force", 1}}, false);
+		// The grip that tells how hard, and the hand around it, are not let go just below their marks.
+		const auto grip = [&](float how) {
+			const auto& is = two.Take({{"right/input/squeeze/force", how}, {"right/input/squeeze/value", how}});
+			CHECK(is.IsHeld(PadButton::RightShoulder) == ((is.felt[1] & PART_GRIP) != 0));
+			return is.IsHeld(PadButton::RightShoulder);
+		};
+		CHECK(!grip(0.45f) && grip(0.55f) && grip(0.45f) && !grip(0.35f) && !grip(0.45f));
+	}
+	// A trackpad that tells no finger: where the finger is tells it.
+	ToHost t(coder, {.knows_not = {"/touch"}, .controllers = wand});
+	t.pad.ToTitle(true);
+	t.Take();
+	t.Take({{"left/input/trackpad/x", 0.01f}});
+	CHECK(t.Take({{"left/input/trackpad/x", 0.25f}}).sticks[0] > 16000 && t.Take({{"left/input/trackpad/y", 0.8f}, {"left/input/trackpad/click", 1}}).IsHeld(PadButton::North));
+}
+
 // The player goes to the window and comes back, and it is one session all the time: it is asked once what it can show, HDR comes back with the pictures, in the light and the colours that were
 // chosen, and what the headset has refused in it stays refused.
 void HdrAndTheWindow(MadeUpCoder& coder) {
@@ -2399,20 +2774,28 @@ void Refusals(MadeUpCoder& coder) {
 	const auto right  = [&](const Stage& s, const ControllersNow::Hand& hand) { return hand.there && s.look.controllers.held == south && (hand.has & south) != 0; };
 	const auto nobody = run({}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && hand.aim && hand.grip_is == GripKind::TwoStages); });
 	CHECK(nobody.empty()); // nothing was refused, nothing is said
-	for (const char* const place: {"/touch", "/squeeze/click", "/menu/touch"}) {
+	for (const auto& [place, refusals]: {std::pair {"/touch", 9}, std::pair {"/squeeze/click", 3}, std::pair {"/menu/touch", 1}}) { // (of how many kinds)
 		const auto said = run({.knows_not = {place}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.feels == 0 && hand.felt == 0 && hand.aim && hand.grip_is == GripKind::Value); });
 		CHECK(said.find("frame_controller_valve: all places: XR_RESULT_-22; without touch and the grip's second stage: taken\n") != std::string::npos);
-		CHECK(Count(said, "\n") == (std::string(place) == "/touch" ? 3 : 1)); // both kinds of Touch have none of the others
+		CHECK(Count(said, "\n") == static_cast<size_t>(refusals));
 	}
 	auto said = run({.knows_not = {"/aim/pose"}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && !hand.aim && hand.grip && hand.grip_is == GripKind::TwoStages); });
-	CHECK(Count(said, "without aim: taken\n") == 4 && Count(said, "simple_controller: all places: XR_RESULT_-22; without aim: taken\n") == 1);
+	CHECK(Count(said, "without aim: taken\n") == HAND_PROFILES.size() && Count(said, "simple_controller: all places: XR_RESULT_-22; without aim: taken\n") == 1);
 	said = run({.knows_not = {"/aim/pose", "/touch"}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.feels == 0 && !hand.aim && hand.grip_is == GripKind::Value); });
-	CHECK(Count(said, "without all of these: taken\n") == 3);
+	CHECK(Count(said, "without all of these: taken\n") == 9);
 	said = run({.knows_not = {"/a/click"}}, [&](Stage& s, const auto&) { CHECK(s.look.controllers.held == 0); }); // nothing helps there
-	CHECK(Count(said, "it is not used\n") == 3);
+	CHECK(Count(said, "it is not used\n") == 8);
 	// One that has never heard of the Steam Frame's is not asked for them.
 	said = run({.has_not = {FRAME_CONTROLLERS}, .controllers = "/interaction_profiles/oculus/touch_controller"}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && hand.aim); });
 	CHECK(said.empty());
+	// Nor for any others that need an extension which it lacks, and the rest is as ever.
+	said = run({.has_not = {FRAME_CONTROLLERS, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, XR_EXT_HP_MIXED_REALITY_CONTROLLER_EXTENSION_NAME, XR_BD_CONTROLLER_INTERACTION_EXTENSION_NAME,
+	                        XR_BD_ULTRA_CONTROLLER_INTERACTION_EXTENSION_NAME}, .controllers = "/interaction_profiles/oculus/touch_controller"},
+	           [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A); });
+	CHECK(said.empty());
+	// One kind that is refused whole, and one for a place of its own, take no other with them.
+	said = run({.knows_no_kind = {"/interaction_profiles/valve/index_controller"}, .knows_not = {"/trackpad/click"}}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A); });
+	CHECK(Count(said, "it is not used\n") == 3 && Count(said, "index_controller: all places: XR_RESULT_-22; ") == 1 && Count(said, "vive_controller: ") == 1 && Count(said, "microsoft/motion_controller: ") == 1);
 	// What the grip tells, once for a kind.
 	said = run({}, [&](Stage& s, const auto&) {
 		for (int again = 0; again < 2; again++) {
@@ -2737,6 +3120,39 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(!w.headset.Layers().empty() && w.app.TheScreen().Figures().refused == 0 && w.app.Sound().pieces > 100);
 	w.headset.Quit();
 	CHECK(!w.Until([] { return false; }, SECOND_US) && !w.goes_on && !w.error.Any());
+}
+
+// The whole app with controllers that have neither stick nor letters: into a page and out of it, and into the title.
+void Wands(MadeUpCoder& coder, const SessionSecret& secret) {
+	const std::string kind = "/interaction_profiles/htc/vive_controller";
+	Whole             w(coder, secret, {.rate = 90, .controllers = kind});
+	if (!w.Begin()) {
+		return;
+	}
+	const auto press = [&](const std::string& hand, float x, float y) { // of the trackpad
+		w.headset.Finger(hand == "left" ? 0 : 1, x, y);
+		w.headset.Set(hand + "/input/trackpad/touch", 1);
+		w.Tap(hand + "/input/trackpad/click");
+		w.headset.Set(hand + "/input/trackpad/touch", 0);
+		w.headset.Finger(hand == "left" ? 0 : 1, 0, 0);
+	};
+	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::Connected && w.app.ThePages().Where() == Page::Library; }));
+	w.PointAt(0.5f, 0.5f);
+	CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
+	press("right", 0, 0.8f);
+	CHECK(w.IsAt(Page::Library));
+	w.sends = true;
+	CHECK(w.Until([&] { return w.app.ThePages().Alone() && w.app.TitleHasPads() && w.pad.plugged != 0; }));
+	CHECK(w.pad.about.profile.data() == kind && w.pad.about.hand_grips[0] == GripKind::Click && w.pad.about.hand_feels[0] == PART_TRACKPAD);
+	const auto presses = [&](PadButton b) { return w.pad.state.presses[static_cast<size_t>(b)]; };
+	press("right", 0, -0.8f);
+	press("left", 0, 0.8f);
+	press("left", 0.1f, 0);
+	w.Tap("left/input/squeeze/click");
+	CHECK(presses(PadButton::South) == 1 && presses(PadButton::North) == 1 && presses(PadButton::LeftStick) == 1 && presses(PadButton::LeftShoulder) == 1);
+	w.headset.Finger(0, 0, 0.5f);
+	w.headset.Set("left/input/trackpad/touch", 1);
+	CHECK(w.Until([&] { return w.pad.state.sticks[1] == -32767; }, SECOND_US));
 }
 
 // A window that goes into the headset for a title that is for one, and comes back each time: at the title's end, by the player's wish, and because the headset is gone. The host is the same all the
@@ -3516,6 +3932,7 @@ int main(int argc, char** argv) {
 	Places();
 	Drives();
 	Tables();
+	Trackpads();
 	Small();
 	Rates();
 	Sizes();
@@ -3548,6 +3965,13 @@ int main(int argc, char** argv) {
 	} else if (argc == 2 && std::strcmp(argv[1], "runtime") == 0) {
 		Refusals(coder);
 		RuntimeTold(coder);
+	} else if (argc == 2 && std::strcmp(argv[1], "hands") == 0) {
+		Hands(coder);
+		EachPlace(coder);
+		Kinds(coder);
+		OtherHands(coder);
+		Refusals(coder);
+		Wands(coder, secret);
 	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
 		Colours(coder);
 		PictureTest(coder);
@@ -3589,6 +4013,8 @@ int main(int argc, char** argv) {
 		ThinLines(coder);
 		Hands(coder);
 		EachPlace(coder);
+		Kinds(coder);
+		OtherHands(coder);
 		Refusals(coder);
 		RuntimeTold(coder);
 		Faces(secret);
@@ -3596,6 +4022,7 @@ int main(int argc, char** argv) {
 		Standalone(coder, secret);
 		Pairs(coder);
 		InTheHeadset(coder, secret);
+		Wands(coder, secret);
 		ForATitle(coder, secret);
 		AtTheWindow(coder, secret, {.rate = 90});
 		AtTheWindow(coder, secret, {.stops = true, .rate = 90});

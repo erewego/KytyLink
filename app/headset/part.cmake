@@ -30,6 +30,7 @@ add_library(kytylink_headset STATIC
 	app/headset/runtime.cpp app/headset/runtime.h
 	app/headset/shownLight.h
 	app/headset/speedCheck.cpp app/headset/speedCheck.h
+	app/headset/trackpad.cpp app/headset/trackpad.h
 	app/headset/trueRate.cpp app/headset/trueRate.h
 	app/headset/xrCalls.cpp app/headset/xrCalls.h app/headset/xrLoader.cpp
 	app/headset/xrStart.cpp app/headset/xrStart.h)
