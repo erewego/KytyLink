@@ -25,6 +25,7 @@
 #include "made-up-parts.h"
 #include "made-up-title.h"
 #include "made-up-video.h"
+#include "own-name.h"
 #include "pads-check.h"
 
 #include <SDL3/SDL.h>
@@ -47,9 +48,9 @@ using namespace KytyLink;
 
 namespace {
 
-constexpr const char* SECRET_FILE = "headset-tests.secret";
-constexpr uint64_t    SECOND_US   = 1000000;
-constexpr size_t      MUCH        = size_t {32} << 20u;
+const std::string  SECRET_FILE = OwnName("headset-tests.secret");
+constexpr uint64_t SECOND_US   = 1000000;
+constexpr size_t   MUCH        = size_t {32} << 20u;
 
 using Seen = MadeUpHeadset::Seen;
 
@@ -112,7 +113,7 @@ void Software() {
 #ifdef __linux__
 	const char* const was    = std::getenv("XR_RUNTIME_JSON");
 	const std::string before = was != nullptr ? was : "";
-	const auto        folder = std::filesystem::absolute("headset-tests-config");
+	const auto        folder = std::filesystem::absolute(OwnName("headset-tests-config"));
 	const auto        at     = folder / "openxr/1";
 	std::filesystem::create_directories(at);
 	unsetenv("XR_RUNTIME_JSON");
@@ -890,7 +891,7 @@ void Sharp(MadeUpCoder& coder) {
 	CHECK(most.middle > usual.middle + 1);
 
 	// The time is up: back to the headset's own size, and the report says it.
-	const auto folder = std::filesystem::absolute("headset-tests-sharp");
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-sharp"));
 	std::filesystem::create_directories(folder);
 	{
 		ReportFile report;
@@ -1323,7 +1324,7 @@ void EachPlace(MadeUpCoder& coder) {
 
 // A runtime that does not know all of the places: what it can be without goes, the rest stays, and the report says so.
 void Refusals(MadeUpCoder& coder) {
-	const std::filesystem::path folder = "headset-tests-refusals";
+	const std::filesystem::path folder = OwnName("headset-tests-refusals");
 	const auto                  run    = [&](MadeUpHeadset::Wish wish, const std::function<void(Stage&, const ControllersNow::Hand&)>& look) {
 		std::filesystem::create_directories(folder);
 		ReportFile report;
@@ -1398,13 +1399,13 @@ void MakeSecret(SessionSecret& secret) {
 		text += two.data();
 	}
 	std::filesystem::remove(SECRET_FILE);
-	CHECK(SDL_SaveFile(SECRET_FILE, text.data(), text.size()));
+	CHECK(SDL_SaveFile(SECRET_FILE.c_str(), text.data(), text.size()));
 	std::filesystem::permissions(SECRET_FILE, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
 	Error error;
 	CHECK(secret.Set(bytes, error));
 }
 
-Options Hidden(const std::string& address, const char* secret, Face face) {
+Options Hidden(const std::string& address, const std::string& secret, Face face) {
 	Options o;
 	o.connect = address;
 	o.secret  = secret;
@@ -1988,7 +1989,7 @@ void SystemSays(Uint32 what) {
 // A headset that is alone, without a PC: it is put away and comes back, has rates to choose from, and its battery is to last. And the report of all that.
 void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	constexpr uint64_t PATIENT_US = 60 * SECOND_US; // a processor in place of a graphics card takes its time
-	const auto folder = std::filesystem::absolute("headset-tests-report");
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-report"));
 	const auto file   = folder / "report.txt";
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directory(folder);
@@ -2100,7 +2101,7 @@ private:
 // The first start in a headset that is alone, without any file from elsewhere: the system is found, and its code typed by the ray, by the buttons and by a
 // keyboard. To see the code the player takes the headset off.
 void Pairs(MadeUpCoder& coder) {
-	const auto folder = std::filesystem::absolute("headset-tests-pairing");
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-pairing"));
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directories(folder / "app");
 	{
@@ -2210,7 +2211,7 @@ void Pairs(MadeUpCoder& coder) {
 
 // What the left eye sees, as files to look at.
 void Photographs(MadeUpCoder& coder, const std::string& folder) {
-	const auto kept = std::filesystem::absolute("headset-tests-pictures");
+	const auto kept = std::filesystem::absolute(OwnName("headset-tests-pictures"));
 	std::filesystem::create_directories(kept / "app");
 	{
 		Error       error;

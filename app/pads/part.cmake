@@ -27,7 +27,7 @@ endforeach()
 if (PROJECT_IS_TOP_LEVEL)
 	add_executable(pads_tests tests/pads-tests.cpp tests/pads-check.h)
 	# With SDL's pads that are not there and its sound that goes into a file. It ends before it opens anything when there is a real pad to be seen.
-	add_executable(pads_sdl_tests tests/pads-sdl-tests.cpp tests/pads-check.h tests/made-up-parts.h)
+	add_executable(pads_sdl_tests tests/pads-sdl-tests.cpp tests/pads-check.h tests/made-up-parts.h tests/own-name.h)
 	foreach (program pads_tests pads_sdl_tests)
 		target_link_libraries(${program} PRIVATE kytylink_pads)
 		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>)

@@ -18,6 +18,7 @@
 #include "made-up-parts.h"
 #include "made-up-title.h"
 #include "made-up-video.h"
+#include "own-name.h"
 #include "pads-check.h"
 #include "relay.h"
 
@@ -49,8 +50,8 @@ using namespace KytyLink;
 
 namespace {
 
-constexpr const char* SECRET_FILE = "window-tests.secret";
-constexpr uint64_t    SECOND_US   = 1000000;
+const std::string  SECRET_FILE = OwnName("window-tests.secret");
+constexpr uint64_t SECOND_US   = 1000000;
 
 void MakeSecret(SessionSecret& secret) {
 	std::string text;
@@ -60,7 +61,7 @@ void MakeSecret(SessionSecret& secret) {
 		text += two.data();
 	}
 	std::filesystem::remove(SECRET_FILE);
-	CHECK(SDL_SaveFile(SECRET_FILE, text.data(), text.size()));
+	CHECK(SDL_SaveFile(SECRET_FILE.c_str(), text.data(), text.size()));
 	std::filesystem::permissions(SECRET_FILE, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
 	Error                   error;
 	std::array<uint8_t, 32> bytes {};
@@ -1140,7 +1141,7 @@ private:
 	SDL_Joystick*  m_joy = nullptr;
 };
 
-Options Hidden(const std::string& address, const char* secret) {
+Options Hidden(const std::string& address, const std::string& secret) {
 	Options o;
 	o.connect = address;
 	o.secret  = secret;

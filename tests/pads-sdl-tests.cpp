@@ -8,6 +8,7 @@
 #include "transport/sleeper.h"
 
 #include "made-up-parts.h"
+#include "own-name.h"
 #include "pads-check.h"
 
 #include <SDL3/SDL.h>
@@ -15,6 +16,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <numbers>
@@ -25,8 +27,8 @@ using namespace KytyLink;
 
 namespace {
 
-constexpr const char* PLAYED = "pads-played.raw";
-constexpr const char* HEARD  = "pads-heard.raw";
+const std::string PLAYED = OwnName("pads-played.raw");
+const std::string HEARD  = OwnName("pads-heard.raw");
 
 bool Until(const std::function<bool()>& is_so, uint32_t most_ms = 5000) {
 	const uint64_t end = NowUs() + uint64_t {most_ms} * 1000;
@@ -557,7 +559,7 @@ std::pair<int, float> Wave(const std::vector<float>& all, size_t channel) {
 
 std::vector<float> ReadPlayed() {
 	size_t             bytes = 0;
-	void*              file  = SDL_LoadFile(PLAYED, &bytes);
+	void*              file  = SDL_LoadFile(PLAYED.c_str(), &bytes);
 	std::vector<float> all(bytes / 4);
 	if (file != nullptr) {
 		std::memcpy(all.data(), file, all.size() * 4);
@@ -723,13 +725,19 @@ int main(int argc, char** argv) {
 		SDL_SetHintWithPriority(driver, "0", SDL_HINT_OVERRIDE);
 	}
 	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "disk");
-	SDL_SetHint(SDL_HINT_AUDIO_DISK_OUTPUT_FILE, PLAYED);
-	SDL_SetHint(SDL_HINT_AUDIO_DISK_INPUT_FILE, HEARD);
+	SDL_SetHint(SDL_HINT_AUDIO_DISK_OUTPUT_FILE, PLAYED.c_str());
+	SDL_SetHint(SDL_HINT_AUDIO_DISK_INPUT_FILE, HEARD.c_str());
 	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "480"); // as Windows' devices, and whole milliseconds, which is all that the driver can wait
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 	SDL_unsetenv_unsafe("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD"); // Steam sets it for what it starts, and it has to go without that
+	const struct Files {
+		~Files() {
+			std::filesystem::remove(PLAYED);
+			std::filesystem::remove(HEARD);
+		}
+	} files;
 	std::vector<int16_t> sound(48000 * 2 * 20, 8192);
-	SDL_SaveFile(HEARD, sound.data(), sound.size() * 2);
+	SDL_SaveFile(HEARD.c_str(), sound.data(), sound.size() * 2);
 	SdlPads::BeforeSdl();
 	{
 		MadeUpPadsLink link;
