@@ -243,7 +243,7 @@ void HostSession::Inside::LetIn(std::unique_ptr<Line> caller, const Address& fro
 		caller->Finish({});
 		return;
 	}
-	if (got != Line::Got::Message || !ReadAppGreeting(message, can)) {
+	if (got != Line::Got::Message || !ReadAppGreeting(message, settings.players, can)) {
 		caller->Finish(Closing(CloseReason::Broken, "No greeting"));
 		return;
 	}
@@ -363,7 +363,7 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 // The app greets once more: what its screen can show has changed, or what its player wants. True: it is another thing than before.
 bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	AppCan now;
-	if (!IsGreeting(message) || !ReadAppGreeting(message, now) || !now.sdr) { // (one without SDR would end with no picture at all)
+	if (!IsGreeting(message) || !ReadAppGreeting(message, settings.players, now) || !now.sdr) { // (one without SDR would end with no picture at all)
 		return false;
 	}
 	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)

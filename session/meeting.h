@@ -26,6 +26,15 @@ namespace KytyLink {
 // Made up anew each time the app starts. The same one again is an app that lost its connection and is back before the host noticed.
 using AppInstance = std::array<uint8_t, 16>;
 
+// Which players an app can ask to be (HostSettings).
+struct HostPlayers {
+	uint8_t last  = 1;     // 1 also when the host does not say it
+	bool    watch = false; // or none
+
+	[[nodiscard]] bool Has(uint8_t player) const { return player == 0 ? watch : player <= last; }
+	bool               operator==(const HostPlayers&) const = default;
+};
+
 // What the app said in its greeting. Nothing in it is believed further than it has to be: numbers are limited where they are used.
 struct AppCan {
 	std::array<char, 64> name          = {};
@@ -54,7 +63,8 @@ struct AppCan {
 	bool operator==(const AppCan&) const = default;
 };
 size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out);
-bool   ReadAppGreeting(std::span<const uint8_t> message, AppCan& can);
+// `players`: those that this host has; another one counts as 1.
+bool   ReadAppGreeting(std::span<const uint8_t> message, const HostPlayers& players, AppCan& can);
 // Whether it is one at all. The app says it again when its screen has become another or its player wants something else: then only colours, full colour, rate, ceiling, look, light and player count.
 bool   IsGreeting(std::span<const uint8_t> message);
 
@@ -118,14 +128,6 @@ bool Settle(const HostOffer& offer, const AppCan& can, uint32_t session, Agreeme
 // title only wavers.
 uint32_t NextPace(uint32_t pace, uint32_t makes);
 
-// Which players an app can ask to be (HostSettings).
-struct HostPlayers {
-	uint8_t last  = 1;     // 1 also when the host does not say it
-	bool    watch = false; // or none
-
-	[[nodiscard]] bool Has(uint8_t player) const { return player == 0 ? watch : player <= last; }
-	bool               operator==(const HostPlayers&) const = default;
-};
 size_t      WriteHostGreeting(std::span<const char> name, const HostPlayers& players, std::span<uint8_t> out);
 HostPlayers ReadHostPlayers(std::span<const uint8_t> greeting);
 

@@ -474,12 +474,13 @@ void Settling() {
 		}
 	}
 
+	constexpr HostPlayers ANY {.last = 2, .watch = true};
 	// Nothing that comes is drawn or sent as it is.
 	const auto greets = [&](uint32_t kbit, uint32_t nits, uint16_t tone) {
 		AppCan c = deck, back;
 		c.ceiling_kbit = kbit;
 		c.look         = {nits, static_cast<ToneMapping>(tone)};
-		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), back));
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), ANY, back));
 		return back;
 	};
 	CHECK(greets(100000, 143, 2).ceiling_kbit == 100000 && greets(1, 143, 2).look == (SdrLook {143, ToneMapping::Highlights}));
@@ -488,14 +489,14 @@ void Settling() {
 	const auto rates = [&](uint32_t rate) {
 		AppCan c = deck, back;
 		c.rate   = rate;
-		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), back));
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), ANY, back));
 		return back.rate;
 	};
 	CHECK(rates(0) == 0 && rates(1) == 1000 && rates(59940) == 59940 && rates(280000) == 280000 && rates(UINT32_MAX) == 1000000);
 	const auto lights = [&](ScreenLight light) {
 		AppCan c = deck, back;
 		c.light  = light;
-		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), back));
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), ANY, back));
 		return back.light;
 	};
 	const ScreenLight right {.peak = 6500000, .frame = 3000000, .least = 50};
@@ -510,7 +511,7 @@ void Settling() {
 		c.full_colour = full_colour;
 		const auto     message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
 		GreetingReader r;
-		CHECK(ReadAppGreeting(message, back) && back == c && r.Read(message));
+		CHECK(ReadAppGreeting(message, ANY, back) && back == c && r.Read(message));
 		std::array<uint16_t, 16> list = {};
 		const size_t             count = r.List(Capability::Codecs, list);
 		return std::vector(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(count));
@@ -522,7 +523,7 @@ void Settling() {
 		c.player = number;
 		GreetingReader r;
 		const auto     message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
-		CHECK(ReadAppGreeting(message, back) && r.Read(message) && r.Has(Capability::Player) == (number != 1));
+		CHECK(ReadAppGreeting(message, ANY, back) && r.Read(message) && r.Has(Capability::Player) == (number != 1));
 		return back.player;
 	};
 	CHECK(player(1) == 1 && player(2) == 2 && player(0) == 0 && player(3) == 1);
@@ -530,6 +531,14 @@ void Settling() {
 	for (const HostPlayers& players: {HostPlayers {}, HostPlayers {.last = 2}, HostPlayers {.last = 2, .watch = true}}) {
 		CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, players, out))) == players);
 	}
+	// One that this host has not offered is 1: an app that says it all the same does not get what nobody here has thought of.
+	const auto among = [&](const HostPlayers& players, uint8_t number) {
+		AppCan c = deck, back;
+		c.player = number;
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), players, back));
+		return back.player;
+	};
+	CHECK(among({}, 0) == 1 && among({}, 2) == 1 && among({}, 1) == 1 && among({.last = 2}, 0) == 1 && among({.last = 2}, 2) == 2 && among({.watch = true}, 0) == 0 && among({.watch = true}, 2) == 1);
 	CHECK(ReadHostPlayers({}) == HostPlayers {} && HostPlayers {}.Has(1) && !HostPlayers {}.Has(0) && !HostPlayers {}.Has(2) && !HostPlayers {.last = 2}.Has(0));
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
@@ -544,14 +553,14 @@ void Settling() {
 	full.eyes_width                                  = 7008;
 	full.eyes_height                                 = 3504;
 	size_t size                                      = WriteAppGreeting(full, out);
-	CHECK(size != 0 && ReadAppGreeting(std::span(out).first(size), read) && read == full);
+	CHECK(size != 0 && ReadAppGreeting(std::span(out).first(size), ANY, read) && read == full);
 	CHECK(NewInstance() != NewInstance());
 	for (int i = 0; i < 20000; i++) {
 		auto spoilt = out;
 		for (int k = 0; k < 3; k++) {
 			spoilt[8 + random() % (size - 8)] = static_cast<uint8_t>(random());
 		}
-		if (ReadAppGreeting(std::span(spoilt).first(size), read)) {
+		if (ReadAppGreeting(std::span(spoilt).first(size), ANY, read)) {
 			CHECK(read.pads <= MAX_PADS);
 			Settle(Offer(), read, 1, a);
 		}

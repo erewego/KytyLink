@@ -500,7 +500,7 @@ void Greetings(const Document& d) {
 		const size_t all   = WriteControl(ControlKind::Greeting, again, [&](ByteWriter& w) { w.Bytes(some); });
 		AppCan       read;
 		Agreement    agreed;
-		return ReadAppGreeting(std::span<const uint8_t>(again).first(all), read) && Settle({.width = 1920, .height = 1080}, read, 1, agreed);
+		return ReadAppGreeting(std::span<const uint8_t>(again).first(all), {}, read) && Settle({.width = 1920, .height = 1080}, read, 1, agreed);
 	};
 	Check(works(entries), "a greeting leads to an agreement");
 	Stars(table->second, "Greeting", entries, works);
