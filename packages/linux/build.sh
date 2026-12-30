@@ -41,6 +41,7 @@ else
 fi
 
 for has in X11 WAYLAND; do grep -q "SDL_VIDEO_DRIVER_$has 1" "$OUT"/cmake/_deps/sdl3-build/include-config-*/build_config/SDL_build_config.h || { echo "SDL was built without $has" >&2; exit 1; }; done
+grep -q '^KYTYLINK_HAS_XCB:INTERNAL=1$' "$OUT/cmake/CMakeCache.txt" || { echo "xcb/xcb.h was not there: the app would not see Steam's menus" >&2; exit 1; } # (app/window/part.cmake)
 for has in PIPEWIRE PULSEAUDIO; do grep -q "SDL_AUDIO_DRIVER_$has 1" "$OUT"/cmake/_deps/sdl3-build/include-config-*/build_config/SDL_build_config.h || { echo "SDL was built without $has" >&2; exit 1; }; done
 programs=("$OUT/$name/usr/bin/kytylink" "$OUT/$name"/usr/lib/kytylink/*.so.*)
 needs=$(objdump -T "${programs[@]}" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1); needs=${needs#GLIBC_}
