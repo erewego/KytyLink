@@ -41,6 +41,7 @@ public:
 
 	[[nodiscard]] bool                  Shown() const { return m_given; } // there is something in it
 	[[nodiscard]] bool                  IsHdr() const { return m_space == XR_COLOR_SPACE_BT2020_PQ_SONY; }
+	[[nodiscard]] bool                  IsFine() const { return m_format == VK_FORMAT_R16G16B16A16_SFLOAT; } // finer than any picture that comes: nothing has to be dithered for it
 	[[nodiscard]] uint32_t              Width() const { return m_width; }
 	[[nodiscard]] uint32_t              Height() const { return m_height; }
 	[[nodiscard]] uint32_t              UsedWidth() const { return m_used.width; }

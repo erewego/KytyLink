@@ -826,6 +826,11 @@ void PictureTest(MadeUpCoder& coder) {
 		CHECK(at(0.125f, 0.25f) == 255 && at(0.375f, 0.25f) == 255 && at(0.875f, 0.25f) == 255 && at(0.25f, 0.25f) < 60);
 		CHECK(at(0.1f, 0.6f) < at(0.9f, 0.6f) && at(0.1f, 0.9f) < at(0.9f, 0.9f) && at(0.9f, 0.9f) < 40);
 	}
+	// Why there is none, each time the right reason.
+	const auto says = [&](const MadeUpHeadset::Wish& wish, const char* what) { return ReportOf(coder, wish, nullptr, {.picture_test = true}).find(what) != std::string::npos; };
+	CHECK(says({}, "no picture test: the headset takes no images of kind 97"));
+	CHECK(says({.takes_half = true, .draws_no_fine = true}, "no picture test: the graphics card does not draw into images of kind 97"));
+	CHECK(says({.most_room = 1100, .takes_half = true}, "no picture test: the headset gave no image for it (XR_RESULT_-3)"));
 }
 
 // ---- How fine it is
@@ -1024,12 +1029,18 @@ void Hdr(MadeUpCoder& coder) {
 		s.Steps(3);
 		CHECK(s.headset.Nits(0, 0.125f, 0.5f).has_value() && !s.screen->Figures().hdr_refused && s.headset.Broken().empty());
 	}
-	{ // One that has it for images of half floats alone.
+	{ // One that has it for images of half floats alone. They are fine enough: nothing is dithered, so a picture drawn anew is the same to the bit.
 		Stage s(coder, {.spaces = PQ, .spaces_of_half = true});
 		s.Steps(3);
 		ShowFields(s, true);
 		const auto white = s.headset.Nits(0, 0.125f, 0.5f), red = s.headset.Nits(0, 0.625f, 0.5f);
 		CHECK(s.screen->Can().hdr && white && red && about((*white)[0], 265) && about((*red)[0], 265 * 0.6274f) && Alike(seen(s), plain) > 45);
+		const auto once = s.headset.Nits(0, 0.4f, 0.5f);
+		s.screen->Set({.brightness = 5});
+		s.Steps(2);
+		s.screen->Set({});
+		s.Steps(2);
+		CHECK(once && s.headset.Nits(0, 0.4f, 0.5f) == once);
 		ShowPq(s);
 		CHECK(about((*s.headset.Nits(0, 0.625f, 0.5f))[1], 1000) && s.screen->Figures().hdr);
 	}

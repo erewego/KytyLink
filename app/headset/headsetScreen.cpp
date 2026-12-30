@@ -596,12 +596,18 @@ bool HeadsetVulkan::ReadyEyes() {
 
 // Its image has light as it is, finer than a screen's numbers and with room above them: only so can be seen what becomes of that.
 bool HeadsetVulkan::ReadyTest() {
-	XrResult r = XR_SUCCESS;
-	if (m_can_test && m_pipes.ForTest(TEST_FORMAT) == VK_SUCCESS && XR_SUCCEEDED(m_test_image.Fit(m_runtime.Calls(), m_headset.Session(), m_gpu, TEST_FORMAT, 1280, 720))) {
+	std::string why;
+	if (!m_can_test) {
+		why = "the headset takes no images of kind " + std::to_string(static_cast<int>(TEST_FORMAT));
+	} else if (const VkResult drawn = m_pipes.ForTest(TEST_FORMAT); drawn != VK_SUCCESS) {
+		why = "the graphics card does not draw into images of kind " + std::to_string(static_cast<int>(TEST_FORMAT)) + " (" + std::to_string(static_cast<int>(drawn)) + ")";
+	} else if (XrResult r = m_test_image.Fit(m_runtime.Calls(), m_headset.Session(), m_gpu, TEST_FORMAT, 1280, 720); XR_FAILED(r)) {
+		why = "the headset gave no image for it (" + m_runtime.Calls().Name(m_runtime.Instance(), r) + ")";
+	} else {
 		return m_test_image.Take(r);
 	}
 	m_test_until = NowUs();
-	m_report != nullptr ? m_report->Line("no picture test: the headset takes no images of kind %d", static_cast<int>(TEST_FORMAT)) : void();
+	m_report != nullptr ? m_report->Line("no picture test: %s", why.c_str()) : void();
 	return false;
 }
 

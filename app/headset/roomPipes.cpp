@@ -219,7 +219,7 @@ void RoomPipes::DrawTitle(const HeadsetImage& to) {
 		push.hdr       = (m_is_hdr ? 1 : 0) | (to.IsHdr() ? 2 : 0) | (screens ? 4 : 0) | (screens && m_eyes ? 8 : 0);
 		push.curve     = to.IsHdr() || m_is_hdr || !m_eyes ? 1 : CurveOf(m_steps); // (what is HDR already is as bright as it says)
 		push.nits      = m_is_hdr ? m_white : NitsOf(m_eyes, m_steps);
-		push.noise     = m_fine || m_is_hdr || screens || push.curve != 1 || to.IsHdr() ? static_cast<float>(1 + m_drawn % NOISES) : 0;
+		push.noise     = to.IsFine() ? 0 : m_fine || m_is_hdr || screens || push.curve != 1 || to.IsHdr() ? static_cast<float>(1 + m_drawn % NOISES) : 0;
 		push.way       = push.made == push.part && push.columns == 0 ? Way::PixelForPixel : m_sharp ? Way::Sharp : Way::Plain;
 		Draw(to.IsHdr() ? TITLE_HDR : TITLE, TITLE_SET, &push, sizeof(push), to, eye);
 	}
