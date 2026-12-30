@@ -2589,13 +2589,13 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.PointAt(0.5f, 0.5f);
 	const auto hands = [&] { return std::ranges::count_if(w.headset.Layers(), [](const auto& l) { return l.around && l.width <= 640; }); };
 	CHECK(w.Until([&] { return hands() == 2; }, 3 * SECOND_US) && w.headset.Layers().size() == 4 && w.headset.Layers()[1].width == 16 && w.headset.ModelsRead() == 2); // the ray, and both controllers
-	{ // With all of that before the player nothing is drawn while nothing changes.
+	CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
+	{ // With a page, the beam and both controllers before the player nothing is drawn while nothing changes. (In the library a ring turns for as long as the title has sent no picture.)
 		w.For(500000);
 		const uint32_t drawn = w.headset.Drawn(), shown = w.headset.Pictures();
 		w.For(500000);
-		CHECK(w.headset.Drawn() == drawn && w.headset.Pictures() > shown + 10 && hands() == 2);
+		CHECK(w.headset.Drawn() == drawn && w.headset.Pictures() > shown + 10 && w.headset.Layers().size() == 4 && hands() == 2);
 	}
-	CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
 	CHECK(w.Until([&] { return w.told.state.gaze.has_value(); }, SECOND_US));
 	CHECK(w.Press(Act::Change, SETTING_EYES) && !w.app.Data().State().settings.eyes);
 	CHECK(w.Until([&] { return w.told.state.number != 0 && !w.told.state.gaze; }, SECOND_US));
