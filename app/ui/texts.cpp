@@ -104,6 +104,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Unpair, "Unpair"},
 	{Text::PlayAsOne, "Play as Player 1"},
 	{Text::PlayAsTwo, "Play as Player 2"},
+	{Text::Watch, "Watch"},
 	{Text::Taken, "Taken"}, // player 2's place is
 	{Text::VrGame, "VR game"}, // there is no player 2
 	{Text::NotFound, "Not found"},

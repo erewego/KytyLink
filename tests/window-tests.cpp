@@ -665,6 +665,18 @@ void TheLibrary() {
 		s.data.Play(1);
 		CHECK(s.Goes() && s.session.can.player == 1);
 		s.Picture();
+		// Only to watch: the same connection, and what comes back goes on watching.
+		now.watch = true;
+		CHECK(s.Now(now).watch && !s.Now(runs(Runs::Running, 5, "MADE1", true)).watch && s.Now(now).watch);
+		s.data.Play(0);
+		s.Follow();
+		CHECK(!s.Goes() && s.session.can.player == 0 && state.player == 0);
+		s.data.Rest();
+		s.Follow();
+		s.data.WakeUp();
+		s.Arrives(now);
+		CHECK(s.Goes() && s.session.can.player == 0);
+		s.Picture();
 		// What is started here is started for player 1.
 		s.data.Play(2);
 		s.Follow();

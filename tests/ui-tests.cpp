@@ -2328,6 +2328,75 @@ void WhoPlays() {
 	}
 }
 
+// Or he only watches.
+void WhoWatches() {
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		const std::string who = std::string(", ") + NameOf(way);
+		const auto        run = [](SecondPlace second, bool watch, bool may_start = true) {
+            return [second, watch, may_start](MadeUpData& d) {
+                d.Connected(5);
+                d.Run(TitleStep::Running);
+                d.state.second    = second;
+                d.state.watch     = watch;
+                d.state.may_start = may_start;
+            };
+		};
+		const auto back = [](Player& p) { // in the library, after the picture was seen
+			p.data.state.title_seen = true;
+			p.data.state.show       = Show::Pages;
+			p.Settle();
+			p.Press(p.Find(Act::PickRunning));
+		};
+		g_where = "watching" + who;
+		Player p(way, run(SecondPlace::Free, true));
+		p.Press(p.Find(Act::PickRunning));
+		const auto *play = p.Choice("Play"), *two = p.Choice("Play as Player 2"), *watch = p.Choice("Watch");
+		CHECK(play != nullptr && two != nullptr && watch != nullptr && watch->enabled && watch->rect.x == play->rect.x && watch->rect.y >= two->rect.Bottom() && p.Choice("Close game")->rect.y >= watch->rect.Bottom());
+		CHECK((way == By::Pointer || p.Focused()->text == "Play") && p.Reachable() == p.Focusable());
+		p.Press(watch);
+		CHECK(p.data.wishes.back() == "continue to watch" && p.pages->Alone());
+		back(p);
+		CHECK(p.Choice("Continue")->enabled && p.Choice("Play as Player 1")->enabled && p.Choice("Play as Player 2")->enabled && p.Choice("Watch") == nullptr && p.Reachable() == p.Focusable());
+		p.Press(p.Choice("Continue"));
+		CHECK(p.data.wishes.back() == "continue to watch");
+		back(p);
+		p.Press(p.Choice("Play as Player 1"));
+		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 1);
+		back(p);
+		CHECK(p.Choice("Play as Player 1") == nullptr);
+		p.Press(p.Choice("Watch"));
+		CHECK(p.data.wishes.back() == "continue to watch");
+
+		g_where = "player 2 is somebody else" + who; // that is nothing to who watches
+		Player t(way, run(SecondPlace::Taken, true));
+		t.Press(t.Find(Act::PickRunning));
+		CHECK(!t.Choice("Play as Player 2")->enabled && t.Choice("Watch")->enabled);
+
+		g_where = "a VR game" + who;
+		Player v(way, run(SecondPlace::VrGame, true));
+		v.Press(v.Find(Act::PickRunning));
+		CHECK(!v.Choice("Watch")->enabled && !v.Choice("Play as Player 2")->enabled && v.Says("VR game", true) && v.Choice("Play")->enabled);
+		const size_t wishes = v.data.wishes.size();
+		v.Press(v.Choice("Watch"));
+		CHECK(v.pages->Asked() == Question::PlayOrClose && v.data.wishes.size() == wishes);
+
+		g_where = "a system that does not know it" + who;
+		Player o(way, run(SecondPlace::Free, false));
+		o.Press(o.Find(Act::PickRunning));
+		CHECK(o.Choice("Watch") == nullptr && o.Choice("Play as Player 2") != nullptr);
+
+		g_where = "a guest" + who;
+		Player g(way, run(SecondPlace::Taken, true, false));
+		g.Press(g.Find(Act::PickRunning));
+		CHECK(g.pages->Asked() == Question::PlayOrClose && g.Choice("Close game") == nullptr && g.Reachable() == g.Focusable());
+		g.Press(g.Choice("Watch"));
+		CHECK(g.data.wishes.back() == "continue to watch");
+		Player h(way, run(SecondPlace::VrGame, true, false));
+		h.Press(h.Find(Act::PickRunning));
+		CHECK(h.pages->Asked() == Question::None && h.data.wishes.back() == "continue");
+	}
+}
+
 void TheFocusStartsWhereAPressCounts() {
 	g_where = "no smaller picture";
 	Player a(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {1280, 800}; });
@@ -4597,6 +4666,7 @@ int main(int argc, char** argv) {
 		{"unpaired by the other end", UnpairedByTheOtherEnd},
 		{"where the focus starts", TheFocusStartsWhereAPressCounts},
 		{"who plays", WhoPlays},
+		{"who watches", WhoWatches},
 		{"questions are in front", QuestionsAreInFront},
 		{"the same twice", TheSameTwice},
 		{"names that say nothing", NamesThatSayNothing},

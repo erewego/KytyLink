@@ -151,6 +151,7 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 		m_state.title      = link ? TITLE : "";
 		m_state.title_seen = true;
 		m_state.second     = SecondPlace::None; // (nobody says it)
+		m_state.watch      = false;
 	}
 	m_state.player              = m_player;
 	m_state.second_is_ours      = m_player == 2 && status.link != LinkStep::None;
@@ -402,6 +403,7 @@ void PagesData::ShowStep(const LibraryStatus& library, const SessionStatus& stat
 	m_state.step         = StepOf(now.step);
 	m_state.title        = now.title.data();
 	m_state.second       = SecondOf(now.second);
+	m_state.watch        = now.watch;
 	const Shown shown    = {m_state.system, now.run, now.title};
 	m_shown              = ShowsTitle() && now.run == m_run ? shown : m_shown;
 	m_state.title_seen   = m_shown == shown;

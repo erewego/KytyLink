@@ -33,6 +33,8 @@ is not in the list, choose "Address".
 **A VR game**: pick it and choose "In VR". The app goes into VR when the game is there, and back into the window when it ends, or when you choose Library in its panel (both grips and Menu). If the pages are not
 before you in there, recentre the view in the headset's own menu.
 
+**Only to look on**: for a game that runs already choose "Watch"; whoever plays at the machine notices nothing. To join, press Share and Options together.
+
 **If the buttons do nothing in a game**: with the headset's controllers in gamepad mode, look whether another controller is on at the machine with Kyty. That one is player 1 then; switch it off, or join with the PS button.
 `report.txt` (below) says how many pads the app has, and whether the window was in front.
 
