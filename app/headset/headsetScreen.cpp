@@ -54,6 +54,8 @@ constexpr uint32_t MOST_EYE     = 4096;
 constexpr uint32_t EVEN_EYE     = ~15u;
 constexpr uint32_t USUAL_EYES   = 12; // EyeSize
 constexpr size_t   MOST_LINE    = 360; // of the report
+constexpr uint64_t TEST_US      = 20 * SECOND_US; // the picture test is seen
+constexpr VkFormat TEST_FORMAT  = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr VkFormat PAGES_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
 
 VkResult UnlessNoRoom(VkResult result) {
@@ -133,6 +135,7 @@ private:
 	void DescribeColours(const std::vector<int64_t>& formats);
 	void FollowTime();
 	bool ReadyEyes();
+	bool ReadyTest();
 
 	void     SetWay();
 	VkResult LookAtCard();
@@ -180,6 +183,9 @@ private:
 	HeadsetImage   m_menu_image;
 	HeadsetImage   m_pages_image;
 	HeadsetImage   m_ray_image;
+	HeadsetImage   m_test_image;
+	uint64_t       m_test_until = 0; // 0: it was not seen yet
+	bool           m_can_test   = false;
 	VkFormat       m_format = VK_FORMAT_UNDEFINED;
 
 	const PictureToShow* m_picture     = nullptr; // the last one: the feed keeps it, and a new graphics card needs it again
@@ -199,7 +205,7 @@ private:
 	std::optional<Ray>                                 m_ray;
 	std::array<XrCompositionLayerProjectionView, 2>    m_views = {};
 	XrCompositionLayerProjection                       m_around {};
-	std::array<XrCompositionLayerQuad, 4>              m_quads = {};
+	std::array<XrCompositionLayerQuad, 5>              m_quads = {};
 	std::vector<const XrCompositionLayerBaseHeader*>   m_layers;
 };
 
@@ -249,6 +255,7 @@ bool HeadsetVulkan::Start(Error& error) {
 	DescribeRates();
 	const auto formats = HeadsetImage::Formats(m_runtime.Calls(), m_headset.Session());
 	m_format           = HeadsetImage::FormatOf(formats);
+	m_can_test         = std::ranges::find(formats, int64_t {TEST_FORMAT}) != formats.end();
 	DescribeDisplay();
 	DescribeColours(formats);
 	if (m_format == VK_FORMAT_UNDEFINED) {
@@ -352,7 +359,7 @@ void HeadsetVulkan::Stop() {
 	}
 	m_pages.End();
 	m_pages_picture.Release();
-	for (auto* const image: {&m_eyes, &m_flat, &m_menu_image, &m_pages_image, &m_ray_image}) {
+	for (auto* const image: {&m_eyes, &m_flat, &m_menu_image, &m_pages_image, &m_ray_image, &m_test_image}) {
 		image->Release();
 	}
 	m_menu.End();
@@ -561,6 +568,17 @@ bool HeadsetVulkan::ReadyEyes() {
 	return true;
 }
 
+// Its image has light as it is, finer than a screen's numbers and with room above them: only so can be seen what becomes of that.
+bool HeadsetVulkan::ReadyTest() {
+	XrResult r = XR_SUCCESS;
+	if (m_can_test && m_pipes.ForTest(TEST_FORMAT) == VK_SUCCESS && XR_SUCCEEDED(m_test_image.Fit(m_runtime.Calls(), m_headset.Session(), m_gpu, TEST_FORMAT, 1280, 720))) {
+		return m_test_image.Take(r);
+	}
+	m_test_until = NowUs();
+	m_report != nullptr ? m_report->Line("no picture test: the headset takes no images of kind %d", static_cast<int>(TEST_FORMAT)) : void();
+	return false;
+}
+
 void HeadsetVulkan::FollowTime() {
 	const uint32_t refresh = static_cast<uint32_t>(SECOND_US * 1000 / std::max(m_headset.Rate(), 1000u));
 	const uint32_t before  = m_eye_size.Eighths();
@@ -706,7 +724,8 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	const bool     has_pages   = pages != nullptr && !same && MakeRoomForPages(*pages);
 	const bool     hangs       = has_pages && Ready(m_pages_image, m_pages_picture.Width(), m_pages_picture.Height());
 	const bool     ray         = m_ray && pages != nullptr && !m_ray_image.Shown() && Ready(m_ray_image, RAY_WIDTH, RAY_HEIGHT);
-	if (!m_draws_title && !m_takes_menu && !menu && !has_pages && !ray) {
+	const bool     test        = m_wish.picture_test && m_test_until == 0 && ReadyTest();
+	if (!m_draws_title && !m_takes_menu && !menu && !has_pages && !ray && !test) {
 		return VK_SUCCESS;
 	}
 
@@ -739,6 +758,9 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	if (ray) {
 		m_pipes.DrawRay(m_ray_image);
 	}
+	if (test) {
+		m_pipes.DrawTest(m_test_image);
+	}
 	m_gpu.Mark(Gpu::Moment::End);
 	r = m_gpu.Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
 
@@ -768,6 +790,10 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	}
 	if (ray) {
 		m_ray_image.Give();
+	}
+	if (test && XR_SUCCEEDED(m_test_image.Give())) {
+		m_test_until = NowUs() + TEST_US;
+		m_report != nullptr ? m_report->Line("the picture test is seen, in images of kind %d", static_cast<int>(TEST_FORMAT)) : void();
 	}
 	return r != VK_SUCCESS ? r : UnlessNoRoom(PagesDrawing::Result());
 }
@@ -824,6 +850,9 @@ void HeadsetVulkan::Compose(bool title, bool pages) {
 				hang(m_ray_image, where, RAY_WIDTH_M, length, true);
 			}
 		}
+	}
+	if (m_test_image.Shown() && NowUs() < m_test_until) {
+		hang(m_test_image, {{0, 0, 0, 1}, {0, 0, -1}}, 1, 9.0f / 16, false);
 	}
 }
 

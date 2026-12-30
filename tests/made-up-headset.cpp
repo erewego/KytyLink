@@ -800,6 +800,9 @@ XRAPI_ATTR XrResult XRAPI_CALL EnumerateSwapchainFormats(XrSession, uint32_t roo
 	if (!g->wish.spaces.empty()) {
 		all.push_back(VK_FORMAT_A2B10G10R10_UNORM_PACK32);
 	}
+	if (g->wish.takes_half) {
+		all.push_back(VK_FORMAT_R16G16B16A16_SFLOAT);
+	}
 	return FillList(all, room, count, out);
 }
 
@@ -837,7 +840,7 @@ XRAPI_ATTR XrResult XRAPI_CALL CreateSwapchain(XrSession, const XrSwapchainCreat
 	if (known && g->wish.refuses_spaces) {
 		return XR_ERROR_VALIDATION_FAILURE;
 	}
-	RULE((known || info->format == g->wish.format) && info->sampleCount == 1 && info->faceCount == 1 && info->mipCount == 1 && info->arraySize >= 1 && info->width >= 1 && info->height >= 1 &&
+	RULE((known || info->format == g->wish.format || (g->wish.takes_half && info->format == VK_FORMAT_R16G16B16A16_SFLOAT)) && info->sampleCount == 1 && info->faceCount == 1 && info->mipCount == 1 && info->arraySize >= 1 && info->width >= 1 && info->height >= 1 &&
 	         info->width <= 8192 && info->height <= 8192,
 	     "a swapchain that cannot be");
 	if (info->width > g->wish.most_room) {

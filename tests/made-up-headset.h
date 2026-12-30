@@ -44,6 +44,7 @@ public:
 		bool        names_colours = false; // it asks which colours the pictures are made for, as a Quest does
 		// The colour spaces that it says for images of A2B10G10R10 (XR_SONY_swapchain_color_space), and that it has such images. None: it knows nothing of that.
 		std::vector<int> spaces = {};
+		bool        takes_half = false; // images of half floats, too
 		bool        refuses_spaces = false; // but makes no image in any of them
 		bool        has_levels   = false; // it takes hints how fast it is to be
 	};

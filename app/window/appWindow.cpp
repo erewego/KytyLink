@@ -449,7 +449,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
 	}
 	if (m_headset == nullptr) {
-		m_screen_wish   = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty()};
+		m_screen_wish   = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty(), .picture_test = options.picture_test};
 		m_window_screen = MakeScreen(m_screen_wish);
 		m_screen        = m_window_screen.get();
 	}

@@ -21,6 +21,10 @@ constexpr uint32_t RAY_FRAG[] = {
 #include "app/headset/shaders/ray.inc"
 };
 
+constexpr uint32_t TEST_FRAG[] = {
+#include "app/headset/shaders/test.inc"
+};
+
 constexpr uint32_t TABLES    = 3; // the binding of the tables, after three pictures
 constexpr uint32_t MOST_STEP = 8;
 constexpr uint32_t NOISES    = 64; // so many patterns take turns
@@ -231,6 +235,16 @@ void RoomPipes::DrawRay(const HeadsetImage& to) {
 	const std::array<float, 2> size = {static_cast<float>(to.Width()), static_cast<float>(to.Height())};
 	Barrier(m_gpu->Commands(), to.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 	Draw(RAY, TITLE_SET, &size, sizeof(size), to, 0);
+}
+
+VkResult RoomPipes::ForTest(VkFormat format) {
+	return m_pipes[TEST] != VK_NULL_HANDLE ? VK_SUCCESS : Make(m_pipes[TEST], TEST_FRAG, format);
+}
+
+void RoomPipes::DrawTest(const HeadsetImage& to) {
+	const std::array<float, 2> size = {static_cast<float>(to.Width()), static_cast<float>(to.Height())};
+	Barrier(m_gpu->Commands(), to.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+	Draw(TEST, TITLE_SET, &size, sizeof(size), to, 0);
 }
 
 uint32_t RoomPipes::StepFor(uint32_t width, float headset_pixels) {

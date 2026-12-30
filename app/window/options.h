@@ -29,6 +29,7 @@ struct Options {
 	Face                  face           = Face::Automatic;
 	std::optional<bool>   fullscreen; // none: as the player has set it
 	bool                  hidden         = false;
+	bool                  picture_test   = false; // in a headset: ScreenWish::picture_test
 	uint32_t              width          = 1280; // of the window
 	uint32_t              height         = 720;
 	uint32_t              picture_width  = 0; // of the title; 0: automatic

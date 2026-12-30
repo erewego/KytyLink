@@ -36,6 +36,7 @@ struct ScreenWish {
 	// What the title's HDR picture keeps to: for the screen, as HDR metadata. None: it is told nothing.
 	std::optional<ScreenLight> title_light = {};
 	bool     hdr           = true;  // the player wants it where the headset has it. A window goes by the picture that comes
+	bool     picture_test  = false; // for some seconds a headset shows what it does with fine and with very bright light
 	int      brightness    = 0;     // steps that the title's picture is made brighter here. Only a headset does it
 };
 

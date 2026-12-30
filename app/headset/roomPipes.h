@@ -39,13 +39,16 @@ public:
 	// `step`: so many pixels each way of the picture for one there.
 	void DrawPicture(Hanging which, const GpuImage& picture, uint32_t step, const HeadsetImage& to);
 	void DrawRay(const HeadsetImage& to);
+	// The picture test (shaders/test.frag), into an image of this kind.
+	VkResult ForTest(VkFormat format);
+	void     DrawTest(const HeadsetImage& to);
 
 	// Where the headset's own pixels are too few for a picture so wide, so many of its pixels are made one before: a runtime mixes the nearest ones and
 	// would skip the others, so that small letters would sparkle with each move of the head. Two for one is still well.
 	static uint32_t StepFor(uint32_t width, float headset_pixels);
 
 private:
-	enum Pipe : size_t { TITLE, TITLE_HDR, PICTURE, RAY, PIPES };
+	enum Pipe : size_t { TITLE, TITLE_HDR, PICTURE, RAY, TEST, PIPES };
 	enum Set : size_t { TITLE_SET, MENU_SET, PAGES_SET, SETS };
 
 	enum class Way : int32_t { PixelForPixel, Plain, Sharp };

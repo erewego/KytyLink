@@ -785,6 +785,26 @@ void Colours(MadeUpCoder& coder) {
 	CHECK(says("kinds of images: 37 43 126 64; used: 43") && says("images of kind 43: 0") && says("images of kind 64: 0 2") && says("the display's own colours: 5") && named == -1);
 }
 
+// The picture test: before all else for its time, and then no more. This headset cuts light off at white and shows 8 bits, so its fields are alike and both ramps have steps.
+void PictureTest(MadeUpCoder& coder) {
+	for (const bool takes: {true, false}) {
+		Stage s(coder, {.takes_half = takes});
+		s.screen->Set({.picture_test = true});
+		s.Steps(4);
+		CHECK((s.headset.Layers().size() == 1) == takes && s.headset.Broken().empty());
+		if (!takes) {
+			continue;
+		}
+		const auto seen = s.headset.See(0, 400, 400);
+		const auto at   = [&](float across, float down) { // of the picture
+			const auto place = s.headset.Find(0, {across - 0.5f, 1.65f + (0.5f - down) * 9 / 16, -1});
+			return static_cast<int>(seen.At(place[0], place[1])[1]);
+		};
+		CHECK(at(0.125f, 0.25f) == 255 && at(0.375f, 0.25f) == 255 && at(0.875f, 0.25f) == 255 && at(0.25f, 0.25f) < 60);
+		CHECK(at(0.1f, 0.6f) < at(0.9f, 0.6f) && at(0.1f, 0.9f) < at(0.9f, 0.9f) && at(0.9f, 0.9f) < 40);
+	}
+}
+
 // ---- How fine it is
 
 // A dark ramp of 32 greys that are one of 1023 apart, in upright stripes, in each eye. What the eye sees of each stripe on average, against what the title drew: in steps of 8 bits.
@@ -2615,6 +2635,7 @@ int main(int argc, char** argv) {
 		FlatPicture(coder);
 		BothEyes(coder);
 		Colours(coder);
+		PictureTest(coder);
 		Fine(coder);
 		Brighter(coder);
 		Hdr(coder);
