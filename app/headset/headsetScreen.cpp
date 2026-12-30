@@ -291,6 +291,7 @@ bool HeadsetVulkan::Start(Error& error) {
 	m_pipes.Sharp(eyes.sharp);
 	m_pipes.OfPanel(m_wish.panel);
 	m_pipes.Brighter(m_wish.brightness);
+	m_pipes.White(m_wish.sdr_white);
 	m_undecoded = m_picture != nullptr;
 	m_began_at  = NowUs();
 	return true;
@@ -472,8 +473,9 @@ void HeadsetVulkan::Set(const ScreenWish& wish) {
 	if (wish.panel && !std::exchange(m_said_panel, true) && m_report != nullptr) {
 		m_report->Line("the eyes of a VR title are shown as the PS VR2's panel shows them");
 	}
-	if (wish.brightness != m_wish.brightness || wish.hdr != m_wish.hdr || wish.panel != m_wish.panel) {
+	if (wish.brightness != m_wish.brightness || wish.hdr != m_wish.hdr || wish.panel != m_wish.panel || wish.sdr_white != m_wish.sdr_white) {
 		m_pipes.Brighter(wish.brightness);
+		m_pipes.White(wish.sdr_white);
 		m_pipes.OfPanel(wish.panel);
 		m_undecoded = m_picture != nullptr; // the one that is seen now, too: the title may stand still
 	}

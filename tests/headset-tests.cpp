@@ -1035,6 +1035,110 @@ void Hdr(MadeUpCoder& coder) {
 	CHECK(text.find("HDR: the headset takes images of kind 64 in BT.2020 with PQ") != std::string::npos);
 }
 
+// ---- A flat picture has the light that the window gives it
+
+double SrgbOf(double light) {
+	return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * std::pow(light, 1 / 2.4) - 0.055);
+}
+double PqNumber(double nits) {
+	const double p = std::pow(nits / 10000, 0.1593017578125);
+	return std::pow((0.8359375 + 18.8515625 * p) / (1 + 18.6875 * p), 78.84375);
+}
+
+// Eight fields beside each other. With `ten` they are numbers of 10 bits, in PQ.
+constexpr size_t FLAT_FIELDS = 8;
+using Fields                 = std::array<std::array<uint16_t, 3>, FLAT_FIELDS>;
+MadeUpPicture CodedFields(MadeUpCoder& coder, const Fields& fields, bool ten) {
+	const PictureFacts    facts {.colour = ten ? Colour::Hdr10 : Colour::Sdr709, .coded_width = EYE, .coded_height = EYE, .flat_width = EYE, .flat_height = EYE};
+	std::vector<uint16_t> rgb(size_t {EYE} * EYE * 3);
+	std::vector<uint8_t>  rgba(size_t {EYE} * EYE * 4, 255);
+	for (size_t i = 0; i < size_t {EYE} * EYE; i++) {
+		for (size_t k = 0; k < 3; k++) {
+			const uint16_t number = fields[i % EYE * FLAT_FIELDS / EYE][k];
+			rgb[i * 3 + k]        = number;
+			rgba[i * 4 + k]       = static_cast<uint8_t>(number);
+		}
+	}
+	MadeUpPicture picture;
+	CHECK(ten ? coder.CodeTen(rgb, facts, size_t {EYE} * EYE / 4, picture) : coder.Code(rgba, facts, {}, size_t {EYE} * EYE / 4, picture));
+	return picture;
+}
+using Shares = std::array<std::array<double, 3>, FLAT_FIELDS>; // of each field's middle, 0 to 255
+Shares InTheWindow(const MadeUpPicture& picture) {
+	MadeUpFeed   feed;
+	Error        error;
+	const auto   screen = MakeScreen({.memory_width = EYE, .memory_height = EYE, .memory_rate = 0, .copies = true});
+	Shares       is {};
+	CHECK(screen->Begin(nullptr, feed, error));
+	feed.Put(picture);
+	std::vector<uint8_t> rgba;
+	uint32_t             width = 0, height = 0;
+	CHECK(screen->Draw(true, nullptr, error) && screen->Draw(true, nullptr, error) && screen->Pixels(rgba, width, height) && width == EYE && height == EYE);
+	for (size_t i = 0; i < FLAT_FIELDS * 60 * 100 * 3 && rgba.size() == size_t {EYE} * EYE * 4; i++) {
+		const size_t field = i / (60 * 100 * 3), x = field * EYE / FLAT_FIELDS + 34 + i / 3 % 60, y = 460 + i / 180 % 100;
+		is[field][i % 3] += rgba[(y * EYE + x) * 4 + i % 3] / 6000.0;
+	}
+	screen->End();
+	return is;
+}
+Shares InTheRoom(Stage& s) {
+	const auto seen = s.headset.See(0, EYE, EYE);
+	Shares     is {};
+	for (size_t field = 0; field < FLAT_FIELDS; field++) { // (it hangs there, 3.2 m wide)
+		const float at = s.headset.Find(0, {((static_cast<float>(field) + 0.5f) / FLAT_FIELDS - 0.5f) * 3.2f, 1.65f, -2.5f})[0] * EYE;
+		for (size_t i = 0; i < 20 * 100 * 3; i++) {
+			is[field][i % 3] += seen.rgba[((EYE / 2 - 50 + i / 60) * EYE + static_cast<size_t>(at) - 10 + i / 3 % 20) * 4 + i % 3] / 2000.0;
+		}
+	}
+	return is;
+}
+// The farthest that the eye in the headset is from the window on a screen of gamma 2.2, in steps of sRGB's 8 bits.
+double AsTheWindow(Stage& s, const MadeUpPicture& picture, const Shares& window, const char* what) {
+	s.feed.Put(picture);
+	s.Steps(2);
+	const Shares room = InTheRoom(s);
+	double       most = 0;
+	for (size_t i = 0; i < FLAT_FIELDS; i++) {
+		std::array<double, 3> want {};
+		for (size_t k = 0; k < 3; k++) {
+			want[k] = SrgbOf(std::pow(window[i][k] / 255, 2.2));
+			most    = std::max(most, std::abs(want[k] - room[i][k]));
+		}
+		std::printf("%s, field %zu: the window has (%.0f %.0f %.0f), on a screen of gamma 2.2 as light as (%.1f %.1f %.1f); in the headset (%.1f %.1f %.1f)\n", what, i, window[i][0], window[i][1], window[i][2], want[0],
+		            want[1], want[2], room[i][0], room[i][1], room[i][2]);
+	}
+	return most;
+}
+
+Fields PqFields() { // 1, 5, 20, 100, 203, 1000 and 4000 nits, and an orange of 300
+	Fields fields {};
+	size_t i = 0;
+	for (const double nits: {1.0, 5.0, 20.0, 100.0, 203.0, 1000.0, 4000.0}) {
+		fields[i++].fill(static_cast<uint16_t>(std::lround(PqNumber(nits) * 1023)));
+	}
+	fields[i] = {static_cast<uint16_t>(std::lround(PqNumber(300) * 1023)), static_cast<uint16_t>(std::lround(PqNumber(120) * 1023)), static_cast<uint16_t>(std::lround(PqNumber(30) * 1023))};
+	return fields;
+}
+
+void FlatLight(MadeUpCoder& coder) {
+	const auto pq     = CodedFields(coder, PqFields(), true);
+	const auto window = InTheWindow(pq); // (before there is a headset: each of them has its own Vulkan)
+	Stage      s(coder);
+	s.headset.Head({{0, 0, 0, 1}, {0, 1.65f, 0}});
+	s.Steps(3);
+	const double most = AsTheWindow(s, pq, window, "HDR made SDR here");
+	CHECK(most < 2);
+	// Brightness: another white, for this picture as it stands.
+	const auto usual = InTheRoom(s);
+	s.screen->Set({.sdr_white = 100});
+	s.Steps(2);
+	const auto brighter = InTheRoom(s);
+	CHECK(brighter[2][1] > usual[2][1] + 20 && brighter[3][1] > usual[3][1] + 20 && brighter[6][1] >= usual[6][1] - 1);
+	s.screen->Set({.brightness = 5}); // (that is the eyes')
+	s.Steps(2);
+	CHECK(std::abs(InTheRoom(s)[2][1] - usual[2][1]) < 0.5);
+}
+
 // The eyes by the PS VR2's panel. Beside each other: a dark grey, a middle one, BT.709's red and skin as a title writes them for that panel, by the standard matrix from BT.709 to P3 (D65).
 void Panel(MadeUpCoder& coder) {
 	using Three               = std::array<double, 3>;
@@ -2747,6 +2851,7 @@ int main(int argc, char** argv) {
 		Fine(coder);
 		Brighter(coder);
 		Hdr(coder);
+		FlatLight(coder);
 		Panel(coder);
 	} else {
 		FlatPicture(coder);
@@ -2756,6 +2861,7 @@ int main(int argc, char** argv) {
 		Fine(coder);
 		Brighter(coder);
 		Hdr(coder);
+		FlatLight(coder);
 		Panel(coder);
 		Menu(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking

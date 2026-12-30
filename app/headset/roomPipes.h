@@ -33,6 +33,7 @@ public:
 	// With the filter of the window, or as it was before: four looks at each pixel, whatever falls on it. A picture of the very size is never changed.
 	void Sharp(bool is) { m_sharp = is; }
 	void Brighter(int steps) { m_steps = steps; } // shownLight.h
+	void White(float nits) { m_white = nits; }    // of an HDR picture, that becomes white where the image has no HDR
 	// The eyes of a title have the numbers of the PS VR2's panel (shaders/eye.frag).
 	void OfPanel(bool is) { m_panel = is; }
 	// Of the picture that was set: so many pixels an even one has that is as fine all over as this one is where it is finest.
@@ -68,7 +69,7 @@ private:
 		float                noise   = 0;
 		float                curve   = 1;
 		int32_t              hdr     = 0; // 1: the title's numbers are PQ, 2: those of the image that is drawn on, 4: the title's are the panel's
-		float                nits    = 0; // of 1.0 of an SDR picture, in HDR
+		float                nits    = 0; // shaders/eye.frag
 	};
 
 	static std::span<const uint32_t> TitleShader();
@@ -88,6 +89,7 @@ private:
 	TitlePush                         m_title;
 	std::array<float, 2>              m_finest = {};
 	int                               m_steps  = 0;
+	float                             m_white  = SDR_WHITE_NITS;
 	bool                              m_panel  = false;
 	bool                              m_is_hdr = false; // the title's picture
 	bool                              m_eyes   = false;

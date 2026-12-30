@@ -1500,6 +1500,10 @@ void SettingsValues() {
 		p.Settle();
 		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled);
 		p.data.state.brightens_here = false;
+		p.data.state.whitens_here   = true; // nor for what is made SDR here
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled);
+		p.data.state.whitens_here = false;
 		p.data.state.makes_sdr = true;
 		p.Settle();
 		// Steam's library: no row where there is none, and grey where nothing is to be done.

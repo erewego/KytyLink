@@ -23,7 +23,7 @@ layout(push_constant) uniform Push {
 	float noise;   // which pattern, from 1 on; 0: none
 	float curve;   // the numbers to this power; 1: as they are
 	int   hdr;     // 1: the picture's numbers are PQ, 2: those of what is drawn on, 4: the picture's are made for the PS VR2's panel
-	float nits;    // of 1.0 of an SDR picture, in HDR
+	float nits;    // of 1.0 of an SDR picture, in HDR; of white, for SDR that is made of an HDR picture here
 };
 const int PIXEL_FOR_PIXEL = 0, PLAIN = 1, SHARP = 2;
 layout(location = 0) out vec4 result;
@@ -91,11 +91,14 @@ vec3 Noise() {
 vec3 PanelLight(vec3 c) {
 	return pow(clamp(c, 0.0, 1.0), vec3(2.2));
 }
-// As sRGB's numbers in BT.709. A colour that only P3 has ends at the edge of these.
+// sRGB's numbers, which the image that is drawn on keeps.
+vec3 Numbers(vec3 light) {
+	return mix(light * 12.92, 1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, greaterThan(light, vec3(0.0031308)));
+}
+// In BT.709. A colour that only P3 has ends at its edge.
 vec3 PanelOnSdr(vec3 c) {
 	const mat3 TO_709 = mat3(1.224940, -0.042057, -0.019638, -0.224940, 1.042057, -0.078636, 0.0, 0.0, 1.098274);
-	vec3 light = clamp(TO_709 * PanelLight(c), 0.0, 1.0);
-	return mix(light * 12.92, 1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, greaterThan(light, vec3(0.0031308)));
+	return Numbers(clamp(TO_709 * PanelLight(c), 0.0, 1.0));
 }
 // In PQ, whose BT.2020 has all of them.
 vec3 PanelOnHdr(vec3 c, float white_nits) {
@@ -110,7 +113,7 @@ void main() {
 		result = vec4(clamp(pq, 0.0, 1.0), 1.0);
 		return;
 	}
-	if ((hdr & 1) != 0) sum = HdrOnSdr(clamp(sum, 0.0, 1.0));
+	if ((hdr & 1) != 0) sum = Numbers(pow(HdrOnSdr(clamp(sum, 0.0, 1.0), nits), vec3(2.2))); // (the same numbers as the window has for its screen, and the same light)
 	else if ((hdr & 4) != 0) sum = PanelOnSdr(sum);
 	if (curve != 1.0) sum = pow(clamp(sum, 0.0, 1.0), vec3(curve));
 	if (noise > 0.0) sum += Noise() / 255.0;

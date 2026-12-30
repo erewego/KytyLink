@@ -325,6 +325,13 @@ void TheData() {
 	CHECK(!here(true));
 	data.InHeadset(false);
 	CHECK(here(true) && !here(false));
+	// A flat one in HDR that the headset does not show so is made SDR here, by the same steps.
+	for (const bool shown: {true, false}) {
+		session.status         = {.connection = 7, .link = LinkStep::Connected, .picture = true, .agreed = {.colour = Colour::Hdr10, .title_hdr = true}};
+		session.status.figures = {.hdr = shown};
+		const auto& state      = look(can);
+		CHECK(state.whitens_here == !shown && !state.brightens_here && !state.makes_sdr);
+	}
 	session.status = {};
 	look(can);
 	// In a headset its own rate counts, but for a hair; that it is another one after all is told.

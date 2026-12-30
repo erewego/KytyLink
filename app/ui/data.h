@@ -158,7 +158,8 @@ struct AppState {
 	bool                   screen_hdr    = false; // it can show HDR now; false: that setting is grey
 	uint32_t               screen_rate   = 60000; // refreshes in 1000 s
 	bool                   makes_sdr     = true;  // `brightness` and `tone` count for the title that runs, or none runs; false: it is SDR itself, or is seen in HDR
-	bool                   brightens_here = false; // but `brightness` counts all the same: this app does it, for a VR title in a headset
+	bool                   brightens_here = false; // but `brightness` counts all the same: this app does it, for a VR title in a headset,
+	bool                   whitens_here   = false; // or for an HDR title's picture that this app makes SDR itself, in a headset without HDR
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew

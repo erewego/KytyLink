@@ -634,6 +634,7 @@ bool AppWindow::Step(Error& error) {
 		m_screen_wish.hdr         = state.settings.hdr;
 		m_screen_wish.title_light = status.agreed.title_light;
 		m_screen_wish.brightness = state.brightens_here ? state.settings.brightness : 0;
+		m_screen_wish.sdr_white  = static_cast<float>(PagesData::WhiteOf(state.settings.brightness));
 		m_screen_wish.panel      = m_panel.Is(now);
 		m_headset->Set(m_screen_wish);
 	}
