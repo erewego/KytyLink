@@ -66,5 +66,8 @@ if (PROJECT_IS_TOP_LEVEL AND KYTYLINK_APP)
 		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>)
 	endforeach()
 	kytylink_test_in_parts(session_tests 4)
+	# In none of the parts (tests/some-of-them.h): last, and nothing runs beside it.
+	add_test(NAME session_tests_by_itself COMMAND session_tests "colour on a slow network")
+	set_tests_properties(session_tests_by_itself PROPERTIES RUN_SERIAL ON COST -1)
 	kytylink_test_in_parts(pairing_tests 4)
 endif()

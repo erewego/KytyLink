@@ -3304,8 +3304,8 @@ void AllAtOnce() {
 int main(int argc, char** argv) {
 	SomeOfThem  some(argc, argv);
 	std::thread beside;
-	const auto  run = [&](const char* name, auto test) {
-		if (some.Next(name)) {
+	const auto  run = [&](const char* name, auto test, bool by_itself = false) {
+		if (some.Next(name, by_itself)) {
 			const uint64_t before = NowUs();
 			test();
 			std::printf("%s: %.1f s\n", name, static_cast<double>(NowUs() - before) / 1e6);
@@ -3335,7 +3335,7 @@ int main(int argc, char** argv) {
 	run("full colour", InFullColour);
 	run("told of the network", ToldOfTheNetwork);
 	run("when full colour", WhenFullColour);
-	run("colour on a slow network", ColourOnASlowNetwork);
+	run("colour on a slow network", ColourOnASlowNetwork, true); // a network that is just enough: whatever else the machine does looks like less of it
 	run("colour on a busy machine", ColourOnABusyMachine);
 	run("colour in clumps", ColourInClumps);
 	run("full colour under the ceiling, 90", [] { FullColourUnderTheCeiling(90); });

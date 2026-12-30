@@ -8,7 +8,7 @@
 #include <string_view>
 
 // A long test program is run in parts beside each other: "PROGRAM 2/4" does the second, sixth, tenth ... of its tests, "PROGRAM NAME" the one of that name,
-// and without anything it does all.
+// and without anything it does all. One that wants the machine for itself is in no part: it is run by its name, with RUN_SERIAL.
 class SomeOfThem {
 public:
 	SomeOfThem(int argc, char** argv): m_name(argc > 1 ? argv[1] : "") {
@@ -35,8 +35,12 @@ public:
 	SomeOfThem& operator=(const SomeOfThem&) = delete;
 
 	// For each test once, in the same order each time.
-	bool Next(std::string_view name) {
+	bool Next(std::string_view name, bool by_itself = false) {
 		m_found = m_found || name == m_name;
+		if (by_itself && m_parts > 1) {
+			m_count++; // (the others stay in the parts that they were in)
+			return false;
+		}
 		return m_count++ % m_parts == m_part - 1 && (m_name.empty() || name == m_name);
 	}
 	[[nodiscard]] bool All() const { return m_name.empty(); }
