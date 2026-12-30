@@ -35,6 +35,7 @@ enum class ControlKind : uint16_t {
 	Figures      = 13, // app: how the title was seen there in the last second (figures.h)
 	Network      = 14, // host: what it kept back of the title's pictures in the last second, because the network does not carry more (figures.h)
 	Place        = 15, // host: which player the app is now
+	Covered      = 16, // app: something of its system lies over the title, or no longer
 	Card         = 32, // each, only while they are paired: its lasting key and name (pairing.h). Up to 47 is kept for that
 	Enter        = 48, // app, first in place of its greeting: this connection is one to the library, and so are all below (library.h). Up to 79 is kept for that
 	Library      = 49, // host: a list of titles begins
@@ -102,6 +103,9 @@ bool   ReadRecentre(std::span<const uint8_t> message);
 // know the message skips it, and of a host that never says it the app only knows what its own player has chosen.
 size_t WritePlace(uint8_t player, std::span<uint8_t> out);
 bool   ReadPlace(std::span<const uint8_t> message, uint8_t& player);
+// The app says it at each change, and soon after it has come when it is so already: until then nothing lies there. A host that does not know the message skips it.
+size_t WriteCovered(bool covered, std::span<uint8_t> out);
+bool   ReadCovered(std::span<const uint8_t> message, bool& covered);
 
 } // namespace KytyLink
 

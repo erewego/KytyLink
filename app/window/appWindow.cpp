@@ -1070,6 +1070,7 @@ void AppWindow::FollowSteamsMenu() {
 		m_steams_until = NowUs() + HANDS_US; // (from when it is gone: the press that has closed it may come a little after that)
 	}
 	m_input_of = is;
+	m_session->Covered(m_input_of == InputOf::Steam);
 }
 
 // Whether SDL gives us the pads while another window has the keyboard.

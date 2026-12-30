@@ -9,6 +9,7 @@ namespace {
 enum class CloseItem : uint16_t { Reason = 1, Text = 2 };
 enum class PingItem : uint16_t { Number = 1, Clock = 2 };
 enum class PlaceItem : uint16_t { Player = 1 };
+enum class CoveredItem : uint16_t { Is = 1 };
 
 } // namespace
 
@@ -114,6 +115,28 @@ bool ReadPlace(std::span<const uint8_t> message, uint8_t& player) {
 		return true;
 	}) && said;
 	player = ok ? *said : 0;
+	return ok;
+}
+
+size_t WriteCovered(bool covered, std::span<uint8_t> out) {
+	return WriteControl(ControlKind::Covered, out, [&](ByteWriter& w) {
+		EntryWriter<CoveredItem> e(w);
+		e.Add(CoveredItem::Is).U8(covered ? 1 : 0);
+		e.End();
+	});
+}
+
+bool ReadCovered(std::span<const uint8_t> message, bool& covered) {
+	std::span<const uint8_t> entries;
+	std::optional<bool>      said;
+	const bool ok = ReadControl(message, ControlKind::Covered, entries) && ReadEntries<CoveredItem>(entries, [&](CoveredItem id, ByteReader& v) {
+		if (id != CoveredItem::Is) {
+			return false;
+		}
+		said = v.Flag();
+		return true;
+	}) && said;
+	covered = ok && *said;
 	return ok;
 }
 

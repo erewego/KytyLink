@@ -249,6 +249,7 @@ void Messages(const Document& d) {
 	Message(d, "Figures", ControlKind::Figures, [&](auto out) { return WriteAppFigures(figures, out); }, [](auto in) { AppFigures f; return ReadAppFigures(in, f); });
 	Message(d, "Network", ControlKind::Network, [](auto out) { return WriteNetworkFigures({70, 50, 10}, out); }, [](auto in) { NetworkFigures f; return ReadNetworkFigures(in, f); });
 	Message(d, "Place", ControlKind::Place, [](auto out) { return WritePlace(2, out); }, [](auto in) { uint8_t p = 0; return ReadPlace(in, p); });
+	Message(d, "Covered", ControlKind::Covered, [](auto out) { return WriteCovered(true, out); }, [](auto in) { bool is = false; return ReadCovered(in, is); });
 	TitleId id = {};
 	SetText(id, "MADE00001");
 	Message(d, "Enter", ControlKind::Enter, [](auto out) { return WriteEnter({.instance = {1}}, out); }, [](auto in) { Enter e; return ReadEnter(in, e); });
@@ -442,7 +443,7 @@ void Numbers(const Document& d) {
 #define IS(type, name) {#name, static_cast<int>(type::name)}
 	same("messages", d.messages, 1, 0,
 	     {IS(ControlKind, Greeting), IS(ControlKind, Agreement), IS(ControlKind, Pad), IS(ControlKind, PadGone), IS(ControlKind, Recentre), IS(ControlKind, Close),
-	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece), IS(ControlKind, Figures), IS(ControlKind, Network), IS(ControlKind, Place),
+	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece), IS(ControlKind, Figures), IS(ControlKind, Network), IS(ControlKind, Place), IS(ControlKind, Covered),
 	      IS(ControlKind, Card), IS(ControlKind, Enter), IS(ControlKind, Library), IS(ControlKind, Title), IS(ControlKind, Now), IS(ControlKind, Start), IS(ControlKind, CloseTitle),
 	      IS(ControlKind, Answer), IS(ControlKind, ArtAsk), IS(ControlKind, Art), IS(ControlKind, ArtPiece)});
 	const auto greeting = d.tables.find("Greeting");
@@ -671,7 +672,7 @@ int main(int argc, char** argv) {
 	}
 	const Document d = Read(argv[1]);
 	const Text     text(d.text);
-	Check(d.tables.size() == 30, "the document has the tables that are compared here, 29 of them, and those without numbers"); // a new one belongs here too
+	Check(d.tables.size() == 31, "the document has the tables that are compared here, 30 of them, and those without numbers"); // a new one belongs here too
 	Messages(d);
 	Pairing(d);
 	Blocks(d);

@@ -354,6 +354,14 @@ private:
 	bool                          m_open_again = false; // it was not taken away yet
 };
 
+// What the emulator would tell its title.
+void TellCovered(HostSession& host, bool& covered) {
+	if (const bool now = host.Status().covered; now != std::exchange(covered, now)) {
+		std::printf("%s\n", now ? "something of the app's system lies over the title" : "nothing lies over the title any more");
+		std::fflush(stdout);
+	}
+}
+
 void Tell(HostSession& host, uint32_t& connection) {
 	const auto s = host.Status();
 	if (s.connection != connection) {
@@ -536,6 +544,7 @@ int main(int argc, char** argv) {
 	const uint64_t begin      = NowUs();
 	uint64_t       tell_at    = begin;
 	uint32_t       count      = 0;
+	bool           covered    = false;
 	for (uint64_t at = begin; !g_over && (seconds == 0 || NowUs() < begin + seconds * uint64_t {1000000}); at += 1000000 / rate) {
 		const bool     late   = late_one != 0 && ++count % late_one == 0;
 		const uint64_t now    = sleeper.Until(late ? at + uint64_t {late_ms} * 1000 : at);
@@ -560,6 +569,7 @@ int main(int argc, char** argv) {
 			}
 		}
 		answers.Step();
+		TellCovered(host, covered);
 		if (now >= tell_at) {
 			tell_at += 1000000;
 			Tell(host, connection);

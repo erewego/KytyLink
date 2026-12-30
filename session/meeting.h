@@ -26,6 +26,11 @@ namespace KytyLink {
 // Made up anew each time the app starts. The same one again is an app that lost its connection and is back before the host noticed.
 using AppInstance = std::array<uint8_t, 16>;
 
+// Whether an app is a player: by what the emulator has made of it (HostSession::AppIs, SessionStatus::player), and before a word of that by what its own player has chosen.
+inline bool Plays(std::optional<uint8_t> is, uint8_t chosen) {
+	return is.value_or(chosen) != 0;
+}
+
 // Which players an app can ask to be (HostSettings).
 struct HostPlayers {
 	uint8_t last  = 1;     // 1 also when the host does not say it
