@@ -18,6 +18,7 @@
 #include <compare>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <map>
@@ -3941,11 +3942,16 @@ struct OwnArt: MadeUpData {
 	int                                width  = 1920;       // theirs
 	int                                height = 1080;
 	std::function<bool(TitlePicture&)> logo;
+	std::function<bool(TitlePicture&)> start; // false: it may still come
 
+	bool Lacks(const std::string&, Art kind, int, int) override { return kind == Art::Icon || (kind == Art::Logo ? !logo : kind == Art::Start ? !start : width == 0); }
 	bool Picture(const std::string& title, Art kind, int w, int h, TitlePicture& picture) override {
-		asked_for.push_back(title + (kind == Art::Icon ? " icon " : kind == Art::Logo ? " logo " : " background ") + std::to_string(w) + "x" + std::to_string(h));
+		asked_for.push_back(title + (kind == Art::Icon ? " icon " : kind == Art::Logo ? " logo " : kind == Art::Start ? " start " : " background ") + std::to_string(w) + "x" + std::to_string(h));
 		if (kind == Art::Logo) {
 			return logo && logo(picture);
+		}
+		if (kind == Art::Start) {
+			return start && start(picture);
 		}
 		if (kind == Art::Icon || width == 0) {
 			return false;
@@ -4375,7 +4381,7 @@ void EveryTextCanBeRead() {
 			read(v, kind);
 		}
 	}
-	for (const auto [width, height]: SIZES) {
+	for (const auto [width, height]: {std::pair {1280, 800}}) { // (a card is the same at every size)
 		for (const auto& [which, before]: CARDS) {
 			OwnArt data;
 			data.Connected(9);
@@ -4586,7 +4592,7 @@ void LogosInsteadOfNames() {
 			if (c.shown) {
 				CHECK(here.logo->Width < 1920 && here.logo_seen >= 1); // only the piece that something is on
 			}
-			CHECK(data.Asked(" logo ") == (c.logo ? 1 : data.asked_for.size() - data.Asked(" background ") - data.Asked(" icon ")));
+			CHECK(data.Asked(" logo ") == (c.logo ? 1 : data.asked_for.size() - data.Asked(" background ") - data.Asked(" icon ") - data.Asked(" start ")));
 		}
 	}
 	for (const auto [width, height]: {std::pair {1280, 800}, {1920, 1080}}) {
@@ -4656,6 +4662,243 @@ void LogosInsteadOfNames() {
 		const float layer  = std::max(static_cast<float>(width), static_cast<float>(height) * 16 / 9);
 		const float across = std::min(0.4f * layer, static_cast<float>(width) - 32 * u.pages.Scale()); // on a narrow page it is as wide as that
 		CHECK(u.pages.Asked() == Question::Starting && std::abs(gold / (across * across * 0.15 / 0.4 * 9 / 16) - 1) < 0.05);
+	}
+}
+
+// One colour, and another one within a part of it, from 0 to 1.
+std::function<bool(TitlePicture&)> Two(int width, int height, uint32_t all, uint32_t part = 0, Rect at = {}) {
+	return [=](TitlePicture& p) {
+		p.width  = width;
+		p.height = height;
+		p.rgba.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+		uint8_t* to = p.rgba.data();
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++, to += 4) {
+				const uint32_t c = at.Holds((static_cast<float>(x) + 0.5f) / static_cast<float>(width), (static_cast<float>(y) + 0.5f) / static_cast<float>(height)) ? part : all;
+				std::memcpy(to, &c, 4); // (as all the colours here: red first)
+			}
+		}
+		return true;
+	};
+}
+
+// While it starts the title shows pic1 and the whole of its layer over it, when they are there; and never more is in the graphics card than two backgrounds.
+void ThePictureOfAStart() {
+	constexpr uint32_t BEHIND = 0xFF30A030; // pic0
+	constexpr uint32_t GROUND = 0xFF803020; // pic1
+	constexpr uint32_t FIGURE = 0xFF20C0E0; // on the layer
+	constexpr Rect     PART   = {0.5f, 0.1f, 0.4f, 0.75f};
+	const auto         is     = [](uint32_t a, uint32_t b, int off = 2) {
+		for (int i = 0; i < 24; i += 8) {
+			if (std::abs(static_cast<int>(a >> i & 255) - static_cast<int>(b >> i & 255)) > off) {
+				return false;
+			}
+		}
+		return true;
+	};
+	struct Looks { // at places of the picture, from 0 to 1, that no text and no dark edge is over
+		Viewer& v;
+		uint32_t operator()(float x, float y, const std::vector<uint32_t>& drawn) const {
+			const float w    = static_cast<float>(v.width) / v.pages.Scale();
+			const float h    = static_cast<float>(v.height) / v.pages.Scale();
+			const float wide = std::max(w, h * 16 / 9);
+			return v.At(drawn, (w - wide) / 2 + x * wide, (h - wide * 9 / 16) / 2 + y * wide * 9 / 16);
+		}
+	};
+	const auto ready = [&](OwnArt& data) {
+		data.colour = BEHIND;
+		data.logo   = Two(1920, 1080, 0, FIGURE, PART);
+		data.start  = Two(1920, 1080, GROUND);
+		data.Connected(5);
+	};
+	const auto first = [](const OwnArt& data, const std::string& what) { return std::ranges::find_if(data.asked_for, [&](const std::string& a) { return a.starts_with(what); }) - data.asked_for.begin(); };
+	const auto begin = [](Viewer& v) {
+		v.Send(Kind::Press);
+		v.Frames(1);
+		CHECK(v.pages.Asked() == Question::Starting && v.data.wishes.back().starts_with("start "));
+	};
+	constexpr size_t BOUND = 2u * 1920 * 1080 * 4 + (6u << 20);
+
+	for (const auto [width, height]: {std::pair {640, 400}, {1920, 1080}, {800, 1280}}) {
+		for (const auto [layer_w, layer_h]: {std::pair {1920, 1080}, {1280, 720}}) {
+			g_where = "in time, at " + std::to_string(width) + "x" + std::to_string(height) + " with a layer of " + std::to_string(layer_w);
+			OwnArt data;
+			ready(data);
+			data.logo = Two(layer_w, layer_h, 0, FIGURE, PART);
+			Viewer v(data, width, height);
+			Looks  looks {v};
+			v.Frames(60);
+			CHECK(first(data, "MADE10000 background") < first(data, "MADE10000 logo") && first(data, "MADE10000 logo") < first(data, "MADE10000 start"));
+			CHECK(data.Asked(" start ") == 1 && data.Asked(" logo ") == 1);
+			const auto& here = v.pages.Behind().Here();
+			CHECK(v.pages.Behind().Count() == 1 && here.start_whole && here.layer.rgba.empty() && here.start.rgba.size() <= size_t {1920} * 1080 * 4); // one picture, not in the graphics card
+			begin(v);
+			const bool small = width < 1000 && height < 1000; // (to draw a large page takes long)
+			uint32_t   last  = small ? looks(0.7f, 0.3f, v.Drawn()) : 0;
+			int        went  = 0; // over to the picture of the start: only towards it, a little at a time
+			for (int i = 0; small && i < 40; i++) {
+				v.Frames(1);
+				const uint32_t now = looks(0.7f, 0.3f, v.Drawn());
+				went += now != last ? 1 : 0;
+				CHECK(static_cast<int>(now & 255) <= std::max(static_cast<int>(last & 255), static_cast<int>(BEHIND & 255)) + 16);
+				last = now;
+			}
+			CHECK(!small || went > 10);
+			v.Frames(40);
+			const auto drawn = v.Drawn();
+			CHECK(is(looks(0.7f, 0.3f, drawn), FIGURE) && is(looks(0.52f, 0.12f, drawn), FIGURE) && is(looks(0.48f, 0.3f, drawn), GROUND) && is(looks(0.52f, 0.07f, drawn), GROUND));
+			CHECK(v.pages.Behind().Count() == 2 && here.start_seen >= 1 && v.raster->Bytes() <= BOUND);
+			CHECK(std::ranges::any_of(v.pages.Elements(), [&](const Element& e) { return e.text == data.state.titles[0].name; })); // the name stays
+			v.data.Go();
+			v.Frames(30);
+			CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE)); // loading: the same
+
+			g_where += ", and it fails";
+			data.state.step = TitleStep::None;
+			data.state.title.clear();
+			v.Frames(1);
+			CHECK(v.pages.Asked() == Question::None && Light(looks(0.3f, 0.3f, v.Drawn())) < Light(BEHIND)); // dark at once
+			v.Frames(200);
+			CHECK(v.pages.Behind().Count() == 1 && here.start_seen <= 0 && here.start_whole); // (nor does a press count for a while after a title has ended by itself)
+			const size_t asked = data.asked_for.size();
+			begin(v);
+			v.Frames(40);
+			CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && data.asked_for.size() == asked); // the second time nothing is asked for
+			data.state.step = TitleStep::None;
+			data.state.title.clear();
+			v.Frames(200);
+			v.Send(Kind::Move, Direction::Right);
+			v.Frames(60);
+			CHECK(v.pages.Behind().Title() == "MADE10001" && v.pages.Behind().Count() == 1 && v.raster->Bytes() <= BOUND);
+		}
+	}
+
+	g_where = "half clear";
+	{
+		OwnArt data;
+		ready(data);
+		data.logo = Two(1280, 720, 0x00FFFFFF, 0x800000FF, PART); // (white where it is clear: that has no colour)
+		Viewer v(data, 960, 600);
+		Looks  looks {v};
+		v.Frames(60);
+		begin(v);
+		v.Frames(60);
+		const auto drawn = v.Drawn();
+		CHECK(is(looks(0.7f, 0.3f, drawn), 0xFF40188F, 3));
+		for (float x = 0.49f; x < 0.51f; x += 0.0005f) { // no light edge
+			CHECK(static_cast<int>(looks(x, 0.3f, drawn) >> 8 & 255) <= 0x30 + 2);
+		}
+	}
+
+	for (const bool layer_too: {false, true}) {
+		g_where = layer_too ? "it comes late, and the layer after it" : "it comes late";
+		OwnArt data;
+		ready(data);
+		bool       there = false;
+		bool       laid  = !layer_too;
+		const auto start = data.start;
+		const auto layer = data.logo;
+		data.start       = [&](TitlePicture& p) { return there && start(p); };
+		data.logo        = [&](TitlePicture& p) { return laid && layer(p); };
+		Viewer v(data, 640, 400);
+		Looks  looks {v};
+		v.Frames(60);
+		begin(v);
+		v.Frames(60);
+		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), BEHIND) && v.pages.Behind().Count() == 1);
+		there = true;
+		if (layer_too) { // without the layer it is not whole, and is not shown
+			v.Frames(20);
+			CHECK(is(looks(0.3f, 0.3f, v.Drawn()), BEHIND) && v.pages.Behind().Count() == 1);
+			laid = true;
+		}
+		const auto far = [&](uint32_t c) { return std::abs(static_cast<int>(c >> 8 & 255) - static_cast<int>(GROUND >> 8 & 255)); };
+		int        last = far(BEHIND);
+		for (int i = 0; i < 40; i++) {
+			v.Frames(1);
+			const int now = far(looks(0.3f, 0.3f, v.Drawn()));
+			CHECK(now <= last + 1 && now >= last - 14);
+			last = now;
+		}
+		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), GROUND) && is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && v.raster->Bytes() <= BOUND);
+	}
+
+	g_where = "no pic1: as it was before there was one";
+	{
+		OwnArt data;
+		ready(data);
+		data.start = {};
+		Viewer v(data, 640, 400);
+		Looks  looks {v};
+		v.Frames(60);
+		CHECK(v.pages.Behind().Here().layer.rgba.empty() && v.pages.Behind().Here().start.rgba.empty()); // nothing waits
+		begin(v);
+		v.Frames(60);
+		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), BEHIND) && is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && v.pages.Behind().Count() == 1);
+	}
+	g_where = "no pic2";
+	{
+		OwnArt data;
+		ready(data);
+		data.logo = {};
+		Viewer v(data, 640, 400);
+		Looks  looks {v};
+		v.Frames(60);
+		begin(v);
+		v.Frames(60);
+		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), GROUND) && is(looks(0.7f, 0.3f, v.Drawn()), GROUND) && v.pages.Behind().Count() == 2);
+	}
+	g_where = "a pic2 that covers all";
+	{
+		OwnArt data;
+		ready(data);
+		data.logo = Two(1920, 1080, FIGURE);
+		Viewer v(data, 640, 400);
+		Looks  looks {v};
+		v.Frames(60);
+		CHECK(v.pages.Behind().Here().logo == nullptr);
+		begin(v);
+		v.Frames(60);
+		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), FIGURE) && is(looks(0.7f, 0.3f, v.Drawn()), FIGURE));
+	}
+	g_where = "one of no use";
+	{
+		OwnArt data;
+		ready(data);
+		data.start = [](TitlePicture& p) { p = {1920, 1080, std::vector<uint8_t>(16)}; return true; };
+		Viewer v(data, 640, 400);
+		Looks  looks {v};
+		v.Frames(60);
+		CHECK(data.Asked(" start ") == 1 && v.pages.Behind().Here().layer.rgba.empty());
+		begin(v);
+		v.Frames(60);
+		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), BEHIND) && v.pages.Behind().Count() == 1);
+	}
+	g_where = "a window that becomes larger";
+	{
+		OwnArt data;
+		ready(data);
+		Viewer v(data, 1280, 800);
+		Looks  looks {v};
+		v.Frames(60);
+		v.width  = 1920;
+		v.height = 1080;
+		v.Frames(40);
+		const auto& here = v.pages.Behind().Here();
+		CHECK(data.Asked("start 1920x1080") == 1 && data.Asked("logo 1920x1080") == 1 && here.start_whole && here.layer.rgba.empty() && here.logo != nullptr && v.pages.Behind().Count() == 1);
+		begin(v);
+		v.Frames(40);
+		CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && is(looks(0.3f, 0.3f, v.Drawn()), GROUND));
+		g_where = "the graphics card was lost during the start";
+		v.raster.reset();
+		v.raster = std::make_unique<Raster>();
+		v.Frames(60);
+		CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && v.pages.Behind().Count() == 2 && here.layer.rgba.empty());
+		g_where = "their memory while the title is shown";
+		data.state.step = TitleStep::Running;
+		data.state.show = Show::Nothing;
+		v.Frames(10);
+		CHECK(v.pages.Behind().Count() == 0 && here.start.rgba.empty());
 	}
 }
 
@@ -5108,6 +5351,7 @@ int main(int argc, char** argv) {
 		{"backgrounds follow the focus", BackgroundsFollowTheFocus},
 		{"backgrounds stand still", BackgroundsStandStill},
 		{"nothing smears", NothingSmears},
+		{"the picture of a start", ThePictureOfAStart},
 		{"backgrounds are bounded", BackgroundsAreBounded},
 		{"late pictures move nothing", LatePicturesMoveNothing},
 		{"every text can be read", EveryTextCanBeRead},

@@ -307,6 +307,9 @@ void Pages::DrawBackdrop() {
 			m_painter.Picture(place(static_cast<float>(side->picture->Width) / static_cast<float>(side->picture->Height)), side->picture->GetTexRef(), Seen(WHOLE, side->seen));
 		}
 	}
+	if (const auto& here = m_backdrop.Here(); here.started != nullptr && here.start_seen > 0) {
+		m_painter.Picture(place(static_cast<float>(here.started->Width) / static_cast<float>(here.started->Height)), here.started->GetTexRef(), Seen(WHOLE, here.start_seen));
+	}
 	if (m_backdrop.IsSeen() && (whole < 1 || m_question == Question::Starting)) {
 		DrawDark(1 - whole);
 	}
@@ -322,7 +325,7 @@ void Pages::DrawBackdrop() {
 		const float     h     = logo.h * fits;
 		const float     x     = std::max(std::min(logo.x, room.Right() - w), room.x);
 		const float     y     = std::max(std::min(logo.y, room.Bottom() - h), room.y);
-		m_painter.Picture(WholeLogo(here, {x, y, w, h}), here.logo->GetTexRef(), Seen(WHOLE, whole * here.logo_seen));
+		m_painter.Picture(WholeLogo(here, {x, y, w, h}), here.logo->GetTexRef(), Seen(WHOLE, whole * here.logo_seen * (1 - here.start_seen)));
 	}
 }
 

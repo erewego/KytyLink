@@ -25,12 +25,12 @@ namespace {
 struct OwnPictures: MadeUpData {
 	std::filesystem::path folder; // empty: none
 
+	static const char* EndOf(Art kind) { return kind == Art::Icon ? "-icon.png" : kind == Art::Background ? "-background.png" : kind == Art::Logo ? "-logo.png" : "-start.png"; }
 	bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) override {
 		if (folder.empty() || !std::filesystem::exists(folder / (title + "-name.txt"))) {
 			return MadeUpData::Picture(title, kind, width, height, picture);
 		}
-		const char* const  what  = kind == Art::Icon ? "-icon.png" : kind == Art::Background ? "-background.png" : "-logo.png";
-		SDL_Surface* const file  = SDL_LoadPNG((folder / (title + what)).string().c_str());
+		SDL_Surface* const file  = SDL_LoadPNG((folder / (title + EndOf(kind))).string().c_str());
 		SDL_Surface* const plain = file != nullptr ? SDL_ConvertSurface(file, SDL_PIXELFORMAT_RGBA32) : nullptr;
 		if (plain != nullptr) {
 			const auto* const from = static_cast<const uint8_t*>(plain->pixels);
@@ -42,6 +42,12 @@ struct OwnPictures: MadeUpData {
 		SDL_DestroySurface(plain);
 		SDL_DestroySurface(file);
 		return plain != nullptr;
+	}
+	bool Lacks(const std::string& title, Art kind, int width, int height) override {
+		if (folder.empty() || !std::filesystem::exists(folder / (title + "-name.txt"))) {
+			return MadeUpData::Lacks(title, kind, width, height);
+		}
+		return !std::filesystem::exists(folder / (title + EndOf(kind)));
 	}
 	void Names() {
 		for (auto& t: state.titles) {
@@ -248,6 +254,9 @@ const std::vector<Scene> SCENES = {
 	{"library-pointer", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); }, [](Player& p) { p.Point(0.4f, 0.7f); }, By::Pointer},
 	{"start-how", [](MadeUpData& d) { d.Connected(15); d.state.headset = true; }, START_VR},
 	{"starting", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Press(); }},
+	{"starting-no-start", [](MadeUpData& d) { d.Connected(15); d.start = false; }, [](Player& p) { p.Press(); }},
+	{"starting-no-layer", [](MadeUpData& d) { d.Connected(15); d.layer = MadeUpData::Layer::None; }, [](Player& p) { p.Press(); }},
+	{"starting-whole-layer", [](MadeUpData& d) { d.Connected(15); d.layer = MadeUpData::Layer::Whole; }, [](Player& p) { p.Press(); }},
 	{"starting-dark", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Move(Direction::Right); p.Press(); }, By::Keys},
 	{"starting-busy", [](MadeUpData& d) { d.Connected(15); d.state.titles[2].vr = false; }, [](Player& p) { p.Move(Direction::Right, 2); p.Press(); }, By::Pad, PadLook::PlayStation},
 	{"starting-no-background", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Move(Direction::Right, 3); p.Press(); }},

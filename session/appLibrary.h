@@ -44,6 +44,7 @@ public:
 	bool                           Start(const TitleId& title, PlayOn on, uint32_t ends) override;
 	bool                           CloseTitle(uint32_t run, bool outside) override;
 	bool                           Picture(const TitleId& title, ArtKind kind, int width, int height, TitlePicture& picture) override;
+	bool                           Lacks(const TitleId& title, ArtKind kind, int width, int height) override;
 	void                           Forget(const std::filesystem::path& kept, const PublicKey& system) override;
 
 	// For a log and for tests. The window's thread.
@@ -117,6 +118,8 @@ private:
 	void Tell(uint32_t number, Change change);
 
 	void RunArt(); // the pictures' thread
+
+	[[nodiscard]] std::optional<ArtName> NameOfArt(const TitleId& title, ArtKind kind, int width, int height) const; // the window's; none: the title has no such picture
 
 	// With the lock.
 	Wish*              Find(const ArtName& name);

@@ -249,16 +249,24 @@ bool MadeUpData::Picture(const std::string& title, Art kind, int width, int, Tit
 		at = m_asked.end() - 1;
 	}
 	if (kind != Art::Icon) {
-		asked_for.push_back(title + (kind == Art::Logo ? " logo " : " background ") + std::to_string(width));
+		asked_for.push_back(title + (kind == Art::Logo ? " logo " : kind == Art::Start ? " start " : " background ") + std::to_string(width));
 	}
-	if (now_us - at->at_us < static_cast<uint64_t>(kind == Art::Icon ? picture_ms : background_ms) * 1000) {
+	if (now_us - at->at_us < static_cast<uint64_t>(kind == Art::Icon ? picture_ms : background_ms) * 1000 || Lacks(title, kind, width, 0)) {
 		return false;
 	}
+	if (kind == Art::Logo && layer == Layer::Own) {
+		return DrawLogo(title, background, picture);
+	}
 	if (kind != Art::Icon) {
-		return background != 0 && Kind(title) != 3 && (kind == Art::Logo ? DrawLogo(title, background, picture) : (DrawScene(Kind(title), background, picture), true));
+		DrawScene(kind == Art::Start ? 1 - Kind(title) : kind == Art::Logo ? 2 : Kind(title), background, picture);
+		return true;
 	}
 	DrawIcon(title, icon, icon_height != 0 ? icon_height : icon, picture);
 	return true;
+}
+
+bool MadeUpData::Lacks(const std::string& title, Art kind, int, int) {
+	return !pictures || (kind != Art::Icon && (background == 0 || Kind(title) == 3)) || (kind == Art::Start && (!start || Kind(title) > 1)) || (kind == Art::Logo && layer == Layer::None);
 }
 
 void MadeUpData::FindAt(const std::string& address) {

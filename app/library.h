@@ -60,6 +60,7 @@ public:
 	// As AppData::Picture: false: not there yet, or there is none; asked again in the next frame. It looks into the folder first, by the stamp in TitleFacts, and asks the system only for
 	// what is not there. The title in focus goes before all others.
 	virtual bool Picture(const TitleId& title, ArtKind kind, int width, int height, TitlePicture& picture) = 0;
+	virtual bool Lacks(const TitleId& title, ArtKind kind, int width, int height)                          = 0; // as AppData::Lacks
 	// A system was unpaired: what was kept of it goes. SystemList::WayTo has its key, before SystemList::Unpair.
 	virtual void Forget(const std::filesystem::path& kept, const PublicKey& system) = 0;
 };

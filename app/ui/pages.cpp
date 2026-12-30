@@ -963,7 +963,7 @@ void Pages::FollowFocus(int width, int height, float seconds) {
 	} else if (!known) {
 		title = FirstTitle();
 	}
-	m_backdrop.Follow(m_data, title, starting || !about.empty(), Backdrop::SizeFor(width, height), m_now, seconds);
+	m_backdrop.Follow(m_data, title, starting ? Backdrop::For::Start : !about.empty() ? Backdrop::For::Card : Backdrop::For::Library, Backdrop::SizeFor(width, height), m_now, seconds);
 }
 
 std::string Pages::Running() const {

@@ -116,6 +116,52 @@ bool CutOut(TitlePicture& p, Rect& at, Rect& solid) {
 	Soften(p, around);
 	return true;
 }
+
+// Lays the layer over the picture, as large as that and whole.
+void Lay(TitlePicture& under, const TitlePicture& layer) {
+	struct Step { // from a pixel to those of the layer that it lies between
+		size_t   first, second;
+		uint32_t share; // of the second, of 256
+	};
+	const auto steps = [](int to, int from) {
+		std::vector<Step> all(static_cast<size_t>(to));
+		for (size_t i = 0; i < all.size(); i++) {
+			const float at = std::clamp((static_cast<float>(i) + 0.5f) * static_cast<float>(from) / static_cast<float>(to) - 0.5f, 0.0f, static_cast<float>(from - 1));
+			const auto  a  = static_cast<size_t>(at);
+			all[i]         = {a, std::min(a + 1, static_cast<size_t>(from - 1)), static_cast<uint32_t>(std::lround((at - static_cast<float>(a)) * 256))};
+		}
+		return all;
+	};
+	const auto   columns = steps(under.width, layer.width);
+	const auto   rows    = steps(under.height, layer.height);
+	const size_t line    = static_cast<size_t>(layer.width) * 4;
+	uint8_t*     to      = under.rgba.data();
+	for (const auto& y: rows) {
+		const uint8_t* const upper = layer.rgba.data() + y.first * line;
+		const uint8_t* const lower = layer.rgba.data() + y.second * line;
+		for (const auto& x: columns) {
+			const std::array<const uint8_t*, 4> from  = {upper + x.first * 4, upper + x.second * 4, lower + x.first * 4, lower + x.second * 4};
+			const std::array<uint32_t, 4>       share = {(256 - x.share) * (256 - y.share), x.share * (256 - y.share), (256 - x.share) * y.share, x.share * y.share};
+			std::array<uint32_t, 4>             part  = {}; // how much of each covers: what is clear has no colour
+			uint32_t                            covers = 0; // of 255 * 65536
+			for (size_t i = 0; i < from.size(); i++) {
+				part[i] = share[i] * from[i][3];
+				covers += part[i];
+			}
+			if (covers != 0) {
+				constexpr uint64_t ALL = uint64_t {255} << 16u;
+				for (size_t c = 0; c < 3; c++) {
+					uint64_t sum = (ALL - covers) * to[c];
+					for (size_t i = 0; i < from.size(); i++) {
+						sum += uint64_t {part[i]} * from[i][c];
+					}
+					to[c] = static_cast<uint8_t>((sum + ALL / 2) / ALL);
+				}
+			}
+			to += 4;
+		}
+	}
+}
 } // namespace
 
 PictureSize Backdrop::SizeFor(int width, int height) {
@@ -141,7 +187,12 @@ void Backdrop::BeginFrame() {
 		}
 		if (side->logo != nullptr && !StepTexture(*side->logo)) {
 			side->logo.reset();
-			side->logo_seen = 0;
+			side->logo_seen   = 0;
+			side->layer_asked = 0;
+		}
+		if (side->started != nullptr && !StepTexture(*side->started)) {
+			side->started.reset();
+			side->start_seen = 0;
 		}
 	}
 }
@@ -156,7 +207,13 @@ void Backdrop::LetGo(Texture& texture, bool background) {
 void Backdrop::LetGo(Side& side) {
 	LetGo(side.picture, true);
 	LetGo(side.logo, false);
+	LetGo(side.started, true);
 	side = {};
+}
+
+void Backdrop::LetStartGo(Side& side) {
+	LetGo(side.started, true);
+	side.start_seen = 0;
 }
 
 void Backdrop::LetAllGo() {
@@ -168,16 +225,18 @@ void Backdrop::LetAllGo() {
 
 void Backdrop::Rest() {
 	LetGo(m_before);
+	LetStartGo(m_here);
 	m_turn      = 1;
 	m_here.seen = m_here.picture != nullptr ? 1.0f : 0.0f;
 }
 
 size_t Backdrop::Count() const {
 	const auto leaving = std::count_if(m_leaving.begin(), m_leaving.end(), [](const Leaving& l) { return l.background; });
-	return static_cast<size_t>(leaving) + (m_here.picture != nullptr ? 1 : 0) + (m_before.picture != nullptr ? 1 : 0);
+	return static_cast<size_t>(leaving) + (m_here.picture != nullptr ? 1 : 0) + (m_here.started != nullptr ? 1 : 0) + (m_before.picture != nullptr ? 1 : 0);
 }
 
-void Backdrop::Ask(AppData& data, PictureSize size) {
+// In this order they are asked for: a start may come at any time, and what the host has begun by then it still sends.
+void Backdrop::Ask(AppData& data, For use, PictureSize size) {
 	const auto width  = static_cast<int>(size.width);
 	const auto height = static_cast<int>(size.height);
 	// (Until a larger one is there, the smaller one serves.)
@@ -189,34 +248,79 @@ void Backdrop::Ask(AppData& data, PictureSize size) {
 			m_here.asked   = width;
 		}
 	}
-	if (m_here.logo == nullptr && !m_here.has_none) {
-		if (TitlePicture p; data.Picture(m_here.title, Art::Logo, width, height, p) && IsUsable(p)) {
-			Fit(p, size, true);
-			m_here.layer_shape = static_cast<float>(p.width) / static_cast<float>(p.height);
-			if (CutOut(p, m_here.logo_at, m_here.logo_solid)) {
-				m_here.logo = NewTexture(p);
-			} else {
-				m_here.has_none = true;
-			}
+	const auto wants = [&](int asked) { return asked == 0 || (asked < width && use != For::Start); }; // (nothing changes in the middle of a start)
+	if (wants(m_here.layer_asked)) {
+		AskForLayer(data, size);
+	}
+	if (wants(m_here.start_asked)) {
+		AskForStart(data, size);
+	}
+	if (!m_here.start_whole && !m_here.start.rgba.empty() && (m_here.layer_asked >= m_here.start_asked || data.Lacks(m_here.title, Art::Logo, width, height))) {
+		if (!m_here.layer.rgba.empty()) {
+			Lay(m_here.start, m_here.layer);
+			m_here.layer = {};
 		}
+		m_here.start_whole = true;
 	}
 }
 
-void Backdrop::Follow(AppData& data, const std::string& title, bool at_once, PictureSize size, uint64_t now_us, float seconds) {
+void Backdrop::AskForLayer(AppData& data, PictureSize size) {
+	const auto   width  = static_cast<int>(size.width);
+	const auto   height = static_cast<int>(size.height);
+	TitlePicture p;
+	if (!data.Picture(m_here.title, Art::Logo, width, height, p)) {
+		return;
+	}
+	m_here.layer_asked = width;
+	if (!IsUsable(p)) {
+		return;
+	}
+	Fit(p, size, true);
+	const bool lies_there = m_here.start_whole && m_here.start_asked >= width; // (only the logo was lost)
+	m_here.layer          = lies_there || data.Lacks(m_here.title, Art::Start, width, height) ? TitlePicture {} : p;
+	m_here.layer_shape    = static_cast<float>(p.width) / static_cast<float>(p.height);
+	LetGo(m_here.logo, false);
+	if (CutOut(p, m_here.logo_at, m_here.logo_solid)) {
+		m_here.logo = NewTexture(p);
+	}
+}
+
+void Backdrop::AskForStart(AppData& data, PictureSize size) {
+	const auto   width  = static_cast<int>(size.width);
+	const auto   height = static_cast<int>(size.height);
+	TitlePicture p;
+	if (data.Picture(m_here.title, Art::Start, width, height, p)) {
+		m_here.start_asked = width;
+		if (IsUsable(p)) {
+			Fit(p, size, false);
+			m_here.start       = std::move(p);
+			m_here.start_whole = false;
+			return;
+		}
+	} else if (!data.Lacks(m_here.title, Art::Start, width, height)) {
+		return; // it may come
+	}
+	m_here.layer = {};
+}
+
+void Backdrop::Follow(AppData& data, const std::string& title, For use, PictureSize size, uint64_t now_us, float seconds) {
 	if (title != m_wanted) {
 		m_wanted = title;
 		m_since  = now_us;
 	}
 	// (One change at a time, so there are never more than two.)
-	const bool stays = at_once || m_here.title.empty() || now_us - m_since >= STAYS_US;
+	const bool stays = use != For::Library || m_here.title.empty() || now_us - m_since >= STAYS_US;
 	if (stays && m_wanted != m_here.title && m_before.title.empty()) {
-		m_before     = std::move(m_here);
-		m_here       = {};
-		m_here.title = m_wanted;
-		m_turn       = m_before.title.empty() ? 1.0f : 0.0f;
+		LetStartGo(m_here);
+		m_before       = std::move(m_here);
+		m_before.start = {};
+		m_before.layer = {};
+		m_here         = {};
+		m_here.title   = m_wanted;
+		m_turn         = m_before.title.empty() ? 1.0f : 0.0f;
 	}
 	if (!m_here.title.empty()) {
-		Ask(data, size);
+		Ask(data, use, size);
 	}
 	const float step = seconds / FADE;
 	m_turn           = std::min(m_turn + step, 1.0f);
@@ -230,6 +334,13 @@ void Backdrop::Follow(AppData& data, const std::string& title, bool at_once, Pic
 	}
 	if (m_turn >= 1 && (m_here.seen >= 1 || m_before.seen <= 0)) {
 		LetGo(m_before);
+	}
+	if (use == For::Start && m_here.start_whole && m_here.started == nullptr && Count() < MOST) {
+		m_here.started = NewTexture(m_here.start);
+	}
+	m_here.start_seen = std::clamp(m_here.start_seen + (use == For::Start && m_here.started != nullptr ? step : -step), 0.0f, 1.0f);
+	if (use != For::Start && m_here.start_seen <= 0) {
+		LetStartGo(m_here);
 	}
 }
 

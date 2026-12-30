@@ -162,13 +162,31 @@ bool AppLibrary::CloseTitle(uint32_t run, bool outside) {
 	return run != 0 && Send({.start = {}, .close = CloseAsk {.run = run, .outside = outside}});
 }
 
-bool AppLibrary::Picture(const TitleId& title, ArtKind kind, int width, int height, TitlePicture& picture) {
+std::optional<ArtName> AppLibrary::NameOfArt(const TitleId& title, ArtKind kind, int width, int height) const {
 	const auto at = std::ranges::lower_bound(m_shown_order, title, {}, [&](size_t i) { return m_shown_titles[i].id; });
 	const auto k  = static_cast<size_t>(kind) - 1;
 	if (at == m_shown_order.end() || m_shown_titles[*at].id != title || k >= ART_KINDS || m_shown_titles[*at].art[k] == 0) {
+		return {};
+	}
+	return ArtName {.title = title, .kind = kind, .size = SizeFor(kind, width, height), .stamp = m_shown_titles[*at].art[k]};
+}
+
+bool AppLibrary::Lacks(const TitleId& title, ArtKind kind, int width, int height) {
+	const auto name = NameOfArt(title, kind, width, height);
+	if (!name) {
+		return true;
+	}
+	const std::lock_guard lock(m_mutex);
+	const Wish* const     wish = Find(*name);
+	return wish != nullptr && wish->step == Step::None;
+}
+
+bool AppLibrary::Picture(const TitleId& title, ArtKind kind, int width, int height, TitlePicture& picture) {
+	const auto known = NameOfArt(title, kind, width, height);
+	if (!known) {
 		return false;
 	}
-	const ArtName  name = {.title = title, .kind = kind, .size = SizeFor(kind, width, height), .stamp = m_shown_titles[*at].art[k]};
+	const ArtName& name = *known;
 	const uint64_t now  = NowUs();
 	bool           wake = false;
 	bool           here = false;

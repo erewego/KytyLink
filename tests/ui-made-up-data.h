@@ -20,8 +20,11 @@ public:
 	int                      icon       = 512;   // their width
 	int                      icon_height = 0;    // 0: square, as a title's own are
 	// Of the titles' backgrounds; 0: none has one. The first is bright, the second dark, the third busy, the fourth has none, and so on.
+	// A picture for the start have the first two: each the other one's background.
 	int                      background = 1920;
 	int                      background_ms = 0;
+	bool                     start         = true;  // false: nobody has one
+	enum class Layer : uint8_t { Own, None, Whole } layer = Layer::Own; // over it: the title's logo or nothing, no layer at all, a picture without anything clear
 	std::vector<std::string> asked_for;          // of all that but the icons, "<title> background 1280"
 	uint64_t                 now_us     = 0;
 	bool                     follows    = true;  // it does what is asked; false: it only notes it
@@ -33,6 +36,7 @@ public:
 
 	const KytyLink::AppState& State() override { return state; }
 	bool Picture(const std::string& title, KytyLink::Art kind, int width, int height, KytyLink::TitlePicture& picture) override;
+	bool Lacks(const std::string& title, KytyLink::Art kind, int width, int height) override;
 	void FindAt(const std::string& address) override;
 	void AskForCode(const std::string& box) override;
 	void SendCode(const std::string& code) override;

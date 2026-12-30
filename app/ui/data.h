@@ -173,6 +173,7 @@ enum class Art : uint8_t {
 	Icon,       // icon0: square, 512 * 512. One of another shape is shown whole within a square
 	Background, // pic0: 3840 * 2160 or 1920 * 1080
 	Logo,       // pic2: a layer over the background and as large, clear but for the logo. In some titles nothing is on it
+	Start,      // pic1: what a start shows, with the whole of that layer over it. As large as the background
 };
 
 struct TitlePicture {
@@ -191,6 +192,8 @@ public:
 	// another thread. False: not there yet, or there is none; it is asked for again in the next frame. When it is to be shown much larger than
 	// before, it is asked for once more.
 	virtual bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) = 0;
+	// There is none, for certain. False: it is there or may come, if only when the title that runs is over.
+	virtual bool Lacks(const std::string& title, Art kind, int width, int height) = 0;
 
 	virtual void FindAt(const std::string& address) = 0; // the system there joins `systems`, or Problem::NotFound; `system` is as before
 	virtual void AskForCode(const std::string& system) = 0; // it shows one. A pairing that is there stays until the code was right

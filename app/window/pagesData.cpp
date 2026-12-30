@@ -53,6 +53,16 @@ std::string WordsOf(const RunReply& reply) {
 	return {};
 }
 
+ArtKind KindOf(Art kind) {
+	switch (kind) {
+		case Art::Icon: return ArtKind::Icon;
+		case Art::Background: return ArtKind::Background;
+		case Art::Logo: return ArtKind::Logo;
+		case Art::Start: return ArtKind::Start;
+	}
+	return ArtKind::Icon;
+}
+
 TitleId IdOf(const std::string& title) {
 	TitleId id = {};
 	std::copy_n(title.begin(), std::min(title.size(), id.size() - 1), id.begin());
@@ -493,7 +503,12 @@ void PagesData::WaitLonger() {
 
 bool PagesData::Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) {
 	const TitleId id = m_way == Way::Served ? IdOf(title) : TitleId {};
-	return id != TitleId {} && m_library.Picture(id, kind == Art::Icon ? ArtKind::Icon : kind == Art::Background ? ArtKind::Background : ArtKind::Logo, width, height, picture);
+	return id != TitleId {} && m_library.Picture(id, KindOf(kind), width, height, picture);
+}
+
+bool PagesData::Lacks(const std::string& title, Art kind, int width, int height) {
+	const TitleId id = m_way == Way::Served ? IdOf(title) : TitleId {};
+	return id == TitleId {} || m_library.Lacks(id, KindOf(kind), width, height);
 }
 
 // ---- What the player wants

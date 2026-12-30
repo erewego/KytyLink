@@ -1,6 +1,7 @@
 // The app's end of the library, against a host that the test writes itself: so it can also say what no right one would.
 #include "session/appLibrary.h"
 
+#include "app/ui/pages.h"
 #include "session/line.h"
 #include "transport/codeExchange.h"
 #include "transport/devices.h"
@@ -9,6 +10,8 @@
 
 #include "pads-check.h"
 #include "some-of-them.h"
+#include "ui-made-up-data.h"
+#include "ui-raster.h"
 
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_properties.h>
@@ -64,12 +67,7 @@ void For(uint64_t us) {
 	Until([] { return false; }, us);
 }
 
-// Another picture for each number.
-std::vector<uint8_t> Png(int width, int height, uint64_t number, SDL_PixelFormat format = SDL_PIXELFORMAT_RGBA32) {
-	std::vector<uint8_t> rgba(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
-	for (size_t i = 0; i < rgba.size(); i++) {
-		rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>((i / 4 % 251) * (number % 13 + 1) + number);
-	}
+std::vector<uint8_t> PngOf(int width, int height, std::vector<uint8_t> rgba, SDL_PixelFormat format = SDL_PIXELFORMAT_RGBA32) {
 	SDL_Surface*         plain = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, rgba.data(), width * 4);
 	SDL_Surface*         other = SDL_ConvertSurface(plain, format);
 	SDL_IOStream*        to    = SDL_IOFromDynamicMem();
@@ -82,6 +80,15 @@ std::vector<uint8_t> Png(int width, int height, uint64_t number, SDL_PixelFormat
 	SDL_DestroySurface(other);
 	SDL_DestroySurface(plain);
 	return png;
+}
+
+// Another picture for each number.
+std::vector<uint8_t> Png(int width, int height, uint64_t number, SDL_PixelFormat format = SDL_PIXELFORMAT_RGBA32) {
+	std::vector<uint8_t> rgba(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+	for (size_t i = 0; i < rgba.size(); i++) {
+		rgba[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>((i / 4 % 251) * (number % 13 + 1) + number);
+	}
+	return PngOf(width, height, std::move(rgba), format);
 }
 
 // 32 * 24 pixels: on the left one column blue, the next red, and so on, on the right grey. The first keeps the colour of each pixel, as the service writes them; in the second four pixels share one, and it comes in
@@ -562,7 +569,7 @@ void HowLongItIsLookedFor() {
 	CHECK(Until([&] { return libraries[1].Status().link == LinkStep::None; }, 2 * SECOND_US) && libraries[1].Status().problem == Problem::Lost);
 }
 
-void Pictures() {
+void WhichPictures() {
 	const Keys   keys;
 	const Folder folder;
 	TitlePicture picture;
@@ -684,6 +691,9 @@ void PicturesThatDoNotCome() {
 		return any;
 	};
 	CHECK(!ask_all(SECOND_US) && library.Asked() == 6 && IsConnected(library) && folder.Files() == 0); // each once
+	const auto lacks = [&](const char* title, ArtKind kind) { return library.Lacks(Id(title), kind, 100, 100); };
+	CHECK(lacks("MADE10000", ArtKind::Icon) && !lacks("MADE10001", ArtKind::Icon) && lacks("MADE10004", ArtKind::Icon)); // there is none; it may come; it is of no use
+	CHECK(lacks("MADE10000", ArtKind::Start) && !lacks("MADE10000", ArtKind::Background) && lacks("NOBODY", ArtKind::Icon)); // no stamp; nobody has asked; no such title
 	// A title has ended: now there may be memory for the one that was to come later.
 	host.Say({.last = SystemNow::Last {.run = 5, .why = RunEnd::Quit}});
 	CHECK(!ask_all(SECOND_US) && library.Asked() == 7);
@@ -692,6 +702,117 @@ void PicturesThatDoNotCome() {
 	host.Close(CloseReason::Broken);
 	CHECK(Until([&] { return !IsConnected(library); }) && Until([&] { return IsConnected(library); }));
 	CHECK(!ask_all(SECOND_US) && library.Asked() == 8);
+}
+
+// From the network to the page: what comes of the pictures as Kyty's service sends them, the layer whole and in its own shape.
+void OnThePage() {
+	constexpr uint32_t INK    = 0xFFF0F0F0;
+	constexpr uint32_t GROUND = 0xFF602010; // pic1
+	const auto two = [](int width, int height, uint32_t all, uint32_t part) { // `part`: from 0.1 to 0.4 across, from 0.6 to 0.8 down
+		std::vector<uint8_t> rgba;
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				const bool     in = x * 10 >= width && x * 10 < width * 4 && y * 10 >= height * 6 && y * 10 < height * 8;
+				const uint32_t c  = in ? part : all;
+				for (int i = 0; i < 4; i++) {
+					rgba.push_back(static_cast<uint8_t>(c >> (8 * i)));
+				}
+			}
+		}
+		return rgba;
+	};
+	const auto   whole = PngOf(1920, 1080, two(1920, 1080, 0, INK));
+	const auto   small = PngOf(1280, 720, two(1280, 720, 0, INK)); // it was too large to be sent as it was asked for
+	const auto   piece = PngOf(576, 216, std::vector<uint8_t>(size_t {576} * 216 * 4, 240)); // the logo alone, cut out, as an older service sends it
+	const auto   under = PngOf(1920, 1080, two(1920, 1080, GROUND, GROUND));
+	const Keys   keys;
+	const Folder folder;
+	Host         host(keys);
+	host.titles = Titles(5);
+	for (auto& t: host.titles) {
+		t.vr     = false;
+		t.art[3] = t.art[0] + 3000;
+	}
+	host.art = [&](Line& line, const ArtAsk& ask) {
+		const std::string title = ask.title.data();
+		ArtHead           head  = {.number = ask.number, .coding = ArtCoding::Png, .width = 1920, .height = 1080, .stamp = 100};
+		if (ask.kind != ArtKind::Logo && ask.kind != ArtKind::Start) {
+			Host::SayArt(line, {.number = ask.number, .lack = ArtLack::NoArt}, {});
+			return;
+		}
+		std::span<const uint8_t> bytes = under;
+		if (ask.kind == ArtKind::Logo && title == "MADE10004") { // there is nothing on it
+			Host::SayArt(line, {.number = ask.number, .lack = ArtLack::NoArt}, {});
+			return;
+		}
+		if (ask.kind == ArtKind::Logo && title == "MADE10003") { // nothing on it is clear
+			bytes = JPEG_HALF;
+			head  = {.number = ask.number, .coding = ArtCoding::Jpeg, .width = 32, .height = 24, .stamp = 100};
+		} else if (ask.kind == ArtKind::Logo) {
+			bytes       = title == "MADE10000" ? whole : title == "MADE10001" ? small : piece;
+			head.width  = title == "MADE10000" ? 1920 : title == "MADE10001" ? 1280 : 576;
+			head.height = title == "MADE10000" ? 1080 : title == "MADE10001" ? 720 : 216;
+		}
+		head.bytes = static_cast<uint32_t>(bytes.size());
+		Host::SayArt(line, head, bytes);
+	};
+	struct Served: MadeUpData {
+		AppLibrary library;
+		static ArtKind KindOf(Art kind) { return static_cast<ArtKind>(static_cast<int>(kind) + 1); }
+		bool Picture(const std::string& title, Art kind, int width, int height, TitlePicture& picture) override { return library.Picture(Id(title), KindOf(kind), width, height, picture); }
+		bool Lacks(const std::string& title, Art kind, int width, int height) override { return library.Lacks(Id(title), KindOf(kind), width, height); }
+	};
+	for (size_t i = 0; i < 5; i++) {
+		Served data;
+		data.library.Connect(host.At(), keys.OfApp(), folder.path);
+		CHECK(Until([&] { return HasList(data.library, 5); }));
+		data.Connected(5);
+		data.state.titles = {data.state.titles[i]}; // so the page is about this one
+		const std::string id    = data.state.titles[0].id;
+		data.state.titles[0].vr = false;
+		Pages pages(data);
+		ImGui::SetCurrentContext(pages.Context());
+		Raster     raster;
+		uint64_t   now   = SECOND_US;
+		const auto frame = [&] {
+			data.library.Status();
+			now += 16000;
+			auto* const drawn = pages.Frame(1920, 1080, now);
+			raster.Textures(drawn);
+			return drawn;
+		};
+		CHECK(Until([&] {
+			frame();
+			return pages.Behind().Title() == id && pages.Behind().Here().start_whole;
+		}));
+		const auto& here = pages.Behind().Here();
+		CHECK((here.logo != nullptr) == (i < 2) && here.start.width == 1920);
+		if (here.logo != nullptr) { // where it lies on the layer
+			const float x = here.logo_at.x + here.logo_solid.x * here.logo_at.w;
+			const float y = here.logo_at.y + here.logo_solid.y * here.logo_at.h;
+			CHECK(std::abs(x - 0.1f) < 0.002f && std::abs(y - 0.6f) < 0.002f && std::abs(here.logo_solid.w * here.logo_at.w - 0.3f) < 0.002f && std::abs(here.logo_solid.h * here.logo_at.h - 0.2f) < 0.002f);
+		}
+		PageEvent press;
+		press.kind = PageEvent::Kind::Press;
+		press.by   = By::Pad;
+		pages.Take(press);
+		for (int f = 0; f < 60; f++) {
+			frame();
+		}
+		CHECK(pages.Asked() == Question::Starting && here.start_seen >= 1);
+		std::vector<uint32_t> drawn;
+		raster.Draw(frame(), 1920, 1080, 0xFF000000, drawn);
+		// (Above the dark edge that the text stands on.)
+		const auto at = [&](float x, float y) { return drawn[static_cast<size_t>(y * 1080) * 1920 + static_cast<size_t>(x * 1920)]; };
+		if (i < 2) {
+			CHECK(at(0.25f, 0.62f) == INK && at(0.25f, 0.3f) == GROUND && at(0.7f, 0.3f) == GROUND);
+		} else if (i == 3) {
+			CHECK(at(0.25f, 0.3f) != GROUND && at(0.7f, 0.3f) != GROUND);
+		} else if (i == 4) {
+			CHECK(at(0.25f, 0.62f) == GROUND && at(0.25f, 0.3f) == GROUND);
+		}
+		ImGui::SetCurrentContext(pages.Context());
+	}
 }
 
 // The title that the player looks at goes before the others, and what nobody wants to see any more is not asked for.
@@ -984,8 +1105,9 @@ int main(int argc, char** argv) {
 		{"without a service", WithoutAService},
 		{"start and close", StartAndClose},
 		{"lost and back", LostAndBack},
-		{"pictures", Pictures},
+		{"pictures", WhichPictures},
 		{"pictures that do not come", PicturesThatDoNotCome},
+		{"on the page", OnThePage},
 		{"whose turn it is", WhoseTurnItIs},
 		{"what cannot be", WhatCannotBe},
 		{"pictures as JPEG", PicturesAsJpeg},
