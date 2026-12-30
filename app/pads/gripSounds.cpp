@@ -1,5 +1,6 @@
 #include "app/pads/gripSounds.h"
 
+#include "app/pads/steamPads.h"
 #include "transport/sleeper.h"
 
 #include <SDL3/SDL_hidapi.h>
@@ -59,6 +60,10 @@ std::unique_ptr<GripPort> SystemGripPorts::Open(const GripPlace& place, GripFaul
 	return port;
 }
 
+std::string SystemGripPorts::ReceiverOf(const std::string& path) {
+	return SteamReceiverOf(path);
+}
+
 void GripSounds::Set(uint8_t number, const Wish& wish) {
 	Forget();
 	Seat& seat = m_seats[number];
@@ -71,9 +76,12 @@ void GripSounds::Set(uint8_t number, const Wish& wish) {
 		seat.pad = wish.pad;
 		return;
 	}
-	// One that shares its receiver with one that plays already vibrates as before, until its turn comes.
-	seat.receiver = IsGripReceiver(wish.maker, wish.product);
-	if (m_leaving.size() >= MOST_LEAVING || (seat.receiver && std::ranges::any_of(m_seats, [&](const Seat& s) { return s.hand != nullptr && s.receiver; }))) {
+	if (seat.looked != wish.pad) {
+		seat.looked   = wish.pad;
+		seat.shares   = IsGripReceiver(wish.maker, wish.product);
+		seat.receiver = seat.shares ? m_ports->ReceiverOf(wish.path) : std::string();
+	}
+	if (m_leaving.size() >= MOST_LEAVING || MustWait(seat)) { // (asked again with the next call)
 		return;
 	}
 	seat.pad = wish.pad;
@@ -84,6 +92,18 @@ void GripSounds::Set(uint8_t number, const Wish& wish) {
 	}
 }
 
+// One that shares its receiver with one that plays already vibrates simply, until its turn comes. Where the system does not say which receiver it is, it may be the same.
+bool GripSounds::MustWait(const Seat& seat) const {
+	return seat.shares && std::ranges::any_of(m_seats, [&](const Seat& s) {
+		return s.hand != nullptr && s.shares && FaultOf(*s.hand) == GripFault::None && (s.receiver == seat.receiver || s.receiver.empty() || seat.receiver.empty());
+	});
+}
+
+GripFault GripSounds::FaultOf(const Hand& hand) {
+	const GripFault failed = hand.failed;
+	return failed == GripFault::None && hand.stream.IsSlow(NowUs()) ? GripFault::Slow : failed;
+}
+
 bool GripSounds::Can(uint8_t number) const {
 	const Hand* hand = m_seats[number].hand.get();
 	return hand != nullptr && hand->open && Failed(number) == GripFault::None;
@@ -91,7 +111,7 @@ bool GripSounds::Can(uint8_t number) const {
 
 GripFault GripSounds::Failed(uint8_t number) const {
 	const Hand* hand = m_seats[number].hand.get();
-	return hand == nullptr ? GripFault::None : hand->failed == GripFault::None && hand->stream.IsSlow(NowUs()) ? GripFault::Slow : hand->failed.load();
+	return hand != nullptr ? FaultOf(*hand) : GripFault::None;
 }
 
 bool GripSounds::Plays(uint8_t number) const {

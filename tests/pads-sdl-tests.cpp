@@ -170,6 +170,7 @@ class MadeUpPorts final: public GripPorts {
 public:
 	struct One {
 		std::vector<std::vector<uint8_t>> sent;
+		std::string                       path;
 		bool                              open  = true;
 		bool                              takes = true;
 		std::atomic<bool>                 hangs = false; // what is sent does not come back
@@ -184,9 +185,11 @@ public:
 			return nullptr;
 		}
 		all.push_back(std::make_shared<One>());
+		all.back()->path = place.path;
 		return std::make_unique<Port>(*this, all.back());
 	}
-	size_t Count(size_t which, uint8_t id, int second = -1) {
+	std::string ReceiverOf(const std::string& path) override { return path.substr(0, path.find('/')); } // (a pad of SDL's that is not there has no path)
+	size_t      Count(size_t which, uint8_t id, int second = -1) {
 		const std::lock_guard lock(mutex);
 		return which >= all.size() ? 0 : static_cast<size_t>(std::ranges::count_if(all[which]->sent, [&](const auto& r) { return r[0] == id && (second < 0 || r[1] == second); }));
 	}
@@ -939,6 +942,37 @@ void GripHaptics() {
 	}
 }
 
+// Which controllers wait for another one: only those of the same receiver, and not for one that has failed.
+void GripReceivers() {
+	const auto        ports = std::make_shared<MadeUpPorts>();
+	GripSounds        grips(ports);
+	const auto        set   = [&](uint8_t number, uint32_t pad, const char* path) { grips.Set(number, {.pad = pad, .maker = VALVE, .product = BY_RECEIVER.product, .path = path}); };
+	const auto        can   = [&](uint8_t number) { return Until([&] { return grips.Can(number); }); };
+	set(0, 1, "a/1");
+	set(1, 2, "a/2");
+	set(2, 3, "b/1");
+	set(3, 4, ""); // it may be any of them
+	CHECK(can(0) && can(2) && ports->Opened() == 2);
+	set(1, 2, "a/2");
+	Rest();
+	CHECK(!grips.Can(1) && !grips.Can(3) && grips.Failed(1) == GripFault::None && ports->Opened() == 2);
+	// The first one takes nothing any more: it is the second one's turn.
+	{
+		const std::lock_guard lock(ports->mutex);
+		for (const std::shared_ptr<MadeUpPorts::One>& one: ports->all) {
+			one->takes = one->path != "a/1";
+		}
+	}
+	for (int at = 0; grips.Failed(0) == GripFault::None && at < static_cast<int>(PAD_WAVEFORM_FORMAT.rate) * 5;) {
+		grips.Play(0, NowUs(), PAD_WAVEFORM_FORMAT, ToneOf(PAD_WAVEFORM_FORMAT, 100, at));
+		SDL_Delay(5);
+	}
+	CHECK(grips.Failed(0) == GripFault::Refused);
+	set(1, 2, "a/2");
+	CHECK(can(1) && ports->Opened() == 3 && grips.Can(2) && !grips.Can(0));
+	grips.End();
+}
+
 int Places() {
 	SystemSoundPlaces                          places;
 	std::array<SoundDevice, SoundPlaces::MOST> devices;
@@ -1007,6 +1041,7 @@ int main(int argc, char** argv) {
 	OnlySteams();
 	Effects();
 	GripHaptics();
+	GripReceivers();
 	Stuck();
 	Sound();
 	SDL_Quit();

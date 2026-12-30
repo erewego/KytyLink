@@ -71,14 +71,28 @@ bool MayNotOpenSteamPad(const std::filesystem::path& listed, const std::filesyst
 	return false;
 }
 
+// Each controller is an interface of its own there (".../3-2/3-2:1.3/0003:28DE:1304.0007"), and the USB device above them is the receiver.
+std::string SteamReceiverOf(const std::string& path, const std::filesystem::path& listed) {
+	std::error_code error;
+	const auto      device = std::filesystem::canonical(listed / std::filesystem::path(path).filename() / "device", error);
+	return error ? std::string() : device.parent_path().parent_path().string();
+}
+
 } // namespace KytyLink
 
 #else
+
+#include "app/pads/soundPlaces.h"
 
 namespace KytyLink {
 
 bool MayNotOpenSteamPad(const std::filesystem::path& /*listed*/, const std::filesystem::path& /*devices*/) {
 	return false;
+}
+
+std::string SteamReceiverOf(const std::string& path, const std::filesystem::path& /*listed*/) {
+	const BoxId box = SystemBoxOfPad(path.c_str());
+	return box != BoxId {} ? std::string(box.begin(), box.end()) : std::string();
 }
 
 } // namespace KytyLink

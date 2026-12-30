@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_PADS_STEAMPADS_H_
 
 #include <filesystem>
+#include <string>
 
 namespace KytyLink {
 
@@ -10,6 +11,9 @@ namespace KytyLink {
 inline constexpr const char* HID_LISTED  = "/sys/class/hidraw";
 inline constexpr const char* HID_DEVICES = "/dev";
 bool                         MayNotOpenSteamPad(const std::filesystem::path& listed = HID_LISTED, const std::filesystem::path& devices = HID_DEVICES);
+
+// Something that is the same for all controllers that come by one receiver, and another for each receiver. `path`: SDL_GetGamepadPath's. Empty: the system does not say it. It opens no device.
+std::string SteamReceiverOf(const std::string& path, const std::filesystem::path& listed = HID_LISTED);
 
 } // namespace KytyLink
 

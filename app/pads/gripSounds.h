@@ -50,11 +50,14 @@ public:
 
 	// Null: it cannot, and `why` says it. Nothing was sent then. Any thread.
 	virtual std::unique_ptr<GripPort> Open(const GripPlace& place, GripFault& why) = 0;
+	// SteamReceiverOf. The pads' thread, once for each controller that has come by one.
+	virtual std::string ReceiverOf(const std::string& path) = 0;
 };
 
 class SystemGripPorts final: public GripPorts {
 public:
 	std::unique_ptr<GripPort> Open(const GripPlace& place, GripFault& why) override;
+	std::string               ReceiverOf(const std::string& path) override;
 };
 
 // The waveforms that Valve's controllers of 2026 play with their grips (GripStream says more). Each has a thread of its own, because a report takes up to some milliseconds until it is gone,
@@ -97,8 +100,10 @@ private:
 		SDL_Thread*                      thread = nullptr;
 	};
 	struct Seat {
-		uint32_t              pad      = 0; // that this was asked for
-		bool                  receiver = false;
+		uint32_t              pad    = 0; // that this was asked for
+		uint32_t              looked = 0; // that the next two are of
+		bool                  shares = false; // it comes by a receiver,
+		std::string           receiver;       // this one; empty: not known which
 		std::unique_ptr<Hand> hand;
 	};
 	static constexpr size_t   MOST_LEAVING = 8; // those that hang in the system's hands, for whatever reason: no more are begun then
@@ -107,6 +112,8 @@ private:
 	static int                       Run(void* self);
 	static std::unique_ptr<GripPort> Work(Hand& hand); // gives back what is to be closed
 	static void                      Wake(Hand& hand, bool ends);
+	static GripFault                 FaultOf(const Hand& hand);
+	[[nodiscard]] bool               MustWait(const Seat& seat) const; // another one has its receiver
 	void                             Leave(Seat& seat);
 	void                             Forget(); // those that are done
 

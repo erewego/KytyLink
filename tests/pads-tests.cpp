@@ -832,6 +832,18 @@ void Rights() {
 	CHECK(MayNotOpenSteamPad(listed, devices));
 	add("hidraw7", of("0005:000028DE:00001303"), true);
 	CHECK(!MayNotOpenSteamPad(listed, devices));
+
+	// Two controllers on one receiver, and one on another: the system's own tree, with links from its list.
+	const auto on = [&](const std::string& name, const char* usb, const char* interface) {
+		const fs::path hid = root / "devices" / usb / (std::string(usb) + ":1." + interface) / ("0003:28DE:1304." + name);
+		fs::create_directories(hid / "hidraw" / name);
+		fs::create_directory_symlink("../..", hid / "hidraw" / name / "device");
+		fs::create_directory_symlink(hid / "hidraw" / name, listed / name);
+		return SteamReceiverOf("/dev/" + name, listed);
+	};
+	const std::string first = on("hidraw20", "3-2", "3"), second = on("hidraw21", "3-2", "5"), other = on("hidraw22", "3-4", "3");
+	CHECK(first.ends_with("3-2") && first == second && other.ends_with("3-4"));
+	CHECK(SteamReceiverOf("/dev/hidraw99", listed).empty() && SteamReceiverOf("", listed).empty());
 	fs::remove_all(root);
 #else
 	CHECK(!MayNotOpenSteamPad()); // no other system has such rights
