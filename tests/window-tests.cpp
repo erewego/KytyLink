@@ -81,7 +81,8 @@ void TheOptions() {
 	CHECK(Reads({"--window", "--fullscreen"}, o) && o.face == Face::Window && o.fullscreen == true && Reads({"--fullscreen", "--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
 	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
-	CHECK(Reads({"--window"}, o) && !o.plain_vibration && Reads({"--plain-vibration"}, o) && o.plain_vibration);
+	CHECK(Reads({"--window"}, o) && !o.plain_vibration && !o.grip_haptics && Reads({"--plain-vibration"}, o) && o.plain_vibration && !o.grip_haptics);
+	CHECK(Reads({"--grip-haptics"}, o) && o.grip_haptics && !o.plain_vibration);
 	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
 	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));

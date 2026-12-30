@@ -28,8 +28,8 @@ HDR needs a desktop or gamescope that offers it to the app. That has not been tr
 Close Steam and start KytyLink: the app talks to the controller itself, by its cable, its receiver (the Puck) or Bluetooth. Buttons, sticks, both trackpads as the two halves of a DualSense's
 touchpad, gyro and vibration are in. With the one of 2015 the right trackpad is the right stick, and it does not vibrate. This has not been tried with a real one yet.
 
-The one of 2026 also plays a title's fine haptics on its grips, by the cable and the Puck; by Bluetooth it vibrates simply. If that feels wrong, or the grips stay silent, start KytyLink with
-`--plain-vibration`, and please say so.
+The one of 2026 can also play a title's fine haptics on its grips, by the cable and the Puck; by Bluetooth it vibrates simply. Nobody has tried that with a real one yet, so it is off: start KytyLink
+with `--grip-haptics` to try it, and please say how it was. Without that word it vibrates simply again.
 
 Settings > Controllers says what is in the way, if the app can see it:
 

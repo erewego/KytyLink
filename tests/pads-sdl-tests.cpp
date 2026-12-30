@@ -241,9 +241,10 @@ struct Desk {
 	SdlPads        pads;
 	Error          error;
 
-	explicit Desk(bool to_title = true): Desk(to_title, NONE) {}
-	Desk(bool to_title, GripPorts& ports, const std::filesystem::path& hid = "made-up, and not there"): pads(places, std::shared_ptr<GripPorts>(std::shared_ptr<void>(), &ports)) {
+	explicit Desk(bool to_title = true): Desk(to_title, NONE, {}) {}
+	Desk(bool to_title, GripPorts& ports, const PadSettings& settings = {.grips = true}, const std::filesystem::path& hid = "made-up, and not there"): pads(places, std::shared_ptr<GripPorts>(std::shared_ptr<void>(), &ports)) {
 		pads.HidFolders(hid / "listed", hid / "dev");
+		pads.Set(settings);
 		link.Connect();
 		pads.ToTitle(to_title);
 		CHECK(pads.Begin(link, error));
@@ -491,7 +492,7 @@ void NoRight() {
 	std::ofstream(hid / "dev" / "hidraw0") << "x";
 	may(fs::perms::none);
 	{
-		Desk desk(false, NONE, hid);
+		Desk desk(false, NONE, {}, hid);
 		CHECK(Until([&] { return desk.pads.Now().no_right; }));
 		{
 			const VirtualPad valves({VALVE, 0x1302, "Made-up Steam Controller"});
@@ -852,15 +853,24 @@ void GripHaptics() {
 		desk.link.Connect();
 		CHECK(Until([&] { return (can(desk, 0) & PAD_WAVEFORM) != 0; }) && ports.Opened() == 2);
 		// The player wants it simple, and then not.
-		desk.pads.Set({.plain = true});
-		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS; }));
 		desk.pads.Set({});
+		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS; }));
+		desk.pads.Set({.grips = true});
 		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_WAVEFORM; }));
 		// The program ends in the middle of it.
 		play(desk, 0, 20);
 		desk.pads.End();
 		CHECK(ports.Count(2, 0x86, 1) == 2 && ports.Opened() == 3 && std::ranges::none_of(ports.all, [](const auto& one) { return one->open; }));
 		CHECK(ports.all[2]->sent.back()[0] == 0x86);
+	}
+	{ // Without the player's wish it vibrates simply, and is not even opened a second time.
+		MadeUpPorts ports;
+		VirtualPad  pad(BY_CABLE);
+		Desk        desk(true, ports, {});
+		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS; }));
+		play(desk, 0, 10);
+		desk.link.Put(0, PadEffects {.haptics = {{{1, 50}, {}}}});
+		CHECK(Until([&] { return pad.Turns() == Motors {65535, 0}; }) && ports.Opened() == 0 && desk.pads.Now().no_grips == GripFault::None);
 	}
 	{ // It does not take them: simple vibration from strength and frequency, for as long as this pad is there.
 		MadeUpPorts ports;

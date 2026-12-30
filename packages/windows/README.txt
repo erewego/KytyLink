@@ -39,9 +39,9 @@ Settings, Controllers says "Steam runs", Steam may use the controller at
 the same time, press keys and move the mouse with it: a press may count twice.
 Close Steam, or add KytyLink to Steam and start it from there. This has not
 been tried with a real one yet.
-The one of 2026 also plays a game's fine haptics on its grips. If that feels
-wrong or the grips stay silent, start "kytylink.exe --plain-vibration", and
-please say so.
+The one of 2026 can also play a game's fine haptics on its grips. Nobody has
+tried that with a real one yet, so it is off: "kytylink.exe --grip-haptics"
+switches it on for that start. Please say how it was.
 
 VR: while SteamVR runs, a VR game that you start with "In VR" goes into the
 headset, and the app is back in its window when the game ends. No real headset

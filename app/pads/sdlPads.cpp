@@ -328,7 +328,7 @@ void SdlPads::Serve(uint8_t number, uint64_t now_us) {
 
 	// The grips are there for as long as there is a connection; nothing is sent to them before the title has something for them.
 	const PadSeen what  = seat.pad->Seen();
-	const bool    may   = connected && !m_settings.plain && what.way == PadWay::Direct;
+	const bool    may   = connected && m_settings.grips && what.way == PadWay::Direct;
 	m_grips.Set(number, may ? GripSounds::Wish {.pad = seat.pad->Id(), .maker = what.maker, .product = what.product, .path = seat.pad->Path()} : GripSounds::Wish {});
 	const bool           grips = m_grips.Can(number);
 	const PadSounds::Has has   = m_sounds.Of(number);

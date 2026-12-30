@@ -969,7 +969,7 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	}
 
 	const Settings& wanted = m_data->State().settings;
-	if (const PadSettings pads_as {.controllers = wanted.controllers, .plain = m_options.plain_vibration, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
+	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
 		m_pad_settings = pads_as;
 		m_pads->Set(pads_as);
 	}
