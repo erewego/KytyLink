@@ -954,7 +954,7 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	}
 
 	const Settings& wanted = m_data->State().settings;
-	if (const PadSettings pads_as {.controllers = wanted.controllers, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
+	if (const PadSettings pads_as {.controllers = wanted.controllers, .plain = m_options.plain_vibration, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
 		m_pad_settings = pads_as;
 		m_pads->Set(pads_as);
 	}
@@ -1008,8 +1008,9 @@ void AppWindow::Report(uint64_t now_us) {
 	}
 	if (pads != m_pads_now) {
 		m_pads_now = pads;
-		Say("%u pads%s%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
-		           pads.needs_cable ? ", a DualSense without its cable" : "", pads.no_right ? ", a Steam Controller that this user may not open" : "");
+		Say("%u pads%s%s%s%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
+		           pads.needs_cable ? ", a DualSense without its cable" : "", pads.no_right ? ", a Steam Controller that this user may not open" : "",
+		           pads.grips != 0 ? ", fine haptics on a Steam Controller's grips" : "", pads.no_grips ? ", a Steam Controller whose grips did not take them: simple vibration" : "");
 	}
 	if (screen.lost != m_lost) {
 		m_lost = screen.lost;

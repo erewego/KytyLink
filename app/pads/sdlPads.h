@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_PADS_SDLPADS_H_
 
 #include "app/pads/gamepad.h"
+#include "app/pads/gripSounds.h"
 #include "app/pads/keyboardPad.h"
 #include "app/pads/padEvents.h"
 #include "app/pads/padForTitle.h"
@@ -28,6 +29,8 @@ struct PadsNow {
 	bool     other_way   = false; // one of them is not there in the way that was chosen, and is used in the other one
 	bool     needs_cable = false; // a DualSense is there by Bluetooth: without waveform, speaker and microphone
 	bool     steam_pad   = false; // one of Valve's own controllers is used directly
+	uint32_t grips       = 0;     // Steam Controllers that feel a title's haptics as they are
+	bool     no_grips    = false; // one of them cannot, though it should: it was not to be opened a second time, or did not take the reports
 	bool     no_right    = false; // one of them is there and the system does not let this user open it (MayNotOpenSteamPad), and none is used
 	bool     keyboard    = false; // keyboard and mouse are a pad now: the window should hold the mouse while the title is shown
 
@@ -40,8 +43,9 @@ public:
 	// Before SDL is asked for gamepads: Steam tells it to leave out the pads that it handles itself, and then "Direct" would find none.
 	static void BeforeSdl();
 
-	SdlPads(): SdlPads(m_system_places) {}
-	explicit SdlPads(SoundPlaces& places): m_sounds(places) {} // for a test
+	SdlPads(): SdlPads(m_system_places, m_system_ports) {}
+	explicit SdlPads(SoundPlaces& places): SdlPads(places, m_system_ports) {} // for a test, as the next one
+	SdlPads(SoundPlaces& places, GripPorts& ports): m_sounds(places), m_grips(ports) {}
 	~SdlPads() override { End(); }
 
 	bool Begin(PadsLink& link, Error& error) override;
@@ -97,7 +101,9 @@ private:
 	void       Say(PadWay chosen);
 
 	SystemSoundPlaces m_system_places; // (first: m_sounds ends before it)
+	SystemGripPorts   m_system_ports;
 	PadSounds         m_sounds;
+	GripSounds        m_grips; // the pads' thread's
 	PadEvents         m_events;
 	bool              m_only_virtual = false;
 	SDL_Thread*       m_thread = nullptr;

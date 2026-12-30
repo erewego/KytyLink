@@ -42,6 +42,7 @@ public:
 struct PadSettings {
 	Controllers controllers = Controllers::Direct;
 	bool        microphone  = false; // the title may listen
+	bool        plain       = false; // no fine haptics on a Steam Controller's grips: simple vibration, as before
 	bool        in_headset  = false; // the headset's own controllers are read elsewhere: a pad that Steam makes of them is not to come as well
 
 	bool operator==(const PadSettings&) const = default;

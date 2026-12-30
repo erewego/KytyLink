@@ -77,6 +77,7 @@ void SdlPads::Work() {
 		}
 	}
 	LeaveKeyboard();
+	m_grips.End();
 	m_known      = {};
 	m_connection = 0;
 }
@@ -186,8 +187,11 @@ void SdlPads::Look() {
 void SdlPads::Say(PadWay chosen) {
 	PadsNow now;
 	now.no_right = m_no_right;
-	for (const Seat& seat: m_seats) {
+	for (uint8_t i = 0; i < MAX_PADS; i++) {
+		const Seat& seat = m_seats[i];
 		if (seat.pad != nullptr) {
+			now.grips += m_grips.Can(i) ? 1 : 0;
+			now.no_grips = now.no_grips || m_grips.Failed(i);
 			now.pads++;
 			now.other_way   = now.other_way || seat.is.way != chosen;
 			if (const PadSeen what = seat.pad->Seen(); what.maker == VALVE) {
@@ -225,6 +229,7 @@ void SdlPads::Leave(uint8_t number) {
 		seat.pad->Do(NowUs(), {}, false, PadSoundTo::AsItIs);
 	}
 	m_sounds.Set(number, {});
+	m_grips.Set(number, {});
 	if (seat.told) {
 		m_link->Gone(number);
 	}
@@ -295,6 +300,7 @@ void SdlPads::FollowConnection() {
 	for (uint8_t i = 0; i < MAX_PADS; i++) {
 		m_sounds.Silent(i, PadSound::Waveform);
 		m_sounds.Silent(i, PadSound::Speaker);
+		m_grips.Silent(i);
 	}
 }
 
@@ -322,13 +328,19 @@ void SdlPads::Serve(uint8_t number, uint64_t now_us) {
 		m_chord = true;
 	}
 
-	const PadSounds::Has has = m_sounds.Of(number);
+	// The grips are there for as long as there is a connection; nothing is sent to them before the title has something for them.
+	const PadSeen what  = seat.pad->Seen();
+	const bool    may   = connected && !m_settings.plain && what.way == PadWay::Direct;
+	m_grips.Set(number, may ? GripSounds::Wish {.pad = seat.pad->Id(), .maker = what.maker, .product = what.product, .path = seat.pad->Path()} : GripSounds::Wish {});
+	const bool           grips = m_grips.Can(number);
+	const PadSounds::Has has   = m_sounds.Of(number);
 	PadDescription       is  = seat.is;
 	const auto               can = [&](uint32_t what, bool it_can) { is.can = it_can ? is.can | what : is.can & ~what; };
-	can(PAD_WAVEFORM | PAD_SPEAKER, has.sound);
+	can(PAD_SPEAKER, has.sound);
+	can(PAD_WAVEFORM, has.sound || grips);
 	can(PAD_HEADPHONES, has.sound && has.headphones);
 	can(PAD_MICROPHONE, has.microphone && m_settings.microphone);
-	can(PAD_HAPTICS, (is.can & PAD_HAPTICS) != 0 && !has.sound); // it gets the waveform instead
+	can(PAD_HAPTICS, (is.can & PAD_HAPTICS) != 0 && !has.sound && !grips); // it gets the waveform instead
 	Tell(number, is, seat.title.State());
 
 	// The microphone: while the title listens, the player allows it, and the title is what the player sees.
@@ -351,14 +363,22 @@ void SdlPads::Serve(uint8_t number, uint64_t now_us) {
 	}
 	for (const PadSound what: {PadSound::Waveform, PadSound::Speaker}) {
 		for (PadSoundPiece piece; m_link->TakeSound(number, what, now_us, piece);) {
-			m_sounds.Play(number, what, now_us, piece.format, piece.bytes);
+			if (!grips) {
+				m_sounds.Play(number, what, now_us, piece.format, piece.bytes);
+			} else if (m_shows && what == PadSound::Waveform) {
+				m_grips.Play(number, now_us, piece.format, piece.bytes);
+			}
 		}
 	}
 	if (!m_shows) {
 		m_sounds.Silent(number, PadSound::Waveform);
+		m_grips.Silent(number);
+	}
+	if (m_grips.Plays(number)) { // one of the two ways at a time: the controller's own vibration comes when the sound is over
+		effects.low_motor = effects.high_motor = 0;
 	}
 	const bool plays = connected && has.sound;
-	seat.pad->Do(now_us, effects, has.sound, !plays ? PadSoundTo::AsItIs : has.headphones ? PadSoundTo::Headphones : PadSoundTo::Speaker);
+	seat.pad->Do(now_us, effects, has.sound || grips, !plays ? PadSoundTo::AsItIs : has.headphones ? PadSoundTo::Headphones : PadSoundTo::Speaker);
 }
 
 void SdlPads::ServeKeyboard(uint64_t now_us) {

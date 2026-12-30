@@ -159,14 +159,66 @@ public:
 	std::atomic<int>          done       = 0;
 };
 
+// Ways to controllers that are not there. What was sent to each is kept, by its place in the order in which they were opened.
+class MadeUpPorts final: public GripPorts {
+public:
+	struct One {
+		std::vector<std::vector<uint8_t>> sent;
+		bool                              open  = true;
+		bool                              takes = true;
+	};
+
+	std::unique_ptr<GripPort> Open(const std::string&) override {
+		const std::lock_guard lock(mutex);
+		if (!opens) {
+			return nullptr;
+		}
+		all.push_back(std::make_shared<One>());
+		return std::make_unique<Port>(*this, all.back());
+	}
+	size_t Count(size_t which, uint8_t id, int second = -1) {
+		const std::lock_guard lock(mutex);
+		return which >= all.size() ? 0 : static_cast<size_t>(std::ranges::count_if(all[which]->sent, [&](const auto& r) { return r[0] == id && (second < 0 || r[1] == second); }));
+	}
+	size_t Opened() {
+		const std::lock_guard lock(mutex);
+		return all.size();
+	}
+
+	std::mutex                        mutex;
+	bool                              opens = true;
+	std::vector<std::shared_ptr<One>> all;
+
+private:
+	class Port final: public GripPort {
+	public:
+		Port(MadeUpPorts& of, std::shared_ptr<One> one): m_of(of), m_one(std::move(one)) {}
+		~Port() override {
+			const std::lock_guard lock(m_of.mutex);
+			m_one->open = false;
+		}
+		bool Write(std::span<const uint8_t> report) override {
+			const std::lock_guard lock(m_of.mutex);
+			m_one->sent.emplace_back(report.begin(), report.end());
+			return m_one->takes;
+		}
+
+	private:
+		MadeUpPorts&         m_of;
+		std::shared_ptr<One> m_one;
+	};
+};
+SystemGripPorts NONE; // a made-up pad has no path, so this one opens nothing
+
 // A session, the pads and their places.
 struct Desk {
 	MadeUpPlaces   places;
 	MadeUpPadsLink link;
-	SdlPads        pads {places};
+	SdlPads        pads;
 	Error          error;
 
-	explicit Desk(bool to_title = true) {
+	explicit Desk(bool to_title = true): Desk(to_title, NONE) {}
+	Desk(bool to_title, GripPorts& ports): pads(places, ports) {
 		link.Connect();
 		pads.ToTitle(to_title);
 		CHECK(pads.Begin(link, error));
@@ -697,6 +749,115 @@ void Sound() {
 	CHECK(in(0, true).second > 0.4f && in(2, true).second == 0);
 }
 
+const Kind BY_CABLE {VALVE, 0x1302, "Made-up Steam Controller", false, false, true, 2, 1};
+const Kind BY_RECEIVER {VALVE, 0x1304, "Made-up Steam Controller", false, false, true, 2, 1};
+
+// The title's waveform on the grips of Valve's controller of 2026, from the link to what is sent.
+void GripHaptics() {
+	const auto can = [](Desk& desk, uint8_t pad) { return desk.Is(pad) ? desk.link.Of(pad).description->can : 0; };
+	int        at  = 0;
+	const auto play = [&](Desk& desk, uint8_t pad, int pieces) {
+		for (int i = 0; i < pieces; i++) {
+			desk.link.Put(pad, PadSound::Waveform, PAD_WAVEFORM_FORMAT, ToneOf(PAD_WAVEFORM_FORMAT, 100, at));
+			SDL_Delay(5);
+		}
+	};
+	{
+		MadeUpPorts ports;
+		VirtualPad  pad(BY_CABLE);
+		Desk        desk(true, ports);
+		CHECK(Until([&] { return (can(desk, 0) & PAD_WAVEFORM) != 0; }));
+		CHECK((can(desk, 0) & (PAD_SPEAKER | PAD_HAPTICS | PAD_HEADPHONES)) == 0 && (can(desk, 0) & (PAD_MOTORS | PAD_TOUCHPAD | PAD_GYRO)) == (PAD_MOTORS | PAD_TOUCHPAD | PAD_GYRO));
+		CHECK(Until([&] { return desk.pads.Now().grips == 1; }) && !desk.pads.Now().no_grips);
+		Rest();
+		CHECK(ports.Opened() == 1 && ports.Count(0, 0x86) == 0 && ports.Count(0, 0x88) == 0); // nothing before there is something to feel
+		// Simple vibration goes its usual way while nothing plays, waits for the time of the sound, and comes back.
+		desk.link.Put(0, PadEffects {.low_motor = 9000});
+		CHECK(Until([&] { return pad.Turns() == Motors {9000, 0}; }) && ports.Count(0, 0x86) == 0);
+		play(desk, 0, 60);
+		CHECK(ports.Count(0, 0x86, 2) >= 2 && ports.Count(0, 0x88) > 30 && pad.Turns() == Motors {});
+		CHECK(Until([&] { return ports.Count(0, 0x86, 1) == 2; }) && Until([&] { return pad.Turns() == Motors {9000, 0}; }));
+		// The pages come, or another window: silent and off, and what still comes is not played.
+		play(desk, 0, 20);
+		CHECK(Until([&] { return ports.Count(0, 0x86, 2) >= 4; }));
+		desk.pads.ToTitle(false);
+		play(desk, 0, 40);
+		CHECK(Until([&] { return ports.Count(0, 0x86, 1) == 4; }));
+		const size_t sent = ports.Count(0, 0x88);
+		play(desk, 0, 20);
+		CHECK(ports.Count(0, 0x88) == sent && pad.Turns() == Motors {});
+		desk.pads.ToTitle(true);
+		// The connection is lost in the middle of it: off, and closed.
+		play(desk, 0, 20);
+		desk.link.End();
+		CHECK(Until([&] { return ports.Count(0, 0x86, 1) == 6; }) && Until([&] {
+			const std::lock_guard lock(ports.mutex);
+			return !ports.all[0]->open;
+		}));
+		desk.link.Connect();
+		CHECK(Until([&] { return (can(desk, 0) & PAD_WAVEFORM) != 0; }) && ports.Opened() == 2);
+		// The player wants it simple, and then not.
+		desk.pads.Set({.plain = true});
+		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS; }));
+		desk.pads.Set({});
+		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_WAVEFORM; }));
+		// The program ends in the middle of it.
+		play(desk, 0, 20);
+		desk.pads.End();
+		CHECK(ports.Count(2, 0x86, 1) == 2 && ports.Opened() == 3 && std::ranges::none_of(ports.all, [](const auto& one) { return one->open; }));
+		CHECK(ports.all[2]->sent.back()[0] == 0x86);
+	}
+	{ // It does not take them: simple vibration from strength and frequency, for as long as this pad is there.
+		MadeUpPorts ports;
+		VirtualPad  pad(BY_CABLE);
+		Desk        desk(true, ports);
+		CHECK(Until([&] { return (can(desk, 0) & PAD_WAVEFORM) != 0; }));
+		{
+			const std::lock_guard lock(ports.mutex);
+			ports.all[0]->takes = false;
+		}
+		play(desk, 0, 10);
+		CHECK(Until([&] { return (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS; }) && Until([&] { return desk.pads.Now().no_grips; }));
+		desk.link.Put(0, PadEffects {.haptics = {{{1, 50}, {}}}});
+		CHECK(Until([&] { return pad.Turns() == Motors {65535, 0}; }));
+		Rest();
+		CHECK(ports.Opened() == 1 && ports.Count(0, 0x86) + ports.Count(0, 0x88) == GripStream::MOST_REFUSED);
+	}
+	{ // It cannot be opened a second time.
+		MadeUpPorts ports;
+		ports.opens = false;
+		const VirtualPad pad(BY_CABLE);
+		Desk             desk(true, ports);
+		CHECK(Until([&] { return desk.pads.Now().no_grips; }) && (can(desk, 0) & (PAD_WAVEFORM | PAD_HAPTICS)) == PAD_HAPTICS);
+	}
+	{ // Two on one receiver, which has not the time for both: the second one vibrates simply. One on a cable does not count.
+		MadeUpPorts      ports;
+		auto             first = std::make_unique<VirtualPad>(BY_RECEIVER);
+		Desk             desk(true, ports);
+		CHECK(Until([&] { return (can(desk, 0) & PAD_WAVEFORM) != 0; }));
+		const VirtualPad second({VALVE, 0x1304, "Another", false, false, true, 2, 1}), cable(BY_CABLE);
+		CHECK(Until([&] { return desk.Count() == 3; }) && Until([&] { return desk.pads.Now().grips == 2; }));
+		Rest();
+		CHECK(ports.Opened() == 2);
+		// Unplugged in the middle of it: off, and it is over with it.
+		play(desk, 0, 20);
+		first->Unplug();
+		CHECK(Until([&] { return !desk.Is(0); }) && Until([&] {
+			const std::lock_guard lock(ports.mutex);
+			return !ports.all[0]->open && ports.all[0]->sent.back()[0] == 0x86;
+		}));
+		CHECK(Until([&] { return desk.pads.Now().grips == 2; }) && ports.Opened() == 3); // now the other one may
+	}
+	{ // By Steam Input it is an Xbox pad: nothing goes to it beside that.
+		MadeUpPorts      ports;
+		const VirtualPad steams({VALVE, STEAM_VIRTUAL_PAD, "Steam's"}), xbox(XBOX);
+		Desk             desk(true, ports);
+		CHECK(Until([&] { return desk.Count() == 1; }));
+		Rest();
+		CHECK(ports.Opened() == 0);
+	}
+}
+
 int Places() {
 	SystemSoundPlaces                          places;
 	std::array<SoundDevice, SoundPlaces::MOST> devices;
@@ -763,6 +924,7 @@ int main(int argc, char** argv) {
 	SteamInput();
 	OnlySteams();
 	Effects();
+	GripHaptics();
 	Stuck();
 	Sound();
 	SDL_Quit();
