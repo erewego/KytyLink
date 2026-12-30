@@ -848,7 +848,7 @@ void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice
 	m_choices = std::move(choices);
 }
 
-// Under the title's picture, which is shown whole.
+// Over the lower edge of the title's picture, which fills the page as it does behind the library.
 void Pages::BuildStarting() {
 	constexpr float HEIGHT = Style::START_BAR;
 
