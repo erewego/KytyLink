@@ -52,7 +52,7 @@ public:
 	[[nodiscard]] bool     Shows() const { return m_shows; } // somebody will see it
 	[[nodiscard]] XrTime   Time() const { return m_time; }
 	// Pictures in 1000 s, 0: not known yet. As the display runs, once that was measured, and what the runtime says about it.
-	[[nodiscard]] uint32_t Rate() const { return m_true.Rate() != 0 ? m_true.Rate() : m_said; }
+	[[nodiscard]] uint32_t Rate() const;
 	[[nodiscard]] uint32_t SaidRate() const { return m_said; }
 	[[nodiscard]] uint64_t Missed() const { return m_missed; } // refreshes that were passed over since the program began
 
@@ -90,6 +90,7 @@ private:
 	void AskRate(float rate);
 	void AskAgain();
 	void FollowRate();
+	void LeaveOutTooHigh();
 	void Tell(const std::string& news);
 	void MeasureLenses();
 
@@ -137,6 +138,10 @@ private:
 	bool                    m_asked = false; // it has another one now
 	float                   m_wanted = 0;    // what it was asked for last; 0: nothing yet
 	bool                    m_twice  = false; // and once more, because it did not give it
+	// These stay from one session to the next, as long as the runtime is the same.
+	std::string             m_found_with;     // Runtime::Name
+	uint32_t                m_held       = 0; // so fast ran the display when it was measured last; 0: as is said
+	uint32_t                m_gives_most = 0; // and more it has not given though it was asked for it; 0: nothing is known
 	std::optional<std::pair<uint32_t, bool>> m_paced; // for what it was asked the last time
 	Lenses       m_lenses;
 };

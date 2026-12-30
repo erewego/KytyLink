@@ -1191,6 +1191,30 @@ void SlowDisplay(MadeUpCoder& coder) {
 		Stage s(coder, {.rate = 90, .stuck_at = 60.5f});
 		CHECK(s.screen->Can().rate > 89000 && s.Until([&] { return about(s.screen->Can().rate, 60) || about(s.screen->Can().rate, 61); }) && s.headset.Asked().empty());
 	}
+	{ // Of four rates it gives only the lowest. The highest is tried twice, and those between them not at all; and at the next title nothing any more, and the host hears the right one at once.
+		Stage s(coder, {.rate = 120, .rates = {72, 80, 90, 120}, .stuck_at = 72});
+		const auto run = [&](uint64_t us) {
+			bool above = false; // once it was measured
+			for (const uint64_t end = NowUs() + us; NowUs() < end;) {
+				s.screen->Pace(s.screen->Can().rate); // as the host agrees to it
+				s.Step();
+				above = above || s.screen->Figures().rate > 73000;
+			}
+			return above;
+		};
+		run(5 * SECOND_US);
+		const auto     all  = s.headset.Asked();
+		const auto     runs = [&](float rate) { return std::ranges::count(all, rate); };
+		CHECK(about(s.screen->Can().rate, 72) && runs(120) == 2 && runs(90) == 0 && runs(80) == 0);
+		CHECK(!run(SECOND_US));
+		s.screen->End();
+		CHECK(s.screen->Begin(nullptr, s.feed, s.error) && about(s.screen->Can().rate, 72));
+		const size_t before = s.headset.Asked().size();
+		s.Steps(3);
+		CHECK(!run(3 * SECOND_US) && about(s.screen->Can().rate, 72));
+		const auto then = s.headset.Asked();
+		CHECK(std::all_of(then.begin() + static_cast<std::ptrdiff_t>(std::min(before, then.size())), then.end(), [](float rate) { return rate < 73; }));
+	}
 	{ // Of three rates it gives only the lowest: each is tried twice at most, whatever the title does.
 		Stage s(coder, {.rate = 72, .rates = {72, 90, 120}, .stuck_at = 72});
 		for (const uint64_t end = NowUs() + 9 * SECOND_US; NowUs() < end;) {

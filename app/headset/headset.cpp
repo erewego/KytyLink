@@ -70,6 +70,10 @@ bool Headset::MakeSpace(XrReferenceSpaceType type, XrSpace& space) const {
 bool Headset::Begin(const Runtime& runtime, const Gpu& gpu, Error& error) {
 	End();
 	m_runtime = &runtime;
+	if (runtime.Name() != m_found_with) { // another headset, perhaps
+		m_found_with = runtime.Name();
+		m_held = m_gives_most = 0;
+	}
 	const XrGraphicsBindingVulkanKHR graphics {XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR, nullptr, gpu.Instance(), gpu.Physical(), gpu.Device(), gpu.Family(), 0};
 	const XrSessionCreateInfo        info {XR_TYPE_SESSION_CREATE_INFO, &graphics, 0, runtime.System()};
 	if (const XrResult r = runtime.Calls().CreateSession(runtime.Instance(), &info, &m_session); XR_FAILED(r)) {
@@ -103,6 +107,19 @@ void Headset::AskRates() {
 	if (!m_rates.empty() && m_rates.back() >= LEAST_RATE_HZ) {
 		std::erase_if(m_rates, [](float rate) { return rate < LEAST_RATE_HZ; });
 	}
+	LeaveOutTooHigh();
+}
+
+// What was found out about this headset counts for the next title too.
+void Headset::LeaveOutTooHigh() {
+	if (m_gives_most != 0) {
+		std::erase_if(m_rates, [this](float rate) { return InThousand(rate) > m_gives_most && !TrueRate::IsSame(InThousand(rate), m_gives_most); });
+	}
+}
+
+uint32_t Headset::Rate() const {
+	// Until it is measured anew the last one holds: what the runtime says was wrong before.
+	return m_true.Rate() != 0 ? m_true.Rate() : m_held == 0 ? m_said : m_said == 0 ? m_held : std::min(m_held, m_said);
 }
 
 void Headset::AskRate(float rate) {
@@ -122,12 +139,15 @@ void Headset::AskAgain() {
 }
 
 // What was asked for is asked for once more when the display turns out to be slower, and then no more: the runtime has its reasons. So that the host is not told
-// of a rate that is not to be had, that one counts as not there.
+// of a rate that is not to be had, that one counts as not there, and with it all that are above what the display does: else each of them would be tried, two seconds
+// long, and at the next title once more.
 void Headset::FollowRate() {
 	const uint32_t rate = m_true.Rate();
 	if (rate == 0) {
 		return;
 	}
+	m_held       = TrueRate::IsSame(rate, m_said) ? 0 : rate;
+	m_gives_most = rate > m_gives_most && !TrueRate::IsSame(rate, m_gives_most) ? 0 : m_gives_most; // it does more after all: the next session has the whole list again
 	if (!TrueRate::IsSame(rate, m_told)) {
 		m_told = rate;
 		Tell("the display runs at " + Hz(static_cast<float>(rate) / 1000) + (rate != m_said ? ", and " + Hz(static_cast<float>(m_said) / 1000) + " is what is said" : ""));
@@ -140,8 +160,9 @@ void Headset::FollowRate() {
 		AskAgain();
 		return;
 	}
-	m_rates.erase(wanted);
-	Tell(Hz(m_wanted) + " is not given");
+	m_gives_most = rate;
+	LeaveOutTooHigh();
+	Tell(Hz(m_wanted) + " is not given, nor any above " + Hz(static_cast<float>(rate) / 1000));
 }
 
 void Headset::Tell(const std::string& news) {
