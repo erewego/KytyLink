@@ -155,6 +155,8 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	}
 	m_state.player              = status.link != LinkStep::None ? status.player.value_or(m_player) : m_player; // (a pad may have joined or been made to leave since he chose)
 	m_state.second_is_ours      = m_state.player == 2 && status.link != LinkStep::None;
+	const bool vr               = m_state.second == SecondPlace::VrGame || agreed.eyes;
+	m_state.told_player         = status.link != LinkStep::None && !vr ? status.player : std::nullopt;
 	m_state.figures             = status.figures;
 	m_state.figures.full_colour = seen && IsFullColour(agreed.codec);
 	m_state.figures.asked       = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish

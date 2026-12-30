@@ -86,15 +86,14 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::MuteBehind, "Mute in background"},
 	{Text::ConnectionWarning, "Connection warning"},
 	{Text::CloseGame, "Close game"},
-	{Text::CloseThis, "Close?"},
 	{Text::QuitThis, "Quit?"},
-	{Text::SwitchThis, "Switch game?"}, // another one starts, and the one that runs is closed
-	{Text::Switch, "Switch"},
+	{Text::Switch, "Switch"}, // another one starts,
+	{Text::Closes, "Closes"}, // and this one, whose name comes behind it, is closed for that
 	{Text::SaveFirst, "Save first"},
 	{Text::UnpairThis, "Unpair?"},
 	{Text::Play, "Play"},
-	{Text::InVr, "In VR"},
-	{Text::OnScreen, "On screen"},
+	{Text::InVr, "Play in VR"},
+	{Text::OnScreen, "Play on screen"},
 	{Text::NoAnswer, "No answer"},
 	{Text::EndGame, "End game"},
 	{Text::Wait, "Wait"},
@@ -102,11 +101,14 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Cancel, "Cancel"},
 	{Text::Back, "Back"},
 	{Text::Unpair, "Unpair"},
-	{Text::PlayAsOne, "Play as Player 1"},
-	{Text::PlayAsTwo, "Play as Player 2"},
+	{Text::PlayerOne, "Player 1"}, // to play as that one
+	{Text::PlayerTwo, "Player 2"},
 	{Text::Watch, "Watch"},
 	{Text::Taken, "Taken"}, // player 2's place is
-	{Text::VrGame, "VR game"}, // there is no player 2
+	{Text::VrGame, "VR game"}, // there is no player 2 and nothing to watch
+	{Text::Player, "Player"}, // with the number behind it: who the player here is now
+	{Text::Watching, "Watching"},
+	{Text::RunningInVr, "Running in VR"},
 	{Text::NotFound, "Not found"},
 	{Text::SystemChanged, "System changed"},
 	{Text::NoMemory, "No memory"},

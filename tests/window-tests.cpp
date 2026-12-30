@@ -686,7 +686,16 @@ void TheLibrary() {
 		const uint32_t choice    = s.session.can.choice;
 		now.second               = PlaceTwo::Taken;
 		s.session.status.player  = 2;
-		CHECK(s.Now(now).player == 2 && state.second_is_ours && s.session.can.player == 0);
+		CHECK(!state.told_player); // (nobody has said it until now)
+		CHECK(s.Now(now).player == 2 && state.told_player == 2 && state.second_is_ours && s.session.can.player == 0);
+		// In a VR game there is only one, and that is not said: by the service's word, or by the picture for both eyes.
+		now.second = PlaceTwo::InVr;
+		CHECK(!s.Now(now).told_player);
+		now.second                   = PlaceTwo::Taken;
+		s.session.status.agreed.eyes = true;
+		CHECK(!s.Now(now).told_player);
+		s.session.status.agreed.eyes = false;
+		CHECK(s.Now(now).told_player == 2);
 		s.data.Continue();
 		CHECK(s.Follow().player == 2 && s.session.can.player == 0 && s.session.can.choice == choice);
 		// To watch again is one, though it was the last one too.
@@ -697,7 +706,7 @@ void TheLibrary() {
 		CHECK(!s.Goes() && s.session.can.player == 0 && s.session.can.choice == choice + 1);
 		s.session.status.player = 0;
 		now.second              = PlaceTwo::Free;
-		CHECK(s.Now(now).player == 0 && !state.second_is_ours);
+		CHECK(s.Now(now).player == 0 && state.told_player == 0 && !state.second_is_ours);
 		// Made to leave as player 2: the place is nobody's, or somebody else's by now.
 		s.data.Play(2);
 		s.session.status.player = 2;
@@ -707,9 +716,9 @@ void TheLibrary() {
 		CHECK(s.Now(now).player == 0 && !state.second_is_ours && s.session.can.player == 2);
 		// A system that does not say it: what he has chosen. Without a session it is what he would be again.
 		s.session.status.player.reset();
-		CHECK(s.Follow().player == 2 && state.second_is_ours);
+		CHECK(s.Follow().player == 2 && !state.told_player && state.second_is_ours);
 		s.session.status = {.problem = Problem::Lost, .player = 0};
-		CHECK(s.Follow().player == 2 && !state.second_is_ours);
+		CHECK(s.Follow().player == 2 && !state.told_player && !state.second_is_ours);
 		s.data.DismissProblem();
 		s.data.Continue();
 		s.Follow();

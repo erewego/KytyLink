@@ -152,8 +152,10 @@ std::string Number(uint32_t value, const char* unit) {
 	return out;
 }
 
+constexpr const char* MIDDLE_DOT = " \xC2\xB7 "; // a dot
+
 std::string Beside(std::string one, const std::string& other) {
-	return one.empty() || other.empty() ? one + other : one + " \xC2\xB7 " + other; // a dot between them
+	return one.empty() || other.empty() ? one + other : one + MIDDLE_DOT + other;
 }
 
 std::string DaysText(int days) {
@@ -784,27 +786,20 @@ void Pages::BuildPicturePanel() {
 	}
 }
 
-void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice> choices, Tone tone, Text advice, std::string_view more) {
+void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice> choices, Tone tone, std::string_view more) {
 	constexpr float PAD   = 36;
 	constexpr float LEAST = 600;
 	constexpr float LINE  = 38;
 
 	std::vector<float> widths;
-	float              all  = 0;
-	float              row  = -GAP;
-	int                rows = 1;
+	float              all = -GAP;
 	for (const auto& c: choices) {
 		widths.push_back(std::max(m_painter.Width(Say(c.text), Style::TEXT) + 2 * BUTTON_PAD, BUTTON_LEAST));
-		row += widths.back() + GAP + (c.why != Text::None ? m_painter.Width(Say(c.why), Style::TEXT_SMALL) + 1 + GAP : 0);
-		all = std::max(all, row);
-		if (c.ends) {
-			row = -GAP;
-			rows++;
-		}
+		all += widths.back() + GAP;
 	}
 	const bool  turning = tone == Tone::Waits;
 	const float w       = std::min(std::max(all + 2 * PAD, LEAST), m_width);
-	const float h       = PAD + 44 + (note.empty() ? 0 : LINE) + (more.empty() ? 0 : LINE) + (advice == Text::None ? 0 : LINE) + 32 + static_cast<float>(rows) * (BUTTON + GAP) - GAP + PAD;
+	const float h       = PAD + 44 + (note.empty() ? 0 : LINE) + (more.empty() ? 0 : LINE) + 32 + BUTTON + PAD;
 	const Rect  r       = {(m_width - w) / 2, (m_height - h) / 2, w, h};
 	Add(Look::Shade, {0, 0, m_width, m_height}).top = true;
 	Add(Look::Panel, r).top                         = true;
@@ -821,18 +816,10 @@ void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice
 			y += LINE;
 		}
 	}
-	if (advice != Text::None) {
-		auto& e = Add(Look::Label, {r.x + PAD, y, w - 2 * PAD, 30}, advice);
-		e.top   = true;
-		e.warns = true;
-	}
 	float x = r.x + PAD;
-	y       = r.Bottom() - PAD - static_cast<float>(rows) * (BUTTON + GAP) + GAP;
+	y       = r.Bottom() - PAD - BUTTON;
 	for (size_t i = 0; i < choices.size(); i++) {
 		const Text text = choices[i].text;
-		if (choices[i].why != Text::None) {
-			Add(Look::Note, {x + widths[i] + GAP, y, r.Right() - PAD - x - widths[i] - GAP, BUTTON}, choices[i].why).top = true;
-		}
 		auto&      e    = AddAct(Look::Button, {x, y, widths[i], BUTTON}, text, Act::Answer, static_cast<int>(i));
 		e.key           = KeyOf(Act::Answer, static_cast<int>(text));
 		e.top           = true;
@@ -840,10 +827,66 @@ void Pages::Ask(std::string_view head, std::string_view note, std::vector<Choice
 		// When the first cannot be pressed, one that changes nothing.
 		e.start = i == 0 ? 3 : text == Text::Cancel || text == Text::Back ? 2 : 1;
 		x += widths[i] + GAP;
-		if (choices[i].ends) {
-			x = r.x + PAD;
-			y += BUTTON + GAP;
+	}
+	m_choices = std::move(choices);
+}
+
+void Pages::AskAbout(const std::string& title, Begins begins, std::string_view line, std::string_view rest, std::vector<Choice> choices, bool main, bool apart) {
+	constexpr float PAD        = Style::CARD_PAD;
+	constexpr float LINE_Y     = 454;
+	constexpr float LINE       = 28;
+	constexpr float WITHIN     = 24;  // beside the text of a button
+	constexpr float LEAST      = 112; // of its width,
+	constexpr float LEAST_MAIN = 168; // and of the first one's
+
+	const Rect  r    = {(m_width - Style::CARD_WIDTH) / 2, (m_height - Style::CARD_HEIGHT) / 2, Style::CARD_WIDTH, Style::CARD_HEIGHT};
+	const float room = r.w - 2 * PAD;
+	Add(Look::Shade, {0, 0, m_width, m_height}).top = true;
+	auto& card = Add(Look::TitleCard, r);
+	card.top   = true;
+	card.id    = title;
+	auto& logo = Add(Look::Logo, {r.x + PAD, r.y + Style::CARD_NAME - Style::LOGO_HEIGHT, room, Style::LOGO_HEIGHT}, TitleName(title));
+	logo.top   = true;
+	logo.id    = title;
+
+	Rect at = {r.x + PAD, r.y + LINE_Y, room, LINE};
+	if (begins == Begins::Turning) {
+		Add(Look::Spinner, at, line).top = true;
+	} else {
+		if (begins == Begins::Dot) {
+			Add(Look::Dot, {at.x, at.y, 12, at.h}).top = true;
+			at.x += 22;
+			at.w -= 22;
 		}
+		const float whole = rest.empty() ? 0 : m_painter.Width(rest, Style::TEXT_SMALL) + 1;
+		const float w     = std::min(m_painter.Width(line, Style::TEXT_SMALL) + 1, at.w - whole);
+		Add(Look::Note, {at.x, at.y, w, at.h}, line).top = true;
+		if (!rest.empty()) {
+			Add(Look::Note, {at.x + w, at.y, whole, at.h}, rest).top = true;
+		}
+	}
+
+	std::vector<float> widths;
+	float              all = 0;
+	for (const auto& c: choices) {
+		const float text = std::max(m_painter.Width(Say(c.text), Style::TEXT), m_painter.Width(Say(c.why), Style::TEXT_WITHIN));
+		widths.push_back(std::max(text + 2 * WITHIN, widths.empty() ? LEAST_MAIN : LEAST));
+		all += widths.back();
+	}
+	// (In a language with longer words each gives as much as the others.)
+	const float fits = std::min(1.0f, (room - GAP * static_cast<float>(choices.size() - 1)) / all);
+	float       x    = r.x + PAD;
+	for (size_t i = 0; i < choices.size(); i++) {
+		const float w = widths[i] * fits;
+		x             = apart && i + 1 == choices.size() ? r.Right() - PAD - w : x;
+		auto& e       = AddAct(Look::Choice, {x, r.Bottom() - PAD - BUTTON, w, BUTTON}, choices[i].text, Act::Answer, static_cast<int>(i));
+		e.key         = KeyOf(Act::Answer, static_cast<int>(choices[i].text));
+		e.top         = true;
+		e.enabled     = choices[i].enabled;
+		e.note        = Say(choices[i].why);
+		e.marked      = main && i == 0;
+		e.start       = i == 0 ? 3 : 0;
+		x += w + GAP;
 	}
 	m_choices = std::move(choices);
 }
@@ -899,48 +942,44 @@ void Pages::BuildQuestion() {
 			const std::string which = !of_title ? std::string() : !s.problem_title.empty() ? NameOf(s.problem_title, s.problem_title) : title;
 			const bool        both  = !which.empty() && !s.problem_note.empty();
 			if (s.problem == Problem::NotFound && box != nullptr && box->paired) {
-				Ask(Text::NotFound, BoxName(about), std::move(choices), Tone::Fault, Text::None, s.problem_note.empty() ? std::string_view(Say(Text::OffPerhaps)) : std::string_view(s.problem_note));
+				Ask(Text::NotFound, BoxName(about), std::move(choices), Tone::Fault, s.problem_note.empty() ? std::string_view(Say(Text::OffPerhaps)) : std::string_view(s.problem_note));
 				break;
 			}
 			Ask(paired ? ProblemText(s.problem) : Text::NotPaired, both || (of_title && s.problem_note.empty()) ? which : !s.problem_note.empty() ? s.problem_note : BoxName(about), std::move(choices), Tone::Fault,
-			    Text::None, both ? std::string_view(s.problem_note) : std::string_view());
+			    both ? std::string_view(s.problem_note) : std::string_view());
 			break;
 		}
 		case Question::NoAnswer: Ask(Text::NoAnswer, title, {{Text::Wait}, {Text::EndGame}}, Tone::Fault); break;
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
 		case Question::PlayOrClose: {
-			const auto          ways = Ways();
+			const bool          open = s.step == TitleStep::Running;
 			std::vector<Choice> choices;
-			for (const int player: ways) {
-				const Text text = choices.empty() ? SeeText() : player == 1 ? Text::PlayAsOne : player == 2 ? Text::PlayAsTwo : Text::Watch;
-				const Text why  = WhyNot(player);
-				choices.push_back({text, s.step == TitleStep::Running && why == Text::None, why, ways.size() > 1});
+			for (const int player: Ways()) {
+				const Text first = PlaysAs() == 0 ? Text::Play : SeeText(); // (a watcher does not go on, he joins)
+				const Text why   = WhyNot(player);
+				choices.push_back({choices.empty() ? first : player == 1 ? Text::PlayerOne : player == 2 ? Text::PlayerTwo : Text::Watch, open && why == Text::None, why});
 			}
 			if (s.may_start) {
 				choices.push_back({Text::CloseGame, !s.service_away});
 			}
-			choices.push_back({Text::Cancel});
-			Ask(StepText(s.step), title, std::move(choices));
+			const std::string who = !s.told_player ? std::string() : *s.told_player == 0 ? Say(Text::Watching) : std::string(Say(Text::Player)) + " " + std::to_string(*s.told_player);
+			const bool        vr  = open && s.second == SecondPlace::VrGame;
+			AskAbout(s.title, open ? Begins::Dot : Begins::Turning, vr ? Say(Text::RunningInVr) : Beside(Say(StepText(s.step)), open ? who : std::string()), {}, std::move(choices), true, s.may_start);
 			break;
 		}
-		case Question::CloseGame: Ask(Text::CloseThis, title, {{Text::Cancel}, {Text::Close}}, Tone::Asks, Text::SaveFirst); break;
-		case Question::CloseFirst: Ask(Text::SwitchThis, title, {{Text::Cancel}, {Text::Switch}}, Tone::Asks, Text::SaveFirst); break;
-		case Question::HowToPlay: {
-			std::vector<Choice> choices = {{Text::OnScreen}, {Text::InVr}, {Text::Cancel}};
-			if (s.headset) {
-				std::swap(choices[0], choices[1]);
-			}
-			Ask(Text::Play, TitleName(m_picked_title), std::move(choices));
+		case Question::CloseGame: AskAbout(s.title, Begins::Plain, Say(Text::SaveFirst), {}, {{Text::Cancel}, {Text::Close}}, false, false); break;
+		case Question::CloseFirst:
+			AskAbout(m_picked_title, Begins::Plain, std::string(Say(Text::Closes)) + " " + title, std::string(MIDDLE_DOT) + Say(Text::SaveFirst), {{Text::Cancel}, {Text::Switch}}, false, false);
 			break;
-		}
+		case Question::HowToPlay: AskAbout(m_picked_title, Begins::Plain, Say(Text::VrGame), {}, {{Text::InVr}, {Text::OnScreen}}, true, false); break;
 		case Question::SystemGone: Ask(Text::NotFound, m_picked_name, {{Text::Back}}, Tone::Fault); break;
 		case Question::Disconnect: Ask(ConnectedName(), "", {{Text::Disconnect}, {Text::Cancel}}); break;
 		case Question::Quit: Ask(Text::QuitThis, "", {{Text::Cancel}, {Text::Quit}}, Tone::Asks); break;
 		case Question::Unpair: {
 			const auto*       picked  = FindBox(m_picked_box);
 			const std::string address = picked != nullptr ? AddressOf(*picked, TwinNames()) : std::string();
-			Ask(Text::UnpairThis, BoxName(m_picked_box), {{Text::Cancel}, {Text::Unpair}}, Tone::Asks, Text::None, address);
+			Ask(Text::UnpairThis, BoxName(m_picked_box), {{Text::Cancel}, {Text::Unpair}}, Tone::Asks, address);
 			break;
 		}
 	}

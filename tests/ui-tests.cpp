@@ -170,7 +170,7 @@ public:
 	}
 	bool Says(const std::string& text, bool in_front = false) const {
 		for (const auto& e: pages->Elements()) {
-			if ((e.text == text || e.value == text) && (!in_front || e.top)) {
+			if ((e.text == text || e.value == text || (e.look == Look::Choice && e.note == text)) && (!in_front || e.top)) {
 				return true;
 			}
 		}
@@ -210,6 +210,15 @@ public:
 			}
 		}
 		return nullptr;
+	}
+	// Away from a question about a title: it has no button for that. A pointer presses beside it.
+	void LeaveCard() {
+		CHECK(Choice("Cancel") == nullptr);
+		if (m_way == By::Pointer) {
+			At(Kind::PointerPress, 20, static_cast<float>(m_height) / pages->Scale() / 2);
+		} else {
+			Send(Kind::Back);
+		}
 	}
 	// Has the question asked whether to close the title that runs.
 	void AskClose() {
@@ -1133,9 +1142,9 @@ void ShortTexts() {
 		const std::string text = Say(static_cast<Text>(i));
 		g_where                = text;
 		CHECK(!text.empty() && text.size() <= 18);
-		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind;
-		const bool who   = static_cast<Text>(i) == Text::PlayAsOne || static_cast<Text>(i) == Text::PlayAsTwo; // (with less it is not said which of the two)
-		CHECK(std::count(text.begin(), text.end(), ' ') <= (who ? 3 : three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
+		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind ||
+		                   static_cast<Text>(i) == Text::InVr || static_cast<Text>(i) == Text::OnScreen || static_cast<Text>(i) == Text::RunningInVr;
+		CHECK(std::count(text.begin(), text.end(), ' ') <= (three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
 	const std::vector<const char*> some = {"", nullptr, "Bibliothek"};
@@ -1713,7 +1722,7 @@ void WhichGameIsClosed() {
 	g_where = "another is picked";
 	Player q(By::Pad, runs);
 	q.Press(q.FindId("MADE10003"));
-	CHECK(q.pages->Asked() == Question::CloseFirst && q.Says("Switch game?", true) && q.Says("Harbour Lights", true) && !q.Says("Close?", true));
+	CHECK(q.pages->Asked() == Question::CloseFirst && q.Says("Closes Harbour Lights", true) && q.Says(" \xC2\xB7 Save first", true));
 	CHECK(q.Find(Act::Answer, 0)->text == "Cancel" && q.Find(Act::Answer, 1)->text == "Switch" && q.Find(Act::Answer, 2) == nullptr);
 	q.Press(q.Find(Act::Answer, 0));
 	CHECK(q.pages->Asked() == Question::None && q.data.wishes.empty());
@@ -2249,8 +2258,8 @@ void WhoPlays() {
 		g_where = "nobody is player 2" + who;
 		Player p(way, run(SecondPlace::Free));
 		p.Press(p.Find(Act::PickRunning));
-		const auto *play = p.Choice("Play"), *two = p.Choice("Play as Player 2");
-		CHECK(play != nullptr && two != nullptr && two->enabled && two->rect.x == play->rect.x && two->rect.y >= play->rect.Bottom() && p.Choice("Close game")->rect.y >= two->rect.Bottom());
+		const auto *play = p.Choice("Play"), *two = p.Choice("Player 2");
+		CHECK(play != nullptr && two != nullptr && two->enabled && two->rect.y == play->rect.y && two->rect.x > play->rect.Right() && p.Choice("Close game")->rect.y == play->rect.y && p.Choice("Close game")->rect.x > two->rect.Right());
 		CHECK((way == By::Pointer || p.Focused()->text == "Play") && p.Reachable() == p.Focusable() && !p.Says("Taken") && !p.Says("VR game"));
 		p.Press(two);
 		CHECK(p.data.wishes.back() == "continue as 2" && p.pages->Alone());
@@ -2261,13 +2270,13 @@ void WhoPlays() {
 		p.data.state.second_is_ours = true;
 		p.Settle();
 		p.Press(p.Find(Act::PickRunning));
-		CHECK(p.Choice("Continue") != nullptr && p.Choice("Play as Player 1")->enabled && p.Choice("Play as Player 2") == nullptr && !p.Says("Taken"));
+		CHECK(p.Choice("Continue") != nullptr && p.Choice("Player 1")->enabled && p.Choice("Player 2") == nullptr && !p.Says("Taken"));
 		p.Press(p.Choice("Continue")); // (that is no new choice)
 		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 2);
 		p.data.state.show = Show::Pages;
 		p.Settle();
 		p.Press(p.Find(Act::PickRunning));
-		p.Press(p.Choice("Play as Player 1"));
+		p.Press(p.Choice("Player 1"));
 		CHECK(p.data.wishes.back() == "continue as 1" && p.data.state.player == 1);
 
 		// Not connected any more, and somebody else is player 2 by now.
@@ -2277,7 +2286,7 @@ void WhoPlays() {
 		p.Settle();
 		p.Press(p.Find(Act::PickRunning));
 		const size_t asked = p.data.wishes.size();
-		CHECK(!p.Choice("Continue")->enabled && p.Says("Taken", true) && p.Choice("Play as Player 1")->enabled && p.Reachable() == p.Focusable());
+		CHECK(!p.Choice("Continue")->enabled && p.Says("Taken", true) && p.Choice("Player 1")->enabled && p.Reachable() == p.Focusable());
 		p.Press(p.Choice("Continue"));
 		CHECK(p.pages->Asked() == Question::PlayOrClose && p.data.wishes.size() == asked);
 		p.data.state.second = SecondPlace::Free; // while it is asked
@@ -2290,13 +2299,13 @@ void WhoPlays() {
 			g_where = why + who;
 			Player q(way, run(second));
 			q.Press(q.Find(Act::PickRunning));
-			CHECK(!q.Choice("Play as Player 2")->enabled && q.Says(why, true) && q.Choice("Play")->enabled && q.Reachable() == q.Focusable());
+			CHECK(!q.Choice("Player 2")->enabled && q.Says(why, true) && q.Choice("Play")->enabled && q.Reachable() == q.Focusable());
 			const size_t wishes = q.data.wishes.size();
-			q.Press(q.Choice("Play as Player 2"));
+			q.Press(q.Choice("Player 2"));
 			CHECK(q.pages->Asked() == Question::PlayOrClose && q.data.wishes.size() == wishes);
 			q.data.state.second = SecondPlace::Free; // while it is asked
 			q.Settle();
-			CHECK(q.Choice("Play as Player 2")->enabled && !q.Says(why));
+			CHECK(q.Choice("Player 2")->enabled && !q.Says(why));
 			q.Press(q.Choice("Play"));
 			CHECK(q.data.wishes.back() == "continue as 1");
 		}
@@ -2306,19 +2315,19 @@ void WhoPlays() {
 		l.data.state.step = TitleStep::Loading;
 		l.Settle();
 		l.Press(l.Find(Act::PickRunning));
-		CHECK(!l.Choice("Play as Player 2")->enabled);
+		CHECK(!l.Choice("Player 2")->enabled);
 
 		g_where = "a system that does not know it" + who;
 		Player o(way, run(SecondPlace::None));
 		o.Press(o.Find(Act::PickRunning));
-		CHECK(o.Choice("Play as Player 2") == nullptr && o.Choice("Play")->rect.y == o.Choice("Close game")->rect.y);
+		CHECK(o.Choice("Player 2") == nullptr && o.Choice("Play")->rect.y == o.Choice("Close game")->rect.y);
 
 		// Who may not close it is asked only when there is something to choose.
 		g_where = "a guest" + who;
 		Player g(way, run(SecondPlace::Free, false));
 		g.Press(g.Find(Act::PickRunning));
 		CHECK(g.pages->Asked() == Question::PlayOrClose && g.Choice("Close game") == nullptr && g.Reachable() == g.Focusable());
-		g.Press(g.Choice("Play as Player 2"));
+		g.Press(g.Choice("Player 2"));
 		CHECK(g.data.wishes.back() == "continue as 2");
 		for (const SecondPlace second: {SecondPlace::None, SecondPlace::Taken, SecondPlace::VrGame}) {
 			Player h(way, run(second, false));
@@ -2350,20 +2359,21 @@ void WhoWatches() {
 		g_where = "watching" + who;
 		Player p(way, run(SecondPlace::Free, true));
 		p.Press(p.Find(Act::PickRunning));
-		const auto *play = p.Choice("Play"), *two = p.Choice("Play as Player 2"), *watch = p.Choice("Watch");
-		CHECK(play != nullptr && two != nullptr && watch != nullptr && watch->enabled && watch->rect.x == play->rect.x && watch->rect.y >= two->rect.Bottom() && p.Choice("Close game")->rect.y >= watch->rect.Bottom());
+		const auto *play = p.Choice("Play"), *two = p.Choice("Player 2"), *watch = p.Choice("Watch");
+		CHECK(play != nullptr && two != nullptr && watch != nullptr && watch->enabled && watch->rect.y == play->rect.y && watch->rect.x > two->rect.Right() && p.Choice("Close game")->rect.x > watch->rect.Right());
 		CHECK((way == By::Pointer || p.Focused()->text == "Play") && p.Reachable() == p.Focusable());
 		p.Press(watch);
 		CHECK(p.data.wishes.back() == "continue to watch" && p.pages->Alone());
 		back(p);
-		CHECK(p.Choice("Continue")->enabled && p.Choice("Play as Player 1")->enabled && p.Choice("Play as Player 2")->enabled && p.Choice("Watch") == nullptr && p.Reachable() == p.Focusable());
-		p.Press(p.Choice("Continue"));
+		// Who watches is offered to play, and can go back to what he did: that is no new choice.
+		CHECK(p.Choice("Play")->enabled && p.Choice("Player 1") == nullptr && p.Choice("Player 2")->enabled && p.Choice("Watch")->enabled && p.Choice("Continue") == nullptr && p.Reachable() == p.Focusable());
+		p.Press(p.Choice("Watch"));
 		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 0);
 		back(p);
-		p.Press(p.Choice("Play as Player 1"));
+		p.Press(p.Choice("Play"));
 		CHECK(p.data.wishes.back() == "continue as 1" && p.data.state.player == 1);
 		back(p);
-		CHECK(p.Choice("Play as Player 1") == nullptr);
+		CHECK(p.Choice("Player 1") == nullptr);
 		p.Press(p.Choice("Watch"));
 		CHECK(p.data.wishes.back() == "continue to watch");
 
@@ -2372,19 +2382,19 @@ void WhoWatches() {
 		p.data.state.second         = SecondPlace::Taken;
 		p.data.state.second_is_ours = true;
 		back(p);
-		CHECK(p.Choice("Continue")->enabled && p.Choice("Play as Player 1")->enabled && p.Choice("Play as Player 2") == nullptr && !p.Says("Taken") && p.Choice("Watch")->enabled);
+		CHECK(p.Choice("Continue")->enabled && p.Choice("Player 1")->enabled && p.Choice("Player 2") == nullptr && !p.Says("Taken") && p.Choice("Watch")->enabled);
 		p.Press(p.Choice("Watch"));
 		CHECK(p.data.wishes.back() == "continue to watch");
 
 		g_where = "player 2 is somebody else" + who; // that is nothing to who watches
 		Player t(way, run(SecondPlace::Taken, true));
 		t.Press(t.Find(Act::PickRunning));
-		CHECK(!t.Choice("Play as Player 2")->enabled && t.Choice("Watch")->enabled);
+		CHECK(!t.Choice("Player 2")->enabled && t.Choice("Watch")->enabled);
 
 		g_where = "a VR game" + who;
 		Player v(way, run(SecondPlace::VrGame, true));
 		v.Press(v.Find(Act::PickRunning));
-		CHECK(!v.Choice("Watch")->enabled && !v.Choice("Play as Player 2")->enabled && v.Says("VR game", true) && v.Choice("Play")->enabled);
+		CHECK(!v.Choice("Watch")->enabled && !v.Choice("Player 2")->enabled && v.Says("VR game", true) && v.Choice("Play")->enabled);
 		const size_t wishes = v.data.wishes.size();
 		v.Press(v.Choice("Watch"));
 		CHECK(v.pages->Asked() == Question::PlayOrClose && v.data.wishes.size() == wishes);
@@ -2392,7 +2402,7 @@ void WhoWatches() {
 		g_where = "a system that does not know it" + who;
 		Player o(way, run(SecondPlace::Free, false));
 		o.Press(o.Find(Act::PickRunning));
-		CHECK(o.Choice("Watch") == nullptr && o.Choice("Play as Player 2") != nullptr);
+		CHECK(o.Choice("Watch") == nullptr && o.Choice("Player 2") != nullptr);
 
 		g_where = "a guest" + who;
 		Player g(way, run(SecondPlace::Taken, true, false));
@@ -2406,6 +2416,159 @@ void WhoWatches() {
 	}
 }
 
+// The questions about a title, which lie on a card with its picture.
+const std::vector<std::pair<const char*, Before>> CARDS = {
+	{"running", [](MadeUpData& d) { d.Run(TitleStep::Running); d.state.second = SecondPlace::Free; d.state.watch = true; }},
+	{"player 2", [](MadeUpData& d) { d.Run(TitleStep::Running); d.state.second = SecondPlace::Taken; d.state.watch = d.state.title_seen = d.state.second_is_ours = true; d.state.player = 2; d.state.told_player = uint8_t {2}; }},
+	{"watching", [](MadeUpData& d) { d.Run(TitleStep::Running); d.state.second = SecondPlace::Taken; d.state.watch = d.state.title_seen = true; d.state.player = 0; d.state.told_player = uint8_t {0}; }},
+	{"in VR", [](MadeUpData& d) { d.Run(TitleStep::Running); d.state.second = SecondPlace::VrGame; d.state.watch = true; }},
+	{"loading", [](MadeUpData& d) { d.Run(TitleStep::Loading); d.state.second = SecondPlace::Free; d.state.watch = true; }},
+	{"a guest", [](MadeUpData& d) { d.Run(TitleStep::Running); d.state.second = SecondPlace::Free; d.state.may_start = false; }},
+	{"close it", [](MadeUpData& d) { d.Run(TitleStep::Running); }},
+	{"a VR game", [](MadeUpData& d) { d.state.titles[0].vr = true; }},
+	{"another runs", [](MadeUpData& d) { d.Run(TitleStep::Running); }},
+};
+
+// The first title, or the one that runs, was pressed: the question is there.
+void Open(Player& p, const std::string& which) {
+	p.Press(which == "a VR game" ? p.FindId("MADE10000") : which == "another runs" ? p.FindId("MADE10001") : p.Find(Act::PickRunning));
+	if (which == "close it") {
+		p.Press(p.Choice("Close game"));
+	}
+}
+
+const Element* Find(const Pages& pages, Look look) {
+	const auto at = std::ranges::find(pages.Elements(), look, &Element::look);
+	return at != pages.Elements().end() ? &*at : nullptr;
+}
+
+void QuestionsAboutATitle() {
+	const std::string long_name = "The Long Way Home from the Island of Forgotten Lighthouses: Complete Edition with All the Letters and the Diary of the Keeper's Daughter";
+	const std::map<std::string, std::pair<std::vector<std::string>, std::string>> expected = { // the buttons, "-" before a grey one, and what the line says
+		{"running", {{"Play", "Player 2", "Watch", "Close game"}, "Running"}},
+		{"player 2", {{"Continue", "Player 1", "Watch", "Close game"}, "Running \xC2\xB7 Player 2"}},
+		{"watching", {{"Play", "-Player 2", "Watch", "Close game"}, "Running \xC2\xB7 Watching"}},
+		{"in VR", {{"Play", "-Player 2", "-Watch", "Close game"}, "Running in VR"}},
+		{"loading", {{"-Play", "-Player 2", "-Watch", "Close game"}, "Loading"}},
+		{"a guest", {{"Play", "Player 2"}, "Running"}},
+		{"close it", {{"Cancel", "Close"}, "Save first"}},
+		{"a VR game", {{"Play in VR", "Play on screen"}, "VR game"}},
+		{"another runs", {{"Cancel", "Switch"}, "Closes "}},
+	};
+	for (const auto& [which, before]: CARDS) {
+		for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+			for (const bool longer: {false, true}) {
+				for (const auto [width, height]: {std::pair {1280, 800}, {1920, 1080}, {640, 480}, {800, 1280}}) {
+					g_where = std::string(which) + (longer ? ", a long name" : "") + ", " + NameOf(way) + " at " + std::to_string(width) + "x" + std::to_string(height);
+					Player p(way, [&](MadeUpData& d) {
+						d.Connected(5);
+						before(d);
+						for (auto& t: d.state.titles) {
+							t.name = longer ? long_name : "Harbour Lights";
+						}
+					}, width, height);
+					Open(p, which);
+					const auto& [buttons, line] = expected.at(which);
+					const auto* card            = Find(*p.pages, Look::TitleCard);
+					const auto* logo            = Find(*p.pages, Look::Logo);
+					CHECK(card != nullptr && logo != nullptr && card->id == (std::string(which) == "another runs" ? "MADE10001" : "MADE10000") && logo->id == card->id);
+					const Rect  page   = {0, 0, static_cast<float>(width) / p.pages->Scale(), static_cast<float>(height) / p.pages->Scale()};
+					const auto  inside = [](const Rect& r, const Rect& in) { return r.x >= in.x - 0.1f && r.y >= in.y - 0.1f && r.Right() <= in.Right() + 0.1f && r.Bottom() <= in.Bottom() + 0.1f; };
+					const Rect  help   = {0, page.h - Style::BOTTOM, page.w, Style::BOTTOM};
+					CHECK(inside(card->rect, page) && card->rect.Bottom() <= help.y);
+					size_t at    = 0;
+					float  right = card->rect.x;
+					for (const auto& e: p.pages->Elements()) {
+						if (!e.top || e.look == Look::Shade) {
+							continue;
+						}
+						CHECK(inside(e.rect, card->rect));
+						if (e.look != Look::Choice) {
+							continue;
+						}
+						CHECK(at < buttons.size() && (e.enabled ? "" : "-") + e.text == buttons[at] && e.rect.x > right && e.marked == (at == 0 && e.text != "Cancel"));
+						CHECK(e.note.empty() == (e.enabled || std::string(which) == "loading"));
+						right = e.rect.Right();
+						at++;
+					}
+					CHECK(at == buttons.size() && p.Reachable() == p.Focusable());
+					CHECK(way == By::Pointer || p.Reach(p.Find(Act::Answer, 0)->key));
+					if (buttons.back() == "Close game") {
+						CHECK(Near(right, card->rect.Right() - Style::CARD_PAD));
+					}
+					const auto says = std::ranges::any_of(p.pages->Elements(), [&](const Element& e) { return e.top && (e.look == Look::Note || e.look == Look::Spinner) && (e.text == line || (line == "Closes " && e.text.starts_with(line))); });
+					CHECK(says && (Find(*p.pages, Look::Dot) != nullptr) == (line.starts_with("Running")));
+					// Only a name that is too long is cut, and what matters behind it is not.
+					for (const auto& cut: p.pages->Cut()) {
+						CHECK(longer && cut.find(long_name) != std::string::npos);
+					}
+					CHECK(which != std::string("another runs") || p.Says(" \xC2\xB7 Save first", true));
+
+					const size_t wishes = p.data.wishes.size();
+					if (way == By::Pointer) { // on the picture, and on the line: nothing
+						for (const float y: {100.0f, 460.0f}) {
+							const Rect r = Find(*p.pages, Look::TitleCard)->rect;
+							p.At(Kind::PointerPress, r.CentreX(), r.y + y);
+							CHECK(p.pages->Asked() != Question::None && std::string_view(p.pages->Pressed() != nullptr ? p.pages->Pressed() : "on nothing") == "on nothing");
+						}
+						p.At(Kind::PointerPress, page.w / 2, card->rect.y / 2);
+					} else {
+						p.Send(Kind::Back);
+					}
+					CHECK(p.pages->Asked() == Question::None && p.data.wishes.size() == wishes);
+				}
+			}
+		}
+	}
+	std::vector<std::string> store;
+	std::vector<const char*> longer;
+	SayLonger(store, longer);
+	SetTexts(longer);
+	for (const auto& [which, before]: CARDS) { // in a language with longer words
+		g_where = std::string(which) + ", translated";
+		Player t(By::Pad, [&](MadeUpData& d) { d.Connected(5); before(d); });
+		t.Press(which == std::string("a VR game") ? t.FindId("MADE10000") : which == std::string("another runs") ? t.FindId("MADE10001") : t.Find(Act::PickRunning));
+		const Rect card  = Find(*t.pages, Look::TitleCard)->rect;
+		float      right = card.x + Style::CARD_PAD - 1;
+		for (const auto& e: t.pages->Elements()) {
+			if (e.look == Look::Choice) {
+				CHECK(e.rect.x > right && e.rect.Right() <= card.Right() - Style::CARD_PAD + 0.1f && e.rect.w > 100);
+				right = e.rect.Right();
+			}
+		}
+		CHECK(t.Reachable() == t.Focusable());
+	}
+	SetTexts({});
+	g_where = "beside the card, before anybody can have seen it";
+	Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Running); });
+	CHECK(p.Reach(p.Find(Act::PickRunning)->key));
+	PageEvent press;
+	press.kind = Kind::PointerPress;
+	press.by   = By::Pointer;
+	press.x    = 0.5f;
+	press.y    = 0.2f;
+	p.pages->Take(press);
+	p.Frame();
+	p.Frame();
+	CHECK(p.pages->Asked() == Question::PlayOrClose);
+	press.x = 0.02f;
+	p.pages->Take(press); // the second half of a double click
+	p.Frame();
+	CHECK(p.pages->Asked() == Question::PlayOrClose);
+	g_where = "outside the page";
+	p.Settle();
+	press.x = -0.1f;
+	p.Send(press);
+	CHECK(p.pages->Asked() == Question::PlayOrClose);
+	press.x = 0.02f;
+	p.Send(press);
+	CHECK(p.pages->Asked() == Question::None);
+	g_where = "beside another question";
+	Player q(By::Pointer, [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Lost; });
+	q.Send(press);
+	CHECK(q.pages->Asked() == Question::Problem);
+}
+
 void TheFocusStartsWhereAPressCounts() {
 	g_where = "no smaller picture";
 	Player a(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NoMemory; d.state.settings.picture = {1280, 800}; });
@@ -2414,7 +2577,7 @@ void TheFocusStartsWhereAPressCounts() {
 	Player b(By::Pad, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Loading); });
 	CHECK(b.Focused()->enabled && b.Focused()->act == Act::PickRunning);
 	b.Send(Kind::Press);
-	CHECK(b.pages->Asked() == Question::PlayOrClose && b.Says("Loading", true) && !b.Choice("Play")->enabled && b.Choice("Close game")->enabled && b.Focused()->text == "Cancel");
+	CHECK(b.pages->Asked() == Question::PlayOrClose && b.Says("Loading", true) && !b.Choice("Play")->enabled && b.Choice("Close game")->enabled && b.Focused()->text == "Play");
 	b.data.Go();
 	b.Settle();
 	CHECK(b.Focused()->text == "Play" && b.Focused()->enabled);
@@ -2552,7 +2715,7 @@ void WhatCannotBeStartedNow() {
 		CHECK(q.pages->Asked() == Question::PlayOrClose && !q.Choice("Close game")->enabled && q.Choice("Play")->enabled);
 		q.Press(q.Choice("Close game"));
 		CHECK(q.pages->Asked() == Question::PlayOrClose);
-		q.Press(q.Choice("Cancel"));
+		q.LeaveCard();
 		q.Press(q.FindId("MADE10001")->key);
 		CHECK(q.data.wishes.empty() && q.pages->Asked() == Question::None);
 		q.data.state.step = TitleStep::NoAnswer;
@@ -3558,7 +3721,7 @@ void WhichOneTheySawRunning() {
 		s.Press(s.Find(Act::Answer, 1));
 		if (vr) {
 			CHECK(s.pages->Asked() == Question::HowToPlay);
-			s.Press(s.Find(Act::Answer, 1));
+			s.Press(s.Find(Act::Answer, 0));
 		}
 		CHECK(s.data.wishes.back() == (vr ? "start MADE10002 in VR instead of MADE10000" : "start MADE10003 instead of MADE10000"));
 	}
@@ -3602,9 +3765,9 @@ void TheTitleThatRuns() {
 			}
 			p.Press(card);
 			CHECK(p.pages->Asked() == Question::PlayOrClose && p.Says("Running", true) && p.Says(p.data.state.titles[6].name, true));
-			CHECK(p.Find(Act::Answer, 0)->text == "Play" && p.Find(Act::Answer, 1)->text == "Close game" && p.Find(Act::Answer, 2)->text == "Cancel" && p.Find(Act::Answer, 3) == nullptr);
+			CHECK(p.Find(Act::Answer, 0)->text == "Play" && p.Find(Act::Answer, 1)->text == "Close game" && p.Find(Act::Answer, 2) == nullptr);
 			CHECK(p.Reachable() == p.Focusable() && p.data.wishes.size() == 1);
-			p.Press(p.Choice("Cancel"));
+			p.LeaveCard();
 			CHECK(p.pages->Asked() == Question::None && p.data.wishes.size() == 1 && (way == By::Pointer || p.Focused()->act == Act::PickRunning)); // (a pointer still points where the answer was)
 			p.Press(p.Find(Act::PickRunning));
 			p.Press(p.Choice("Play"));
@@ -3632,7 +3795,7 @@ void TheTitleThatRuns() {
 			p.Press(p.Find(Act::PickRunning));
 			CHECK(p.Choice("Continue") != nullptr && p.Choice("Play") == nullptr);
 			p.Press(p.Choice("Close game"));
-			CHECK(p.pages->Asked() == Question::CloseGame && p.Says("Close?", true) && (way == By::Pointer || p.Focused()->text == "Cancel"));
+			CHECK(p.pages->Asked() == Question::CloseGame && p.Says("Save first", true) && p.Find(Act::Answer, 1)->text == "Close" && (way == By::Pointer || p.Focused()->text == "Cancel"));
 			p.Press(p.Choice("Close"));
 			CHECK(p.data.wishes.back() == "close MADE10006" && !p.Find(Act::PickRunning)->enabled);
 			p.data.Go();
@@ -3765,8 +3928,8 @@ void HowToPlay() {
 		g_where = headset ? "how to play, in a headset" : "how to play";
 		Player p(By::Pad, [&](MadeUpData& d) { d.Connected(5); d.state.headset = headset; });
 		p.Press(p.FindId("MADE10002"));
-		CHECK(p.pages->Asked() == Question::HowToPlay && p.Focused()->text == (headset ? "In VR" : "On screen"));
-		CHECK(p.Says("In VR", true) && p.Says("On screen", true) && p.Says("Cancel", true));
+		CHECK(p.pages->Asked() == Question::HowToPlay && p.Focused()->text == "Play in VR");
+		CHECK(p.Says("Play in VR", true) && p.Says("Play on screen", true) && p.Says("VR game", true) && !p.Says("Cancel", true));
 	}
 }
 
@@ -4212,10 +4375,45 @@ void EveryTextCanBeRead() {
 			read(v, kind);
 		}
 	}
+	for (const auto [width, height]: SIZES) {
+		for (const auto& [which, before]: CARDS) {
+			OwnArt data;
+			data.Connected(9);
+			before(data);
+			Viewer v(data, width, height);
+			v.Frames(60);
+			if (which == std::string("another runs")) {
+				v.Send(Kind::Move);
+				v.Frames(8);
+			}
+			v.Send(Kind::Press);
+			v.Frames(60);
+			CHECK(!v.pages.Behind().Title().empty() && Find(v.pages, Look::TitleCard) != nullptr);
+			const auto drawn = v.Drawn();
+			for (const auto& e: v.pages.Elements()) {
+				const Rect& r    = e.rect;
+				const auto  look = [&](const char* what, const Rect& at, ImU32 ink) {
+					g_where        = std::string(what) + " (" + e.text + ") on the card, " + which + ", at " + std::to_string(width);
+					const double c = Contrast(v, drawn, at, ink);
+					CHECK(c >= 4.5);
+					of[what] = of.count(what) != 0 ? std::min(of[what], c) : c;
+				};
+				if (e.look == Look::Logo) {
+					look("name on a card", {r.x, r.Bottom() - 34, 120, 30}, Style::WHITE);
+				} else if (e.look == Look::Choice && e.enabled) {
+					look("button on a card", {r.x + 12, r.y + 12, r.w - 24, r.h - 24}, e.marked ? Style::ON_ACCENT : Style::WHITE);
+				} else if (e.look == Look::Choice && !e.note.empty()) {
+					look("why it is grey", {r.x + 10, r.y + 32, r.w - 20, 16}, Style::GREY);
+				} else if (e.look == Look::Note && e.top && r.w >= 45) {
+					look("line on a card", {r.x, r.y + 4, r.w, r.h - 8}, Style::GREY);
+				}
+			}
+		}
+	}
 	for (const auto& [what, c]: of) {
 		std::printf("  %-16s %.2f to 1\n", what.c_str(), c);
 	}
-	CHECK(of.size() == 8);
+	CHECK(of.size() == 12);
 }
 
 void AStartShowsThePictureAsItIs() {
@@ -4459,6 +4657,157 @@ void LogosInsteadOfNames() {
 		const float across = std::min(0.4f * layer, static_cast<float>(width) - 32 * u.pages.Scale()); // on a narrow page it is as wide as that
 		CHECK(u.pages.Asked() == Question::Starting && std::abs(gold / (across * across * 0.15 / 0.4 * 9 / 16) - 1) < 0.05);
 	}
+}
+
+// On the card lies the picture that is behind the page, whole, and the title's logo.
+void TheCardsPicture() {
+	const auto open = [](Viewer& v) {
+		v.Send(Kind::Press);
+		v.Frames(20);
+		CHECK(v.pages.Asked() == Question::PlayOrClose && Find(v.pages, Look::TitleCard) != nullptr);
+	};
+	const auto word = [](int x, int y, int w, int h, uint32_t colour) { // three bars, on a layer of 1920 * 1080
+		return [=](TitlePicture& p) {
+			p.width  = 1920;
+			p.height = 1080;
+			p.rgba.assign(1920u * 1080 * 4, 0);
+			for (int py = y; py < y + h; py++) {
+				for (int px = x; px < x + w; px++) {
+					const bool bar = (px - x) * 5 / w % 2 == 0;
+					for (size_t c = 0; bar && c < 4; c++) {
+						p.rgba[(static_cast<size_t>(py) * 1920 + static_cast<size_t>(px)) * 4 + c] = static_cast<uint8_t>(colour >> (8 * c));
+					}
+				}
+			}
+			return true;
+		};
+	};
+	for (const auto [width, height]: {std::pair {1280, 800}, {1920, 1080}, {800, 1280}}) {
+		const std::string where = " at " + std::to_string(width) + "x" + std::to_string(height);
+		g_where                 = "the picture" + where;
+		OwnArt data;
+		data.colour = 0xFF40C0F0;
+		data.Connected(5);
+		data.Run(TitleStep::Running);
+		Viewer v(data, width, height);
+		v.Frames(60);
+		const size_t asked = data.Asked(" background ");
+		open(v);
+		const Rect card  = Find(v.pages, Look::TitleCard)->rect;
+		auto       drawn = v.Drawn();
+		for (const float x: {card.x + 3, card.CentreX(), card.Right() - 3}) { // as it is, from edge to edge, and then more and more the card
+			CHECK(v.At(drawn, x, card.y + 24) == data.colour && v.At(drawn, x, card.y + Style::CARD_FADE - 2) == data.colour);
+			int last = Light(data.colour);
+			for (float y = Style::CARD_FADE; y < Style::CARD_NAME - 60; y += 1) {
+				const int light = Light(v.At(drawn, x, card.y + y));
+				CHECK(light <= last && light >= last - 12);
+				last = light;
+			}
+			CHECK(v.At(drawn, x, card.y + Style::CARD_PICTURE + 1) == Style::PANEL);
+		}
+		CHECK(data.Asked(" background ") == asked && v.pages.Behind().Count() == 1); // no second one for it
+		CHECK(Light(v.At(drawn, 10, v.pages.Elements()[0].rect.Bottom() + 60)) < Light(data.colour) / 4); // behind it stays dark
+
+		// In another shape it is whole too.
+		g_where = "a picture of another shape" + where;
+		OwnArt wide;
+		wide.width  = 1920;
+		wide.height = 540;
+		wide.colour = data.colour;
+		wide.Connected(5);
+		wide.Run(TitleStep::Running);
+		Viewer u(wide, width, height);
+		u.Frames(60);
+		open(u);
+		drawn = u.Drawn();
+		CHECK(u.At(drawn, card.x + 3, card.y + 100) == Style::PANEL && u.At(drawn, card.x + 3, card.y + 130) == data.colour && u.At(drawn, card.Right() - 3, card.y + 130) == data.colour);
+
+		// The name is there until the logo is. Nothing else moves for either of them.
+		for (const uint32_t ground: {0xFFFFFFFFu, 0xFF000000u}) {
+			g_where = std::string("a picture and a logo that come late, over ") + (ground == 0xFF000000u ? "black" : "white") + where;
+			struct Late: OwnArt {
+				bool there = false;
+				bool Picture(const std::string& title, Art kind, int w, int h, TitlePicture& picture) override { return there && OwnArt::Picture(title, kind, w, h, picture); }
+			} late;
+			late.colour = ground;
+			late.logo   = word(700, 300, 500, 200, 0xFFFFFFFF);
+			late.Connected(5);
+			late.Run(TitleStep::Running);
+			Viewer w(late, width, height);
+			w.Frames(20);
+			open(w);
+			const auto places = [&] {
+				std::vector<std::array<float, 4>> all;
+				for (const auto& e: w.pages.Elements()) {
+					all.push_back({e.rect.x, e.rect.y, e.rect.w, e.rect.h});
+				}
+				return all;
+			};
+			const auto before = places();
+			auto       plain  = w.Drawn();
+			const Rect logo   = Find(w.pages, Look::Logo)->rect;
+			CHECK(w.At(plain, card.CentreX(), card.y + 24) == Style::PANEL && w.At(plain, card.Right() - 20, logo.y) == Style::PANEL);
+			const auto name = [&](const std::vector<uint32_t>& of) { // white, in the lower line of the name
+				size_t count = 0;
+				for (float y = logo.Bottom() - 38; y < logo.Bottom(); y += 1) {
+					for (float x = logo.x; x < logo.x + 200; x += 1) {
+						count += Light(w.At(of, x, y)) > 600 ? 1 : 0;
+					}
+				}
+				return count;
+			};
+			CHECK(name(plain) > 50 && name(plain) < 2500);
+			late.there = true;
+			w.Frames(2);
+			CHECK(w.pages.Behind().Here().seen < 0.5f && places() == before);
+			w.Frames(40);
+			CHECK(places() == before && w.pages.Behind().Here().logo_seen >= 1);
+			const auto   whole = w.Drawn();
+			const float  high  = std::min(Style::LOGO_HEIGHT, Style::LOGO_WIDTH * 200 / 500);
+			const float  long_ = high * 500 / 200;
+			CHECK(w.At(whole, card.CentreX(), card.y + 24) == ground);
+			for (const int bar: {0, 2, 4}) { // where the bars lie, it is white; between them there is no name any more, and white has 3 to 1 against it from top to bottom
+				const float x = logo.x + (static_cast<float>(bar) + 0.5f) * long_ / 5;
+				for (float y = logo.Bottom() - high + 2; y < logo.Bottom() - 2; y += 1) {
+					CHECK(w.At(whole, x, y) == 0xFFFFFFFF);
+					const double beside = Luminance(w.At(whole, logo.x + long_ + 40, y));
+					CHECK(1.05 / (beside + 0.05) >= 4.5);
+					if (y > logo.Bottom() - high / 2) { // and a logo of a middle brightness its lower half
+						CHECK((0.19 + 0.05) / (beside + 0.05) >= 3);
+					}
+				}
+			}
+			CHECK(w.At(whole, logo.x - 4, logo.CentreY()) != 0xFFFFFFFF && w.At(whole, logo.x + long_ + 4, logo.CentreY()) != 0xFFFFFFFF);
+			CHECK(w.raster->Bytes() <= 1920u * 1080 * 4 + (6u << 20));
+		}
+
+		g_where = "a dark logo, or none: the name" + where;
+		OwnArt dark;
+		dark.colour = 0xFF000000;
+		dark.logo   = word(700, 300, 500, 200, 0xFF101010);
+		dark.Connected(5);
+		dark.Run(TitleStep::Running);
+		Viewer w(dark, width, height);
+		w.Frames(60);
+		open(w);
+		const Rect logo = Find(w.pages, Look::Logo)->rect;
+		CHECK(w.pages.Behind().Here().logo == nullptr && Contrast(w, w.Drawn(), {logo.x, logo.Bottom() - 36, 160, 34}, Style::WHITE) >= 4.5);
+	}
+
+	g_where = "a title that is not the one behind: at once, and never more than two pictures";
+	OwnArt data;
+	data.Connected(9);
+	data.Run(TitleStep::Running);
+	Viewer v(data, 1920, 1080);
+	v.Frames(60);
+	CHECK(v.pages.Behind().Title() == "MADE10000");
+	v.Send(Kind::Move);
+	v.Frames(8);
+	v.Send(Kind::Press);
+	v.Frames(2);
+	CHECK(v.pages.Asked() == Question::CloseFirst && v.pages.Behind().Title() == "MADE10004" && data.Asked("MADE10004 background") == 1);
+	v.Frames(60);
+	CHECK(v.pages.Behind().Here().seen >= 1 && v.raster->Bytes() <= 2u * 1920 * 1080 * 4 + (6u << 20));
 }
 
 // Over a white picture: from left to right nothing changes, and downwards it only becomes brighter, but for the help.
@@ -4725,6 +5074,8 @@ int main(int argc, char** argv) {
 		{"where the focus starts", TheFocusStartsWhereAPressCounts},
 		{"who plays", WhoPlays},
 		{"who watches", WhoWatches},
+		{"questions about a title", QuestionsAboutATitle},
+		{"the card's picture", TheCardsPicture},
 		{"questions are in front", QuestionsAreInFront},
 		{"the same twice", TheSameTwice},
 		{"names that say nothing", NamesThatSayNothing},

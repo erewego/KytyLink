@@ -13,6 +13,7 @@ inline constexpr ImU32 GROUND      = IM_COL32(13, 15, 21, 255);
 inline constexpr ImU32 PANEL       = IM_COL32(22, 25, 33, 255);
 inline constexpr ImU32 PANEL_CLEAR = IM_COL32(22, 25, 33, 235); // over a title's picture
 inline constexpr ImU32 RAISED      = IM_COL32(37, 42, 55, 255);
+inline constexpr ImU32 RAISED_DIM  = IM_COL32(37, 42, 55, 120); // a button that does nothing now
 inline constexpr ImU32 SHADE       = IM_COL32(5, 6, 9, 190);
 inline constexpr ImU32 LINE        = IM_COL32(255, 255, 255, 22);
 inline constexpr ImU32 FOCUS       = IM_COL32(255, 255, 255, 34);
@@ -28,6 +29,7 @@ inline constexpr float TEXT_HEAD   = 32;
 inline constexpr float TEXT_NAME   = 26;
 inline constexpr float TEXT        = 22;
 inline constexpr float TEXT_SMALL  = 18;
+inline constexpr float TEXT_WITHIN = 15; // in a button, below what it does: why it is grey
 
 inline constexpr float MARGIN      = 48;
 inline constexpr float TOP         = 88; // the tabs
@@ -63,9 +65,15 @@ inline constexpr float NAMES_SHARE = 0.27f;
 // A card about a title: its picture above, which goes over into the card downwards. Where the middle of a logo of full height lies, 98 % of what
 // is seen is the card: the darkest logo that is taken has 3 to 1 there over a white picture, and a white one 7 to 1 at its upper edge.
 inline constexpr float CARD_WIDTH     = 800;
+inline constexpr float CARD_HEIGHT    = 596;
+inline constexpr float CARD_PAD       = 32;
+inline constexpr float CARD_ROUND     = 16;
 inline constexpr float CARD_PICTURE   = CARD_WIDTH * 9 / 16;
 inline constexpr float CARD_FADE      = 150; // it begins so far down,
 inline constexpr float CARD_FADED     = 400; // and is the card from here on
+inline constexpr float CARD_NAME      = 438; // the lower edge of the logo or the name,
+inline constexpr float LOGO_WIDTH     = 330; // and how large the logo becomes at most
+inline constexpr float LOGO_HEIGHT    = 120;
 
 } // namespace KytyLink::Style
 

@@ -149,6 +149,7 @@ struct AppState {
 	std::string            title; // the one of `step`
 	bool                   title_seen    = false; // this app has shown its picture already, since it was started there
 	int                    player        = 1;     // that the player here is now, however he has become that, or was then and would be again: 1 or 2; 0: he only watches
+	std::optional<uint8_t> told_player   = {};    // that the system says he is now, and the pages name: from 1 on, 0: he only watches. None: it does not say so, or it is a VR game
 	SecondPlace            second        = SecondPlace::None;
 	bool                   watch          = false; // it can be watched only, but for VrGame; false: the system does not know that, and it is not offered
 	bool                   second_is_ours = false; // this app is player 2 now, or on its way back there: then `second` is Taken by it
