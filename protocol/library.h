@@ -77,7 +77,7 @@ enum class RunStep : uint8_t {
 
 enum class RunEnd : uint8_t {
 	Unknown     = 0,
-	Quit        = 1, // the player, at the system
+	Quit        = 1, // the player, at the system: in the title or in the emulator's menu. Only when that is known, for an app says nothing about it
 	Asked       = 2, // CloseTitle
 	Crashed     = 3,
 	OutOfMemory = 4,

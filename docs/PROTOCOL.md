@@ -460,7 +460,7 @@ A number that is not known counts as the one with a star; ArtKind and ArtCoding 
 | Closing | 4 | step |
 | NoAnswer | 5 | step: it was to close and has not for ten seconds, or was started and is not there after two minutes |
 | Unknown | 0 | how it ended* |
-| Quit | 1 | how it ended: the player did it at the host |
+| Quit | 1 | how it ended: the player did it at the host, in the title or in the emulator's menu. An app says nothing about it |
 | Asked | 2 | how it ended: by CloseTitle |
 | Crashed | 3 | how it ended |
 | OutOfMemory | 4 | how it ended |
@@ -663,7 +663,7 @@ for a second lets go of all. A state of a pad that no message described is throw
 |---|---|---|
 | Other | 0 | |
 | Left | 1 | the player did it |
-| TitleEnded | 2 | |
+| TitleEnded | 2 | not how: that a host with a service says (Now) |
 | NoRoom | 3 | no memory for what was asked for |
 | NoneShared | 4 | no picture that both can: no codec or colour in common, no room for one, or an entry for it was missing |
 | Broken | 5 | the other end sent what cannot be, or not what was needed in time |

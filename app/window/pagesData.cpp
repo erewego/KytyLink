@@ -154,6 +154,7 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 		m_state.second     = SecondPlace::None; // (nobody says it)
 	}
 	m_state.player              = m_player;
+	m_state.second_is_ours      = m_player == 2 && status.link != LinkStep::None;
 	m_state.figures             = status.figures;
 	m_state.figures.full_colour = seen && IsFullColour(agreed.codec);
 	m_state.figures.asked       = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish
@@ -342,13 +343,13 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 	if (m_run == 0 || library.link != LinkStep::Connected) {
 		return;
 	}
-	const bool here = m_closed == m_run; // the player has done it himself, and knows
+	const bool here = m_closed == m_run; // asked for with this app
 	if (now.last && now.last->run == m_run && now.run != m_run) {
 		Problem     problem = Problem::Ended;
 		std::string note    = now.last->text.data();
 		switch (now.last->why) {
-			case RunEnd::Unknown:
-			case RunEnd::Quit: break;
+			case RunEnd::Unknown: break;
+			case RunEnd::Quit: problem = Problem::None; break; // who has ended it himself knows
 			case RunEnd::Asked: problem = here ? Problem::None : Problem::TitleClosed; break;
 			case RunEnd::Crashed: problem = Problem::TitleCrashed; break;
 			case RunEnd::OutOfMemory: note = note.empty() ? "Out of memory" : note; break;
@@ -357,6 +358,8 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 		}
 		if (problem != Problem::None) {
 			m_trouble = {problem, std::move(note), m_run_name};
+		} else if (m_trouble.too_soon) { // said below
+			m_trouble = {};
 		}
 		SendOff(status);
 		m_watched.reset();
@@ -369,7 +372,7 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 			m_watched.reset();
 			m_run = 0;
 		} else if (now.step == RunStep::Loading || now.step == RunStep::Running) { // it goes on, and has only sent this app away
-			m_trouble = {Problem::Lost, m_ended_note, {}};
+			m_trouble = {Problem::Lost, m_ended_note, {}, true};
 		}
 	}
 }

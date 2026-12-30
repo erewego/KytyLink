@@ -36,7 +36,8 @@ enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries
 // OtherKey: the system there is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
 // Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
 // Crashed: this app, the last time.
-// Ended, TitleCrashed, TitleClosed (from another device), TitleStopped (somebody ended it from outside), NotStarted, NotClosed: about the title that AppState::problem_title names.
+// Ended (it is not known how, or memory ran out), TitleCrashed, TitleClosed (from another device), TitleStopped (somebody ended it from outside), NotStarted, NotClosed: about the title that
+// AppState::problem_title names. One that the player has ended himself, with this app or in the title, is no problem.
 //
 // The others are about AppState::system. While that is connected, they are about the one that AskForCode has named, or that was sought.
 enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed };
@@ -150,6 +151,7 @@ struct AppState {
 	bool                   title_seen    = false; // this app has shown its picture already, since it was started there
 	int                    player        = 1;     // that the player here was then, or is: 1 or 2
 	SecondPlace            second        = SecondPlace::None;
+	bool                   second_is_ours = false; // this app is player 2 now, or on its way back there: then `second` is Taken by it
 
 	Settings               settings;
 	std::optional<bool>    fullscreen    = {};    // the window is, whatever has made it so: that is what the row says. None: there is none, and it says what was set
