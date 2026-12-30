@@ -27,7 +27,8 @@ RateSettings HostPictures::Rate() const {
 	const uint64_t period = 1000000000ull / rate;
 	// What each has of the ceiling at the agreed rate. The least is less than that, however large the pictures of a slow title are: it may be quick again at once.
 	const auto     share  = static_cast<uint32_t>(m_a_second != 0 ? std::min<uint64_t>(m_a_second * 1000 / rate, m_agreed.picture_bytes) : m_agreed.picture_bytes);
-	// A picture that is larger because the title makes fewer goes out as fast as a smaller one would, and not faster: a ceiling is there because the network does not carry more.
+	// A picture that is larger because the title makes fewer goes out as fast as a smaller one would, and not faster: a ceiling is there because the network does not carry more. RateControl's limits for
+	// queues grow with that time. Taken from the agreed rate they made such pictures much smaller after each short delay, and none came sooner.
 	const uint64_t takes = m_a_second != 0 ? uint64_t {m_agreed.picture_bytes} * 1000000 / m_a_second : 0;
 	return {.least_bytes = std::min(LEAST_BYTES, std::max(share / 4, 1u)),
 	        .most_bytes  = m_agreed.picture_bytes,

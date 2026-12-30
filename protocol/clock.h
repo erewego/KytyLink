@@ -28,7 +28,8 @@ private:
 class Interval {
 public:
 	void Note(uint64_t now_us) { m_at[m_count++ % m_at.size()] = now_us; }
-	// What was told, or less when they come faster. A title that is slower gains nothing by sending its pictures more slowly.
+	// What was told, or less when they come faster. Slower ones change nothing here: under a ceiling a slow title's larger pictures are told a longer time (HostPictures::Rate), else sending them more slowly
+	// gains nothing.
 	[[nodiscard]] uint32_t Shorter(uint32_t told_us) const {
 		if (m_count <= LEAST) {
 			return told_us;
