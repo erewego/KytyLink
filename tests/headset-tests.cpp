@@ -789,6 +789,7 @@ float TitleSqueezes(float at) {
 
 struct Sharpness {
 	double   middle = 0; // dB, of a third of the view each way
+	double   bands  = 0; // above and below that, and beside it: the title drew these fine one way and coarse the other
 	double   all    = 0;
 	uint32_t width  = 0; // of the eye's image
 	Seen     seen;
@@ -858,24 +859,87 @@ struct FinePicture {
 		CHECK(layers.size() == 1 && layers[0].around);
 		out.width = layers.empty() ? 0 : layers[0].width;
 		out.seen  = s.headset.See(0, display, display);
-		double sum = 0, sum_middle = 0, count_middle = 0;
+		double sum = 0, sum_middle = 0, count_middle = 0, sum_bands = 0, count_bands = 0, sum_corners = 0, count_corners = 0;
 		for (uint32_t y = 0; y < display; y++) {
 			for (uint32_t x = 0; x < display; x++) {
 				const size_t at  = size_t {y} * display + x;
 				const double off = out.seen.rgba[at * 4 + 1] - 255.0 * static_cast<double>(ideal[at]);
 				sum += off * off;
-				if (x > display / 3 && x < display * 2 / 3 && y > display / 3 && y < display * 2 / 3) {
-					sum_middle += off * off;
-					count_middle++;
-				}
+				const bool across = x > display / 3 && x < display * 2 / 3, down = y > display / 3 && y < display * 2 / 3;
+				(across && down ? sum_middle : across || down ? sum_bands : sum_corners) += off * off;
+				(across && down ? count_middle : across || down ? count_bands : count_corners)++;
 			}
 		}
 		out.all    = Decibels(sum, static_cast<double>(ideal.size()));
 		out.middle = Decibels(sum_middle, count_middle);
-		std::printf("small letters, eyes \"%s\", drawn at %u: %.2f dB in the middle, %.2f all over; drawn in %u us\n", wish, out.width, out.middle, out.all, s.screen->Figures().draw_us);
+		out.bands  = Decibels(sum_bands, count_bands);
+		std::printf("small letters, eyes \"%s\", drawn at %u: %.2f dB in the middle, %.2f in the bands around it, %.2f in the corners, %.2f all over; drawn in %u us\n", wish, out.width, out.middle, out.bands,
+		            Decibels(sum_corners, count_corners), out.all, s.screen->Figures().draw_us);
 		return out;
 	}
 };
+
+// Lines as thin as the title can draw them, where its eye is fine across them and coarse along them: each has to come through with the light that it has, wherever it falls between two pixels here. Else it
+// flickers when the head moves.
+void ThinLines(MadeUpCoder& coder) {
+	constexpr uint32_t EYE = 816, HEADSET = 688, APART = 13;
+	constexpr uint8_t  GROUND = 64, LINE = 128; // (nothing is cut off at black or white)
+	const auto finer = [](float at) { return (TitleSqueezes(at + 0.001f) - TitleSqueezes(at - 0.001f)) / 0.002f; };
+	for (const bool upright: {true, false}) {
+		std::vector<uint8_t> rgba(size_t {EYE} * 2 * EYE * 4, 255);
+		for (uint32_t y = 0; y < EYE; y++) {
+			for (uint32_t x = 0; x < EYE * 2; x++) {
+				std::fill_n(&rgba[(size_t {y} * EYE * 2 + x) * 4], 3, (upright ? x % EYE : y) % APART == 0 ? LINE : GROUND);
+			}
+		}
+		std::vector<uint16_t> tables;
+		for (int i = 0; i < 4; i++) {
+			for (uint32_t k = 0; k < EYE; k++) {
+				tables.push_back(static_cast<uint16_t>(std::lround(TitleSqueezes((static_cast<float>(k) + 0.5f) / EYE) * 65535)));
+			}
+		}
+		PictureFacts facts;
+		facts.eye_width = facts.eye_height = facts.coded_height = facts.columns = facts.rows = EYE;
+		facts.coded_width                                                                      = EYE * 2;
+		facts.lenses                                                                           = LENSES;
+		MadeUpPicture coded;
+		CHECK(coder.Code(rgba, facts, tables, MUCH, coded));
+		SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_EYES", "100", true);
+		Stage s(coder, {.eye_width = HEADSET, .eye_height = HEADSET, .says = 2});
+		SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_EYES");
+		s.Steps(3);
+		for (int i = 0; i < 3; i++) {
+			coded.facts.head          = s.look.state.head;
+			coded.facts.headset_state = s.look.state.number;
+			s.feed.Put(coded);
+			s.Step();
+		}
+		const auto seen  = s.headset.See(0, HEADSET, HEADSET);
+		float      least = 100, most = -100;
+		float      at    = 0.4f;
+		for (uint32_t line = APART; line < EYE; line += APART) {
+			const float there = (static_cast<float>(line) + 0.5f) / EYE;
+			if (there < TitleSqueezes(0.4f) || there > TitleSqueezes(0.6f)) {
+				continue;
+			}
+			while (TitleSqueezes(at) < there) { // where it is to be seen
+				at += 0.00001f;
+			}
+			const float each   = finer(at) * EYE / HEADSET;
+			const int   middle = static_cast<int>(at * HEADSET), wide = static_cast<int>(APART / each / 2);
+			int         light  = 0;
+			for (int i = middle - wide; i <= middle + wide; i++) {
+				const int along = HEADSET / 8;
+				light += seen.rgba[static_cast<size_t>(upright ? along * static_cast<int>(HEADSET) + i : i * static_cast<int>(HEADSET) + along) * 4 + 1] - GROUND;
+			}
+			const float share = static_cast<float>(light) * each / (LINE - GROUND);
+			least             = std::min(least, share);
+			most              = std::max(most, share);
+		}
+		std::printf("thin %s lines come through with %.2f to %.2f of their light\n", upright ? "upright" : "level", least, most);
+		CHECK(least > 0.7f && most < 1.4f);
+	}
+}
 
 // The way it was before, the better filter in the same size, and larger images where there is time. A headset of the size of a real one, made smaller by 2.5.
 void Sharp(MadeUpCoder& coder) {
@@ -2488,6 +2552,7 @@ int main(int argc, char** argv) {
 		Lacks(coder);
 		SlowDisplay(coder);
 		Sharp(coder);
+		ThinLines(coder);
 		Hands(coder);
 		EachPlace(coder);
 		Refusals(coder);

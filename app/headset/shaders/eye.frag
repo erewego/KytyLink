@@ -54,6 +54,16 @@ float Wide(vec2 at, vec2 each) {
 	float around = Bright(at - vec2(far.x, 0.0)) + Bright(at + vec2(far.x, 0.0)) + Bright(at - vec2(0.0, far.y)) + Bright(at + vec2(0.0, far.y));
 	return 0.33 * middle - 0.08 * around;
 }
+// One way as it is and the other way much wider: what lies above, below and beside the middle of an eye that the title draws foveated. With the first filter alone thin lines there would come and go as they
+// move under the pixels here, and with the second one the finer way would lose what it has.
+float Mixed(vec2 at, vec2 each, vec2 fine) {
+	float p = dot(at, fine), low = floor(p - 0.5) + 0.5, f = p - low;
+	float a = f * (-0.5 + f * (1.0 - 0.5 * f)), c = f * (0.5 + f * (2.0 - 1.5 * f)), d = f * f * (-0.5 + 0.5 * f), bc = 1.0 - a - d;
+	vec2  wide = (1.0 - fine) * at, near = 0.25 * each * (1.0 - fine), far = 1.2 * each * (1.0 - fine);
+	vec2  middle = wide + fine * (low + c / bc), before = wide + fine * (low - 1.0), behind = wide + fine * (low + 2.0);
+	return 0.58 * (bc * (Bright(middle - near) + Bright(middle + near)) + a * (Bright(before - near) + Bright(before + near)) + d * (Bright(behind - near) + Bright(behind + near))) -
+	       0.08 * (Bright(middle - far) + Bright(middle + far));
+}
 // As it was once: four looks at all of it, spread over the pixel.
 vec3 Plain() {
 	vec3 sum = vec3(0.0);
@@ -72,7 +82,8 @@ vec3 Sharp() {
 		each *= vec2(x.y, y.y);
 	}
 	vec2 at = s * part;
-	return Coloured(each.x * each.y > 1.5 ? Wide(at, each) : Exact(at), at);
+	bvec2 wide = greaterThan(each, vec2(1.25));
+	return Coloured(wide.x != wide.y ? Mixed(at, each, vec2(wide.y, wide.x)) : wide.x ? Wide(at, each) : Exact(at), at);
 }
 void main() {
 	vec3 sum = way == SHARP ? Sharp() : way == PLAIN ? Plain() : Coloured(Bright(gl_FragCoord.xy), gl_FragCoord.xy);
