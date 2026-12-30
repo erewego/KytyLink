@@ -47,6 +47,7 @@ public:
 	[[nodiscard]] pyrowave_device  Pyro() const { return m_pyro; }
 	[[nodiscard]] const char*      Name() const { return m_properties.deviceName; }
 	[[nodiscard]] const std::string& Driver() const { return m_driver; } // whose it is, its version, and that of Vulkan
+	[[nodiscard]] bool             IsProcessor() const { return m_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU; } // in place of a card: many times slower
 	[[nodiscard]] uint32_t         MostSize() const { return m_properties.limits.maxImageDimension2D; }
 	[[nodiscard]] bool             KnowsWhenShown() const { return m_knows_when_shown; } // VK_KHR_present_wait
 	[[nodiscard]] bool             SaysWhenSeen() const { return m_says_when_seen; } // VK_EXT_present_timing, and it may still not do it for a window
