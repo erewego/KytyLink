@@ -463,7 +463,7 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 	return s;
 }
 
-// The app's greeting: without which entries there is no picture.
+// Both greetings, and without which entries of the app's there is no picture.
 void Greetings(const Document& d) {
 	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .head = true,
 	            .eyes = true, .pads = 16, .player = 2, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
@@ -477,7 +477,20 @@ void Greetings(const Document& d) {
 		return;
 	}
 	const Bytes entries(buffer.begin() + CONTROL_HEAD_BYTES, buffer.begin() + static_cast<std::ptrdiff_t>(size));
-	const auto  written = Entries(entries);
+	auto        written = Entries(entries);
+	Buffer       theirs = {};
+	const size_t all    = WriteHostGreeting("Host", {.last = 2, .watch = true}, theirs);
+	std::string  has;
+	for (const Entry& one: Entries(Bytes(theirs.begin() + CONTROL_HEAD_BYTES, theirs.begin() + static_cast<std::ptrdiff_t>(all)))) {
+		if (one.id == 0) { // (what fills it up)
+			continue;
+		}
+		has += (has.empty() ? "" : ", ") + std::to_string(one.id);
+		if (std::ranges::find(written, one.id, &Entry::id) == written.end()) {
+			written.push_back(one);
+		}
+	}
+	Check(has == "1, 9, 10, 21, 22", "the host's greeting has the entries that the document names, not " + has);
 	for (const Row& row: table->second) {
 		const auto one = std::ranges::find(written, std::stoul(row[0]), &Entry::id);
 		Check(one != written.end() && (row[1] != "Instance" || one->size == 16), "Greeting: entry " + row[0] + " is written");
