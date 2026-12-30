@@ -79,7 +79,7 @@ Take one file from the [page of releases](https://github.com/erewego/KytyLink/re
 **Meta Quest 3 and 3S** (`quest.apk`): switch on developer mode, then `adb install kytylink-*-quest.apk`. [Step by step](packages/quest/HOWTO.md)
 
 **SteamVR**: install it as for a window. While SteamVR runs, a VR game that is started with "In VR" goes into the headset, and all else is in the window. `--headset` has all of the app in
-the headset, `--window` nothing.
+the headset, `--window` nothing. Once you have taken the headset off, Escape or a click in the window brings the app back there; put it on again, and the game goes on in it.
 
 ### In Steam's library
 

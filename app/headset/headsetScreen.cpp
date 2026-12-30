@@ -98,6 +98,7 @@ public:
 	}
 	void                        Pace(uint32_t title) override { m_headset.Pace(title, m_choice.Looks()); } // (what is measured at rest would say too much)
 	void                        MayFollow(bool may) override { m_headset.MayFollow(may); }
+	bool                        Rest(bool& worn) override;
 	void                        Shake(const std::array<float, 2>& strengths) override;
 	void                        Show(const std::optional<Ray>& ray) override { m_ray = ray; }
 	PlayerCan                   Can() override;
@@ -114,7 +115,9 @@ public:
 
 private:
 	bool Start(Error& error);
+	bool StartDrawing(Error& error); // with a session
 	void Stop();
+	void StopDrawing();
 	void Lose();
 	bool StartAgain(Error& error);
 	void Step(const char* what) { m_report != nullptr ? m_report->Step(what) : void(); }
@@ -144,6 +147,7 @@ private:
 
 	bool          m_waits   = false;
 	bool          m_is_lost = false;
+	bool          m_rests   = false; // Rest: there is a session, and nothing to draw with
 	uint64_t      m_lost_at  = 0; // since then no picture was shown any more; 0: it was not lost
 	uint64_t      m_began_at = 0; // the last time that it could be begun
 	uint64_t      m_try_at   = 0;
@@ -186,6 +190,10 @@ private:
 };
 
 bool HeadsetVulkan::Begin(SDL_Window* /*window*/, PlayerFeed& feed, Error& error) {
+	if (std::exchange(m_rests, false) && m_feed == &feed && StartDrawing(error)) {
+		return true;
+	}
+	error.Clear();
 	if (m_feed != nullptr) {
 		End();
 	}
@@ -208,7 +216,7 @@ void HeadsetVulkan::End() {
 	m_feed    = nullptr;
 	m_picture = nullptr;
 	m_ray.reset();
-	m_undecoded = m_holds = m_is_lost = false;
+	m_undecoded = m_holds = m_is_lost = m_rests = false;
 	m_lost_at                         = 0;
 }
 
@@ -229,6 +237,10 @@ bool HeadsetVulkan::Start(Error& error) {
 		return false;
 	}
 	DescribeRates();
+	return StartDrawing(error);
+}
+
+bool HeadsetVulkan::StartDrawing(Error& error) {
 	m_format       = HeadsetImage::FormatOf(m_runtime.Calls(), m_headset.Session());
 	if (m_format == VK_FORMAT_UNDEFINED) {
 		error.Set("Headset unsuited");
@@ -273,7 +285,7 @@ void HeadsetVulkan::DescribeRates() {
 	m_report->Line("rates to choose from:%s", rates.empty() ? " none" : rates.c_str());
 }
 
-void HeadsetVulkan::Stop() {
+void HeadsetVulkan::StopDrawing() {
 	if (m_gpu.Device() != VK_NULL_HANDLE) {
 		vkDeviceWaitIdle(m_gpu.Device());
 	}
@@ -286,11 +298,40 @@ void HeadsetVulkan::Stop() {
 	m_decoder.End();
 	m_choice.End();
 	m_pipes.End();
-	m_headset.End();
-	m_gpu.End();
 	m_holds = m_due = m_decoded = m_shows_title = m_menu_due = false;
 	m_menu_step                                              = 0;
 	m_printed                                                = 0;
+}
+
+void HeadsetVulkan::Stop() {
+	StopDrawing();
+	m_headset.End();
+	m_gpu.End();
+}
+
+bool HeadsetVulkan::Rest(bool& worn) {
+	worn = false;
+	if (m_feed == nullptr || m_is_lost) {
+		return false;
+	}
+	if (!std::exchange(m_rests, true)) {
+		if (m_due && m_headset.BeginPicture()) { // what was waited for has to be ended
+			m_headset.EndPicture({});
+		}
+		StopDrawing();
+		m_picture   = nullptr; // the feed gives it to another screen now
+		m_undecoded = false;
+	}
+	// The software goes on asking for pictures, with some headsets also while nobody wears them. It gets empty ones.
+	auto state = m_headset.Listen();
+	if (state == Headset::State::Runs) {
+		m_headset.Pace(0, false);
+		const bool goes_on = m_headset.Wait() && (!m_headset.BeginPicture() || m_headset.EndPicture({}));
+		state              = goes_on ? state : Headset::State::Lost;
+	}
+	ControllersNow nobodys;
+	worn = m_headset.Read(nobodys).worn;
+	return state != Headset::State::Over && state != Headset::State::Lost;
 }
 
 // The headset, its software or the graphics card. All of it is made anew, and what the feed still has is shown again.

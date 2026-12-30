@@ -161,7 +161,7 @@ bool AppWindow::FindHeadset(Error& error) {
 // Into the headset and out of it, as the title wants it.
 bool AppWindow::FollowTitle(Error& error) {
 	if (m_goes_there && m_data->WantsHeadset() != (m_headset != nullptr)) {
-		m_headset == nullptr ? GoIntoHeadset(error) : ComeOutOfHeadset("the title is not seen any more", error);
+		m_headset == nullptr ? GoIntoHeadset(error) : ComeOutOfHeadset(m_taken_off ? "nobody wears it, and the player is at the window" : "the title is not seen any more", error);
 	}
 	return !error.Any();
 }
@@ -175,8 +175,9 @@ void AppWindow::GoIntoHeadset(Error& error) {
 		m_headset_screen = MakeHeadsetScreen(Way());
 		m_headset_screen->Use(&m_report, m_folder);
 	}
-	bool there = false;
-	if (m_way == nullptr && !HeadsetMayBeThere()) {
+	bool there = std::exchange(m_taken_off, false); // it has lain there since
+	if (there) {
+	} else if (m_way == nullptr && !HeadsetMayBeThere()) {
 		why.Set("its software is not there, or does not run");
 	} else {
 		there = m_headset_screen->Find(why) == HeadsetScreen::Found::Yes;
@@ -185,7 +186,9 @@ void AppWindow::GoIntoHeadset(Error& error) {
 	if (there) {
 		ReportPlaying(NowUs());
 		Error ignored; // (it ends anyway)
-		m_window_screen->Draw(false, nullptr, ignored); // black, and not a picture that stands still
+		int   width = static_cast<int>(m_options.width), height = static_cast<int>(m_options.height);
+		m_window != nullptr ? void(SDL_GetWindowSizeInPixels(m_window, &width, &height)) : void();
+		m_window_screen->Draw(false, m_pages->Only(Text::InTheHeadset, width, height, NowUs()), ignored); // and not a picture that stands still
 		m_window_screen->End();
 		shows = m_headset_screen->Begin(nullptr, *m_feed, why);
 	}
@@ -208,15 +211,20 @@ void AppWindow::GoIntoHeadset(Error& error) {
 		SDL_SetWindowRelativeMouseMode(m_window, false);
 		SDL_ShowCursor();
 	}
+	m_entered_ns = SDL_GetTicksNS();
 	Say("into the headset, for the title");
 }
 
-// Its software ends as well, and not only the session: else it would have to be answered all the time, and may keep the display at a rate that it has chosen for us.
+// Its software ends as well, and not only the session: else it would have to be answered all the time, and may keep the display at a rate that it has chosen for us. But when it was only taken off, it is to
+// go on in there as soon as somebody puts it on.
 void AppWindow::ComeOutOfHeadset(const char* why, Error& error) {
 	ReportPlaying(NowUs());
 	m_controllers->Leave(m_session->Pads());
 	m_controllers.reset();
-	m_headset_screen->End();
+	bool worn      = false;
+	m_taken_off    = m_taken_off && m_headset_screen->Rest(worn);
+	m_taken_off_in = m_session->Status().connection;
+	m_taken_off ? void() : m_headset_screen->End();
 	m_headset = nullptr;
 	m_data->OutOfHeadset();
 	m_session->HasNoHeadset();
@@ -228,6 +236,30 @@ void AppWindow::ComeOutOfHeadset(const char* why, Error& error) {
 	m_report.Step("the screen");
 	if (m_window_screen->Begin(m_window, *m_feed, error)) {
 		ShowOn(*m_window_screen);
+	}
+}
+
+// Escape or a click in the window while the headset lies there. Whoever wears it cannot mean the window.
+bool AppWindow::WantsWindow(const SDL_Event& e) const {
+	const bool pressed = (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE && !e.key.repeat) || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+	return pressed && m_goes_there && m_headset != nullptr && !m_worn_now && e.common.timestamp > m_entered_ns;
+}
+
+// The title goes on meanwhile, and is seen in there again when the headset is put on.
+void AppWindow::FollowTakenOff(const SessionStatus& status, uint64_t now_us) {
+	if (!m_taken_off || m_headset != nullptr || now_us < m_ask_worn_at) {
+		return;
+	}
+	m_ask_worn_at = now_us + ASK_WORN_US;
+	bool       worn  = false;
+	const bool plays = status.connection != 0 && status.connection == m_taken_off_in;
+	if (!plays || !m_headset_screen->Rest(worn)) {
+		m_taken_off = false;
+		m_headset_screen->End();
+		Say("the headset is not waited for any more: %s", plays ? "it is gone" : "the title is");
+	} else if (worn) {
+		Say("the headset is worn again");
+		m_data->Continue();
 	}
 }
 
@@ -538,8 +570,8 @@ void AppWindow::Leave() {
 	m_screen  = nullptr;
 	m_window_screen.reset();
 	m_headset_screen.reset();
-	m_goes_there    = false;
-	m_headset_state = m_not_worn_at = 0;
+	m_goes_there = m_taken_off      = false;
+	m_headset_state = m_not_worn_at = m_ask_worn_at = m_entered_ns = 0;
 	m_pad_settings  = {};
 	m_events.reset();
 	m_pages.reset();
@@ -609,7 +641,7 @@ bool AppWindow::Step(Error& error) {
 	TakeEvents();
 	Follow(now);
 	const bool chord = m_pads->TakePanelChord();
-	if (((m_controllers != nullptr && m_controllers->TakeChord()) || chord) && m_alone) {
+	if (((m_controllers != nullptr && m_controllers->TakeChord()) || chord) && m_alone && !m_taken_off) { // (the Escape that brings the app back to the window is this chord too)
 		m_data->OpenPanel();
 	}
 	m_session->Watched(m_data->ShowsTitle() && !m_rests && (m_headset != nullptr ? m_worn_now : m_window == nullptr || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) == 0));
@@ -621,6 +653,7 @@ bool AppWindow::Step(Error& error) {
 		m_screen->Set(m_screen_wish);
 	}
 	TellNotWorn(status, now);
+	FollowTakenOff(status, now);
 	m_data->Follow(status, Can(), now);
 	FollowNetwork(status, now);
 	int width  = static_cast<int>(m_options.width);
@@ -885,6 +918,11 @@ void AppWindow::TakeEvents() {
 		}
 		m_page_events.clear();
 		m_events->Take(e, width, height, m_page_events); // (always: it knows what is held)
+		if (WantsWindow(e)) {
+			m_taken_off = true;
+			m_data->HeadsetGone();
+			continue;
+		}
 		if (m_alone) { // it is the title's, and also the Escape that opens the panel is not to close it at once
 			continue;
 		}
@@ -916,8 +954,9 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	}
 
 	// The click that brings the window to the front is lost with SDL, though the pointer is seen on the button already. On the pages it counts; to a title it would be a shot.
-	if (m_headset == nullptr && m_clicks_through == m_alone) {
-		m_clicks_through = !m_alone;
+	// (While the title is in the headset it counts as well: WantsWindow.)
+	if (const bool through = !m_alone || m_headset != nullptr; (m_headset == nullptr || m_goes_there) && m_clicks_through != through) {
+		m_clicks_through = through;
 		SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, m_clicks_through ? "1" : "0");
 	}
 

@@ -54,6 +54,9 @@ public:
 	virtual void Show(const std::optional<Ray>& ray)          = 0; // from now on, with the pages
 	virtual void Pace(uint32_t title)                         = 0; // Headset::Pace
 	virtual void MayFollow(bool may)                          = 0; // Headset::MayFollow
+	// Another screen shows the app while nobody wears the headset. All that this one has for drawing is let go, and only the session stays, to hear when somebody puts it on (`worn`). To be called every now
+	// and then. Begin goes on from there, and End ends it as always. False: there is no session any more, and End is due.
+	virtual bool Rest(bool& worn) = 0;
 
 	[[nodiscard]] virtual PictureSize PagesSize() const   = 0; // in which they are to be made
 	[[nodiscard]] virtual Plane       PagesPlane() const  = 0; // where they hang, from the seat

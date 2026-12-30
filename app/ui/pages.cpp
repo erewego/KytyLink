@@ -99,7 +99,7 @@ void Pages::Take(const PageEvent& event) {
 	m_events.push_back(event);
 }
 
-ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
+float Pages::NewFrame(int width, int height, uint64_t now_us) {
 	ImGui::SetCurrentContext(m_context.get());
 	const auto  w       = static_cast<float>(std::clamp(width, 64, 16384));
 	const auto  h       = static_cast<float>(std::clamp(height, 64, 16384));
@@ -113,6 +113,18 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 	m_width  = w / m_scale;
 	m_height = h / m_scale;
 	m_painter.Begin(ImGui::GetBackgroundDrawList(), m_font, m_scale);
+	return seconds;
+}
+
+ImDrawData* Pages::Only(Text text, int width, int height, uint64_t now_us) {
+	NewFrame(width, height, now_us);
+	m_painter.Write({0, 0, m_width, m_height}, Say(text), Style::TEXT_HEAD, Style::GREY, Align::Middle);
+	ImGui::Render();
+	return ImGui::GetDrawData();
+}
+
+ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
+	const float seconds = NewFrame(width, height, now_us);
 	m_pictures.BeginFrame();
 	m_backdrop.BeginFrame();
 

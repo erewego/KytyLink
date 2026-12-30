@@ -1811,6 +1811,100 @@ void ForATitle(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(n.Begin(Face::Window) && n.Until([&] { return n.app.TitleHasPads() && n.app.TheScreen().Figures().pictures > 3; }) && !n.app.InHeadset() && n.headset.Sessions() == 0);
 }
 
+// The headset is taken off in the middle of a title, and the player sits down at the window. Escape or a click there brings the app back, but nothing else does, and not while somebody wears the headset.
+// Put on again, it goes on in there as long as the title plays.
+void AtTheWindow(MadeUpCoder& coder, const SessionSecret& secret, const MadeUpHeadset::Wish& wish) {
+	Whole w(coder, secret, wish);
+	w.sends = true;
+	if (!w.Begin(Face::Automatic)) {
+		return;
+	}
+	auto&             data      = w.app.Data();
+	const std::string system    = data.State().systems.at(0).id;
+	const auto        in_there  = [&] { return w.app.InHeadset() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around && w.told.state.worn; };
+	const auto        at_window = [&] { return !w.app.InHeadset() && w.IsAt(Page::Library) && !data.State().headset && !w.told.state.worn && !w.app.TitleHasPads(); };
+	const auto        press     = [](bool escape) {
+		SDL_Event e = {};
+		e.type      = escape ? SDL_EVENT_KEY_DOWN : SDL_EVENT_MOUSE_BUTTON_DOWN;
+		if (escape) {
+			e.key.scancode = SDL_SCANCODE_ESCAPE;
+			e.key.key      = SDLK_ESCAPE;
+			e.key.down     = true;
+		} else {
+			e.button.button = SDL_BUTTON_LEFT;
+			e.button.down   = true;
+			e.button.clicks = 1;
+		}
+		SDL_PushEvent(&e);
+		e.type = escape ? SDL_EVENT_KEY_UP : SDL_EVENT_MOUSE_BUTTON_UP;
+		escape ? void(e.key.down = false) : void(e.button.down = false);
+		SDL_PushEvent(&e);
+	};
+	const auto lies = [&] { // it was taken off, and that alone changes nothing
+		w.headset.TakeOff();
+		return w.Until([&] { return !w.told.state.worn; }, 3 * SECOND_US) && (w.For(1500000), w.app.InHeadset());
+	};
+	const auto draws = [&] { // the window's screen does, and is not held up by the headset
+		const uint64_t frames = w.app.TheScreen().Figures().frames;
+		return w.Until([&] { return w.app.TheScreen().Figures().frames > frames + 10; }, 2 * SECOND_US);
+	};
+	CHECK(w.Until(in_there));
+	const uint32_t connection = w.app.Status().connection;
+	for (const bool escape: {true, false}) {
+		press(escape); // it is worn: Escape is the panel's key in there, and a click is the title's
+		w.For(300000);
+		CHECK(w.app.InHeadset() && w.told.state.worn && (escape ? w.IsAt(Page::Panel) : w.app.ThePages().Alone()));
+		data.Continue();
+		CHECK(w.Until(in_there, 2 * SECOND_US));
+		CHECK(lies());
+		press(escape);
+		CHECK(w.Until(at_window, 3 * SECOND_US) && draws());
+		const uint32_t sessions = w.headset.Sessions();
+		w.For(SECOND_US);
+		CHECK(at_window() && w.headset.Sessions() == sessions && w.app.Status().connection == connection);
+		w.headset.PutOn();
+		CHECK(w.Until(in_there) && w.app.Status().connection == connection);
+	}
+	// By hand from the window: that goes in too, and it waits there to be put on.
+	CHECK(lies());
+	press(true);
+	CHECK(w.Until(at_window, 3 * SECOND_US));
+	data.Continue();
+	CHECK(w.Until([&] { return w.app.InHeadset(); }));
+	w.headset.PutOn();
+	CHECK(w.Until(in_there));
+	// The title ends while the player is at the window: nobody waits for the headset any more.
+	CHECK(lies());
+	press(true);
+	CHECK(w.Until(at_window, 3 * SECOND_US));
+	w.host.SendAway({.reason = CloseReason::TitleEnded});
+	CHECK(w.Until([&] { return data.State().problem == Problem::Ended; }, 3 * SECOND_US));
+	w.For(300000);
+	w.headset.PutOn();
+	w.For(500000);
+	CHECK(!w.app.InHeadset() && !w.headset.IsRunning());
+	data.DismissProblem();
+	data.Connect(system);
+	CHECK(w.Until(in_there));
+	// Its software ends meanwhile.
+	CHECK(lies());
+	press(false);
+	CHECK(w.Until(at_window, 3 * SECOND_US));
+	w.headset.Lose();
+	w.For(500000);
+	w.headset.PutOn();
+	w.For(300000);
+	CHECK(w.goes_on && !w.app.InHeadset() && w.IsAt(Page::Library) && w.app.Status().link == LinkStep::Connected);
+	data.Continue();
+	CHECK(w.Until(in_there));
+	// And the app ends while it waits.
+	CHECK(lies());
+	press(true);
+	CHECK(w.Until(at_window, 3 * SECOND_US));
+	w.app.End();
+	CHECK(!w.headset.IsRunning() && !w.error.Any());
+}
+
 // The same at any time.
 void ComingAndGoing(MadeUpCoder& coder, const SessionSecret& secret, uint64_t seconds) {
 	Whole            w(coder, secret);
@@ -2402,6 +2496,8 @@ int main(int argc, char** argv) {
 		Pairs(coder);
 		InTheHeadset(coder, secret);
 		ForATitle(coder, secret);
+		AtTheWindow(coder, secret, {.rate = 90});
+		AtTheWindow(coder, secret, {.stops = true, .rate = 90});
 		const uint64_t seconds = argc == 3 && std::strcmp(argv[1], "storm") == 0 ? std::strtoull(argv[2], nullptr, 10) : 4;
 		Storm(coder, secret, seconds, false);
 		Storm(coder, secret, seconds, true);

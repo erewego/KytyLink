@@ -71,6 +71,7 @@ public:
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
 	static constexpr uint64_t HANDS_US  = 50000; // from the pages to the title
+	static constexpr uint64_t ASK_WORN_US = 100000;
 
 	static constexpr uint64_t MINUTE_US = 60 * SECOND_US;
 
@@ -90,6 +91,8 @@ private:
 	bool      FollowTitle(Error& error);
 	void      GoIntoHeadset(Error& error);
 	void      ComeOutOfHeadset(const char* why, Error& error);
+	[[nodiscard]] bool WantsWindow(const SDL_Event& e) const;
+	void      FollowTakenOff(const SessionStatus& status, uint64_t now_us);
 	void      ShowOn(PlayerScreen& screen);
 	void      TellNotWorn(const SessionStatus& status, uint64_t now_us);
 	[[nodiscard]] ScreenFigures AllFigures() const;
@@ -134,6 +137,10 @@ private:
 	bool                           m_goes_there         = false; // into the headset, for a title
 	uint64_t                       m_headset_state      = 0;     // HeadsetState::number, of the last one
 	uint64_t                       m_not_worn_at        = 0;     // when the host is to hear that once more
+	uint64_t                       m_entered_ns         = 0;     // SDL's time: what was pressed before was not meant for a window that is dark
+	bool                           m_taken_off          = false; // the player has come to the window without it: it is asked whether it is worn again,
+	uint32_t                       m_taken_off_in       = 0;     // as long as this connection is there,
+	uint64_t                       m_ask_worn_at        = 0;     // the next time then
 	std::unique_ptr<PlayerSound>  m_sound;
 	std::unique_ptr<SdlPads>      m_pads;
 	FullscreenKeys                m_fullscreen;

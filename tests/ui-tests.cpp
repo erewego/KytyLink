@@ -1127,13 +1127,38 @@ void MoreFonts() {
 	ImGui::SetCurrentContext(pages.Context());
 }
 
+void OnlyAText() {
+	g_where = "only a text";
+	MadeUpData data;
+	Pages      pages(data);
+	ImGui::SetCurrentContext(pages.Context());
+	Raster raster;
+	for (uint64_t i = 1; i < 4; i++) { // between two frames as they always are
+		const auto* const whole    = pages.Frame(1280, 800, i * 32'000);
+		const int         vertices = whole->TotalVtxCount;
+		raster.Textures(pages.Frame(1280, 800, i * 32'000 + 1));
+		const auto* const only = pages.Only(Text::InTheHeadset, 1280, 800, i * 32'000 + 16'000);
+		CHECK(only->TotalVtxCount >= 4 * 12 && only->TotalVtxCount < vertices / 2);
+		ImVec2 low(1280, 800), high(0, 0);
+		for (const auto* const list: only->CmdLists) {
+			for (const auto& v: list->VtxBuffer) {
+				low  = ImVec2(std::min(low.x, v.pos.x), std::min(low.y, v.pos.y));
+				high = ImVec2(std::max(high.x, v.pos.x), std::max(high.y, v.pos.y));
+			}
+		}
+		CHECK(std::abs(low.x + high.x - 1280) < 12 && std::abs(low.y + high.y - 800) < 24); // in the middle
+	}
+	ImGui::SetCurrentContext(pages.Context());
+}
+
 void ShortTexts() {
 	g_where = "texts";
 	for (size_t i = 1; i < static_cast<size_t>(Text::Count); i++) {
 		const std::string text = Say(static_cast<Text>(i));
 		g_where                = text;
 		CHECK(!text.empty() && text.size() <= 18);
-		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind;
+		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind ||
+		                   static_cast<Text>(i) == Text::InTheHeadset;
 		const bool who   = static_cast<Text>(i) == Text::PlayAsOne || static_cast<Text>(i) == Text::PlayAsTwo; // (with less it is not said which of the two)
 		CHECK(std::count(text.begin(), text.end(), ' ') <= (who ? 3 : three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
@@ -4568,6 +4593,7 @@ int main(int argc, char** argv) {
 		{"how long", HowLong},
 		{"short texts", ShortTexts},
 		{"more fonts", MoreFonts},
+		{"only a text", OnlyAText},
 		{"settings' values", SettingsValues},
 		{"picture over the title", PictureOverTitle},
 		{"sign over the title", SignOverTitle},

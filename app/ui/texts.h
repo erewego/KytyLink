@@ -29,6 +29,8 @@ enum class Text : uint8_t {
 	Good, Weak, Lost, Picture, Asked, Frames, Delay, Network, LostData,
 	// Over the title
 	WeakNetwork,
+	// In the window meanwhile
+	InTheHeadset,
 	// Help
 	Select, Connect, Pair, Start, Change, Tabs,
 	// Keys
