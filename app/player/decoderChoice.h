@@ -42,8 +42,12 @@ private:
 	static constexpr size_t WAYS     = 2;
 	static constexpr size_t FULL     = WAYS; // what is looked at after them
 	static constexpr size_t ALL      = WAYS + 1;
-	static constexpr size_t PICTURES = 60; // that are unpacked and measured, after some at the beginning that are not:
-	static constexpr size_t WARM     = 20; // the card is still slow and makes its programs
+	struct Sample {
+		size_t warm;     // pictures at the beginning that are not measured: the card is still slow and makes its programs
+		size_t pictures; // that are
+	};
+	static constexpr Sample CARD      = {20, 60};
+	static constexpr Sample PROCESSOR = {2, 10}; // each picture takes it some tenths of a second
 
 	void               Load();
 	void               Store() const;
@@ -61,6 +65,7 @@ private:
 	std::array<Found, ALL>        m_found;
 	DecoderWay                    m_way  = DecoderWay::Compute;
 	Step                          m_step = Step::Rests;
+	Sample                        m_sample = CARD;
 	size_t                        m_at   = 0; // the way that is looked at, or FULL
 	PictureDecoder                m_decoder;
 	GpuBuffer                     m_copy;
