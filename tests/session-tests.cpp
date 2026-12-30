@@ -2119,12 +2119,14 @@ void WhichPlayer() {
 		CHECK(Until(SECOND, [&] { return app.Status().player == player; }));
 	}
 	// It stays while a lost connection is looked for. The next one is told anew, also when it is the same as before.
+	const uint32_t seen = emulator.host.Status().connection;
 	emulator.relay.Vanish();
 	CHECK(Until(5 * SECOND, [&] {
 		CHECK(app.Status().player == uint8_t {2});
 		return app.Status().link == LinkStep::Connecting;
 	}));
 	CHECK(Connected(app, 10 * SECOND) && app.Status().player == uint8_t {2});
+	CHECK(Until(SECOND, [&] { return emulator.host.Status().connection > seen; })); // (the app knows of it before the host does, and what the host is told until then is of the one before)
 	emulator.host.AppIs(0);
 	CHECK(Until(SECOND, [&] { return app.Status().player == uint8_t {0}; }));
 	app.Disconnect();
