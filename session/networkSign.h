@@ -28,6 +28,9 @@ private:
 	uint32_t m_untold = 0; // seconds
 };
 
+// Whether a second is bad for the pictures that came without some of their pieces: `seen` had so many missing that one sees it, `some` had any.
+Weakness WithHoles(uint32_t seen, uint32_t some, uint32_t shown);
+
 // Whether the player is to be told that the network is the trouble. Each second is bad or it is not: the connection's own figures say so at its end (Quality), and Evenness some time
 // later, when it has seen pictures come late that the host had sent in time. A second that both speak of counts once. What the host or this app was late with is not the network's, and a title
 // that stands still or loads has no pictures that could be late.

@@ -431,6 +431,17 @@ void WhyWeak() {
 	CHECK(most.Say(little) && std::strlen(little.data()) == little.size() - 1);
 }
 
+// Some pieces missing are not seen in one picture, so a few pictures like that are none. When most lack some it is said: it was not looked at in motion.
+void HowManyHoles() {
+	const auto is = [](uint32_t seen, uint32_t some, uint32_t shown, uint32_t number) {
+		const Weakness w = WithHoles(seen, some, shown);
+		return number == 0 ? w.why == Weakness::Why::None : w.why == Weakness::Why::Holes && w.number == number && w.of == shown;
+	};
+	CHECK(is(0, 0, 60, 0) && is(0, 0, 0, 0) && is(3, 3, 60, 0) && is(4, 4, 60, 4) && is(4, 60, 60, 4));
+	CHECK(is(0, 30, 60, 0) && is(0, 31, 60, 31) && is(3, 60, 60, 60));
+	CHECK(is(0, 1, 1, 0) && is(0, 2, 2, 0) && is(0, 3, 3, 3)); // a title that stands still
+}
+
 // Whether a picture is coarse goes by what is seen: by the bytes for its size and colour, and not by what was wanted.
 void HowCoarse() {
 	Agreement  flat {.session = 1, .width = 1920, .height = 1080, .rate = 120000, .picture_bytes = 1920 * 1080 / 8};
@@ -539,6 +550,7 @@ int main() {
 	NotWatched();
 	WeakNetwork();
 	WhyWeak();
+	HowManyHoles();
 	HowCoarse();
 	Lines();
 	Cost();

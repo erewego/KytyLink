@@ -180,7 +180,7 @@ The app's panel has these, for the last second:
 
 | | |
 |---|---|
-| Good, Weak, No connection | Weak: more than 2 % of the data was lost, more than one picture in 20 had holes that can be seen or was not sent, or the network leaves a picture less than 30 % of what its size asks for: from there on small letters fray |
+| Good, Weak, No connection | Weak: more than 2 % of the data was lost, more than one picture in 20 had holes that can be seen or was not sent, more than half of them lacked some piece, or the network leaves a picture less than 30 % of what its size asks for: from there on small letters fray |
 | Picture, Asked | its size, "HDR" if it is that, "4:4:4" or, when full colour is on and does not run, "4:2:0", and the size that was asked for if that is another one |
 | Frames | pictures shown |
 | Delay | from the game's picture being ready in Kyty to the screen being given it. What the controller, the game and the screen take is not in it |

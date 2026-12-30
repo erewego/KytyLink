@@ -44,6 +44,17 @@ void Coarseness::Second(const Agreement& agreed, const NetworkFigures* network) 
 	m_is               = network->share < ALL_SHARE && m_share < (m_is ? FINE_SHARE : COARSE_SHARE);
 }
 
+Weakness WithHoles(uint32_t seen, uint32_t some, uint32_t shown) {
+	if (uint64_t {seen} * 20 > shown) {
+		return {Weakness::Why::Holes, seen, shown};
+	}
+	// A few pieces are not seen in one picture. Whether they are not when each one lacks some, always at another place, nobody has looked at. (Not for one or two: a title may stand still.)
+	if (some > 2 && uint64_t {some} * 2 > shown) {
+		return {Weakness::Why::Holes, some, shown};
+	}
+	return {};
+}
+
 void NetworkSign::Second(uint64_t now_us, const Weakness& why) {
 	std::shift_right(m_last.begin(), m_last.end(), 1);
 	m_last[0] = {.end_us = now_us, .why = why};

@@ -454,8 +454,8 @@ void AppSession::Look(uint64_t now_us) {
 		if (lost > 20 && t.lost > 2) {
 			return {Why::Lost, lost, 1000};
 		}
-		if (f.holes * 20 > f.says.shown) {
-			return {Why::Holes, f.holes, f.says.shown};
+		if (const Weakness holes = WithHoles(f.holes, f.says.damaged, f.says.shown); holes.why != Why::None) {
+			return holes;
 		}
 		if (m_coarse.Is()) {
 			return {Why::Coarse, m_coarse.Share(), 100};
