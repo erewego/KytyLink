@@ -79,6 +79,7 @@ private:
 	void               Datagrams();
 	void               Look(uint64_t now_us);
 	Outcome            Said(const Close& word);
+	static Outcome     HasNoPlayer(uint8_t player);
 	[[nodiscard]] bool Is(const Target& target) const { return m_number == target.number; } // still wanted
 	void               TakeWish(AppCan& can);
 	void               Note(const Error& error);
@@ -112,6 +113,7 @@ private:
 	uint32_t                   m_connections = 0;
 	uint32_t                   m_now         = 0; // number of the target that is connected
 	AppCan                     m_said; // our last greeting
+	HostPlayers                m_host; // whom its host lets an app be
 	PictureSize                m_asked;
 	std::atomic<uint64_t>      m_heard_at {0}; // a datagram
 	// The datagrams' thread:

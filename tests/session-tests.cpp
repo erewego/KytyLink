@@ -2030,6 +2030,8 @@ void WhichPlayer() {
 	CHECK(Until(5 * SECOND, [&] { return std::strcmp(rig.app.Status().note.data(), "No watching") == 0; }) && rig.app.Status().problem == Problem::NotStarted && rig.host.Status().connection == 0);
 	rig.Connect();
 	CHECK(Connected(rig.app));
+	rig.app.Wish({.player = 2});
+	CHECK(Until(5 * SECOND, [&] { return std::strcmp(rig.app.Status().note.data(), "No player 2") == 0; }) && Until(3 * SECOND, [&] { return rig.host.Status().connection == 0; }));
 	{ // One that knows player 2 and no watching would take 0 for "Play".
 		HostSession between;
 		HostSettings two = At(Family::V4);
@@ -2038,6 +2040,14 @@ void WhichPlayer() {
 		AppSession looks("App");
 		looks.Connect(between.Door(0), Secret(), {.player = 0});
 		CHECK(Until(5 * SECOND, [&] { return std::strcmp(looks.Status().note.data(), "No watching") == 0; }) && between.Status().connection == 0);
+		// Nor later, while it is connected: it ends with the same words, and the host has not heard of it.
+		looks.Connect(between.Door(0), Secret(), {.player = 2});
+		CHECK(Connected(looks) && Until(SECOND, [&] { return between.Status().app.player == 2; }));
+		looks.Wish({.player = 0});
+		CHECK(Until(5 * SECOND, [&] {
+			CHECK(between.Status().connection == 0 || between.Status().app.player == 2);
+			return std::strcmp(looks.Status().note.data(), "No watching") == 0;
+		}) && looks.Status().problem == Problem::NotStarted && Until(3 * SECOND, [&] { return between.Status().connection == 0; }));
 	}
 }
 

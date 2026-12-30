@@ -271,6 +271,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 		return {.final = true, .problem = Problem::NoMemory};
 	}
 	m_said = can;
+	m_host = {}; // until it says more
 	say(WriteAppGreeting(can, out));
 	const uint64_t until = NowUs() + MEETING_US;
 	bool           heard = false; // the host said something: we are past its door
@@ -295,10 +296,11 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 			continue;
 		}
 		if (IsGreeting(message)) {
-			if (!ReadHostPlayers(message).Has(can.player)) { // (an older one would make this device player 1, or nobody)
-				const char* const why = can.player == 0 ? "No watching" : "No player 2";
-				m_line->Finish(Closing(CloseReason::NoneShared, why));
-				return {.final = true, .problem = Problem::NotStarted, .note = why};
+			m_host = ReadHostPlayers(message);
+			if (!m_host.Has(can.player)) {
+				const Outcome o = HasNoPlayer(can.player);
+				m_line->Finish(Closing(CloseReason::NoneShared, o.note));
+				return o;
 			}
 		} else if (head.kind == static_cast<uint16_t>(ControlKind::Agreement)) {
 			const bool right = ReadAgreement(message, agreed) && (agreed.codec == Codec::PyroWave1 || (can.full_colour && agreed.codec == Codec::PyroWave1Full)) &&
@@ -329,6 +331,11 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 			return {.ran = true};
 		}
 	}
+}
+
+// The host does not know what this device's player wants to be. An older one would make him player 1, or nobody: it is not asked.
+AppSession::Outcome AppSession::HasNoPlayer(uint8_t player) {
+	return {.final = true, .problem = Problem::NotStarted, .note = player == 0 ? "No watching" : "No player 2"};
 }
 
 AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
@@ -405,6 +412,11 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 		}
 		AppCan can = m_said;
 		TakeWish(can);
+		if (!m_host.Has(can.player)) {
+			o       = HasNoPlayer(can.player);
+			goodbye = Closing(CloseReason::NoneShared, o.note);
+			break;
+		}
 		if (can != m_said) { // said once more. A host that does not know this has none of it either
 			std::array<uint8_t, MAX_CONTROL> out;
 			m_said = can;
