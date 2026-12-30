@@ -73,6 +73,7 @@ enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
 struct Settings {
 	Controllers controllers = Controllers::Direct;
 	bool        swaps_buttons = false; // A and B, and X and Y, have each other's place: for the title, and on the pages, which press by what is Cross for the title
+	bool        pads_behind = false; // they are the title's also while the window is not in front; keyboard and mouse never are. Not in a headset
 	PictureSize picture;
 	bool        fullscreen = false; // how the window opens. Not in a headset
 	uint32_t    fullscreen_presses = 0; // so often has the player set that. The window follows each time, also when it is what was set before. Not kept

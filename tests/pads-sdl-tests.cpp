@@ -490,6 +490,33 @@ void ChordAndKeys() {
 	CHECK(desk.Last(1).presses[SDL_GAMEPAD_BUTTON_BACK] == 0);
 }
 
+// Another window is in front, and the player wants the controllers to count: they do, and keyboard, mouse and the key that opens the panel do not.
+void BehindAnotherWindow() {
+	Desk desk;
+	PushKey(SDL_SCANCODE_SPACE, true);
+	CHECK(Until([&] { return desk.Is(0) && desk.Last(0).IsHeld(PadButton::South); }));
+	desk.pads.ToTitle(true, false);
+	CHECK(Until([&] { return desk.Last(0).held == 0; }));
+	PushKey(SDL_SCANCODE_SPACE, false);
+	PushKey(SDL_SCANCODE_SPACE, true);
+	PushKey(SDL_SCANCODE_ESCAPE, true);
+	SDL_Event e   = {};
+	e.type        = SDL_EVENT_MOUSE_MOTION;
+	e.motion.xrel = 500;
+	SDL_PushEvent(&e);
+	Rest();
+	CHECK(desk.Last(0).presses[0] == 1 && !desk.pads.TakePanelChord() && std::ranges::all_of(desk.link.Of(0).states, [](const PadState& s) { return s.sticks[2] == 0; }));
+	const VirtualPad pad(XBOX);
+	CHECK(Until([&] { return desk.Is(1); }));
+	pad.Button(SDL_GAMEPAD_BUTTON_EAST, true);
+	CHECK(Until([&] { return desk.Last(1).IsHeld(PadButton::East); }));
+	desk.pads.ToTitle(true, true); // it is in front again: what a pad holds is held on
+	Rest();
+	CHECK(desk.Last(1).IsHeld(PadButton::East) && desk.Last(1).presses[1] == 1);
+	desk.pads.ToTitle(false, true);
+	CHECK(Until([&] { return desk.Last(1).held == 0; }));
+}
+
 void SteamInput() {
 	Desk             desk;
 	desk.pads.End();
@@ -1206,6 +1233,7 @@ int main(int argc, char** argv) {
 	Many();
 	States();
 	ButtonsSwapped();
+	BehindAnotherWindow();
 	TwoSurfaces();
 	ChordAndKeys();
 	SteamInput();

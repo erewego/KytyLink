@@ -107,11 +107,12 @@ void SdlPads::Tick(uint64_t now_us) {
 		m_look_at = now_us + LOOK_US;
 		Look();
 	}
-	m_shows = m_to_title;
+	m_shows     = m_to_title;
+	m_keys_show = m_keys_to_title;
 	for (Seat& seat: m_seats) {
 		seat.title.ToTitle(m_shows);
 	}
-	m_keyboard.ToTitle(m_shows);
+	m_keyboard.ToTitle(m_keys_show);
 	for (uint8_t i = 0; swaps && i < MAX_PADS; i++) {
 		m_seats[i].pad != nullptr ? m_seats[i].pad->Swap(m_settings.swaps) : void();
 	}
@@ -272,7 +273,7 @@ void SdlPads::Hear(std::span<const PadEvent> events) {
 				break;
 			case Kind::Key:
 				if (const auto key = static_cast<SDL_Scancode>(e.code); KeyboardPad::IsPanelKey(key)) {
-					m_chord = m_chord || (e.down && m_shows);
+					m_chord = m_chord || (e.down && m_keys_show);
 				} else if (alone) {
 					m_keyboard.Key(key, e.down);
 				}

@@ -1169,7 +1169,7 @@ void ShortTexts() {
 		const std::string text = Say(static_cast<Text>(i));
 		g_where                = text;
 		CHECK(!text.empty() && text.size() <= 18);
-		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind || static_cast<Text>(i) == Text::SwapButtons ||
+		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind || static_cast<Text>(i) == Text::SwapButtons || static_cast<Text>(i) == Text::PadsBehind ||
 		                   static_cast<Text>(i) == Text::InVr || static_cast<Text>(i) == Text::OnScreen || static_cast<Text>(i) == Text::RunningInVr || static_cast<Text>(i) == Text::InTheHeadset;
 		CHECK(std::count(text.begin(), text.end(), ' ') <= (three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
@@ -1514,7 +1514,7 @@ void SettingsValues() {
 		p.Settle();
 		CHECK(sound()->enabled && sound()->note.empty());
 		// On or off, and not there in a headset: how the window opens, and what is heard while it is not in front, and the sign.
-		for (const auto& [which, name]: {std::pair {SETTING_FULLSCREEN, "Full screen"}, {SETTING_MUTE_BEHIND, "Mute in background"}, {SETTING_WARNS, "Connection warning"}}) {
+		for (const auto& [which, name]: {std::pair {SETTING_FULLSCREEN, "Full screen"}, {SETTING_MUTE_BEHIND, "Mute in background"}, {SETTING_PADS_BEHIND, "Pads in background"}, {SETTING_WARNS, "Connection warning"}}) {
 			const auto value = [&, which = which] { return p.Find(Act::Change, which)->value; };
 			const auto first = value();
 			CHECK(p.Says(name) && p.Find(Act::Change, which)->enabled);
@@ -1528,7 +1528,7 @@ void SettingsValues() {
 			p.data.state.headset = false;
 			p.Settle();
 		}
-		CHECK(!p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind && p.data.state.settings.warns);
+		CHECK(!p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind && !p.data.state.settings.pads_behind && p.data.state.settings.warns);
 		p.Press(p.Find(Act::Change, SETTING_FULLSCREEN));
 		CHECK(p.data.state.settings.fullscreen && !p.data.state.settings.mute_behind);
 		// The window is another way than was set, by F11 or a word at the start: the row says how it is, and one press makes it the other.
@@ -3628,7 +3628,7 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_SWAP, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_SWAP, SETTING_PADS_BEHIND, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";

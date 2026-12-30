@@ -117,7 +117,6 @@ void KeepHandsOff() {
 		SDL_SetHintWithPriority(driver, "0", SDL_HINT_OVERRIDE);
 	}
 	SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
-	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // a window that is not seen is never in front
 }
 
 // What a desktop shows for a window that it does not know by its name: when the app is not in the system's menu, or in gamescope, which has none. False: it has no icon, and is as good without.
@@ -218,7 +217,6 @@ void AppWindow::GoIntoHeadset(Error& error) {
 	m_controllers = std::make_unique<ControllerPad>(m_controllers_number);
 	ShowOn(*m_headset);
 	FollowHeadset();
-	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // whoever wears one looks at no window
 	SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
 	if (m_window != nullptr && !m_options.hidden) {
 		SDL_SetWindowRelativeMouseMode(m_window, false);
@@ -243,7 +241,6 @@ void AppWindow::ComeOutOfHeadset(const char* why, Error& error) {
 	m_session->HasNoHeadset();
 	m_not_worn_at = 0;
 	m_focused = m_worn = m_worn_now = m_controllers_there = false;
-	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, m_options.hidden ? "1" : "0"); // (as at the beginning)
 	SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
 	Say("out of the headset: %s", why);
 	m_report.Step("the screen");
@@ -316,8 +313,8 @@ bool AppWindow::BeginSdl(Error& error) {
 	if (m_options.hidden) {
 		KeepHandsOff();
 	}
+	ListenBehind(m_options.hidden || m_headset != nullptr);
 	if (m_headset != nullptr) {
-		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // whoever wears one looks at no window
 		SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
 	}
 	SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0"); // the headset's software has to be answered also then
@@ -640,10 +637,11 @@ void AppWindow::Leave() {
 	m_whole      = false;
 	m_pads_now   = {};
 	m_headset_name.clear();
-	m_plays = m_over = m_alone = m_to_title = m_focused = false;
+	m_plays = m_over = m_alone = m_to_title = m_keys_to_title = m_focused = false;
+	m_listens_behind = false; // (as m_clicks_through)
 	m_worn = m_worn_now = m_controllers_there = m_silent = false;
 	m_front = m_front_said                  = true;
-	m_alone_at                              = 0;
+	m_alone_at = m_front_at                 = 0;
 	m_link                                  = LinkStep::None;
 	m_problem                               = Problem::None;
 	m_pairing                               = PairingStep::None;
@@ -1008,15 +1006,35 @@ void AppWindow::FollowPointer(bool title) {
 	}
 }
 
+// Whether SDL gives us the pads while another window has the keyboard.
+void AppWindow::ListenBehind(bool is) {
+	if (is != m_listens_behind) {
+		m_listens_behind = is;
+		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, is ? "1" : "0");
+	}
+}
+
 // Whose the pads, keyboard and mouse are, and what the player has set.
 void AppWindow::ShareOut(uint64_t now_us) {
-	const bool front = m_headset != nullptr ? m_focused : m_window == nullptr || m_options.hidden ? m_front : (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-	const bool title = m_alone && front;
-	m_alone_at       = !title ? 0 : m_alone_at != 0 ? m_alone_at : now_us;
+	const Settings& wanted = m_data->State().settings;
+	const bool      front  = m_headset != nullptr ? m_focused : m_window == nullptr || m_options.hidden ? m_front : (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+	const bool      title  = m_alone && front;
+	// Behind another window only while there is a title, and for its panel, which a pad that has opened it must be able to close. On the other pages it is most likely another program's pad.
+	const bool behind = wanted.pads_behind && m_headset == nullptr && m_session->Status().link == LinkStep::Connected && (m_alone || m_pages->Where() == Page::Panel || m_pages->Where() == Page::PicturePanel);
+	ListenBehind(m_options.hidden || m_headset != nullptr || behind); // (a hidden window is never in front, and whoever wears a headset looks at none)
 	// The pads' thread hears of a press a little after this one: the one that has sent the pages away must not be the title's too.
-	if (const bool to_title = title && now_us >= m_alone_at + HANDS_US; to_title != m_to_title) {
-		m_to_title = to_title;
-		m_pads->ToTitle(to_title);
+	const auto lasts    = [now_us](bool is, uint64_t& since) {
+		since = !is ? 0 : since != 0 ? since : now_us;
+		return is && now_us >= since + HANDS_US;
+	};
+	const bool alone    = lasts(m_alone, m_alone_at);
+	const bool here     = lasts(front, m_front_at);
+	const bool to_title = alone && (here || behind);
+	const bool keys     = alone && here;
+	if (to_title != m_to_title || keys != m_keys_to_title) {
+		m_to_title      = to_title;
+		m_keys_to_title = keys;
+		m_pads->ToTitle(to_title, keys);
 		if (m_controllers != nullptr) {
 			m_controllers->ToTitle(to_title);
 		}
@@ -1025,7 +1043,7 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	// SDL throws the pads' presses away while another window has the keyboard, and so do we. Said, so that presses that do nothing can be told from presses that never came.
 	if (m_headset == nullptr && m_alone && front != m_front_said) {
 		m_front_said = front;
-		Say("%s", front ? "the window is in front, and presses are the title's" : "another window is in front: presses are not the title's");
+		Say("%s", front ? "the window is in front, and presses are the title's" : behind ? "another window is in front: the controllers go on, keyboard and mouse do not" : "another window is in front: presses are not the title's");
 	}
 
 	// The click that brings the window to the front is lost with SDL, though the pointer is seen on the button already. On the pages it counts; to a title it would be a shot.
@@ -1050,7 +1068,6 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		sleeps ? SDL_EnableScreenSaver() : SDL_DisableScreenSaver();
 	}
 
-	const Settings& wanted = m_data->State().settings;
 	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .swaps = wanted.swaps_buttons, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
 		m_pad_settings = pads_as;
 		m_pads->Set(pads_as);

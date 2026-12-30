@@ -732,6 +732,7 @@ void Pages::Change(int setting, int by) {
 			settings.controllers = settings.controllers == Controllers::Direct ? Controllers::SteamInput : Controllers::Direct;
 			break;
 		case SETTING_SWAP: settings.swaps_buttons = !settings.swaps_buttons; break;
+		case SETTING_PADS_BEHIND: settings.pads_behind = !settings.pads_behind; break;
 		case SETTING_PICTURE: settings.picture = NextSize(settings.picture, by); break;
 		case SETTING_FULLSCREEN: // the other one of what is seen
 			settings.fullscreen = !State().fullscreen.value_or(settings.fullscreen);

@@ -1401,12 +1401,12 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .swaps_buttons = true, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights};
+	const Settings all {.controllers = Controllers::SteamInput, .swaps_buttons = true, .pads_behind = true, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.swaps_buttons && !Settings().swaps_buttons && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
+	CHECK(same(again, all) && again.swaps_buttons && again.pads_behind && !Settings().swaps_buttons && !Settings().pads_behind && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
 	again.brightness = 3;
 	CHECK(next.Keep(again, 5 * SECOND_US));
 	next.Close(); // before its time was up
@@ -1416,7 +1416,7 @@ void TheSettings() {
 	kept.Close();
 	CHECK(SettingsFile::Read("brightness 5\n").vr_brightness == 0); // (a file of before)
 	// What cannot be is as if it were not there.
-	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\nvr-brightness -6\ntone 9\nhdr 2\nfull-colour 7\nswap-buttons 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
+	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\nvr-brightness -6\ntone 9\nhdr 2\nfull-colour 7\nswap-buttons 2\ncontrollers-in-background 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
 	// (Where the package begins with a bitrate of its own: bitrate-tests.cpp.)
@@ -2006,6 +2006,33 @@ bool Whole(const SessionSecret& secret) {
 		CHECK(s.Until([&] { return s.window.TitleHasPads(); }, SECOND_US)); // the second picture after it, at the soonest
 		const auto after = s.window.Sound();
 		CHECK(after.waiting_ms < 150 && s.host.Status().connection == status.connection && s.host.Status().app == status.app && s.window.TitleHasPads());
+	}
+	// Pads in background: only as the player wants it, and never the keyboard. The panel over the title can be left by the pad that has opened it, and the other pages take nothing.
+	{
+		const auto counts = [&](bool on) {
+			auto settings        = s.window.Data().State().settings;
+			settings.pads_behind = on;
+			s.window.Data().Set(settings);
+		};
+		const auto has = [&](bool pads, bool keys) { return s.window.TitleHasPads() == pads && s.window.TitleHasKeys() == keys; };
+		CHECK(has(true, true));
+		s.window.PretendFront(false);
+		s.For(300000);
+		CHECK(has(false, false));
+		counts(true);
+		CHECK(s.Until([&] { return has(true, false); }, SECOND_US));
+		s.window.Data().OpenPanel();
+		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US) && has(false, false));
+		s.window.Data().ClosePanel();
+		CHECK(s.Until([&] { return has(true, false); }, SECOND_US));
+		s.window.PretendFront(true);
+		CHECK(s.Until([&] { return has(true, true); }, SECOND_US));
+		s.window.PretendFront(false);
+		CHECK(s.Until([&] { return has(true, false); }, SECOND_US));
+		counts(false);
+		CHECK(s.Until([&] { return has(false, false); }, SECOND_US));
+		s.window.PretendFront(true);
+		CHECK(s.Until([&] { return has(true, true); }, SECOND_US));
 	}
 	// No pad is there any more: the keyboard is one from its first key on.
 	s.For(300000);

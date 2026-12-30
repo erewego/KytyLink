@@ -64,6 +64,7 @@ public:
 	[[nodiscard]] WindowFeed::Counts Pictures() const { return m_feed->All(); }
 	[[nodiscard]] SoundFigures       Sound() const { return m_sound->Figures(); }
 	[[nodiscard]] bool               TitleHasPads() const { return m_to_title; }
+	[[nodiscard]] bool               TitleHasKeys() const { return m_keys_to_title; }
 	[[nodiscard]] bool               OnlyVirtualPads() const { return m_pads->IsOnlyVirtual(); }
 	[[nodiscard]] bool               InHeadset() const { return m_headset != nullptr; } // now
 	[[nodiscard]] SDL_Window*        TheWindow() const { return m_window; } // null: drawn into memory
@@ -111,6 +112,7 @@ private:
 	PlayerCan Can();
 	void      TakeEvents();
 	void      ShareOut(uint64_t now_us);
+	void      ListenBehind(bool is);
 	void      Report(uint64_t now_us);
 	void      ReportLibrary();
 	void      Sum();
@@ -157,7 +159,9 @@ private:
 	bool     m_plays    = false; // there is a sound device
 	bool     m_over     = false;
 	bool     m_alone    = false; // the title has the screen, and what is pressed is its
-	bool     m_to_title = false; // and the pads know it
+	bool     m_to_title = false; // and the pads know it,
+	bool     m_keys_to_title = false; // and keyboard and mouse
+	bool     m_listens_behind = false; // SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS
 	std::atomic<bool> m_behind = false; // the system has put the app away,
 	bool     m_rests    = false; // and all of it knows
 	bool     m_reports  = false; // the report is being made anew
@@ -165,7 +169,8 @@ private:
 	bool     m_front    = true;  // for a window that is hidden or none: as if it were in front
 	bool     m_front_said = true; // while the title was seen
 	bool     m_silent   = false; // the sound is
-	uint64_t m_alone_at = 0;     // since when; 0: not
+	uint64_t m_alone_at = 0;     // m_alone, since when; 0: not
+	uint64_t m_front_at = 0;     // and the window in front
 	uint64_t m_end_at   = 0;     // 0: until it is closed
 	Settings m_settings;         // as the parts have them
 	PadSettings m_pad_settings;  // the pads'

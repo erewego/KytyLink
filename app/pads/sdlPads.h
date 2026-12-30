@@ -55,7 +55,11 @@ public:
 	bool Begin(PadsLink& link, Error& error) override;
 	void End() override;
 	void Set(const PadSettings& settings) override;
-	void ToTitle(bool to_title) override { m_to_title = to_title; }
+	using Pads::ToTitle;
+	void ToTitle(bool pads, bool keys) override {
+		m_to_title      = pads;
+		m_keys_to_title = keys;
+	}
 	// Before Begin: no pad is opened but those that a test has made up.
 	void               OnlyVirtual() { m_only_virtual = true; }
 	[[nodiscard]] bool IsOnlyVirtual() const { return m_only_virtual; }
@@ -127,6 +131,7 @@ private:
 
 	std::atomic<bool> m_end      = false;
 	std::atomic<bool> m_to_title = false;
+	std::atomic<bool> m_keys_to_title = false;
 	std::atomic<bool> m_chord    = false;
 	std::mutex        m_mutex; // for these two
 	PadSettings       m_wanted;
@@ -134,7 +139,8 @@ private:
 
 	// The thread's own.
 	PadSettings                 m_settings;
-	bool                        m_shows      = false; // m_to_title in this tick
+	bool                        m_shows      = false; // m_to_title in this tick,
+	bool                        m_keys_show  = false; // and m_keys_to_title
 	uint32_t                    m_connection = 0;
 	uint64_t                    m_look_at    = 0;
 	uint64_t                    m_rights_at  = 0;

@@ -10,6 +10,7 @@ namespace KytyLink {
 
 inline constexpr int SETTING_CONTROLLERS = 0;
 inline constexpr int SETTING_SWAP        = 13;
+inline constexpr int SETTING_PADS_BEHIND = 14; // not in a headset
 inline constexpr int SETTING_PICTURE     = 1;
 inline constexpr int SETTING_FULLSCREEN  = 10; // not in a headset
 inline constexpr int SETTING_SOUND       = 2;
