@@ -17,7 +17,8 @@ Start
 4. Systems lists what was found. Pick yours and type the six digits that come on
    the TV. That is needed once. If yours is not in the list, choose Address.
    The other machine's firewall has to let in TCP 47800 and UDP 5353.
-5. Library has its games: pick one to start it. One that runs is shown at once.
+5. Library has its games: pick one to start it. One that runs already is the
+   first there: press it, then Play.
 
 Keys
 F11                       full screen

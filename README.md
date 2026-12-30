@@ -2,7 +2,7 @@
 
 # KytyLink
 
-KytyLink shows a PS5 game that runs in the emulator Kyty on another device in your home network, and plays it from there. That device is a PC with Windows or Linux, or a VR headset:
+KytyLink shows a game that runs in the PS5 emulator Kyty on another device in your home network, and plays it from there. That device is a PC with Windows or Linux, or a VR headset:
 at the PC through SteamVR, or a Steam Frame or Quest 3 by itself.
 
 | | |
@@ -20,6 +20,7 @@ The names and numbers in the pictures are made up.
 | Library | the games of that machine with their own pictures, the last played first |
 | Start, switch | pick a game. It starts on the TV as if you had picked it there, and the app goes to it as soon as it can be seen. One that can be played in VR asks how. If another one runs, that one is closed first, and the app asks before it does so |
 | Close | the game that runs, as from Kyty's menu. If it does not answer within ten seconds you can wait or end it. The TV shows which device has closed it; nobody there has to agree |
+| Beside somebody | while somebody plays at the machine with Kyty, you join from here as player 2, or only watch |
 | How it ended | the app says whether a game crashed, ran out of memory, or was closed from another device. When you quit it yourself you are just back in the library |
 
 Each device can be kept from starting and closing, on the machine with Kyty: in the app its library then says "Watch only". Such a device can still play.
@@ -32,15 +33,17 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 |---|---|---|
 | Windows PC, window | a real game from another machine, both on cable, GeForce RTX 4090, 2560x1440: 13 minutes in SDR with keyboard, mouse and a DualSense, 5 minutes in HDR | finding and pairing between two machines (by its tests only), Wi-Fi, a PC without Visual Studio, cards that are not from NVIDIA |
 | Linux PC, window | by its tests; the package starts on Debian 12, Ubuntu 24.04 and Arch as far as it goes without a graphics card | a real game, a desktop, HDR |
-| Steam Deck | - | all of it |
+| Steam Deck OLED | the app starts, and unpacks a test picture right | a real game |
 | SteamVR, on Windows or Linux | with a made-up headset, also the way from the window into VR and back | a real headset |
-| Steam Frame | in it, one evening: pairing, a game in the window at 1920x1080 and 120 pictures a second, started from Steam, and a VR game with all of the app in VR; with a test program: unpacking pictures, and [its Wi-Fi](#network) | the way from the window into VR and back, Add to Steam, the install file |
+| Steam Frame | in it, by its owner: the install file, starting it from Steam, pairing, a flat game in the window at 1920x1080 and 120 pictures a second, and a VR game with all of the app in VR; with a test program: unpacking pictures, and [its Wi-Fi](#network) | the way from the window into VR and back |
 | Meta Quest 3 and 3S | the package is built | all of it |
-| BC-250 | **does not work**: its graphics chip unpacks the pictures wrongly. It is fine as the machine that Kyty runs on | other AMD cards. At its first start the app checks a known picture, and `report.txt` says how that went |
+| BC-250 | **does not work**: its graphics chip unpacks the pictures wrongly. It is fine as the machine that Kyty runs on | AMD cards other than this one and the Steam Deck's chip, which unpacks them right. At its first start the app checks a known picture, and `report.txt` says how that went |
 
 | What | Tried | Not tried yet |
 |---|---|---|
-| Add to Steam | with a made-up Steam folder, on Windows and Linux | a real Steam |
+| Add to Steam, on a PC or a Steam Deck | with a made-up Steam folder, on Windows and Linux | a real Steam |
+| Player 2, and Watch | by its tests | two people with a real game |
+| VR controllers other than the Steam Frame's, also a PS VR2's on a PC | by its tests, with made-up ones | [every one of them](#controllers-of-other-headsets) |
 | The games list, starting and closing | by its tests, with a made-up service, made-up games and 300 of them | the real Kyty |
 | Telling the game how bright the PC's HDR screen goes | by its tests, without an HDR screen | a real game |
 | A VR game | on a Steam Frame, one game for some minutes: both eyes, 55 to 66 pictures a second at 2000x2040 for each, 18 to 21 ms from Kyty to the headset | any other headset |
@@ -51,13 +54,14 @@ This is the first version. "By its tests" means: a made-up game, a hidden window
 **What it does not do**
 - Show more than Kyty has: a game that Kyty does not run in VR is flat in a headset too, and an SDR game stays SDR on an HDR screen.
 - HDR in a headset that has none, and none is known that has: such games are shown in SDR there. [The way for one that does](#hdr-in-a-headset) is built and **not tried on a real HDR headset**.
-- Two apps at a time: one is connected, and others see "Busy".
+- Show a game on two devices at a time: one app has it, and another one sees "Busy". Player 2 and Watch are for beside somebody who plays at the machine with Kyty itself.
 - Play over the internet: it is for the network at home.
 
 ## What you need
 
-- **Kyty with KytyLink in it**, version @OPEN: the first Kyty version with KytyLink@ or newer, on the machine that runs the game. There, in the Decky plugin's side panel, switch **KytyLink** on and
-  start the game again. That also starts the small service that lists, starts and closes games. Without Decky: `kytyps5-run.sh --kytylink on` in Kyty's folder, and `off`. A single game without that service: start it with
+- **A [KytyPS5-Native](https://github.com/MastaG/KytyPS5-Native) that has KytyLink in it**, on the machine that runs the game.
+  **That part of Kyty is not published yet; it comes with the next update of its dev branch. Until then the app finds no machine to connect to.**
+- **KytyLink switched on** there, in the Decky plugin's side panel. A game that runs already has to be started again. That also starts the small service that lists, starts and closes games. Without Decky: `kytyps5-run.sh --kytylink on` in Kyty's folder, and `off`. A single game without that service: start it with
   `KYTY_KYTYLINK=1`, and the app shows that one alone.
 - On the device with the app: a graphics card with Vulkan 1.3. On a PC, one from NVIDIA is the only kind that was tried.
 - A network that carries the picture ([below](#network)).
@@ -121,7 +125,7 @@ with the settings for it, and **Library**, which leads to the other pages. Escap
 
 **Library**: a game in the focus shows its own background. One that says "Missing" has its files on a drive that is not there. While a game starts, "Back" leads to the other pages, and the app still goes to
 the game when it is there. A game that runs already, whoever has started it, is the first in the library: press it, and **Play** shows it (**Continue** if you
-have seen it before), **Player 2** lets you join whoever plays at the machine, **Watch** shows it without playing, **Close game** ends it. The line above says who you are now: "Player 1", "Player 2" or "Watching". Back, or a press beside the card, leads back to the library. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
+have seen it before), **Player 2** lets you join whoever plays at the machine, **Watch** shows it without playing, **Close game** ends it. "TV only" on it: that game runs there without KytyLink, so it can be closed from here, but not seen. The line above says who you are now: "Player 1", "Player 2" or "Watching". Back, or a press beside the card, leads back to the library. The pictures are kept on this device, 256 MB at most, so each comes over the network once;
 unpairing the machine deletes them.
 
 **To disconnect**: press the name of the machine at the top right, or **Disconnect** beside it under Systems or in the panel over a game. A game that runs goes on, and the app stays disconnected until you pick a machine.
@@ -357,6 +361,7 @@ First: KytyLink has to be on at the machine with Kyty, and while a game runs Set
 | Not paired, System changed | pair again: the device was removed in Kyty, or this is another machine |
 | Busy | another app is connected. Leave it there |
 | Library with nothing but "Game" | nobody lists games on that machine: Kyty is older than its service, or KytyLink was not switched on there |
+| TV only | that game runs without KytyLink, and can only be seen at the TV. It can be closed from here |
 | Watch only | this device may not start games: allow it in Decky, on the machine with Kyty |
 | Not started, with "Another game runs", "Files missing", "Nobody signed in" | what it says, at the machine with Kyty |
 | Not started, "Other version" | take the newest of both, KytyLink and Kyty |
@@ -393,7 +398,7 @@ git clone https://github.com/erewego/KytyLink.git
 cd KytyLink
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release -j8
-ctest --test-dir build -C Release -j8            # about a minute
+ctest --test-dir build -C Release -j8            # some minutes, and more without a graphics card
 ```
 
 `-DKYTYLINK_PLAYER=OFF` leaves out PyroWave, and with it the program: only the rest and its tests are built.

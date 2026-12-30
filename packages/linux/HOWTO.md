@@ -10,13 +10,14 @@ The `.AppImage`: allow it to be run (`chmod +x kytylink-*.AppImage`, or its prop
 The `.tar.gz`, the same without FUSE: unpack it and start `AppRun` in the folder.
 
 **In Steam**: put it where it is to stay, then in the app Settings > Add to Steam. If Steam runs, close it while the app is open, and start it again when the row says "In Steam". On a Steam Deck do that on
-the desktop; then it is to be in Gaming Mode as well. Neither has been tried with a real Steam, nor the app on a Steam Deck.
+the desktop; then it is to be in Gaming Mode as well. Neither has been tried with a real Steam. On a Steam Deck OLED the app starts and unpacks a test picture right; no real game has been tried there yet.
 
 ## Connect
 
-1. On the other machine start a game in Kyty, with KytyLink switched on.
+1. On the other machine switch KytyLink on in Decky. Without Decky, start a game in Kyty with it on.
 2. In the app "Systems" lists what it finds. Pick yours, and type the six digits that are on the TV. That is needed once. If yours is not in the list, choose "Address": a firewall on
    this PC can keep it away. The firewall of the machine with Kyty has to let in TCP 47800 and UDP 5353.
+3. "Library" has its games: pick one to start it. One that runs already is the first there: press it, then "Play".
 
 F11 is full screen. Escape, or L1 and R1 held and then Share, opens the app's panel. Frame rate, bitrate, HDR, brightness and tone mapping are under Picture there. `--window` keeps VR
 games out of a headset, `--help` says what else there is. To quit: Settings > Quit, or Escape under Systems. The game goes on.

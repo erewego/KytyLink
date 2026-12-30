@@ -43,14 +43,14 @@ KytyLink from Steam, delete the folder, and open the install file again.
 
 The app itself asks the internet for nothing, so it does not say when there is a newer version.
 
-**Tried in a Steam Frame**, one evening, with one person: pairing; a game in the window at 1920x1080 and 120 pictures a second, started from Steam, with the headset's controllers as a gamepad; a VR
-game with all of the app in VR (`--headset`). This way to install it was tried there by the line for Konsole, with the package from a server on the headset itself, over an entry from another folder.
-**Not tried there yet**: the file on the desktop, a new entry in Steam by it, and that the window goes into VR for a game and comes back (by tests with a made-up headset only).
+**Tried in a Steam Frame**, by its owner: this way to install it, though not yet from the page of releases; starting it from Steam; pairing; a flat game in the window at 1920x1080 and
+120 pictures a second, with the headset's controllers as a gamepad; a VR game with all of the app in VR (`--headset`).
+**Not tried there yet**: that the window goes into VR for a game and comes back (by tests with a made-up headset only).
 
 ## Play
 
-On the machine with Kyty, start a game. "Systems" lists what is found in your network. Pick yours, and type the six digits that are on the TV; the code is good for two minutes. That is needed once. If yours
-is not in the list, choose "Address".
+On the machine with Kyty, switch KytyLink on in Decky, or start a game with it on. "Systems" lists what is found in your network. Pick yours, and type the six digits that are on the TV; the code is good for two minutes. That is needed once. If yours
+is not in the list, choose "Address". "Library" has its games: pick one to start it. One that runs already is the first there: press it, then "Play".
 
 **A VR game**: pick it and choose "Play in VR". The app goes into VR when the game is there, and back into the window when it ends, or when you choose Library in its panel (both grips and Menu). If the pages are not
 before you in there, recentre the view in the headset's own menu.
