@@ -937,7 +937,7 @@ bool AppWindow::LookAround(Error& error) {
 	m_controllers->Serve(m_session->Pads());
 	const auto strongest = m_session->Strongest(m_controllers->Number());
 	m_headset->Shake(m_to_title ? strongest : std::array<float, 2> {});
-	m_headset->Show(m_alone ? std::nullopt : m_controllers->Pointing(), !m_alone);
+	m_headset->Show(m_alone ? std::nullopt : m_controllers->Pointing(), !m_alone); // (without pages the screen shows no controllers either: that is the net below this one)
 	return true;
 }
 

@@ -2603,7 +2603,7 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.headset.Head(Upright(0.2f, {0.1f, 1.55f, 0}));
 	const auto asked = w.headset.ModelCalls();
 	w.For(200000);
-	CHECK(hands() == 0 && w.headset.ModelCalls() == asked); // the title has its own
+	CHECK(hands() == 0 && w.headset.ModelCalls() == asked); // The title has its own. (AppWindow says so, and HeadsetScreen is the net: this fails only without both. hand_tests has the screen by itself)
 	CHECK(w.told.state.worn && w.told.state.head && Near(Heading(w.told.state.head->orientation), 0.2f) && w.told.state.lenses && w.told.state.gaze && w.told.state.hands[0]);
 	const double likeness = Near(w.headset.See(0, 500, 500), [&](float x, float y) { return std::optional(ByThePanel(MadeUpColour(EYES, 30, 0, x, y))); });
 	std::printf("the left eye, by way of the host: %.1f dB\n", likeness);
