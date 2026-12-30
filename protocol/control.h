@@ -34,6 +34,7 @@ enum class ControlKind : uint16_t {
 	OverlayPiece = 12, // host: the pixels of that
 	Figures      = 13, // app: how the title was seen there in the last second (figures.h)
 	Network      = 14, // host: what it kept back of the title's pictures in the last second, because the network does not carry more (figures.h)
+	Place        = 15, // host: which player the app is now
 	Card         = 32, // each, only while they are paired: its lasting key and name (pairing.h). Up to 47 is kept for that
 	Enter        = 48, // app, first in place of its greeting: this connection is one to the library, and so are all below (library.h). Up to 79 is kept for that
 	Library      = 49, // host: a list of titles begins
@@ -97,6 +98,10 @@ size_t WritePing(ControlKind ping_or_pong, uint64_t number, std::span<uint8_t> o
 bool   ReadPing(std::span<const uint8_t> message, ControlKind ping_or_pong, uint64_t& number, std::optional<uint64_t>* clock_us = nullptr);
 size_t WriteRecentre(std::span<uint8_t> out);
 bool   ReadRecentre(std::span<const uint8_t> message);
+// `player`: 1 and up, or 0: none of the app's pads has a player. The host says it when the app has come and each time that it has become another, whatever has made it so. An app that does not
+// know the message skips it, and of a host that never says it the app only knows what its own player has chosen.
+size_t WritePlace(uint8_t player, std::span<uint8_t> out);
+bool   ReadPlace(std::span<const uint8_t> message, uint8_t& player);
 
 } // namespace KytyLink
 

@@ -83,7 +83,7 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 1. The player picks a system: `TitleLibrary::Connect`. Not there, not paired, busy: as before, by the same words.
 2. No service: `Session::Connect`, as before. `AppState::has_service` is false. Only the title that runs has answered, there is nothing else to choose, and so it is shown at once.
 3. A service: Now, the list, and the page Library, always, also right after pairing. A title that runs is the first there, has the focus and says so; the app does not go to it, whoever has started it. Pressed, it offers two things: to see it, "Play", or "Continue" when this app has shown its picture before in
-   the same run (`AppState::title_seen`), and "Close game", which asks once more. When `SystemNow::second` is there, "Play as Player 2" stands under the first, grey with "Taken" or "VR game"; for one who was player 2 in this run "Continue" goes on so, grey when somebody else is that by now, and "Play as Player 1" stands there.
+   the same run (`AppState::title_seen`), and "Close game", which asks once more. When `SystemNow::second` is there, "Play as Player 2" stands under the first, grey with "Taken" or "VR game"; for one who was player 2 in this run "Continue" goes on so, grey when somebody else is that by now, and "Play as Player 1" stands there. With `SystemNow::watch` "Watch" is the last of these ways, grey in a VR game: picture and sound, and the pads are nobody's.
    The start of a title is always for player 1. A device that may not start and close has only the ways to see it, and with one of them a press does it. When the title takes no apps, or has another one (`other_app`), that is said when the player wants to see it, in the words for any connection.
 4. **Start**: the app says Start and shows Starting, Loading. As soon as `takes_app` is true for that run, `Session::Connect` with the address and key that it has. That may be before the title's first picture, and should be: many titles ask
    only once, at their start, how bright the screen is. The app goes to no other run by itself, neither here nor in 3 (but for "The system's own screen"): when somebody at the system was quicker with another title, the player reads that his was not started, and sees the other one on the page.
@@ -103,7 +103,9 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 | `titles`, `titles_known` | Title; `LibraryStatus::titles` not 0. A title that runs and is not on the list is added by its name in Now |
 | `has_service`, `may_start` | `LibraryStatus::service`, `SystemNow::may_start` |
 | `step`, `title` | `SystemNow`. Without a service from Session, as before |
-| `second`, `player` | `SystemNow::second`; what the player here has chosen for this run (`Play`), 1 until then |
+| `second` | `SystemNow::second` |
+| `player` | `SessionStatus::player` while the session is there or being looked for: a pad may have joined, or been made to leave. Without it what the player here has chosen for this run (`Play`), 1 until then |
+| `watch` | `SystemNow::watch` |
 | `second_is_ours` | this app is player 2 and its session is there or being looked for |
 | `title_seen` | the picture of the run in Now was here. Without a service always true |
 | `service_away` | the library is not connected, though there was a service |
@@ -208,6 +210,7 @@ because the two are often not of the same build: a title that was started before
 | 4 | 1 | 1: an app sees it |
 | 5 | 32 | the lasting key of that app's device |
 | 6 | 1 | as entry 11 of Now, which has it from here. While the title is not attached Now has none |
+| 7 | 1 | the same for entry 12 |
 
 ### EndTitle
 

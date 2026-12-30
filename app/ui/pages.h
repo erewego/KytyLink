@@ -154,6 +154,7 @@ private:
 	void Disconnect();
 	void PickTitle(const std::string& id);
 	void PickRunning();
+	void GoToTitle(Text way); // by one of the answers of Question::PlayOrClose
 	void StartPicked();
 	void Start(bool in_vr); // the picked one
 	void Change(int setting, int by);
@@ -199,8 +200,12 @@ private:
 	[[nodiscard]] Text              SeeText() const { return State().title_seen ? Text::Continue : Text::Play; }
 	// What the player here is when he goes back to the title, or goes there for the first time.
 	[[nodiscard]] int               PlaysAs() const { return State().title_seen ? State().player : 1; }
+	// Why he cannot be that player now, 0: only watch; Text::None: he can.
+	[[nodiscard]] Text              WhyNot(int player) const;
+	// The ways to the title, in the order of the question: as what he is first, then the others that this system knows.
+	[[nodiscard]] std::vector<int>  Ways() const;
 	// More than one way to it for a player who may not close it.
-	[[nodiscard]] bool              HasChoice() const { return State().second == SecondPlace::Free || (State().second != SecondPlace::None && PlaysAs() == 2); }
+	[[nodiscard]] bool              HasChoice() const;
 	[[nodiscard]] bool              IsSought() const;
 	[[nodiscard]] std::string       ProblemBox() const;
 	[[nodiscard]] bool              IsPairing() const;

@@ -846,6 +846,55 @@ void TheLibrary() {
 		s.data.Play(1);
 		CHECK(s.Goes() && s.session.can.player == 1);
 		s.Picture();
+		// Only to watch: the same connection, and what comes back goes on watching.
+		now.watch = true;
+		now.second = PlaceTwo::NotOffered; // (nobody has said whether it is one for the headset)
+		CHECK(!s.Now(now).watch);
+		now.second = PlaceTwo::Free;
+		CHECK(s.Now(now).watch && !s.Now(runs(Runs::Running, 5, "MADE1", true)).watch && s.Now(now).watch);
+		s.data.Play(0);
+		s.Follow();
+		CHECK(!s.Goes() && s.session.can.player == 0 && state.player == 0);
+		s.data.Rest();
+		s.Follow();
+		s.data.WakeUp();
+		s.Arrives(now);
+		CHECK(s.Goes() && s.session.can.player == 0);
+		s.Picture();
+		// The system says what he has become since: one of his pads has joined. It is his own place, and to go on as that is no new choice.
+		s.data.ShowPages();
+		s.Follow();
+		const uint32_t choice    = s.session.can.choice;
+		now.second               = PlaceTwo::Taken;
+		s.session.status.player  = 2;
+		CHECK(s.Now(now).player == 2 && state.second_is_ours && s.session.can.player == 0);
+		s.data.Continue();
+		CHECK(s.Follow().player == 2 && s.session.can.player == 0 && s.session.can.choice == choice);
+		// To watch again is one, though it was the last one too.
+		s.data.ShowPages();
+		s.Follow();
+		s.data.Play(0);
+		s.Follow();
+		CHECK(!s.Goes() && s.session.can.player == 0 && s.session.can.choice == choice + 1);
+		s.session.status.player = 0;
+		now.second              = PlaceTwo::Free;
+		CHECK(s.Now(now).player == 0 && !state.second_is_ours);
+		// Made to leave as player 2: the place is nobody's, or somebody else's by now.
+		s.data.Play(2);
+		s.session.status.player = 2;
+		CHECK(s.Follow().second_is_ours);
+		s.session.status.player = 0;
+		now.second              = PlaceTwo::Taken;
+		CHECK(s.Now(now).player == 0 && !state.second_is_ours && s.session.can.player == 2);
+		// A system that does not say it: what he has chosen. Without a session it is what he would be again.
+		s.session.status.player.reset();
+		CHECK(s.Follow().player == 2 && state.second_is_ours);
+		s.session.status = {.problem = Problem::Lost, .player = 0};
+		CHECK(s.Follow().player == 2 && !state.second_is_ours);
+		s.data.DismissProblem();
+		s.data.Continue();
+		s.Follow();
+		s.Picture();
 		// What is started here is started for player 1.
 		s.data.Play(2);
 		s.Follow();

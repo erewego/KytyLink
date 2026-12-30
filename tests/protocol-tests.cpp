@@ -1803,6 +1803,7 @@ void Figures() {
 	Message("network", NetworkFigures {.share = 43, .pictures = 47, .left_out = 13}, 6, WriteNetworkFigures, ReadNetworkFigures);
 	Message("network, least", NetworkFigures {.share = 0}, 6, WriteNetworkFigures, ReadNetworkFigures);
 	CHECK(WriteNetworkFigures({.share = 101}, buffer) == 0 && WriteNetworkFigures({.left_out = UINT32_MAX}, buffer) == 0);
+	Message("place", uint8_t {2}, 6, WritePlace, ReadPlace);
 
 	// A pad's state with the moment, and one without it, as an app says it that does not know of it.
 	PadState state, read;
@@ -1884,7 +1885,7 @@ void Libraries() {
 	SetText(now.last->text, "Memory ran out");
 	Message("now", now, 6, WriteSystemNow, ReadSystemNow);
 	Message("now, nothing", SystemNow {.may_start = true}, 6, WriteSystemNow, ReadSystemNow);
-	Message("now, player 2", SystemNow {.step = RunStep::Running, .run = 1, .title = title.id, .second = PlaceTwo::Free}, 6, WriteSystemNow, ReadSystemNow);
+	Message("now, player 2", SystemNow {.step = RunStep::Running, .run = 1, .title = title.id, .second = PlaceTwo::Free, .watch = true}, 6, WriteSystemNow, ReadSystemNow);
 	Message("start", StartAsk {.number = 3, .title = title.id, .on = PlayOn::InHeadset, .ends = 5}, 6, WriteStartAsk, ReadStartAsk);
 	Message("close title", CloseAsk {.number = 4, .run = 5, .outside = true}, 6, WriteCloseAsk, ReadCloseAsk);
 	RunReply reply {.number = 4, .what = RunAnswer::NoFiles};
@@ -1971,7 +1972,7 @@ void Libraries() {
 		const auto other = WriteTitleNow({.second = static_cast<PlaceTwo>(4)}, buffer);
 		CHECK(other != 0 && ReadTitleNow(read(other), said) && said.second == PlaceTwo::NotOffered);
 	}
-	CHECK(WriteSystemNow({.second = PlaceTwo::Free}, buffer) == 0);
+	CHECK(WriteSystemNow({.second = PlaceTwo::Free}, buffer) == 0 && WriteSystemNow({.watch = true}, buffer) == 0);
 	CHECK(refused([](SystemNow& n) { n.run = 0; }) && refused([](SystemNow& n) { n.title = {}; }) && refused([](SystemNow& n) { n.step = RunStep::Nothing; }) && refused([](SystemNow& n) { n.last->run = 0; }));
 	CHECK(WriteSystemNow({.takes_app = true}, buffer) == 0 && WriteLibraryHead({.list = 1, .titles = MOST_TITLES + 1}, buffer) == 0 && WriteLibraryHead({}, buffer) == 0 && WriteEnter({}, buffer) == 0);
 	CHECK(WriteArtHead({.number = 1, .coding = ArtCoding::Png, .width = 1, .height = 1, .bytes = MOST_ART_BYTES + 1, .stamp = 1}, buffer) == 0 &&
@@ -1999,7 +2000,7 @@ void OnOneMachine() {
 	Message("welcome", Welcome {.run = 5}, 6, WriteWelcome, ReadWelcome);
 	Message("welcome, with the door", Welcome {.run = 5, .door = true}, 6, WriteWelcome, ReadWelcome);
 	Message("taken", Taken {.number = 7}, 6, WriteTaken, ReadTaken);
-	Message("title now", TitleNow {.step = RunStep::Running, .takes_app = true, .headset = true, .app = true, .device = LocalKey {1, 2}, .second = PlaceTwo::InVr}, 6, WriteTitleNow, ReadTitleNow);
+	Message("title now", TitleNow {.step = RunStep::Running, .takes_app = true, .headset = true, .app = true, .device = LocalKey {1, 2}, .second = PlaceTwo::InVr, .watch = true}, 6, WriteTitleNow, ReadTitleNow);
 	Message("title now, least", TitleNow {}, 6, WriteTitleNow, ReadTitleNow);
 	EndTitle end;
 	SetText(end.who, "Sofa");

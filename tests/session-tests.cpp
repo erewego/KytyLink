@@ -480,12 +480,13 @@ void Settling() {
 		}
 	}
 
+	constexpr HostPlayers ANY {.last = 2, .watch = true};
 	// Nothing that comes is drawn or sent as it is.
 	const auto greets = [&](uint32_t kbit, uint32_t nits, uint16_t tone) {
 		AppCan c = deck, back;
 		c.ceiling_kbit = kbit;
 		c.look         = {nits, static_cast<ToneMapping>(tone)};
-		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), back));
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), ANY, back));
 		return back;
 	};
 	CHECK(greets(100000, 143, 2).ceiling_kbit == 100000 && greets(1, 143, 2).look == (SdrLook {143, ToneMapping::Highlights}));
@@ -494,14 +495,14 @@ void Settling() {
 	const auto rates = [&](uint32_t rate) {
 		AppCan c = deck, back;
 		c.rate   = rate;
-		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), back));
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), ANY, back));
 		return back.rate;
 	};
 	CHECK(rates(0) == 0 && rates(1) == 1000 && rates(59940) == 59940 && rates(280000) == 280000 && rates(UINT32_MAX) == 1000000);
 	const auto lights = [&](ScreenLight light) {
 		AppCan c = deck, back;
 		c.light  = light;
-		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), back));
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), ANY, back));
 		return back.light;
 	};
 	const ScreenLight right {.peak = 6500000, .frame = 3000000, .least = 50};
@@ -516,7 +517,7 @@ void Settling() {
 		c.full_colour = full_colour;
 		const auto     message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
 		GreetingReader r;
-		CHECK(ReadAppGreeting(message, back) && back == c && r.Read(message));
+		CHECK(ReadAppGreeting(message, ANY, back) && back == c && r.Read(message));
 		std::array<uint16_t, 16> list = {};
 		const size_t             count = r.List(Capability::Codecs, list);
 		return std::vector(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(count));
@@ -528,21 +529,41 @@ void Settling() {
 		c.player = number;
 		GreetingReader r;
 		const auto     message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
-		CHECK(ReadAppGreeting(message, back) && r.Read(message) && r.Has(Capability::Player) == (number != 1));
+		CHECK(ReadAppGreeting(message, ANY, back) && r.Read(message) && r.Has(Capability::Player) == (number != 1));
 		return back.player;
 	};
-	CHECK(player(1) == 1 && player(2) == 2 && player(0) == 1 && player(3) == 1);
+	CHECK(player(1) == 1 && player(2) == 2 && player(0) == 0 && player(3) == 1);
 	const auto fine = [&](bool is) { // and one that has nothing to say about it greets as before there was such an entry
 		AppCan         c = deck, back;
 		GreetingReader r;
 		c.fine             = is;
 		const auto message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
-		CHECK(ReadAppGreeting(message, back) && r.Read(message) && r.Has(Capability::Fine) == is);
+		CHECK(ReadAppGreeting(message, ANY, back) && r.Read(message) && r.Has(Capability::Fine) == is);
 		return back.fine;
 	};
 	CHECK(fine(true) && !fine(false));
 	const std::array<char, 64> host_name = {"TV"};
-	CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, 1, out))) == 1 && ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, 2, out))) == 2 && ReadHostPlayers({}) == 1);
+	for (const HostPlayers& players: {HostPlayers {}, HostPlayers {.last = 2}, HostPlayers {.last = 2, .watch = true}}) {
+		CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, players, out))) == players);
+	}
+	// One that this host has not offered is 1: an app that says it all the same does not get what nobody here has thought of.
+	{ // Which choice it is: an app that has made none says nothing of it, as one that does not know it.
+		GreetingReader r;
+		for (const uint32_t choice: {0u, 1u, UINT32_MAX}) {
+			AppCan c, back;
+			c.choice           = choice;
+			const auto message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
+			CHECK(ReadAppGreeting(message, ANY, back) && back.choice == choice && r.Read(message) && r.Has(Capability::Choice) == (choice != 0));
+		}
+	}
+	const auto among = [&](const HostPlayers& players, uint8_t number) {
+		AppCan c = deck, back;
+		c.player = number;
+		CHECK(ReadAppGreeting(std::span(out).first(WriteAppGreeting(c, out)), players, back));
+		return back.player;
+	};
+	CHECK(among({}, 0) == 1 && among({}, 2) == 1 && among({}, 1) == 1 && among({.last = 2}, 0) == 1 && among({.last = 2}, 2) == 2 && among({.watch = true}, 0) == 0 && among({.watch = true}, 2) == 1);
+	CHECK(ReadHostPlayers({}) == HostPlayers {} && HostPlayers {}.Has(1) && !HostPlayers {}.Has(0) && !HostPlayers {}.Has(2) && !HostPlayers {.last = 2}.Has(0));
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
@@ -556,14 +577,14 @@ void Settling() {
 	full.eyes_width                                  = 7008;
 	full.eyes_height                                 = 3504;
 	size_t size                                      = WriteAppGreeting(full, out);
-	CHECK(size != 0 && ReadAppGreeting(std::span(out).first(size), read) && read == full);
+	CHECK(size != 0 && ReadAppGreeting(std::span(out).first(size), ANY, read) && read == full);
 	CHECK(NewInstance() != NewInstance());
 	for (int i = 0; i < 20000; i++) {
 		auto spoilt = out;
 		for (int k = 0; k < 3; k++) {
 			spoilt[8 + random() % (size - 8)] = static_cast<uint8_t>(random());
 		}
-		if (ReadAppGreeting(std::span(spoilt).first(size), read)) {
+		if (ReadAppGreeting(std::span(spoilt).first(size), ANY, read)) {
 			CHECK(read.pads <= MAX_PADS);
 			Settle(Offer(), read, 1, a);
 		}
@@ -2056,7 +2077,7 @@ void WhichPlayer() {
 	Error error;
 	CHECK(emulator.relay.Listen(error));
 	HostSettings settings = Behind(emulator.relay);
-	settings.players      = 2;
+	settings.players      = {.last = 2, .watch = true};
 	settings.tell         = [](void* self, HostNews what) { static_cast<Emulator*>(self)->told += what == HostNews::App ? 1 : 0; };
 	settings.tell_context = &emulator;
 	CHECK(emulator.host.Begin(settings, Offer(), error));
@@ -2071,18 +2092,78 @@ void WhichPlayer() {
 	CHECK(is(1) && Until(SECOND, [&] { return emulator.told == before + 1; }) && emulator.host.Status().connection == 1);
 	app.Wish({.player = 2});
 	CHECK(is(2));
+	// Or none: he only watches.
+	app.Wish({.player = 0});
+	CHECK(is(0));
+	emulator.relay.Vanish();
+	CHECK(Until(10 * SECOND, [&] { return emulator.host.Status().connection == 2; }) && is(0) && Connected(app, 10 * SECOND));
+	app.Wish({.player = 2});
+	CHECK(is(2));
 	// It comes back by itself as what it was.
 	emulator.relay.Vanish();
-	CHECK(Until(10 * SECOND, [&] { return emulator.host.Status().connection == 2; }) && is(2) && Connected(app, 10 * SECOND));
+	CHECK(Until(10 * SECOND, [&] { return emulator.host.Status().connection == 3; }) && is(2) && Connected(app, 10 * SECOND));
 	app.Disconnect();
 	CHECK(Until(3 * SECOND, [&] { return emulator.host.Status().connection == 0; }) && emulator.host.Status().app.player == 1);
+
+	// The same one chosen again is a new choice, and the emulator hears of it. Said again without one it is none.
+	app.Connect(emulator.relay.Door(), Secret(), {.player = 0, .choice = 1});
+	CHECK(Connected(app) && is(0) && emulator.host.Status().app.choice == 1);
+	const uint32_t chosen = emulator.told;
+	app.Wish({.player = 0, .choice = 2});
+	CHECK(Until(SECOND, [&] { return emulator.told == chosen + 1; }) && is(0) && emulator.host.Status().app.choice == 2);
+
+	// Which player the app has become, the emulator says: at first nobody knows.
+	CHECK(!app.Status().player);
+	for (const uint8_t player: {uint8_t {0}, uint8_t {2}, uint8_t {1}, uint8_t {0}, uint8_t {2}}) {
+		emulator.host.AppIs(player);
+		CHECK(Until(SECOND, [&] { return app.Status().player == player; }));
+	}
+	// It stays while a lost connection is looked for. The next one is told anew, also when it is the same as before.
+	emulator.relay.Vanish();
+	CHECK(Until(5 * SECOND, [&] {
+		CHECK(app.Status().player == uint8_t {2});
+		return app.Status().link == LinkStep::Connecting;
+	}));
+	CHECK(Connected(app, 10 * SECOND) && app.Status().player == uint8_t {2});
+	emulator.host.AppIs(0);
+	CHECK(Until(SECOND, [&] { return app.Status().player == uint8_t {0}; }));
+	app.Disconnect();
+	CHECK(Until(3 * SECOND, [&] { return emulator.host.Status().connection == 0; }) && !app.Status().player);
+	// What was said of one app is not said to the next.
+	emulator.host.AppIs(2);
+	app.Connect(emulator.relay.Door(), Secret(), {});
+	CHECK(Connected(app) && is(1));
+	Pause(200000);
+	CHECK(!app.Status().player);
+	app.Disconnect();
 
 	// An older host gives the places by itself: nobody is sent there as player 2 who would be another one, or none. As player 1 all is as before.
 	Rig rig;
 	rig.app.Connect(rig.relay.Door(), Secret(), {.player = 2});
 	CHECK(Until(5 * SECOND, [&] { return rig.app.Status().problem == Problem::NotStarted; }) && std::strcmp(rig.app.Status().note.data(), "No player 2") == 0 && rig.host.Status().connection == 0);
+	rig.app.Connect(rig.relay.Door(), Secret(), {.player = 0});
+	CHECK(Until(5 * SECOND, [&] { return std::strcmp(rig.app.Status().note.data(), "No watching") == 0; }) && rig.app.Status().problem == Problem::NotStarted && rig.host.Status().connection == 0);
 	rig.Connect();
 	CHECK(Connected(rig.app));
+	rig.app.Wish({.player = 2});
+	CHECK(Until(5 * SECOND, [&] { return std::strcmp(rig.app.Status().note.data(), "No player 2") == 0; }) && Until(3 * SECOND, [&] { return rig.host.Status().connection == 0; }));
+	{ // One that knows player 2 and no watching would take 0 for "Play".
+		HostSession between;
+		HostSettings two = At(Family::V4);
+		two.players      = {.last = 2};
+		CHECK(between.Begin(two, Offer(), error));
+		AppSession looks("App");
+		looks.Connect(between.Door(0), Secret(), {.player = 0});
+		CHECK(Until(5 * SECOND, [&] { return std::strcmp(looks.Status().note.data(), "No watching") == 0; }) && between.Status().connection == 0);
+		// Nor later, while it is connected: it ends with the same words, and the host has not heard of it.
+		looks.Connect(between.Door(0), Secret(), {.player = 2});
+		CHECK(Connected(looks) && Until(SECOND, [&] { return between.Status().app.player == 2; }));
+		looks.Wish({.player = 0});
+		CHECK(Until(5 * SECOND, [&] {
+			CHECK(between.Status().connection == 0 || between.Status().app.player == 2);
+			return std::strcmp(looks.Status().note.data(), "No watching") == 0;
+		}) && looks.Status().problem == Problem::NotStarted && Until(3 * SECOND, [&] { return between.Status().connection == 0; }));
+	}
 }
 
 // The frame rate that the player sets: the emulator is told, and the pictures follow, in the same connection.

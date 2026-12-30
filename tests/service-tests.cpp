@@ -895,8 +895,10 @@ void FirstWords() {
 	CHECK(app.now->second == PlaceTwo::NotOffered);
 	for (const PlaceTwo second: {PlaceTwo::Free, PlaceTwo::Taken, PlaceTwo::Free, PlaceTwo::NotOffered}) {
 		title.service.Say({.step = RunStep::Running, .takes_app = true, .second = second});
-		CHECK(app.Until(SECOND, [&] { return app.now->second == second; }));
+		CHECK(app.Until(SECOND, [&] { return app.now->second == second; }) && !app.now->watch);
 	}
+	title.service.Say({.step = RunStep::Running, .takes_app = true, .second = PlaceTwo::Free, .watch = true});
+	CHECK(app.Until(SECOND, [&] { return app.now->watch; }));
 	{ // Another one that wants to see it hears it from the title itself.
 		App second;
 		CHECK(second.Greet(system.door) && second.Until(3 * SECOND, [&] { return second.closed; }) && second.word.reason == CloseReason::Busy);

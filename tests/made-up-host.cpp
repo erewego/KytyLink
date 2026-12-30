@@ -164,7 +164,7 @@ public:
 			}
 		}
 #endif
-		service.Say({.step = Loaded() ? RunStep::Running : RunStep::Loading, .takes_app = now > m_begin + (does == "slow" ? 3000000 : 300000), .headset = headset, .second = headset ? PlaceTwo::InVr : PlaceTwo::Free});
+		service.Say({.step = Loaded() ? RunStep::Running : RunStep::Loading, .takes_app = now > m_begin + (does == "slow" ? 3000000 : 300000), .headset = headset, .second = headset ? PlaceTwo::InVr : PlaceTwo::Free, .watch = true});
 		if (LibraryText who; service.Asked(who)) {
 			std::printf("closed by \"%s\"\n", who.data());
 			std::fflush(stdout);
@@ -359,7 +359,7 @@ void Tell(HostSession& host, uint32_t& connection) {
 	if (s.connection != connection) {
 		if (s.connection != 0) {
 			std::printf("%s is here: %ux%u%s, %u pictures/s, and wants %.2f at most%s\n", s.app.name[0] != '\0' ? s.app.name.data() : "an app", s.agreed.width, s.agreed.height,
-			            s.agreed.eyes ? " for both eyes" : "", s.agreed.rate / 1000, s.app.rate / 1000.0, s.app.player == 2 ? ", as player 2" : "");
+			            s.agreed.eyes ? " for both eyes" : "", s.agreed.rate / 1000, s.app.rate / 1000.0, s.app.player == 2 ? ", as player 2" : s.app.player == 0 ? ", to watch" : "");
 		} else {
 			std::printf("it is gone: %s\n", s.last.text[0] != '\0' ? s.last.text.data() : s.last.reason == CloseReason::Left ? "it left" : s.last.reason == CloseReason::Unpaired ? "it is not paired any more" : "it was lost");
 		}
@@ -383,7 +383,7 @@ bool ReadSize(const char* text, uint32_t& width, uint32_t& height) {
 int main(int argc, char** argv) {
 	HostSettings settings;
 	HostOffer    offer {.width = 1920, .height = 1080, .full_colour = true, .sound = SOUND};
-	settings.players = 2;
+	settings.players = {.last = 2, .watch = true};
 	std::string  secret, keys, trace, name = "Made-up host";
 	AtService    at_service;
 	Address      tells_at;

@@ -155,8 +155,9 @@ struct AppState {
 	TitleStep              step          = TitleStep::None;
 	std::string            title; // the one of `step`
 	bool                   title_seen    = false; // this app has shown its picture already, since it was started there
-	int                    player        = 1;     // that the player here was then, or is: 1 or 2
+	int                    player        = 1;     // that the player here is now, however he has become that, or was then and would be again: 1 or 2; 0: he only watches
 	SecondPlace            second        = SecondPlace::None;
+	bool                   watch          = false; // it can be watched only, but for VrGame; false: the system does not know that, and it is not offered
 	bool                   second_is_ours = false; // this app is player 2 now, or on its way back there: then `second` is Taken by it
 
 	Settings               settings;
@@ -221,8 +222,8 @@ public:
 	virtual void CloseTitle(const std::string& running) = 0;
 	virtual void EndTitle(const std::string& running)   = 0; // from outside, after TitleStep::NoAnswer
 
-	virtual void Continue()   = 0; // to the title's picture
-	virtual void Play(int player) = 0; // the same, as player 1 or 2 from now on
+	virtual void Continue()   = 0; // to the title's picture, as what he is
+	virtual void Play(int player) = 0; // the same, as player 1 or 2 from now on, or 0: only to watch. It is a new choice also when it was the last one too
 	virtual void ShowPages()  = 0; // from there; the title goes on
 	virtual void WaitLonger() = 0; // after TitleStep::NoAnswer
 	virtual void Set(const Settings& settings) = 0;

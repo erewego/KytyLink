@@ -920,15 +920,12 @@ void Pages::BuildQuestion() {
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
 		case Question::PlayOrClose: {
-			const bool open = s.step == TitleStep::Running;
-			const auto as   = [&](Text text, bool two) { // player 2's place may be somebody else's
-				const Text why = !two || s.second_is_ours ? Text::None : s.second == SecondPlace::Taken ? Text::Taken : s.second == SecondPlace::VrGame ? Text::VrGame : Text::None;
-				return Choice {text, open && why == Text::None, why, true};
-			};
-			std::vector<Choice> choices = {{SeeText(), open}};
-			if (s.second != SecondPlace::None) {
-				const bool two = PlaysAs() == 2;
-				choices        = {as(SeeText(), two), as(two ? Text::PlayAsOne : Text::PlayAsTwo, !two)};
+			const auto          ways = Ways();
+			std::vector<Choice> choices;
+			for (const int player: ways) {
+				const Text text = choices.empty() ? SeeText() : player == 1 ? Text::PlayAsOne : player == 2 ? Text::PlayAsTwo : Text::Watch;
+				const Text why  = WhyNot(player);
+				choices.push_back({text, s.step == TitleStep::Running && why == Text::None, why, ways.size() > 1});
 			}
 			if (s.may_start) {
 				choices.push_back({RunsScreen() ? Text::Close : Text::CloseGame, !s.service_away});

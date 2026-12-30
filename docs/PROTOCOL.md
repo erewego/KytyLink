@@ -151,6 +151,7 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 12 | OverlayPiece | host |
 | 13 | Figures | app: about once a second |
 | 14 | Network | host: about once a second while the title draws |
+| 15 | Place | host: which player the app is now; when the app has come, and each time that it has become another |
 | 32 | Card | both, only in pairing |
 | 48 | Enter | app, first, in place of a Greeting: the connection is one to the library, and so are all below |
 | 49 | Library | host: a list begins |
@@ -169,9 +170,9 @@ counts. In the tables below a star means that it has to be there, and "each" so 
 ### Greeting
 
 A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
-so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9, 10 and 21, and nothing in it has to be there.
+so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9, 10, 21 and 24, and nothing in it has to be there.
 
-Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
+Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine, Choice and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
 screen, or what the player has just set. It is whole all the same. A host that does not know this skips it, and an older one keeps to the first PictureRate. Pictures that were on their way
 then are still as before, and the app takes them.
 
@@ -198,11 +199,15 @@ then are still as before, and the app takes them.
 | 18 | SdrWhite | for SDR that is made of an HDR picture: so many nits of it become the screen's white, 100 to 300; not there: 203 |
 | 19 | Tone | the same: a ToneMapping |
 | 20 | Light | of a screen that shows HDR, 12 bytes: its brightest in a small place, in all of it at once, and its darkest, in ten-thousandths of a nit. Only right with 100 to 10,000 nits, the second no more than the first, and at most 1 nit; else it is as if it were not there |
-| 21 | Player | which player its own wants to be: 2, or 1 with any other number and when it is not there. From the host: the last one that can be asked for; not there: it gives the places by itself, and the app asks for none |
+| 21 | Player | which player its own wants to be: 2, or 0 for none, he only watches; 1 with any other number, with one that the host has not offered, and when it is not there. From the host: the last one that can be asked for; not there: it gives the places by itself, and the app asks for none |
 | 22 | Fine | not 0: the app unpacks SDR pictures with more than 8 bits a colour into planes that keep them, and shows them so. Not there: the host codes them from 8, and does not write entry 12 of the facts |
+| 23 | Choice | from the app: another number, up to 4 bytes, each time that its player has chosen Player. So one that is chosen again counts as well: he may have become another since. The same number is the same choice, also after a lost connection. Not there: only another Player is a new choice |
+| 24 | Watch | from the host, not 0: it knows 0 in Player. One without it may take that for 1, so an app says 0 to no such host |
 
 **The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
-is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here.
+is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here, and 0 only to one with Watch, in a later greeting too; when its player wants that of another host, it closes with NoneShared.
+With 0 the app's pads are there and are nobody's: they take no place, and whoever plays at the host goes on as if no app was there. One of them can still join as pads do at the host.
+What he is then, he may not have chosen: a pad joins, somebody at the host changes places with it or has it leave. The host says it in Place.
 
 ### Agreement
 
@@ -348,6 +353,15 @@ that draws little. It is only for the app's own display. A host may leave it out
 | 1 | 4 | so many per cent of the most bytes that the Agreement gives a picture were they allowed on average, 100 at most; without it 100. What the app's Ceiling does not allow is not missing. With PyroWave1Full, of two thirds of those: of what the picture takes in 4:2:0 |
 | 2 | 8 | pictures sent, pictures not sent |
 
+### Place
+
+Which player the app is now, whatever has made it so. The host says it soon after the app has come, and at each change. It is only for the app's own display, and changes nothing of what the app
+says in Player. A host may leave it out, and an app may skip it: then the app takes itself for what its player has chosen last.
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 1 | the first player that a pad of the app's has or gets back when it is switched on again; 0: none. While no pad of the app's has come yet, what was chosen |
+
 ### Card
 
 | Id | Size | What |
@@ -396,6 +410,7 @@ that draws little. It is only for the app's own display. A host may leave it out
 | 9 | text | its id |
 | 10 | text | a few words more |
 | 11 | 1 | whether this device can be player 2: Free, Taken, or InVr; not there, or another number: the title's host does not know Player |
+| 12 | 1 | 1: this device can only watch, but not with InVr. Whoever says it says 11 too; without that it counts as not there |
 
 ### Start
 

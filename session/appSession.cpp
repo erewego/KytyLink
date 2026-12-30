@@ -93,6 +93,7 @@ void AppSession::TakeWish(AppCan& can) {
 	can.look         = Checked(m_wish.look);
 	can.player       = m_wish.player;
 	can.fine         = m_wish.fine;
+	can.choice       = m_wish.choice;
 	can.light        = m_wish.hdr && m_wish.light && IsRight(*m_wish.light) ? m_wish.light : std::nullopt;
 }
 
@@ -180,7 +181,7 @@ void AppSession::Pursue(const Target& target) {
 			return;
 		}
 		Tell(target.number, [&](SessionStatus& s) {
-			s = {.link = LinkStep::Connecting, .picture = s.picture};
+			s = {.link = LinkStep::Connecting, .picture = s.picture, .player = s.player};
 			s.figures.quality = ever ? Quality::Lost : Quality::Good;
 		});
 		std::unique_lock lock(m_mutex);
@@ -272,6 +273,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 		return {.final = true, .problem = Problem::NoMemory};
 	}
 	m_said = can;
+	m_host = {}; // until it says more
 	say(WriteAppGreeting(can, out));
 	const uint64_t until = NowUs() + MEETING_US;
 	bool           heard = false; // the host said something: we are past its door
@@ -296,9 +298,11 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 			continue;
 		}
 		if (IsGreeting(message)) {
-			if (can.player > ReadHostPlayers(message)) { // (an older one would make this device player 1, or nobody)
-				m_line->Finish(Closing(CloseReason::NoneShared, "No player 2"));
-				return {.final = true, .problem = Problem::NotStarted, .note = "No player 2"};
+			m_host = ReadHostPlayers(message);
+			if (!m_host.Has(can.player)) {
+				const Outcome o = HasNoPlayer(can.player);
+				m_line->Finish(Closing(CloseReason::NoneShared, o.note));
+				return o;
 			}
 		} else if (head.kind == static_cast<uint16_t>(ControlKind::Agreement)) {
 			const bool right = ReadAgreement(message, agreed) && (agreed.codec == Codec::PyroWave1 || (can.full_colour && agreed.codec == Codec::PyroWave1Full)) &&
@@ -331,6 +335,11 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 	}
 }
 
+// The host does not know what this device's player wants to be. An older one would make him player 1, or nobody: it is not asked.
+AppSession::Outcome AppSession::HasNoPlayer(uint8_t player) {
+	return {.final = true, .problem = Problem::NotStarted, .note = player == 0 ? "No watching" : "No player 2"};
+}
+
 AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 	m_now   = target.number;
 	m_asked = target.can.width != 0 && target.can.height != 0 ? PictureSize {target.can.width, target.can.height} : PictureSize {agreed.width, agreed.height};
@@ -350,7 +359,7 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 		o       = {.final = true, .problem = Problem::NoMemory};
 	} else {
 		Tell(target.number, [&](SessionStatus& s) {
-			s = {.connection = m_connections, .link = LinkStep::Connected, .picture = s.picture, .agreed = agreed, .headset = m_said.head};
+			s = {.connection = m_connections, .link = LinkStep::Connected, .picture = s.picture, .agreed = agreed, .headset = m_said.head, .player = s.player};
 			s.figures.asked = m_asked;
 		});
 	}
@@ -378,6 +387,8 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 			} else if (NetworkFigures network; ReadNetworkFigures(message, network)) {
 				const std::lock_guard lock(m_mutex);
 				m_network = network;
+			} else if (uint8_t player = 0; ReadPlace(message, player)) {
+				Tell(target.number, [&](SessionStatus& s) { s.player = player; });
 			} else if (ReadAgreement(message, another) && another.session == agreed.session) {
 				agreed = another;
 				Tell(target.number, [&](SessionStatus& s) { s.agreed = agreed; });
@@ -405,6 +416,11 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 		}
 		AppCan can = m_said;
 		TakeWish(can);
+		if (!m_host.Has(can.player)) {
+			o       = HasNoPlayer(can.player);
+			goodbye = Closing(CloseReason::NoneShared, o.note);
+			break;
+		}
 		if (can != m_said) { // said once more. A host that does not know this has none of it either
 			std::array<uint8_t, MAX_CONTROL> out;
 			m_said = can;

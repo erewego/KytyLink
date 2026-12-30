@@ -64,6 +64,7 @@ struct HostSession::Inside {
 	bool       may_be_full = false;   // nothing else is against it
 	uint32_t   pace        = 0;       // of the title, for Settle
 	std::optional<NetworkFigures> tells; // for the app, from the datagrams' thread to the connection's
+	std::optional<uint8_t>        place; // the same from the emulator: which player it is now (AppIs)
 
 	// One app's. The door's thread fills them in before the connection's thread begins, and looks at them again after it has ended.
 	std::unique_ptr<Line>     line;
@@ -243,7 +244,7 @@ void HostSession::Inside::LetIn(std::unique_ptr<Line> caller, const Address& fro
 		caller->Finish({});
 		return;
 	}
-	if (got != Line::Got::Message || !ReadAppGreeting(message, can)) {
+	if (got != Line::Got::Message || !ReadAppGreeting(message, settings.players, can)) {
 		caller->Finish(Closing(CloseReason::Broken, "No greeting"));
 		return;
 	}
@@ -363,11 +364,11 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 // The app greets once more: what its screen can show has changed, or what its player wants. True: it is another thing than before.
 bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	AppCan now;
-	if (!IsGreeting(message) || !ReadAppGreeting(message, now) || !now.sdr) { // (one without SDR would end with no picture at all)
+	if (!IsGreeting(message) || !ReadAppGreeting(message, settings.players, now) || !now.sdr) { // (one without SDR would end with no picture at all)
 		return false;
 	}
 	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)
-	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.fine != app.fine;
+	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.fine != app.fine || now.choice != app.choice;
 	if (now.full_colour != app.full_colour || now.ceiling_kbit != app.ceiling_kbit) {
 		const std::lock_guard lock(mutex);
 		full_colour.Begin();
@@ -380,6 +381,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	app.light        = now.light;
 	app.player       = now.player;
 	app.fine         = now.fine;
+	app.choice       = now.choice;
 	return other;
 }
 
@@ -393,6 +395,7 @@ bool HostSession::Inside::MayStay() {
 bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 	std::array<uint8_t, MAX_CONTROL> out;
 	bool                             more = false;
+	std::optional<uint8_t>           said_place;
 	while (!replaced) {
 		std::span<const uint8_t> message;
 		const auto               got = line->Hear(more ? 0 : NowUs() + LISTEN_US, message);
@@ -429,6 +432,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			status.app.light        = app.light;
 			status.app.player       = app.player;
 			status.app.fine         = app.fine;
+			status.app.choice       = app.choice;
 		}
 		if (wants_other) {
 			pictures.Change(app.look, app.fine);
@@ -463,9 +467,14 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			return true;
 		}
 		std::optional<NetworkFigures> network;
+		std::optional<uint8_t>        is;
 		{
 			const std::lock_guard lock(mutex);
 			network = std::exchange(tells, std::nullopt);
+			is      = place;
+		}
+		if (is && is != said_place && line->Say(std::span<const uint8_t>(out).first(WritePlace(*is, out)))) {
+			said_place = is;
 		}
 		if (network) {
 			line->Say(std::span<const uint8_t>(out).first(WriteNetworkFigures(*network, out)));
@@ -498,6 +507,7 @@ void HostSession::Inside::Connection() {
 		{
 			const std::lock_guard lock(mutex);
 			tells.reset(); // of the connection before
+			place.reset();
 			status.app    = app;
 			status.device = device;
 			status.agreed = agreed;
@@ -782,6 +792,11 @@ void HostSession::SendSound(std::span<const uint8_t> samples) {
 
 OverlayTaken HostSession::SetOverlay(const OverlayPicture& picture) {
 	return m_inside->overlay.Set(picture);
+}
+
+void HostSession::AppIs(uint8_t player) {
+	const std::lock_guard lock(m_inside->mutex);
+	m_inside->place = player;
 }
 
 HostPads& HostSession::Pads() {

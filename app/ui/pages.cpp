@@ -438,7 +438,7 @@ void Pages::Answer(Text answer) {
 			} else if (answer == Text::Close) { // the system's own screen: there is nothing to be saved
 				m_data.CloseTitle(m_asked_of);
 			} else if (answer != Text::Cancel) {
-				m_data.Play(answer == Text::PlayAsOne ? 1 : answer == Text::PlayAsTwo ? 2 : PlaysAs());
+				GoToTitle(answer);
 			}
 			break;
 		case Question::CloseGame:
@@ -655,10 +655,43 @@ bool Pages::RunsScreen() const {
 	return title != nullptr && title->screen;
 }
 
+Text Pages::WhyNot(int player) const {
+	const auto& s = State();
+	if (player == 1 || (player == 2 && s.second_is_ours)) {
+		return Text::None;
+	}
+	return s.second == SecondPlace::VrGame ? Text::VrGame : player == 2 && s.second == SecondPlace::Taken ? Text::Taken : Text::None;
+}
+
+std::vector<int> Pages::Ways() const {
+	std::vector<int> ways = {PlaysAs()};
+	for (const int player: {1, 2, 0}) {
+		const bool known = player == 1 || (player == 2 ? State().second != SecondPlace::None : State().watch);
+		if (player != ways[0] && known) {
+			ways.push_back(player);
+		}
+	}
+	return ways;
+}
+
+bool Pages::HasChoice() const {
+	const auto ways = Ways();
+	return std::any_of(ways.begin() + 1, ways.end(), [this](int player) { return WhyNot(player) == Text::None; });
+}
+
+// Going back to it is no choice: he stays what he is, whatever has made him that.
+void Pages::GoToTitle(Text way) {
+	if (way == Text::Continue) {
+		m_data.Continue();
+	} else {
+		m_data.Play(way == Text::PlayAsTwo ? 2 : way == Text::Watch ? 0 : 1);
+	}
+}
+
 // Whoever may not close it may have nothing to choose.
 void Pages::PickRunning() {
 	if (!State().may_start && !HasChoice()) {
-		m_data.Play(PlaysAs());
+		GoToTitle(SeeText());
 		return;
 	}
 	m_moved    = true; // (it comes back to it, or to its place among the others)
@@ -745,7 +778,7 @@ Question Pages::QuestionNow() const {
 	const auto* picked  = FindTitle(m_picked_title);
 	const bool playable = connected && may && (same || !Runs()) && picked != nullptr && !picked->away;
 	switch (m_ask) {
-		case Question::PlayOrClose: return connected && (s.may_start || s.second != SecondPlace::None) && Runs() && same && s.step != TitleStep::Closing ? m_ask : Question::None;
+		case Question::PlayOrClose: return connected && (s.may_start || Ways().size() > 1) && Runs() && same && s.step != TitleStep::Closing ? m_ask : Question::None;
 		case Question::CloseGame: return closable ? m_ask : Question::None;
 		case Question::CloseFirst: return closable && playable ? m_ask : Question::None;
 		case Question::HowToPlay: return playable ? m_ask : Question::None;

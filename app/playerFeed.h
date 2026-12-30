@@ -31,7 +31,8 @@ struct PlayerCan {
 	bool     sound        = true;
 	uint32_t ceiling_kbit = 0; // for the pictures; 0: none
 	SdrLook  look         = {};
-	uint8_t  player       = 1; // that the player wants to be: 1 or 2 (SystemNow::second)
+	uint8_t  player       = 1; // that the player wants to be: 1 or 2 (SystemNow::second), or 0: none, he only watches (SystemNow::watch)
+	uint32_t choice       = 0; // counts how often he has chosen that
 	std::optional<ScreenLight> light = {}; // of the screen, with `hdr`: titles keep to it. None: the system does not say it
 };
 
