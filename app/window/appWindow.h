@@ -71,7 +71,7 @@ public:
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
 	static constexpr uint64_t HANDS_US  = 50000; // from the pages to the title
-	static constexpr uint64_t ASK_WORN_US = 100000;
+	static constexpr uint64_t ASK_WORN_US = 200000; // (more than SpeedCheck takes for one movement: from so few looks it would say wrong things of the headset)
 
 	static constexpr uint64_t MINUTE_US = 60 * SECOND_US;
 
