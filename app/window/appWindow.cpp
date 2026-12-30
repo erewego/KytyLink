@@ -457,10 +457,11 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	m_events = std::make_unique<SdlEvents>();
 	ReadyForPages(*m_pages->Context());
 	m_data->HasReport(WhereReport());
-	if (!options.hidden || !options.steam.empty()) {
-		const SteamHere here = FindSteam(options.steam);
-		m_steam_runs         = here.from_it ? nullptr : here.runs;
-		m_steam              = MakeSteamLibrary(here);
+	const bool      asks  = !options.hidden || !options.steam.empty();
+	const SteamHere steam = asks ? FindSteam(options.steam) : SteamHere {}; // once, for all that want to know something of it
+	if (asks) {
+		m_steam_runs = steam.from_it ? nullptr : steam.runs;
+		m_steam      = MakeSteamLibrary(steam);
 	}
 	if (m_report.BrokeBefore()) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
