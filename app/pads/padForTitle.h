@@ -35,6 +35,7 @@ public:
 	void Sticks(const std::array<int16_t, 4>& sticks);
 	void Triggers(const std::array<uint16_t, 2>& triggers);
 	void Moved(const PadState::Motion& motion);
+	void NoMotion() { m_state.motion.reset(); } // nothing comes from its sensor
 	void Has(const std::optional<PadState::Battery>& battery) { m_state.battery = battery; }
 
 	void ToTitle(bool to_title);

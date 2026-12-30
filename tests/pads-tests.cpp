@@ -3,6 +3,7 @@
 #include "app/pads/gamepad.h"
 #include "app/pads/gripStream.h"
 #include "app/pads/keyboardPad.h"
+#include "app/pads/motionWatch.h"
 #include "app/pads/motors.h"
 #include "app/pads/padForTitle.h"
 #include "app/pads/padNumbers.h"
@@ -860,12 +861,61 @@ void Rights() {
 #endif
 }
 
+// A Deck's motion sensor, which is Steam's too: what is done about it, and when.
+void MotionIsOff() {
+	using Need = MotionWatch::Need;
+	MotionWatch watch;
+	bool        on    = false; // the sensor
+	bool        works = true;  // what we write does something
+	uint64_t    now   = 1000000;
+	const auto  run   = [&](Need need, uint32_t ms, bool can = true) { // a report every 4 ms, and what was written meanwhile
+		std::string written;
+		for (uint32_t i = 0; i < ms; i += 4, now += 4000) {
+			watch.Heard(on ? std::array {0.0f, 9.8f, 0.0f} : std::array<float, 3> {});
+			if (const auto wish = watch.Next(now, can, need); wish != MotionWatch::Wish::Nothing) {
+				on = works ? wish == MotionWatch::Wish::On : on;
+				written += wish == MotionWatch::Wish::On ? '+' : '-';
+			}
+		}
+		return written;
+	};
+	CHECK(run(Need::None, 2000).empty() && run(Need::Later, 2000).empty() && !watch.Moves());
+	CHECK(run(Need::Now, 60000) == "+" && watch.Moves() && watch.WasSwitchedOn() && !watch.IsSilent()); // while it is on nothing is written
+	on = false; // Steam closes its menu
+	CHECK(run(Need::Now, 2000) == "+");
+	CHECK(run(Need::Later, 2000).empty() && on); // it is open, and has the sensor for itself
+	on = false;
+	CHECK(run(Need::Later, 2000).empty() && !watch.WasSwitchedOn());
+	on = true; // it is open again, and the title ends meanwhile: that was not us
+	CHECK(run(Need::Later, 100).empty() && run(Need::None, 2000).empty() && on);
+	on = false;
+	CHECK(run(Need::Now, 1000) == "+" && run(Need::None, 1000) == "-" && !on); // as it was
+
+	works = false; // four times, and then every five seconds
+	CHECK(run(Need::Now, 2000) == "++++" && !watch.IsSilent());
+	CHECK(run(Need::Now, 11000) == "+++" && watch.IsSilent() && !watch.Moves());
+	on = true;
+	CHECK(run(Need::Now, 1000).empty() && !watch.IsSilent());
+
+	watch = {}; // one that cannot be switched
+	on    = false;
+	CHECK(run(Need::Now, 1800, false).empty() && !watch.IsSilent() && run(Need::Now, 600, false).empty() && watch.IsSilent());
+	watch.Restart();
+	CHECK(watch.IsSilent()); // that is still known
+
+	CHECK(HasMotionSwitch(VALVE, 0x1205) && !HasMotionSwitch(VALVE, 0x1302) && !HasMotionSwitch(0x054c, 0x1205));
+	const auto report = MotionReport(true);
+	CHECK(report[0] == 0 && report[1] == 0x87 && report[2] == 3 && report[3] == 0x30 && report[4] == 0x18 && report[5] == 0);
+	CHECK(std::all_of(report.begin() + 6, report.end(), [](uint8_t b) { return b == 0; }) && MotionReport(false)[4] == 0);
+}
+
 } // namespace
 
 int main() {
 	NoErrorWindows();
 	WhatTheTitleSees();
 	Chord();
+	MotionIsOff();
 	Numbers();
 	Which();
 	Turning();

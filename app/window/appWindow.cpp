@@ -1193,6 +1193,9 @@ void AppWindow::Report(uint64_t now_us) {
 		           pads.needs_cable ? ", a DualSense without its cable" : "", pads.no_right ? ", a Steam Controller that this user may not open" : "",
 		           pads.grips != 0 ? ", fine haptics on a Steam Controller's grips" : "", NameOf(pads.no_grips),
 		           pads.cured ? ", a Steam Controller's grips were left switched on, and are off now" : "");
+		if (pads.moves || pads.no_motion) {
+			Say("the motion sensor of a pad: %s", pads.moves && !pads.no_motion ? "it was off, and is switched on for the title" : "nothing comes from it");
+		}
 	}
 	if (screen.lost != m_lost) {
 		m_lost = screen.lost;

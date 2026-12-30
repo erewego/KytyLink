@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_PADS_GAMEPAD_H_
 
 #include "app/pads/dualSense.h"
+#include "app/pads/motionWatch.h"
 #include "app/pads/motors.h"
 #include "app/pads/padForTitle.h"
 #include "app/pads/padNumbers.h"
@@ -38,11 +39,16 @@ public:
 	[[nodiscard]] bool IsWireless() const { return SDL_GetGamepadConnectionState(m_pad) == SDL_JOYSTICK_CONNECTION_WIRELESS; }
 
 	// All it can but for what a sound device does for it.
-	[[nodiscard]] PadDescription Describe(uint8_t number);
+	// `playing`: a title has it now, and what is said of its motion sensor stays: a host takes a pad that can do something else for another one, and for a title that is a pad pulled out.
+	[[nodiscard]] PadDescription Describe(uint8_t number, bool playing);
 
 	void ListenToMotion(bool listen); // costs a wireless pad some of its battery
 	// PadSettings::swaps. After a change LookAtAll is due: what is held has another name now.
 	void Swap(bool is) { m_swaps = is; }
+	// To be called often. Its sensor is switched on for a title when somebody has switched it off, if it can be (MotionWatch), and off again after it.
+	void               FollowMotion(uint64_t now_us, MotionWatch::Need need, MotionSwitch& by, PadForTitle& to);
+	[[nodiscard]] bool HasSilentMotion() const { return m_motion_watch.IsSilent(); }
+	[[nodiscard]] bool HasMotionSwitchedOn() const { return m_motion_watch.WasSwitchedOn(); }
 	void Take(const PadEvent& event, PadForTitle& to);
 	// Where sticks and triggers are now.
 	void Look(PadForTitle& to);
@@ -60,12 +66,16 @@ private:
 	static constexpr uint64_t AGAIN_US = 400000;
 
 	Gamepad(SDL_Gamepad* pad, SDL_JoystickID id);
+	void Moved(const std::array<float, 3>& values, PadForTitle& to);
 
 	SDL_Gamepad*                          m_pad;
 	SDL_JoystickID                        m_id;
 	bool                                  m_swaps    = false;
 	bool                                  m_listens  = false;
+	MotionWatch                           m_motion_watch;
+	bool                                  m_tells_motion = true;
 	int                                   m_surfaces = 0; // touchpads
+	std::array<bool, 2>                   m_clicked  = {}; // of two of them
 	PadState::Motion                      m_motion;
 	std::optional<DualSenseEffects>       m_dualsense; // it takes its reports
 	Motors                                m_turns;

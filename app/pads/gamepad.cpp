@@ -75,7 +75,8 @@ const char* Gamepad::Path() const {
 	return path != nullptr ? path : "";
 }
 
-PadDescription Gamepad::Describe(uint8_t number) {
+PadDescription Gamepad::Describe(uint8_t number, bool playing) {
+	m_tells_motion = playing ? m_tells_motion : !HasSilentMotion();
 	const PadSeen          seen = Seen();
 	const SDL_PropertiesID has  = SDL_GetGamepadProperties(m_pad);
 	const char*            name = SDL_GetGamepadName(m_pad);
@@ -84,7 +85,7 @@ PadDescription Gamepad::Describe(uint8_t number) {
 	const auto can = [&](uint32_t what, bool it_can) { d.can |= it_can ? what : 0; };
 	m_surfaces     = SDL_GetNumGamepadTouchpads(m_pad);
 	can(PAD_TOUCHPAD, m_surfaces > 0);
-	can(PAD_GYRO, SDL_GamepadHasSensor(m_pad, SDL_SENSOR_GYRO) && SDL_GamepadHasSensor(m_pad, SDL_SENSOR_ACCEL));
+	can(PAD_GYRO, SDL_GamepadHasSensor(m_pad, SDL_SENSOR_GYRO) && SDL_GamepadHasSensor(m_pad, SDL_SENSOR_ACCEL) && m_tells_motion);
 	can(PAD_BATTERY, Battery().has_value());
 	can(PAD_MOTORS | PAD_HAPTICS, SDL_GetBooleanProperty(has, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false) || IsDualSense());
 	can(PAD_LIGHT_BAR, SDL_GetBooleanProperty(has, SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false) || IsDualSense());
@@ -95,6 +96,7 @@ PadDescription Gamepad::Describe(uint8_t number) {
 void Gamepad::ListenToMotion(bool listen) {
 	if (listen != m_listens) {
 		m_listens = listen;
+		m_motion_watch.Restart();
 		for (const SDL_SensorType sensor: {SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL}) {
 			if (SDL_GamepadHasSensor(m_pad, sensor)) {
 				SDL_SetGamepadSensorEnabled(m_pad, sensor, listen);
@@ -103,9 +105,28 @@ void Gamepad::ListenToMotion(bool listen) {
 	}
 }
 
+void Gamepad::FollowMotion(uint64_t now_us, MotionWatch::Need need, MotionSwitch& by, PadForTitle& to) {
+	const PadSeen what = Seen();
+	const auto    wish = m_motion_watch.Next(now_us, what.way == PadWay::Direct && HasMotionSwitch(what.maker, what.product), need);
+	if (wish != MotionWatch::Wish::Nothing) {
+		by.Send(Path(), what.maker, what.product, MotionReport(wish == MotionWatch::Wish::On)); // (whether it did anything is seen by what comes)
+	}
+	if (!m_motion_watch.Moves()) { // no motion is something else than a pad that is held still in space
+		to.NoMotion();
+	}
+}
+
 void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 	switch (e.kind) {
-		case PadEvent::Kind::Button: to.Button(Meant(static_cast<PadButton>(e.code)), e.down); break;
+		case PadEvent::Kind::Button:
+			// With two of them each half of a title's one can be pressed: SDL has the left one's as "touchpad" and the right one's as "misc2" (the Deck, and Valve's controller of 2026).
+			if (const auto b = static_cast<PadButton>(e.code); m_surfaces == 2 && Seen().maker == VALVE && (b == PadButton::Touchpad || b == PadButton::Misc2)) {
+				m_clicked[b == PadButton::Touchpad ? 0 : 1] = e.down;
+				to.Button(PadButton::Touchpad, m_clicked[0] || m_clicked[1]);
+			} else {
+				to.Button(Meant(b), e.down);
+			}
+			break;
 		case PadEvent::Kind::Touch:
 			// Two of them side by side, one for each thumb, are the two halves of a title's one.
 			if (m_surfaces < 2) {
@@ -117,20 +138,27 @@ void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 		case PadEvent::Kind::Gyro:
 			m_motion.at_us = e.at_us;
 			m_motion.gyro  = {e.x, e.y, e.z};
-			to.Moved(m_motion);
+			Moved(m_motion.gyro, to);
 			break;
 		case PadEvent::Kind::Acceleration:
 			m_motion.at_us        = e.at_us;
 			m_motion.acceleration = {e.x, e.y, e.z};
-			to.Moved(m_motion);
+			Moved(m_motion.acceleration, to);
 			break;
 		default: break;
 	}
 }
 
+void Gamepad::Moved(const std::array<float, 3>& values, PadForTitle& to) {
+	m_motion_watch.Heard(values);
+	if (m_motion_watch.Moves()) {
+		to.Moved(m_motion);
+	}
+}
+
 void Gamepad::LookAtAll(PadForTitle& to) {
 	for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
-		to.Button(Meant(static_cast<PadButton>(b)), SDL_GetGamepadButton(m_pad, static_cast<SDL_GamepadButton>(b)));
+		Take({.kind = PadEvent::Kind::Button, .down = SDL_GetGamepadButton(m_pad, static_cast<SDL_GamepadButton>(b)), .code = static_cast<uint16_t>(b)}, to);
 	}
 	for (int surface = 0; surface < m_surfaces; surface++) {
 		for (int finger = 0; finger < SDL_GetNumGamepadTouchpadFingers(m_pad, surface); finger++) {

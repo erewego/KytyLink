@@ -133,7 +133,7 @@ unpairing the machine deletes them.
 **To quit**: Settings, Quit, or Escape (Circle) under Systems. The game goes on in Kyty.
 
 **Controllers**: one at the device with the app is one of Kyty's, with its own kind, buttons, touchpad and gyro. Vibration, light and trigger effects come back to it, and on a DualSense
-also its fine haptics and its speaker, where the system lets the app do that. "Xbox pad" in the settings takes the controller as Steam Input gives it.
+also its fine haptics and its speaker, where the system lets the app do that. The two trackpads of a Steam Deck or a Steam Controller (2026) are the left and the right half of the touchpad, and either can be pressed. "Xbox pad" in the settings takes the controller as Steam Input gives it.
 
 **Fine haptics on a Steam Controller** (2026), only with `--grip-haptics`: on its two grips you feel what the title does with a DualSense's, by the cable, by its receiver (the Puck), and on Windows by Bluetooth;
 not on a Quest. **Not tried with a real controller yet**: it follows what others have measured, and that is why it is off by itself, and the controller vibrates simply. So it does too when it does not take the haptics,
@@ -142,6 +142,7 @@ and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Se
 **A Steam Controller** (2015, 2026) or a Steam Deck's own controls work without Steam too, by SDL's drivers; not tried with real ones yet. If something is in the way, **Controllers** in the settings says it.
 "No access", on Linux: the system does not let you open it, which two rules for udev allow ([what to do](packages/linux/HOWTO.md#a-steam-controller-without-steam)). "Steam runs": Steam may use it at
 the same time and press keys with it. Close Steam, or start KytyLink from Steam.
+Steam leaves the motion sensor of a Steam Deck off when nothing of its own wants it. With **Controllers** on Direct, KytyLink switches it on for as long as a game is on the screen, and off again when you disconnect.
 
 **Steam's menus** over the app, on a Steam Deck and wherever else Steam's Gaming Mode shows it: as long as one is open, nothing of controllers, keys, pointer, touch or gyro reaches the game or the app's pages;
 only Steam's own keyboard types into the pages. What was held is let go, and a button that is still down when the menu closes counts from its next press on. Picture and sound go on. The Steam button itself is PS for the game, as long as controllers are on "Direct",
