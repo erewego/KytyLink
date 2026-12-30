@@ -39,7 +39,7 @@ target_compile_options(kytylink_headset PRIVATE
 
 if (PROJECT_IS_TOP_LEVEL)
 	# A headset that is not there: OpenXR's calls, answered within the program.
-	add_library(made_up_headset STATIC tests/made-up-headset.cpp tests/made-up-headset.h tests/made-up-model.cpp tests/made-up-model.h)
+	add_library(made_up_headset STATIC tests/made-up-headset.cpp tests/made-up-headset.h tests/made-up-model.cpp tests/made-up-model.h tests/openxr-places.h)
 	target_include_directories(made_up_headset PUBLIC tests)
 	target_link_libraries(made_up_headset PUBLIC kytylink_headset volk SDL3::SDL3-static)
 	add_executable(model_tests tests/model-tests.cpp tests/pads-check.h tests/some-of-them.h)

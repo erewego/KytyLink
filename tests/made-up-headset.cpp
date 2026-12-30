@@ -4,6 +4,7 @@
 #include "made-up-headset.h"
 
 #include "made-up-model.h"
+#include "openxr-places.h"
 #include "transport/sleeper.h"
 
 #include <algorithm>
@@ -75,32 +76,11 @@ struct Shown {
 	bool                                            is_quad = false;
 };
 
-constexpr const char* FRAME_CONTROLLERS = "XR_VALVE_frame_controller_interaction";
-
-// What the profiles have (OpenXR's registry; the first one from Valve's description of these controllers).
-const std::map<std::string, std::array<std::set<std::string>, 2>>& Profiles() {
-	static const std::set<std::string> COMMON = {"input/trigger/value", "input/trigger/touch", "input/squeeze/value", "input/thumbstick", "input/thumbstick/click", "input/thumbstick/touch",
-	                                             "input/grip/pose", "input/aim/pose", "output/haptic"};
-	// `parts` can be pressed and feel a finger; `more` is as it stands there.
-	const auto with = [](const std::set<std::string>& parts, std::set<std::string> more) {
-		more.insert(COMMON.begin(), COMMON.end());
-		for (const auto& part: parts) {
-			more.insert({"input/" + part + "/click", "input/" + part + "/touch"});
-		}
-		return more;
-	};
-	const auto frame = [&](std::set<std::string> parts) {
-		parts.insert({"trigger", "squeeze", "bumper"});
-		return with(parts, {});
-	};
-	static const std::array<std::set<std::string>, 2> TOUCH = {with({"x", "y"}, {"input/menu/click", "input/thumbrest/touch"}), with({"a", "b"}, {"input/thumbrest/touch"})};
-	const std::set<std::string> simple = {"input/select/click", "input/menu/click", "input/grip/pose", "input/aim/pose", "output/haptic"};
-	static const std::map<std::string, std::array<std::set<std::string>, 2>> ALL = {
-	    {"/interaction_profiles/valve/frame_controller_valve", {frame({"view", "dpad_up", "dpad_down", "dpad_left", "dpad_right"}), frame({"menu", "a", "b", "x", "y"})}},
-	    {"/interaction_profiles/oculus/touch_controller", TOUCH},
-	    {"/interaction_profiles/meta/touch_controller_plus", TOUCH},
-	    {"/interaction_profiles/khr/simple_controller", {simple, simple}}};
-	return ALL;
+// Nothing: there are no such controllers.
+const OpenXrKind* KindOf(const std::string& profile) {
+	const auto& all = OpenXrKinds();
+	const auto  at  = std::ranges::find_if(all, [&](const OpenXrKind& k) { return k.profile == profile; });
+	return at != all.end() ? &*at : nullptr;
 }
 
 float ToLight(float c) {
@@ -436,9 +416,12 @@ XrResult FillList(const std::vector<T>& all, uint32_t room, uint32_t* count, T* 
 }
 
 std::vector<const char*> Offered() {
-	std::vector<const char*> all = {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, "XR_EXT_of_no_use"};
-	if (g->wish.knows_frame) {
-		all.push_back(FRAME_CONTROLLERS);
+	std::vector<const char*> all = {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, "XR_EXT_of_no_use"};
+	for (const auto& kind: OpenXrKinds()) {
+		if (kind.extension != nullptr && std::ranges::find(g->wish.has_not, kind.extension) == g->wish.has_not.end() &&
+		    std::ranges::none_of(all, [&](const char* name) { return std::strcmp(name, kind.extension) == 0; })) {
+			all.push_back(kind.extension);
+		}
 	}
 	if (g->wish.follows_eyes) {
 		all.push_back(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
@@ -832,17 +815,18 @@ XRAPI_ATTR XrResult XRAPI_CALL SuggestInteractionProfileBindings(XrInstance, con
 	if (profile == "/interaction_profiles/ext/eye_gaze_interaction") {
 		return g->paths.at(all[0].binding) == "/user/eyes_ext/input/gaze_ext/pose" ? XR_SUCCESS : XR_ERROR_PATH_UNSUPPORTED;
 	}
-	const auto known = Profiles().find(profile);
-	if (known == Profiles().end()) {
+	const auto* const known = KindOf(profile);
+	if (known == nullptr || std::ranges::find(g->wish.knows_no_kind, profile) != g->wish.knows_no_kind.end()) {
 		return XR_ERROR_PATH_UNSUPPORTED;
 	}
-	RULE(profile.find("/valve/frame") == std::string::npos || std::ranges::find(g->extensions, FRAME_CONTROLLERS) != g->extensions.end(), "controllers without their extension");
+	RULE(known->extension == nullptr || std::ranges::find(g->extensions, known->extension) != g->extensions.end(), "controllers without their extension");
+	const std::array<std::set<std::string>, 2> places = {known->Of(0), known->Of(1)};
 	for (const auto& b: all) {
 		const auto&  path = g->paths.at(b.binding);
 		const size_t hand = path.starts_with(SIDES[0]) ? 0 : 1;
 		const auto   place = path.starts_with(SIDES[hand]) ? path.substr(std::strlen(SIDES[hand])) : "";
 		g->Of(g->actions, b.action, "action");
-		RULE(known->second[hand].contains(place), "a place that these controllers do not have: " + path);
+		RULE(places[hand].contains(place), "a place that these controllers do not have: " + path);
 		if (std::ranges::any_of(g->wish.knows_not, [&](const std::string& end) { return place.ends_with(end); })) {
 			return XR_ERROR_PATH_UNSUPPORTED;
 		}

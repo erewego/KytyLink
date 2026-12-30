@@ -9,6 +9,7 @@
 #include "app/headset/gripNotes.h"
 #include "app/headset/handControls.h"
 #include "app/headset/handDrive.h"
+#include "app/headset/handPlaces.h"
 #include "app/headset/headsetFacts.h"
 #include "app/headset/headsetScreen.h"
 #include "app/headset/mayBeThere.h"
@@ -29,6 +30,7 @@
 #include "made-up-parts.h"
 #include "made-up-title.h"
 #include "made-up-video.h"
+#include "openxr-places.h"
 #include "own-name.h"
 #include "pads-check.h"
 
@@ -46,6 +48,7 @@
 #include <iterator>
 #include <mutex>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -113,6 +116,44 @@ void Drives() {
 	}
 	CHECK(strength > 0.26f && strength < 0.28f);
 	CHECK(engine.Next(0, 3 * SECOND_US).strength == 0);
+}
+
+// The tables against the lists of the specification: nothing in them is made up, no kind needs an extension that is not asked for, and what a kind has and nobody takes is known.
+void Tables() {
+	// The system's own; what another place of the same part tells as well; and sensors for what no title can be told.
+	const std::set<std::string> left_out = {"input/system/click", "input/system/touch", "input/trigger/click"};
+	const std::set<std::string> no_taker = {"input/thumb_meta/proximity_meta", "input/trigger/proximity_meta", "input/trigger/curl_meta", "input/trigger/slide_meta", "input/trigger/force",
+	                                        "input/grip_surface/pose"};
+	for (const auto& kind: HAND_PROFILES) {
+		const auto at = std::ranges::find_if(OpenXrKinds(), [&](const OpenXrKind& k) { return std::string(k.profile) == kind.name; });
+		CHECK(at != OpenXrKinds().end());
+		if (at == OpenXrKinds().end()) {
+			continue;
+		}
+		CHECK((kind.extension == nullptr) == (at->extension == nullptr) && (kind.extension == nullptr || std::string(kind.extension) == at->extension));
+		for (size_t hand = 0; hand < 2; hand++) {
+			auto                  has = at->Of(hand);
+			std::set<std::string> taken;
+			for (const auto& place: kind.places) {
+				if (place.at[hand] != nullptr) {
+					if (!has.contains(place.at[hand])) {
+						std::printf("%s: %s is in no list of the specification\n", kind.name, place.at[hand]);
+						CHECK(false);
+					}
+					taken.insert(place.at[hand]);
+				}
+			}
+			for (const auto& place: has) {
+				const auto parent = place.substr(0, place.rfind('/'));
+				const bool axis   = (place.ends_with("/x") || place.ends_with("/y")) && taken.contains(parent);
+				const bool twice  = place == "input/squeeze/click" && taken.contains("input/squeeze/value"); // the switch at its end
+				if (!taken.contains(place) && !axis && !twice && !left_out.contains(place) && !no_taker.contains(place)) {
+					std::printf("%s: %s is not used\n", kind.name, place.c_str());
+					CHECK(false);
+				}
+			}
+		}
+	}
 }
 
 // What this machine says a headset's software is.
@@ -2370,7 +2411,7 @@ void Refusals(MadeUpCoder& coder) {
 	said = run({.knows_not = {"/a/click"}}, [&](Stage& s, const auto&) { CHECK(s.look.controllers.held == 0); }); // nothing helps there
 	CHECK(Count(said, "it is not used\n") == 3);
 	// One that has never heard of the Steam Frame's is not asked for them.
-	said = run({.knows_frame = false, .controllers = "/interaction_profiles/oculus/touch_controller"}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && hand.aim); });
+	said = run({.has_not = {FRAME_CONTROLLERS}, .controllers = "/interaction_profiles/oculus/touch_controller"}, [&](Stage& s, const auto& hand) { CHECK(right(s, hand) && hand.felt == PART_A && hand.aim); });
 	CHECK(said.empty());
 	// What the grip tells, once for a kind.
 	said = run({}, [&](Stage& s, const auto&) {
@@ -3474,6 +3515,7 @@ int main(int argc, char** argv) {
 	}
 	Places();
 	Drives();
+	Tables();
 	Small();
 	Rates();
 	Sizes();
