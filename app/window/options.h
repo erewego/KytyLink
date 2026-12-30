@@ -35,6 +35,8 @@ struct Options {
 	uint32_t              picture_width  = 0; // of the title; 0: automatic
 	uint32_t              picture_height = 0;
 	std::optional<bool>   full_colour; // none: as the player has set it
+	bool                  grip_haptics    = false; // PadSettings::grips
+	bool                  plain_vibration = false; // not that, whatever grip_haptics says
 	uint32_t              seconds        = 0; // 0: until it is closed
 };
 

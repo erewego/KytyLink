@@ -70,6 +70,11 @@ PadIdentity Gamepad::Identity() const {
 	return who;
 }
 
+const char* Gamepad::Path() const {
+	const char* path = SDL_GetGamepadPath(m_pad);
+	return path != nullptr ? path : "";
+}
+
 PadDescription Gamepad::Describe(uint8_t number) {
 	const PadSeen          seen = Seen();
 	const SDL_PropertiesID has  = SDL_GetGamepadProperties(m_pad);

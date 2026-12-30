@@ -91,6 +91,17 @@ const char* NameOf(Problem problem) {
 	return "none";
 }
 
+const char* NameOf(GripFault why) {
+	switch (why) {
+		case GripFault::None: break;
+		case GripFault::NotOpened: return ", a Steam Controller vibrates simply: the system does not open it a second time";
+		case GripFault::NotIt: return ", a Steam Controller vibrates simply: it does not say that it knows the reports for its grips";
+		case GripFault::Refused: return ", a Steam Controller vibrates simply: its grips did not take what was sent";
+		case GripFault::Slow: return ", a Steam Controller vibrates simply: its grips took too long";
+	}
+	return "";
+}
+
 void SetFromSdl(Error& error, const char* what) {
 	std::array<char, 150> text;
 	std::snprintf(text.data(), text.size(), "%s: %s", what, SDL_GetError());
@@ -426,7 +437,11 @@ void AppWindow::OpenReport(const Options& options) {
 template <typename... T>
 void AppWindow::Say(const char* format, T... values) {
 	std::array<char, 400> text;
-	std::snprintf(text.data(), text.size(), format, values...);
+	if constexpr (sizeof...(values) == 0) {
+		std::snprintf(text.data(), text.size(), "%s", format);
+	} else {
+		std::snprintf(text.data(), text.size(), format, values...);
+	}
 	m_log.Line(text.data());
 	m_report.Line(WithoutPlaces(text.data()).c_str());
 }
@@ -477,8 +492,11 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	m_events = std::make_unique<SdlEvents>();
 	ReadyForPages(*m_pages->Context());
 	m_data->HasReport(WhereReport());
-	if (!options.hidden || !options.steam.empty()) {
-		m_steam = MakeSteamLibrary(FindSteam(options.steam));
+	const bool      asks  = !options.hidden || !options.steam.empty();
+	const SteamHere steam = asks ? FindSteam(options.steam) : SteamHere {}; // once, for all that want to know something of it
+	if (asks) {
+		m_steam_runs = steam.from_it ? nullptr : steam.runs;
+		m_steam      = MakeSteamLibrary(steam);
 	}
 	if (m_report.BrokeBefore()) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
@@ -506,7 +524,8 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	}
 	m_report.Step("pads");
 	m_pads = std::make_unique<SdlPads>();
-	m_pads->FromSteam(FindSteam(options.steam).from_it);
+	m_pads->FromSteam(steam.from_it);
+	m_pads->KeepGripMark(m_own.empty() ? m_own : m_own / "grips-on");
 	if (options.hidden) {
 		m_pads->OnlyVirtual();
 	}
@@ -717,6 +736,7 @@ void AppWindow::Follow(uint64_t now_us) {
 		MakeReport();
 	}
 	FollowSteam(now_us);
+	FollowPadTrouble(now_us);
 	FollowFullscreen();
 	if (const bool wants = m_data->State().settings.full_colour; status.connection != m_connection || wants != m_wants_full) {
 		m_connection = status.connection;
@@ -753,6 +773,21 @@ void AppWindow::FollowSteam(uint64_t now_us) {
 	if (const std::string news = m_steam->TakeNews(); !news.empty()) {
 		Say("Steam: %s", news.c_str());
 	}
+}
+
+// Only while the pages are seen, which is where it is said: to look for Steam takes some milliseconds.
+void AppWindow::FollowPadTrouble(uint64_t now_us) {
+	const PadsNow pads = m_pads->Now();
+	bool          too  = m_steam_too && pads.steam_pad;
+	if (pads.steam_pad && m_steam_runs != nullptr && !m_alone && now_us >= m_steam_look_at) {
+		m_steam_look_at = now_us + STEAM_US;
+		too             = m_steam_runs();
+	}
+	if (too != m_steam_too) {
+		m_steam_too = too;
+		Say("%s", too ? "Steam runs too while a Steam Controller is used directly: it may press keys and move the mouse with it" : "no more: Steam beside a Steam Controller that is used directly");
+	}
+	m_data->HasPadTrouble(pads.no_right ? PadTrouble::NoRight : m_steam_too ? PadTrouble::SteamToo : PadTrouble::None);
 }
 
 // Only when the player changes it on the page. F11 and what was said at the start are for now, and stay until then.
@@ -994,7 +1029,7 @@ void AppWindow::ShareOut(uint64_t now_us) {
 	}
 
 	const Settings& wanted = m_data->State().settings;
-	if (const PadSettings pads_as {.controllers = wanted.controllers, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
+	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
 		m_pad_settings = pads_as;
 		m_pads->Set(pads_as);
 	}
@@ -1048,8 +1083,10 @@ void AppWindow::Report(uint64_t now_us) {
 	}
 	if (pads != m_pads_now) {
 		m_pads_now = pads;
-		Say("%u pads%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
-		           pads.needs_cable ? ", a DualSense without its cable" : "");
+		Say("%u pads%s%s%s%s%s%s%s", pads.pads, pads.keyboard ? ", keyboard and mouse are one" : "", pads.other_way ? ", not all in the way that was chosen" : "",
+		           pads.needs_cable ? ", a DualSense without its cable" : "", pads.no_right ? ", a Steam Controller that this user may not open" : "",
+		           pads.grips != 0 ? ", fine haptics on a Steam Controller's grips" : "", NameOf(pads.no_grips),
+		           pads.cured ? ", a Steam Controller's grips were left switched on, and are off now" : "");
 	}
 	if (screen.lost != m_lost) {
 		m_lost = screen.lost;

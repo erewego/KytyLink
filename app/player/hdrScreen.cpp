@@ -74,7 +74,7 @@ void HdrScreen::Look(uint64_t now_us) {
 		m_surface         = m_gpu->Surface();
 		m_looked_at       = now_us;
 	}
-	// (only Windows has a number for it; SDL's 1 on the others is none)
+	// (only Windows' number is taken: under Wayland it is the compositor's reference white, which SDL says since 3.4.20, and elsewhere SDL's 1 is none)
 	m_white = windows && SDL_GetBooleanProperty(about, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false) ? std::clamp(SDL_GetFloatProperty(about, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, USUAL_WHITE / SCRGB_NITS) * SCRGB_NITS, LEAST_WHITE, MOST_WHITE)
 	                            : USUAL_WHITE;
 }

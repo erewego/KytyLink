@@ -123,6 +123,14 @@ unpairing the machine deletes them.
 **Controllers**: one at the device with the app is one of Kyty's, with its own kind, buttons, touchpad and gyro. Vibration, light and trigger effects come back to it, and on a DualSense
 also its fine haptics and its speaker, where the system lets the app do that. "Xbox pad" in the settings takes the controller as Steam Input gives it.
 
+**Fine haptics on a Steam Controller** (2026), only with `--grip-haptics`: on its two grips you feel what the title does with a DualSense's, by the cable, by its receiver (the Puck), and on Windows by Bluetooth;
+not on a Quest. **Not tried with a real controller yet**: it follows what others have measured, and that is why it is off by itself, and the controller vibrates simply. So it does too when it does not take the haptics,
+and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Settings, Controllers, as for a controller there. Of two controllers on one receiver only one gets it.
+
+**A Steam Controller** (2015, 2026) or a Steam Deck's own controls work without Steam too, by SDL's drivers; not tried with real ones yet. If something is in the way, **Controllers** in the settings says it.
+"No access", on Linux: the system does not let you open it, which two rules for udev allow ([what to do](packages/linux/HOWTO.md#a-steam-controller-without-steam)). "Steam runs": Steam may use it at
+the same time and press keys with it. Close Steam, or start KytyLink from Steam.
+
 **Player 1 or 2**: a game that you start, and one that you go to with **Play**, has you as player 1: your first controller has that place at once, and whoever had it gets it back when you leave.
 With **Play as Player 2** player 1 stays as it is; it is grey while somebody is player 2 ("Taken") and in a VR game. More controllers join with their PS button.
 
@@ -137,7 +145,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 
 | Row | |
 |---|---|
-| Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad |
+| Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad. Beside it, what is in the way of a [Steam Controller](#play) |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
@@ -338,6 +346,8 @@ Python 3 and nothing else.
 MIT ([LICENSE](LICENSE)). It stands on the work of others:
 
 - [PyroWave](https://github.com/Themaister/pyrowave) by Hans-Kristian Arntzen (Themaister), which codes and unpacks the pictures. Without it there would be no KytyLink.
+- **iafx**, who measured how the grips of the Steam Controller (2026) play a sound, **trzz1214** with [RenHDrum](https://github.com/trzz1214/RenHDrum), where that is written down, and **FamBoy32-dev** with
+  [LiveHaptics](https://github.com/FamBoy32-dev/steam-controller-live-haptics), who found the way to them. Their facts, our code
 - [SDL](https://libsdl.org) for window, controllers and sound, [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut for the pages, [libsodium](https://libsodium.org) by Frank Denis for the
   encryption, [OpenXR](https://www.khronos.org/openxr/) by the Khronos Group for headsets.
 - [Noise](https://noiseprotocol.org) by Trevor Perrin and [CPace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/) by Michel Abdalla, Björn Haase and Julia Hesse, by which the two ends know each
