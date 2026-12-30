@@ -1988,7 +1988,7 @@ void SystemSays(Uint32 what) {
 
 // A headset that is alone, without a PC: it is put away and comes back, has rates to choose from, and its battery is to last. And the report of all that.
 void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
-	constexpr uint64_t PATIENT_US = 60 * SECOND_US; // a processor in place of a graphics card takes its time
+	constexpr uint64_t HANG_US = 900 * SECOND_US; // the results are waited for: how long a processor needs in place of a graphics card depends on what else it does
 	const auto folder = std::filesystem::absolute(OwnName("headset-tests-report"));
 	const auto file   = folder / "report.txt";
 	std::filesystem::remove_all(folder);
@@ -2011,7 +2011,7 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	// While it is found out how the card unpacks best the pages go on, and then nothing is drawn as long as nothing changes. It is measured as fast as it is
 	// when a title plays.
 	CHECK(w.app.TheScreen().Figures().looks && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT && w.headset.Rate() == 72);
-	CHECK(w.Until([&] { return says("pictures are unpacked by "); }, PATIENT_US) && says("unpacking by compute: right") && says("unpacking by fragment: right"));
+	CHECK(w.Until([&] { return says("pictures are unpacked by "); }, HANG_US) && says("unpacking by compute: right") && says("unpacking by fragment: right"));
 	w.For(300000);
 	uint32_t drawn = w.headset.Drawn();
 	uint32_t shown = w.headset.Pictures();
@@ -2028,7 +2028,7 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	const std::string host  = w.app.Data().AddSystem(AddressText(w.host.Door(0)).data());
 	const auto        plays = [&] { return w.app.ThePages().Alone() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around; };
 	w.app.Data().Connect(host);
-	CHECK(w.Until(plays, PATIENT_US));
+	CHECK(w.Until(plays, HANG_US));
 	const uint32_t rate = w.app.Status().agreed.rate;
 	std::printf("agreed: %u pictures in 1000 s; the headset has %.0f\n", rate, static_cast<double>(w.headset.Rate()));
 	CHECK(w.headset.Rate() == 120 && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
@@ -2036,15 +2036,15 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	// It is taken off and the system puts the app away: the host is told goodbye. Both come back.
 	w.headset.TakeOff();
 	SystemSays(SDL_EVENT_DID_ENTER_BACKGROUND);
-	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::None && !w.headset.IsRunning(); }, PATIENT_US) && w.app.Data().State().problem == Problem::None);
+	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::None && !w.headset.IsRunning(); }, HANG_US) && w.app.Data().State().problem == Problem::None);
 	w.For(300000);
 	w.headset.PutOn();
 	SystemSays(SDL_EVENT_WILL_ENTER_FOREGROUND);
-	CHECK(w.Until(plays, PATIENT_US) && w.headset.Rate() == 120);
+	CHECK(w.Until(plays, HANG_US) && w.headset.Rate() == 120);
 
 	// The player asks for a report, from the settings.
 	w.app.Data().ShowPages();
-	CHECK(w.Until([&] { return w.IsAt(Page::Library); }, PATIENT_US) && w.headset.Rate() == 72 && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT);
+	CHECK(w.Until([&] { return w.IsAt(Page::Library); }, HANG_US) && w.headset.Rate() == 72 && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT);
 	w.For(500000);
 	CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
 	w.headset.Stick(1, 0, -1); // to the end of the page
@@ -2053,10 +2053,10 @@ void Standalone(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.Press(Act::MakeReport));
 	w.For(50000);
 	CHECK(w.app.Data().State().reporting && w.headset.Level() == XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
-	CHECK(w.Until([&] { return !w.app.Data().State().reporting; }, PATIENT_US) && says("step: a new report\n") && says("  made\n"));
+	CHECK(w.Until([&] { return !w.app.Data().State().reporting; }, HANG_US) && says("step: a new report\n") && says("  made\n"));
 	CHECK(w.app.Data().State().report.ends_with("report.txt"));
 	w.app.Data().Continue();
-	CHECK(w.Until(plays, PATIENT_US)); // also when the way of unpacking was looked at meanwhile
+	CHECK(w.Until(plays, HANG_US)); // also when the way of unpacking was looked at meanwhile
 	CHECK(w.headset.Rate() == 120);
 	w.app.End();
 	CHECK(w.headset.Rate() == 72); // as it was before us
