@@ -21,13 +21,13 @@ sed -e "s|@VERSION@|$version|g" -e "s|@ADDRESS@|$address|" -e "s|@PACKAGE@|$name
 	-e "s|@KBYTES_NEEDED@|$(((2 * unpacked + bytes) / 1024 + 1024))|" "$here/install.sh" > "$script"
 ! grep -n '@[A-Z_0-9]*@' "$script" || { echo "installer.sh: a value is missing" >&2; exit 1; }
 {
-	# "[Desktop Entry]" is the second line on purpose: by that a desktop knows the file also under another name, as Firefox gives it (.desktop.download).
-	# In "Exec" a backslash before a sign is written as two. %k is the path of this file.
-	cat <<'X'
+	# In "Exec" a backslash before a sign is written as two. %k is the path of this file. A desktop knows the file by the end of its name: under another one, as Firefox gives it (.desktop.download),
+	# it is a text for "gio", whatever its first lines are; how KDE sees it nobody has tried yet.
+	sed "s|@VERSION@|$version|" <<'X'
 #!/usr/bin/env xdg-open
 [Desktop Entry]
 Type=Application
-Name=Install KytyLink
+Name=Install KytyLink @VERSION@
 Comment=Installs KytyLink for you, and adds it to Steam
 Exec=sh -c "sed -n 's/^#://p' \\"\\$1\\" | sh" sh %k
 Icon=folder-download
