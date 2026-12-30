@@ -214,7 +214,7 @@ void Headset::End() {
 	m_seat        = XR_NULL_HANDLE;
 	m_seat_before = XR_NULL_HANDLE;
 	m_state       = State::Rests;
-	m_move = m_recentred = m_focused = m_begun = m_shows = false;
+	m_move = m_recentred = m_focused = m_begun = m_shows = m_other_hands = false;
 	m_present                                            = true;
 	m_asked = m_may_follow                               = false;
 	m_still_at = m_unseen_at                             = 0;
@@ -289,7 +289,11 @@ Headset::State Headset::Listen() {
 				m_true.Begin();
 				break;
 			}
-			case XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED: m_controllers.ProfileChanged(); break;
+			case XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED:
+				m_controllers.ProfileChanged();
+				m_other_hands = true;
+				break;
+			case XR_TYPE_EVENT_DATA_INTERACTION_RENDER_MODELS_CHANGED_EXT: m_other_hands = true; break;
 			case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING: {
 				const auto& change = reinterpret_cast<const XrEventDataReferenceSpaceChangePending&>(event);
 				m_facts.Moves(change, m_time);
@@ -360,8 +364,8 @@ bool Headset::EndPicture(std::span<const XrCompositionLayerBaseHeader* const> la
 	return false;
 }
 
-bool Headset::Eyes(std::array<XrView, 2>& eyes) const {
-	const XrViewLocateInfo info {XR_TYPE_VIEW_LOCATE_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, m_time, m_head};
+bool Headset::Eyes(std::array<XrView, 2>& eyes, XrSpace from) const {
+	const XrViewLocateInfo info {XR_TYPE_VIEW_LOCATE_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, m_time, from};
 	XrViewState            state {XR_TYPE_VIEW_STATE};
 	uint32_t               count = 0;
 	eyes                         = {{{XR_TYPE_VIEW}, {XR_TYPE_VIEW}}};
@@ -373,7 +377,7 @@ bool Headset::Eyes(std::array<XrView, 2>& eyes) const {
 // are turned outwards, what they show is wider than that straight ahead: it is measured at the four corners.
 void Headset::MeasureLenses() {
 	std::array<XrView, 2> eyes;
-	if (!Eyes(eyes)) {
+	if (!Eyes(eyes, m_head)) {
 		return;
 	}
 	const auto& a = eyes[LEFT].pose.position;
@@ -521,7 +525,7 @@ XrSpace Headset::PlaceEyes(uint64_t state, const std::optional<Pose>& head, cons
 	const auto            can_be = [](const Lenses& l) { return l.out + l.in > LEAST_VIEW && l.top + l.bottom > LEAST_VIEW; };
 	const Lenses&         lenses = can_be(drawn_for) ? drawn_for : can_be(m_lenses) ? m_lenses : SOME_LENSES;
 	std::array<XrView, 2> eyes;
-	const bool            known = Eyes(eyes);
+	const bool            known = Eyes(eyes, m_head);
 	for (size_t i = 0; i < 2; i++) {
 		// Its place alone: a title draws both eyes straight ahead, also for displays that are turned outwards.
 		const float   side = i == LEFT ? -lenses.eye_offset_m : lenses.eye_offset_m;

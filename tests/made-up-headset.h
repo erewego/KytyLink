@@ -54,6 +54,11 @@ public:
 		bool        has_levels   = false; // it takes hints how fast it is to be
 		bool        knows_bounds = true;  // it has the call for the size of the room
 		bool        knows_speeds = true;  // false: it refuses to say where something is when it is asked for its speeds as well
+		// It has models of its controllers: with parts that move, as SteamVR does it (XR_EXT_interaction_render_model), or as a file for each hand, as a Quest does (XR_FB_render_model).
+		enum class Models : uint8_t { None, Moving, Whole } models = Models::None;
+		bool        starts_with_models = true; // false: it says that it has them, and does not start for an app that wants them
+		bool        gives_models       = true; // false: it has them, and says that this app gets none
+		KytyLink::Pose aim = {}; // where a controller points from, as its grip sees it
 	};
 
 	explicit MadeUpHeadset(const Wish& wish);
@@ -77,6 +82,12 @@ public:
 	void Set(const std::string& input, float value);                   // as in "right/input/a/click"
 	void Stick(size_t hand, float x, float y);
 	void Gaze(const std::optional<KytyLink::Vector3>& direction); // as the head sees it
+	// The models of its controllers. At first each hand has one of made-up-model.h, whose origin is at the grip.
+	void   Model(size_t hand, std::vector<uint8_t> file, const KytyLink::Pose& at = {}); // another file from now on, and where its origin is, as the grip sees it. Empty: it has none
+	void   ModelsLate(bool late);                                   // the files are not to be had yet
+	void   MovePart(size_t hand, size_t part, const KytyLink::Pose& pose, bool visible = true); // of MadeUpModel::MOVED
+	size_t ModelCalls() const;                                      // about models, of any kind, so far
+	size_t ModelsRead() const;                                      // files that were handed out so far
 	// What is said of a hand's place from now on, whatever it is: 0 is a controller that is on and nowhere. None: all of it again.
 	void Flags(size_t hand, const std::optional<XrSpaceLocationFlags>& flags);
 	// How something moves in the room, by the time that it is asked for in seconds, and the speeds that are given for it.

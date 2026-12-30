@@ -1,7 +1,7 @@
 // The headset's face with a headset that is not there (made-up-headset.h): what each eye sees, what the controllers do, and all that goes wrong with such
 // things. Then the whole app in it, hidden, against a host in the same program.
 //
-// "headset_tests pictures FOLDER" writes what the left eye sees, to be looked at. "headset_tests against ADDRESS SECRETFILE FOLDER" plays with a host in another
+// "headset_tests pictures FOLDER [plain]" writes what the left eye sees, to be looked at: with controllers of the test's own making (made-up-model.h), or with the app's plain ones. "headset_tests against ADDRESS SECRETFILE FOLDER" plays with a host in another
 // program (made_up_host) and writes that. "headset_tests sharp FOLDER" writes small letters as each of the filters shows them, at the sizes of a real headset. "headset_tests runtime" is short: what the report says of
 // the headset's software. "headset_tests storm SECONDS" is longer with what goes wrong at any time. Without a graphics card that can code and show it is skipped (77).
 #include "app/headset/controllerPad.h"
@@ -2225,7 +2225,6 @@ void HdrAndTheWindow(MadeUpCoder& coder) {
 
 // What the runtime does stands in the report: each step that a player is asked for.
 void RuntimeTold(MadeUpCoder& coder) {
-	constexpr XrSpaceLocationFlags TRACKED = XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
 	const Pose                     left    = {{0, 0, 0, 1}, {-0.2f, 1.3f, -0.3f}};
 	const Pose                     right   = {{0, 0, 0, 1}, {0.2f, 1.3f, -0.3f}};
 	const auto                     began   = NowUs();
@@ -2527,7 +2526,8 @@ public:
 	// The right hand points at a place of the pages, 0 to 1.
 	void PointAt(float x, float y) {
 		const auto    layers = headset.Layers();
-		const auto&   page   = layers.at(layers.size() > 1 && layers.back().width == 16 ? layers.size() - 2 : layers.size() - 1);
+		const auto    last   = std::find_if(layers.rbegin(), layers.rend(), [](const auto& l) { return !l.around && l.width != 16; }); // (the beam and the controllers are before it)
+		const auto&   page   = last != layers.rend() ? *last : layers.at(0);
 		const Vector3 to     = Joined(page.pose, {{0, 0, 0, 1}, {(x - 0.5f) * page.size[0], (0.5f - y) * page.size[1], 0}}).position;
 		const Vector3 from   = {0.2f, 1.3f, -0.3f};
 		const Vector3 way    = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
@@ -2576,7 +2576,7 @@ void Save(const Seen& seen, const std::string& file) {
 }
 
 void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
-	Whole w(coder, secret, {.rate = 90});
+	Whole w(coder, secret, {.rate = 90, .models = MadeUpHeadset::Wish::Models::Moving});
 	if (!w.Begin()) {
 		return;
 	}
@@ -2587,7 +2587,14 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(w.Until([&] { return w.app.Status().link == LinkStep::Connected && w.app.ThePages().Where() == Page::Library; }));
 	CHECK(w.headset.Layers().size() >= 1 && Near(w.headset.Layers()[0].pose.position, {0, 1.6f, -2.4f}));
 	w.PointAt(0.5f, 0.5f);
-	CHECK(w.headset.Layers().size() == 2 && w.headset.Layers()[1].width == 16); // the ray
+	const auto hands = [&] { return std::ranges::count_if(w.headset.Layers(), [](const auto& l) { return l.around && l.width <= 640; }); };
+	CHECK(w.Until([&] { return hands() == 2; }, 3 * SECOND_US) && w.headset.Layers().size() == 4 && w.headset.Layers()[1].width == 16 && w.headset.ModelsRead() == 2); // the ray, and both controllers
+	{ // With all of that before the player nothing is drawn while nothing changes.
+		w.For(500000);
+		const uint32_t drawn = w.headset.Drawn(), shown = w.headset.Pictures();
+		w.For(500000);
+		CHECK(w.headset.Drawn() == drawn && w.headset.Pictures() > shown + 10 && hands() == 2);
+	}
 	CHECK(w.Press(Act::GoTo, static_cast<int>(Page::Settings)) && w.IsAt(Page::Settings));
 	CHECK(w.Until([&] { return w.told.state.gaze.has_value(); }, SECOND_US));
 	CHECK(w.Press(Act::Change, SETTING_EYES) && !w.app.Data().State().settings.eyes);
@@ -2600,7 +2607,9 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.sends = true;
 	CHECK(w.Until([&] { return w.app.ThePages().Alone() && w.app.TitleHasPads() && w.headset.Layers().size() == 1 && w.headset.Layers()[0].around; }));
 	w.headset.Head(Upright(0.2f, {0.1f, 1.55f, 0}));
+	const auto asked = w.headset.ModelCalls();
 	w.For(200000);
+	CHECK(hands() == 0 && w.headset.ModelCalls() == asked); // The title has its own. (AppWindow says so, and HeadsetScreen is the net: this fails only without both. hand_tests has the screen by itself)
 	CHECK(w.told.state.worn && w.told.state.head && Near(Heading(w.told.state.head->orientation), 0.2f) && w.told.state.lenses && w.told.state.gaze && w.told.state.hands[0]);
 	const double likeness = Near(w.headset.See(0, 500, 500), [&](float x, float y) { return std::optional(ByThePanel(MadeUpColour(EYES, 30, 0, x, y))); });
 	std::printf("the left eye, by way of the host: %.1f dB\n", likeness);
@@ -2651,7 +2660,7 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 		w.headset.Set(input, 0);
 	}
 	w.For(200000);
-	CHECK(w.headset.Layers().size() >= 2 && w.headset.Layers()[0].around && Near(w.headset.Layers()[1].size[0], 1.92f));
+	CHECK(w.headset.Layers().size() >= 2 && w.headset.Layers()[0].around && Near(w.headset.Layers()[1].size[0], 1.92f) && hands() == 2);
 	CHECK(w.pad.state.presses[static_cast<size_t>(PadButton::Back)] == 0);
 	w.headset.TakeShakes();
 	w.effects.low_motor = 65535; // the title goes on behind it, and nothing of it is felt
@@ -2660,7 +2669,7 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.effects = {};
 	w.For(400000);
 	w.Tap("right/input/b/click");
-	CHECK(w.app.ThePages().Alone());
+	CHECK(w.app.ThePages().Alone() && hands() == 0);
 	CHECK(w.Until([&] { return w.pad.state.felt[0] == PART_STICK; }, SECOND_US));
 
 	// It is taken off and put on, and the player looks straight ahead anew.
@@ -3340,7 +3349,7 @@ void Pairs(MadeUpCoder& coder) {
 }
 
 // What the left eye sees, as files to look at.
-void Photographs(MadeUpCoder& coder, const std::string& folder) {
+void Photographs(MadeUpCoder& coder, const std::string& folder, bool plain) {
 	const auto kept = std::filesystem::absolute(OwnName("headset-tests-pictures"));
 	std::filesystem::create_directories(kept / "app");
 	{
@@ -3348,7 +3357,8 @@ void Photographs(MadeUpCoder& coder, const std::string& folder) {
 		CodeScreen  screen;
 		HostPairing pairing;
 		CHECK(pairing.Begin({kept / "key", kept / "devices"}, "Living room", screen, error));
-		Whole      w(coder, {}, {.eye_width = 1600, .eye_height = 1600, .rate = 90}, &pairing);
+		using Models = MadeUpHeadset::Wish::Models;
+		Whole      w(coder, {}, {.eye_width = 1600, .eye_height = 1600, .rate = 90, .models = plain ? Models::None : Models::Moving, .aim = {{0, 0, 0, 1}, {0, 0, -0.06f}}}, &pairing);
 		Announcer  announcer;
 		const auto save = [&](const char* name) {
 			w.For(300000);
@@ -3380,6 +3390,9 @@ void Photographs(MadeUpCoder& coder, const std::string& folder) {
 		CHECK(w.Until([&] { return w.app.Status().link == LinkStep::Connected && w.app.ThePages().Where() == Page::Library; }));
 		w.PointAt(0.4f, 0.4f);
 		save("4-library");
+		w.headset.Head({{-0.1736482f, 0, 0, 0.9848078f}, {0, 1.6f, 0}}); // the head bends down to them
+		save("4-looking-down");
+		w.headset.Head(Upright(0, {0, 1.6f, 0}));
 		w.Press(Act::GoTo, static_cast<int>(Page::Settings));
 		w.PointAt(0.7f, 0.55f);
 		save("5-settings");
@@ -3481,8 +3494,8 @@ int main(int argc, char** argv) {
 	}
 	SessionSecret secret;
 	MakeSecret(secret);
-	if (argc == 3 && std::strcmp(argv[1], "pictures") == 0) {
-		Photographs(coder, argv[2]);
+	if (argc >= 3 && std::strcmp(argv[1], "pictures") == 0) {
+		Photographs(coder, argv[2], argc > 3 && std::strcmp(argv[3], "plain") == 0);
 	} else if (argc == 3 && std::strcmp(argv[1], "sharp") == 0) {
 		const FinePicture letters(coder, 2000, 1728, 2160);
 		for (const char* const wish: {"plain", "100", "125", "150", "200"}) {

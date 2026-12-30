@@ -26,6 +26,9 @@ from a thread of its own, by iafx in [RenHDrum's issue 5](https://github.com/trz
 Their samples are coded as the ITU's recommendation [G.711](https://www.itu.int/rec/T-REC-G.711) says (mu-law), and their level is set by the high shelf of Robert Bristow-Johnson's
 [Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/). Both are formulas, and the code is ours.
 
+**The controllers' models in a headset** come from the headset's own software while the app runs, and none is in the program. They are read by our own code (`app/headset/glbReader.*`, `json.*`) after
+Khronos' specification of [glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html); their pictures in PNG and JPEG are unpacked by SDL, with the stb_image that is in it.
+
 **The connection's beginning** follows the specification of the [Noise protocol](https://noiseprotocol.org) by Trevor Perrin, which is in the public domain. The values that the
 tests compare with are from [cacophony](https://github.com/haskell-cryptography/cacophony), in the public domain too. They are not in the program.
 

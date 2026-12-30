@@ -310,6 +310,7 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 		}
 		ReadParts(i, now);
 		hand.grip = Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
+		hand.sure = hand.grip && (sight.flags & TRACKED) == TRACKED;
 		hand.aim  = Locate(xr, m_aims[i], seat, time, PLACED);
 		note(i, HeadsetFacts::Grip::There);
 	}
