@@ -22,6 +22,8 @@ import time
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAM, LIBRARY = sys.argv[1:3]
 WORDS = sys.argv[3:]
+# The program writes down which version it is, so the older package here has to be of that one. The newer one is made up.
+OURS = re.search(r"project\(KytyLink VERSION ([0-9.]+)", open(REPOSITORY + "/CMakeLists.txt").read()).group(1)
 PART, PARTS = [int(n) for n in WORDS.pop(0).split("/")] if WORDS and re.fullmatch(r"\d+/\d+", WORDS[0]) else (1, 1)
 SHELLS = [["sh"]] + [s.split() for s in WORDS]
 ENTRY, SCRIPT = "/install-kytylink-frame.desktop", "/frame.sh"
@@ -212,14 +214,14 @@ class Home:
         return not [f for f in os.listdir(self.own) if f.startswith("down.") or f in ("app-new", "app-before")]
 
 
-one, two = package("0.1.0"), package("0.2.0")
+one, two = package(OURS), package("0.2.0")
 GOES = "It goes into your home folder and into Steam.\n"
 
 
 def the_entry():
     entry = open(one + ENTRY).read()
     check(entry.startswith("#!/usr/bin/env xdg-open\n[Desktop Entry]\n"), "a desktop entry")
-    check("\nName=Install KytyLink 0.1.0\n" in entry, "it says which version")
+    check("\nName=Install KytyLink " + OURS + "\n" in entry, "it says which version")
     check(all(line == "" or line.startswith("#") or re.match(r"^(\[Desktop Entry\]|[A-Za-z]+=.*)$", line) for line in entry.split("\n")), "nothing else is in the entry")
     check("".join(line[2:] + "\n" for line in entry.split("\n") if line.startswith("#:")) == open(one + SCRIPT).read(), "the script is in it")
     check(os.path.getsize(one + ENTRY) < 20000, "it is small")
@@ -233,8 +235,8 @@ def opened():
         os.makedirs(home.own)
         for name in ("key", "settings"):
             open(home.own + "/" + name, "w").write("kept")
-        for file, version, question in ((one, "0.1.0", "Install KytyLink 0.1.0?\n" + GOES + "[Install] [Cancel]\n"), (one, "0.1.0", "Install again?\nKytyLink 0.1.0 is installed.\n" + GOES + "[Install] [Cancel]\n"),
-                                        (two, "0.2.0", "Update KytyLink?\n0.1.0 is installed, this is 0.2.0.\n" + GOES + "[Update] [Cancel]\n")):
+        for file, version, question in ((one, OURS, "Install KytyLink " + OURS + "?\n" + GOES + "[Install] [Cancel]\n"), (one, OURS, "Install again?\nKytyLink " + OURS + " is installed.\n" + GOES + "[Install] [Cancel]\n"),
+                                        (two, "0.2.0", "Update KytyLink?\n" + OURS + " is installed, this is 0.2.0.\n" + GOES + "[Update] [Cancel]\n")):
             code = home.open(file, shell)
             said = home.windows()
             check(home.windows("questions") == question, "it asks once: " + home.windows("questions"))
@@ -243,7 +245,7 @@ def opened():
             list_ = home.steam()
             check(list_.count(b"\1AppName\0KytyLink\0") == 1 and ('"%s/app/kytylink.sh"' % home.own).encode() in list_, "one entry in Steam")
             check(open(home.own + "/key").read() == "kept" and open(home.own + "/settings").read() == "kept", "key and settings stay")
-        check(Server.asked == ["/kytylink-0.1.0-frame.tar.gz"] * 2 + ["/kytylink-0.2.0-frame.tar.gz"], "three requests, one for each: %s" % Server.asked)
+        check(Server.asked == ["/kytylink-" + OURS + "-frame.tar.gz"] * 2 + ["/kytylink-0.2.0-frame.tar.gz"], "three requests, one for each: %s" % Server.asked)
         check(sorted(os.listdir(home.path + "/.local/share/applications")) == ["kytylink-remove.desktop", "kytylink.desktop"], "the menu")
         check(home.start(["sh", home.own + "/app/kytylink.sh", "--help"]).wait(20) == 2, "what is in its place starts")
 
@@ -267,9 +269,9 @@ def asked():
     check(home.open(two, words=["--yes"]) == 0 and home.version() == "0.2.0" and home.windows("questions") == "", "without a question: " + home.windows())
     home.says("0.2.0")
     before = home.all()
-    check(home.open(one) == 0 and home.all() == before and home.windows("questions") == "0.2.0 is installed.\nThis file has the older 0.1.0.\n" + GOES + "[Install older] [Cancel]\n", home.windows("questions"))
+    check(home.open(one) == 0 and home.all() == before and home.windows("questions") == "0.2.0 is installed.\nThis file has the older " + OURS + ".\n" + GOES + "[Install older] [Cancel]\n", home.windows("questions"))
     home.set("answer", "0")
-    check(home.open(one) == 0 and home.version() == "0.1.0" and home.windows("questions").count("[Cancel]") == 1 and "In Steam." in home.windows(), "the older one: " + home.windows())
+    check(home.open(one) == 0 and home.version() == OURS and home.windows("questions").count("[Cancel]") == 1 and "In Steam." in home.windows(), "the older one: " + home.windows())
 
 
 def nobody_to_ask():
@@ -281,7 +283,7 @@ def nobody_to_ask():
     for words, good in (([], False), (["--what"], False), (["--yes"], True)):
         running = home.start(["sh", one + SCRIPT] + words, stdout=subprocess.PIPE, text=True)
         said = running.communicate(timeout=60)[0]
-        check((running.returncode == 0) == good and (home.version() == "0.1.0") == good, "%s: %d %s" % (words, running.returncode, said))
+        check((running.returncode == 0) == good and (home.version() == OURS) == good, "%s: %d %s" % (words, running.returncode, said))
         if not good:
             check(home.all() == before and Server.asked == [], "and nothing has changed")
         if not words:
@@ -303,7 +305,7 @@ def cancelled():
             check(code == 0 and home.windows() == "Downloading 0.2.0\n" and took < 3.5, "%s: %d in %.1f s, %s" % (result, code, took, home.windows()))
             left = [p for p in os.listdir("/proc") if p.isdigit() and b"localhost:%d/kytylink-0.2.0" % port in read_of("/proc/%s/cmdline" % p)]
             check(left == [], "nobody downloads any more: %s" % left)
-            check(home.version() == ("0.1.0" if older else "") and home.steam() == steam and (home.is_clean() if older else not os.path.exists(home.own)), "nothing is left of it")
+            check(home.version() == (OURS if older else "") and home.steam() == steam and (home.is_clean() if older else not os.path.exists(home.own)), "nothing is left of it")
             Server.mode = "whole"
             os.remove(home.path + "/stop")
             check(home.open(two) == 0 and home.version() == "0.2.0", "and after that it goes")
@@ -334,7 +336,7 @@ def by_gio():
         if "Start KytyLink" in home.windows():
             break
         time.sleep(0.1)
-    check(home.version() == "0.1.0" and "In Steam" in home.windows(), "gio launch: " + home.windows())
+    check(home.version() == OURS and "In Steam" in home.windows(), "gio launch: " + home.windows())
     said = home.path + "/said"
     with open(said, "w") as f:
         subprocess.run([shutil.which("gio"), "launch", home.path + "/.local/share/applications/kytylink-remove.desktop"], env=home.env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.DEVNULL, timeout=60)
@@ -348,7 +350,7 @@ def by_gio():
 def an_older_entry():
     """Steam has it from an older folder."""
     home = Home()
-    old = home.path + "/kytylink-0.1.0-frame/kytylink.sh"
+    old = home.path + "/kytylink-" + OURS + "-frame/kytylink.sh"
     with open(home.config + "/shortcuts.vdf", "wb") as f:
         f.write(b"\0shortcuts\0\0" b"0\0\2appid\0\5\0\0\x90\1AppName\0PS5\0\1Exe\0\"" + old.encode() + b"\"\0\1LaunchOptions\0mine\0\x08\x08\x08")
     check(home.open(one) == 0 and home.steam().count(b"AppName") == 1 and old.encode() not in home.steam() and b"mine" in home.steam() and b"\5\0\0\x90" in home.steam(), "the old entry is mended")
@@ -374,7 +376,7 @@ def refused(home, words, **more):
     """It says so, and the older one is there as before."""
     code = home.open(two, **more)
     check(code != 0 and words in home.windows(), "%d, %s: %s" % (code, words, home.windows()))
-    check(home.version() == "0.1.0" and home.is_clean() and home.steam().count(b"AppName") == 1, "the older one stays")
+    check(home.version() == OURS and home.is_clean() and home.steam().count(b"AppName") == 1, "the older one stays")
 
 
 def bad_answers(home, more):
@@ -436,7 +438,7 @@ def stopped():
         check("of the first" in open(home.own + "/install.txt").read(), "and it leaves the first one's log")
         os.killpg(running.pid, how)
         running.wait(20)
-        check(home.version() == "0.1.0" and (how == signal.SIGKILL or home.is_clean()), "stopped, and the older one is there")
+        check(home.version() == OURS and (how == signal.SIGKILL or home.is_clean()), "stopped, and the older one is there")
     Server.mode = "whole"
     check(home.open(two) == 0 and home.version() == "0.2.0" and home.is_clean(), "and after that it goes")
 
@@ -478,19 +480,19 @@ def in_a_terminal():
         return code, said.decode().replace("\r\n", "\n")
 
     before = home.all()
-    question = "Install KytyLink 0.1.0?\n" + GOES + "Install? [y/N] "
+    question = "Install KytyLink " + OURS + "?\n" + GOES + "Install? [y/N] "
     for answer in (b"\n", b"n\n", b"what\n", b"\4"):  # (the last one is the end of what is typed)
         code, said = typed(one, answer)
         check(code == 0 and said == question and home.all() == before and Server.asked == [], "%s: %d %s" % (answer, code, said))
-    done = "Downloading 0.1.0\nInstalled.\nIn Steam.\nStart KytyLink from Steam.\n"
+    done = "Downloading " + OURS + "\nInstalled.\nIn Steam.\nStart KytyLink from Steam.\n"
     code, said = typed(one, b"y\n")
     check(code == 0 and said == question + done and home.windows() == "" and home.windows("questions") == "", "in a terminal: " + said)
     code, said = typed(one, b"", ["--yes"])
     check(code == 0 and said == done, "without a question there: " + said)
     Server.mode = "away"
     code, said = typed(two, b"yes\n")
-    check("0.1.0 is installed, this is 0.2.0.\n" in said and "Update? [y/N] " in said, "it names both: " + said)
-    check(code != 0 and said.endswith("then do it again.\n") and home.windows() == "" and home.version() == "0.1.0", "and what goes wrong there: " + said)
+    check(OURS + " is installed, this is 0.2.0.\n" in said and "Update? [y/N] " in said, "it names both: " + said)
+    check(code != 0 and said.endswith("then do it again.\n") and home.windows() == "" and home.version() == OURS, "and what goes wrong there: " + said)
     Server.mode = "whole"
 
 
@@ -499,7 +501,7 @@ def a_newer_one_is_there():
     with open(home.own + "/app/version", "w") as f:
         f.write("9.0.0\n")
     code = home.open(one, words=["--yes"])
-    check(code != 0 and home.version() == "0.1.0" and "9.0.0 installed.\nThis file has the older 0.1.0. To have that one, remove KytyLink first." in home.windows(), "%d, %s" % (code, home.windows()))
+    check(code != 0 and home.version() == OURS and "9.0.0 installed.\nThis file has the older " + OURS + ". To have that one, remove KytyLink first." in home.windows(), "%d, %s" % (code, home.windows()))
     check(open(home.own + "/app/version").read() == "9.0.0\n" and home.is_clean(), "the newer one stays")
 
 
@@ -507,7 +509,7 @@ def programs_that_break():
     """One that does not start on this headset, and one that breaks only with a window."""
     home = with_an_older_one()
     file = package("0.3.0", "no program\n")
-    check(home.open(file) != 0 and "Does not start" in home.windows() and home.version() == "0.1.0" and home.is_clean(), "one that does not start: " + home.windows())
+    check(home.open(file) != 0 and "Does not start" in home.windows() and home.version() == OURS and home.is_clean(), "one that does not start: " + home.windows())
     file = package("0.4.0", '#!/bin/sh\n[ "$2" = --hidden ] || kill -SEGV $$\necho "Installed without."\nexit 3\n')
     check(home.open(file) == 0 and "Installed without." in home.windows(), "one without a window: " + home.windows())
 
@@ -519,14 +521,14 @@ def other_windows():
     # Then the program's own window asks, and here none can come.
     running = home.start(["sh", two + SCRIPT], stdout=subprocess.PIPE, text=True)
     said = running.communicate(timeout=60)[0]
-    check(running.returncode != 0 and home.version() == "0.1.0" and home.is_clean() and "Nobody can be asked here." in said, "without any program for windows: " + said)
+    check(running.returncode != 0 and home.version() == OURS and home.is_clean() and "Nobody can be asked here." in said, "without any program for windows: " + said)
     check(home.open(two, words=["--yes"]) == 0 and home.version() == "0.2.0", "and without a question")
     tool("zenity", """if [ "$1" = --question ]; then printf "%s\\n" "${3#--text=}" "[${4#--ok-label=}] [${5#--cancel-label=}]" >> "$HOME/questions"; [ ! -f "$HOME/answer" ] || exit "$(cat "$HOME/answer")"; exit 0; fi
 printf "%s\\n" "${3#--text=}" >> "$HOME/windows"
 case $3 in *Downloading*) [ "$4" = --ok-label=Cancel ] || echo "no Cancel" >> "$HOME/windows"; exec sleep 9 ;; esac
 """)
     check(home.open(two) == 0 and home.windows() == "Downloading 0.2.0\nInstalled.\nIn Steam.\nStart KytyLink from Steam.\n", "zenity: " + home.windows())
-    check(home.windows("questions") == "Update KytyLink?\n0.1.0 is installed, this is 0.2.0.\n" + GOES + "[Update] [Cancel]\n", "zenity asks: " + home.windows("questions"))
+    check(home.windows("questions") == "Update KytyLink?\n" + OURS + " is installed, this is 0.2.0.\n" + GOES + "[Update] [Cancel]\n", "zenity asks: " + home.windows("questions"))
     before = home.all()
     home.set("answer", "1")
     check(home.open(two) == 0 and home.windows() == "" and home.all() == before, "and no is no")
@@ -543,7 +545,7 @@ def its_own_window():
     """One that nobody sees, where a graphics card's driver can draw into it."""
     home = with_an_older_one()
     # Removed: nobody can be asked without a window, so nothing is.
-    check(home.start(["sh", home.own + "/app/kytylink.sh", "--remove"]).wait(20) != 0 and home.version() == "0.1.0", "it is not removed without a question")
+    check(home.start(["sh", home.own + "/app/kytylink.sh", "--remove"]).wait(20) != 0 and home.version() == OURS, "it is not removed without a question")
     home.env["SDL_VIDEO_DRIVER"] = "offscreen"
     if "VK_DRIVER_FILES" in os.environ:
         home.env["VK_DRIVER_FILES"] = os.environ["VK_DRIVER_FILES"]
@@ -603,7 +605,7 @@ def its_own_window():
     for p in page:
         os.kill(p, signal.SIGTERM)
     said = running.communicate(timeout=60)[0]
-    check(running.returncode == 0 and said == "Downloading 0.1.0\n" and not os.path.exists(fresh.own) and {p for p in fresh.all() if "/.cache" not in p} == set(before), "closed there: %d, %s" % (running.returncode, said))
+    check(running.returncode == 0 and said == "Downloading " + OURS + "\n" and not os.path.exists(fresh.own) and {p for p in fresh.all() if "/.cache" not in p} == set(before), "closed there: %d, %s" % (running.returncode, said))
     os.rename(tools + "/kdialog-away", tools + "/kdialog")
 
 
