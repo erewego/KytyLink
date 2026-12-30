@@ -19,8 +19,9 @@
 #include <utility>
 #include <vector>
 
-// A network between the two ends that can be made bad. To the app it is the host at 127.0.0.2, to the host it is an app at 127.0.0.3; the host has to
-// be at 127.0.0.1 and take its datagrams at the port that this one has found free. IPv4 only: IPv6 has one address for a machine itself.
+// A network between the two ends that can be made bad. To the app it is the host at 127.0.0.2, to the host it is an app at 127.0.0.3; the host
+// takes its datagrams at the number that this one has found free for itself. That says nothing of the host's address: at 127.0.0.1 each app on this machine has a port that the system chose, those of the
+// tests beside this one too, and one of them may have that number. So the host is at Host(), where nobody is by himself. IPv4 only: IPv6 has one address for a machine itself.
 class Relay {
 public:
 	// Any thread, at any time.
@@ -51,6 +52,8 @@ public:
 		m_datagram_port = m_datagrams.Local().port;
 		return true;
 	}
+	// Where the host listens for its app: an address of its own.
+	static KytyLink::Address Host() { return At(4, 0); }
 	[[nodiscard]] KytyLink::Address Door() const { return KytyLink::System::LocalAddress(m_door); }
 	[[nodiscard]] uint16_t          DatagramPort() const { return m_datagram_port; }
 

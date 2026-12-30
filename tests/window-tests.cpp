@@ -1469,7 +1469,7 @@ public:
 			CHECK(between->Listen(error));
 			settings.datagram_port = between->DatagramPort();
 		}
-		settings.doors[0] = Address::Loopback(Family::V4, 0);
+		settings.doors[0] = between != nullptr ? Relay::Host() : Address::Loopback(Family::V4, 0);
 		settings.secret   = secret;
 		CHECK(host.Begin(settings, {.width = 1920, .height = 1080, .picture_bytes = BYTES, .sound = SoundFormat {.frames = 120}}, error));
 		if (between != nullptr) {

@@ -97,6 +97,12 @@ HostSettings At(Family family, uint16_t datagram_port = 0) {
 	return s;
 }
 
+HostSettings Behind(const Relay& relay) { // that network between it and its app
+	HostSettings s = At(Family::V4, relay.DatagramPort());
+	s.doors[0]     = Relay::Host();
+	return s;
+}
+
 HostOffer Offer(uint32_t width = 1280, uint32_t height = 720) {
 	return {.width = width, .height = height, .sound = SOUND};
 }
@@ -896,7 +902,7 @@ struct Rig { // host, relay, app
 
 	explicit Rig(const HostOffer& offer = Offer()) {
 		Error error;
-		CHECK(relay.Listen(error) && host.Begin(At(Family::V4, relay.DatagramPort()), offer, error));
+		CHECK(relay.Listen(error) && host.Begin(Behind(relay), offer, error));
 		if (error.Any()) {
 			std::printf("  %s\n", error.Text());
 		}
@@ -904,6 +910,34 @@ struct Rig { // host, relay, app
 	}
 	void Connect() { app.Connect(relay.Door(), Secret(), {}); }
 };
+
+// Another program's app has the number that the network found free, at the address where every app is that says none. A host there cannot open it: the app is told, and does not try again, because it is
+// the host that was told to take this one and no other (HostSettings::datagram_port; without that the system chooses one that is free). At an address of its own the host has it all the same.
+void PortTaken() {
+	Relay       relay;
+	HostSession host;
+	UdpSocket   other;
+	UdpSettings taken;
+	Error       error;
+	CHECK(relay.Listen(error));
+	taken.local = Address::Loopback(Family::V4, relay.DatagramPort());
+	if (!other.Open(taken, error)) { // then another program has it already, which is as good
+		std::printf("  %s\n", error.Text());
+		error = {};
+	}
+	CHECK(host.Begin(At(Family::V4, relay.DatagramPort()), Offer(), error));
+	{
+		AppSession app("App");
+		app.Connect(host.Door(0), Secret(), {});
+		CHECK(Until(2 * SECOND, [&] { return app.Status().problem != Problem::None; }) && app.Status().problem == Problem::NotStarted && std::strcmp(app.Status().note.data(), "No port") == 0);
+	}
+	host.End();
+	CHECK(host.Begin(Behind(relay), Offer(), error));
+	relay.Begin(host.Door(0));
+	AppSession app("App");
+	app.Connect(relay.Door(), Secret(), {});
+	CHECK(Connected(app) && Until(SECOND, [&] { return host.Status().connection != 0; }));
+}
 
 void Losses() {
 	struct How {
@@ -2021,7 +2055,7 @@ void WhichPlayer() {
 	} emulator;
 	Error error;
 	CHECK(emulator.relay.Listen(error));
-	HostSettings settings = At(Family::V4, emulator.relay.DatagramPort());
+	HostSettings settings = Behind(emulator.relay);
 	settings.players      = 2;
 	settings.tell         = [](void* self, HostNews what) { static_cast<Emulator*>(self)->told += what == HostNews::App ? 1 : 0; };
 	settings.tell_context = &emulator;
@@ -3207,6 +3241,7 @@ int main(int argc, char** argv) {
 	run("v4", [] { Everything(Family::V4); });
 	run("v6", [] { Everything(Family::V6); });
 	run("news", News);
+	run("port taken", PortTaken);
 	run("losses", Losses);
 	run("slow network", SlowNetwork);
 	run("drawn ahead", DrawnAhead);
