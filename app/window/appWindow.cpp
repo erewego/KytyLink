@@ -271,6 +271,7 @@ void AppWindow::ShowOn(PlayerScreen& screen) {
 	m_frames           = figures.frames;
 	m_unpacked         = figures.pictures;
 	m_feed->AnotherScreen(m_session->Status().picture);
+	screen.Set(m_screen_wish); // the other one may have been told of another light meanwhile
 }
 
 // The host still has a headset from us while the window shows the pages. Datagrams get lost, so it is not said only once.
