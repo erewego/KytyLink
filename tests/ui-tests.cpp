@@ -2406,6 +2406,15 @@ void TheFocusStartsWhereAPressCounts() {
 	b.data.state.step = TitleStep::Loading;
 	b.Press(b.Find(Act::PickTitle));
 	CHECK(b.pages->Asked() == Question::CloseFirst && b.Focused()->text == "Cancel"); // not "Switch"
+	g_where = "a title that is only at the TV";
+	Player tv(By::Pad, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Running); d.state.tv_only = true; });
+	CHECK(tv.Says("Running", true) && tv.Says("TV only", true) && tv.Focused()->act == Act::PickRunning && tv.Focused()->enabled);
+	tv.Send(Kind::Press);
+	CHECK(tv.pages->Asked() == Question::PlayOrClose && !tv.Choice("Play")->enabled && tv.Says("TV only", true) && tv.Choice("Close game")->enabled && tv.Focused()->text == "Cancel");
+	tv.Press(tv.Choice("Close game"));
+	CHECK(tv.pages->Asked() == Question::CloseGame);
+	Player only(By::Pad, [](MadeUpData& d) { d.Connected(5); d.Run(TitleStep::Running); d.state.tv_only = true; d.state.may_start = false; });
+	CHECK(only.Says("TV only", true) && !only.Find(Act::PickRunning)->enabled); // nothing can be done with it from here
 	g_where = "too many tries";
 	Player c(By::Pad, [](MadeUpData& d) { d.Boxes(); d.follows = false; });
 	c.Press(c.FindId("study"));
@@ -2550,7 +2559,7 @@ void WhatCannotBeStartedNow() {
 // How a title ended, which one, and why if that is known.
 void HowATitleEnded() {
 	for (const auto& [problem, words]: {std::pair {Problem::Ended, "Game ended"}, {Problem::TitleCrashed, "Game crashed"}, {Problem::TitleClosed, "Game closed"}, {Problem::TitleStopped, "Game stopped"},
-	                                    {Problem::NotStarted, "Not started"}, {Problem::NotClosed, "Not closed"}}) {
+	                                    {Problem::NotStarted, "Not started"}, {Problem::NotClosed, "Not closed"}, {Problem::TvOnly, "TV only"}}) {
 		g_where = words;
 		Player p(By::Pad, [&](MadeUpData& d) { d.Connected(5); d.state.problem = problem; d.state.problem_title = "Orchard\n"; });
 		CHECK(p.pages->Where() == Page::Library && p.Says(words, true) && p.Says("Orchard ", true) && p.Find(Act::Answer, 1) == nullptr);
@@ -2631,7 +2640,7 @@ void FaultsAreAmber() {
 		}
 		return count;
 	};
-	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired, Problem::Crashed, Problem::TitleCrashed, Problem::TitleClosed, Problem::TitleStopped, Problem::NotClosed}) {
+	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired, Problem::Crashed, Problem::TitleCrashed, Problem::TitleClosed, Problem::TitleStopped, Problem::NotClosed, Problem::TvOnly}) {
 		g_where = "problem " + std::to_string(static_cast<int>(problem));
 		Player p(By::Pad, [&](MadeUpData& d) { d.Boxes(); d.state.problem = problem; });
 		CHECK(amber(p) > 50);
@@ -4477,7 +4486,7 @@ void AnythingGoes(uint32_t seed, int count) {
 			switch (upto(20)) {
 				case 0: s.link = static_cast<LinkStep>(upto(3)); break;
 				case 1: s.pairing = static_cast<PairingStep>(upto(5)); break;
-				case 2: s.problem = static_cast<Problem>(upto(static_cast<uint32_t>(Problem::NotClosed) + 1)); break;
+				case 2: s.problem = static_cast<Problem>(upto(static_cast<uint32_t>(Problem::TvOnly) + 1)); break;
 				case 3: s.step = static_cast<TitleStep>(upto(6)); break;
 				case 4: s.show = static_cast<Show>(upto(3)); break;
 				case 5: s.title = s.titles.empty() ? "gone" : s.titles[upto(static_cast<uint32_t>(s.titles.size()))].id; break;

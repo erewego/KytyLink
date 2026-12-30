@@ -227,6 +227,17 @@ void PagesData::FollowLibrary(const LibraryStatus& library, SessionStatus& statu
 		if (now.run == m_run) {
 			m_run_title = now.title;
 			m_run_name  = NameOf(now.title);
+		}
+		if (now.run == m_run && now.alone) { // it runs, and nothing of it comes here: from now on it is one of the system's, to be closed from the library
+			SendOff(status);
+			m_trouble = m_closed == m_run ? m_trouble : Trouble {Problem::TvOnly, {}, m_run_name};
+			m_watched.reset();
+			m_screen.reset();
+			m_run      = 0;
+			m_ended_at = 0;
+			m_may_go   = false;
+			m_show     = Show::Pages;
+		} else if (now.run == m_run) {
 			m_may_go    = m_may_go || !now.takes_app; // it starts itself again, perhaps
 			if (m_may_go && now.takes_app && !now.other_app && status.link == LinkStep::None && status.problem == Problem::None && !HeadsetFirst(now)) {
 				See(status, m_again || m_seen_run == m_run);
@@ -459,6 +470,7 @@ void PagesData::ShowStep(const LibraryStatus& library, const SessionStatus& stat
 	const SystemNow& now = library.now;
 	m_state.step         = StepOf(now.step);
 	m_state.title        = now.title.data();
+	m_state.tv_only      = now.alone;
 	m_state.second       = SecondOf(now.second);
 	const Shown shown    = {m_state.system, now.run, now.title};
 	m_shown              = ShowsTitle() && now.run == m_run ? shown : m_shown;

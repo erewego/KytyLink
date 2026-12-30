@@ -945,6 +945,41 @@ void TheLibrary() {
 		s.data.Start("MADE1", false, "");
 		CHECK(s.library.asks.size() == 2);
 	}
+	{ // it runs, and can only be seen at the system: said once to who has started it. It is closed from the library as any other
+		const auto alone = [&](RunStep step, uint32_t run) {
+			SystemNow now = runs(step, run, "MADE2");
+			now.alone     = true;
+			return now;
+		};
+		Served s;
+		s.data.Start("MADE2", false, "");
+		s.Answer(RunAnswer::Accepted);
+		s.Now(runs(Runs::Starting, 6, "MADE2"));
+		CHECK(!s.data.State().tv_only);
+		s.Now(alone(Runs::Running, 6));
+		CHECK(s.Says(Problem::TvOnly, "Name MADE2") && !s.Goes() && s.data.State().tv_only && s.data.State().show == Show::Pages);
+		s.data.DismissProblem();
+		s.Follow(60 * SECOND_US);
+		CHECK(s.Says(Problem::None) && !s.Goes() && s.data.State().step == TitleStep::Running && s.data.State().title == "MADE2");
+		s.data.CloseTitle("MADE2");
+		CHECK(s.library.asks.size() == 2 && s.library.asks[1] == (MadeUpLibrary::Ask {.run = 6}));
+		s.Answer(RunAnswer::Accepted);
+		CHECK(s.Now(alone(Runs::Closing, 6)).step == TitleStep::Closing);
+		s.Now(over(7, RunEnd::Asked, "MADE2"));
+		CHECK(s.Says(Problem::None) && s.data.State().step == TitleStep::None && !s.data.State().tv_only);
+		// Somebody has started it there: nothing is said, and nobody is taken to it.
+		Served t(alone(Runs::Running, 5));
+		CHECK(t.Says(Problem::None) && !t.Goes() && t.data.State().tv_only && t.data.State().show == Show::Pages);
+		// Closed here while it still started: nothing is said either.
+		Served u;
+		u.data.Start("MADE2", false, "");
+		u.Answer(RunAnswer::Accepted);
+		u.Now(runs(Runs::Starting, 6, "MADE2"));
+		u.data.CloseTitle("MADE2");
+		u.Answer(RunAnswer::Accepted);
+		u.Now(alone(Runs::Closing, 6));
+		CHECK(u.Says(Problem::None) && !u.Goes());
+	}
 	{ // somebody at the system was quicker, with another title
 		Served s;
 		s.data.Start("MADE2", false, "");
@@ -2260,6 +2295,14 @@ void WhatCanHappen(AppWindow& window, std::unique_ptr<TheirService>& service, co
 	CHECK(window.Status().link == LinkStep::None);
 	data.CloseTitle("OTHER00001");
 	CHECK(hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None);
+	hand.For(3200000);
+	data.Start("MADE00012", false, ""); // it runs at the TV alone. That is said, and it is closed from the library
+	CHECK(hand.Until([&] { return state.problem == Problem::TvOnly; }) && state.problem_title == "Made-up: tv-only" && state.step == TitleStep::Running && state.tv_only);
+	data.DismissProblem();
+	CHECK(hand.Until([&] { return window.ThePages().Asked() == Question::None && window.ThePages().Where() == Page::Library && !window.ThePages().Alone(); }) && window.Status().link == LinkStep::None);
+	const auto answer = [](Text text) { return KeyOf(Act::Answer, static_cast<int>(text)); };
+	CHECK(hand.Press(KeyOf(Act::PickRunning)) && hand.Until([&] { return hand.Find(answer(Text::Play)) != nullptr; }) && !hand.Find(answer(Text::Play))->enabled);
+	CHECK(hand.Press(answer(Text::CloseGame)) && hand.Press(answer(Text::Close)) && hand.Until([&] { return state.step == TitleStep::None; }) && state.problem == Problem::None && !state.tv_only);
 	hand.For(3200000);
 	data.Start("MADE00004", false, ""); // hangs after five seconds
 	CHECK(seen() && hand.Until([&] { return !data.ShowsTitle(); }));

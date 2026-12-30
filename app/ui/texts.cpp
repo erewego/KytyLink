@@ -41,6 +41,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Erase, "Erase"},
 	{Text::NoTitles, "No titles"},
 	{Text::WatchOnly, "Watch only"},
+	{Text::TvOnly, "TV only"},
 	{Text::Vr, "VR"},
 	{Text::FilesAway, "Missing"}, // on a title
 	{Text::DesktopMode, "Desktop mode"}, // on the system's own screen: that shows its desktop now, and no games

@@ -37,10 +37,10 @@ enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries
 // Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
 // Crashed: this app, the last time.
 // Ended (it is not known how, or memory ran out), TitleCrashed, TitleClosed (from another device), TitleStopped (somebody ended it from outside), NotStarted, NotClosed: about the title that
-// AppState::problem_title names. One that the player has ended himself, with this app or in the title, is no problem.
+// AppState::problem_title names. TvOnly: the same, of one that was started here and runs, but cannot be seen from here. One that the player has ended himself, with this app or in the title, is no problem.
 //
 // The others are about AppState::system. While that is connected, they are about the one that AskForCode has named, or that was sought.
-enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed };
+enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed, TvOnly };
 
 struct TitleInfo {
 	std::string id;
@@ -148,6 +148,7 @@ struct AppState {
 	bool                   may_pair      = true;  // false: this app knows its systems in another way than by codes, and the pages do not offer it
 	TitleStep              step          = TitleStep::None;
 	std::string            title; // the one of `step`
+	bool                   tv_only       = false; // it can only be seen at the system itself. It is closed as any other
 	bool                   title_seen    = false; // this app has shown its picture already, since it was started there
 	int                    player        = 1;     // that the player here was then, or is: 1 or 2
 	SecondPlace            second        = SecondPlace::None;

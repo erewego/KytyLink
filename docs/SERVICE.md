@@ -103,11 +103,12 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 | `titles`, `titles_known` | Title; `LibraryStatus::titles` not 0. A title that runs and is not on the list is added by its name in Now |
 | `has_service`, `may_start` | `LibraryStatus::service`, `SystemNow::may_start` |
 | `step`, `title` | `SystemNow`. Without a service from Session, as before |
+| `tv_only` | `SystemNow::alone` |
 | `second`, `player` | `SystemNow::second`; what the player here has chosen for this run (`Play`), 1 until then |
 | `second_is_ours` | this app is player 2 and its session is there or being looked for |
 | `title_seen` | the picture of the run in Now was here. Without a service always true |
 | `service_away` | the library is not connected, though there was a service |
-| `problem`, `problem_note`, `problem_title` | `last`: Quit is none, and Asked and Stopped are none when it was asked for with this app; Unknown and OutOfMemory are Ended, Asked by another device TitleClosed, Stopped TitleStopped, Crashed TitleCrashed, NotStarted that; with `text`. `RunReply`: NotStarted or NotClosed, with `text` or a word or two for the number. Else as before |
+| `problem`, `problem_note`, `problem_title` | `last`: Quit is none, and Asked and Stopped are none when it was asked for with this app; Unknown and OutOfMemory are Ended, Asked by another device TitleClosed, Stopped TitleStopped, Crashed TitleCrashed, NotStarted that; with `text`. A title that was started here and is `alone` is TvOnly. `RunReply`: NotStarted or NotClosed, with `text` or a word or two for the number. Else as before |
 | `Start(title, in_vr, running)`, `CloseTitle(running)`, `EndTitle(running)` | `ends` and `run`: that of Now at the moment when the player was asked, if its title is `running`; else nothing is sent. `WaitLonger`: CloseTitle again |
 
 ## What goes on
@@ -124,6 +125,9 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 **A title that was started and never attaches**, because it hangs before that or does not take part, keeps its run until `HasEnded` says that it has ended. It is closed as any other: CloseTitle, and with NoAnswer from outside. So nobody has to go to the system for it. When nothing of it is there after the two minutes,
 or after it was ended from outside, it has ended: `HasEnded` may not leave that open, or the run would stay for ever.
 
+**A title that runs without taking part** is on the page like any other that runs, whoever has started it (`TitlesHere::Alone`, asked once a second while an app looks at the library): Running, with `SystemNow::alone`. To see it is grey, "TV only"; to close it is offered to whoever may close titles, and to start another one in its place as well.
+It hears nothing from the service, so CloseTitle ends it from outside at once, and Now says Asked all the same. Whoever has started it with his app is told "TV only", once, and is back on the page. When no app is in the library any more the service forgets it; the next one gets it with a new run.
+
 **Another title attaches than the one that was started**: somebody at the system was quicker. The start is off (NotStarted, with its run), and the one that is there gets a run of its own. One with `goes_on` is the same title still, whatever its id.
 
 **How it ended**: what the title said last (Ending). Without that, what `HasEnded` finds within five seconds: the emulator's script knows the status of the program and whether memory ran out. Else Crashed.
@@ -137,7 +141,7 @@ CloseTitle, and Now says so; when it does not answer, the start is off and NoAns
 
 **It waits until the one before is put away.** When a title has ended, its script is still busy: it shows how it ended, or a video, and has Steam come back. For so long `TitlesHere::Start` says NotYet, also in the moment
 between the title's last word and the end of its program, for a start in its place comes right behind that word: the service says with it which title that was. It asks again each second, for 90 seconds at most. The step is Starting
-meanwhile, and the two minutes count from when it was done. When a title runs that does not take part, that is no NotYet but Failed, with a word for the player.
+meanwhile, and the two minutes count from when it was done. When a title runs that does not take part and that the service does not know of yet, that is no NotYet but Failed, with a word for the player.
 
 ## The system's own screen
 

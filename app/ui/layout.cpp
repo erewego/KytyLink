@@ -141,6 +141,7 @@ Text ProblemText(Problem problem) {
 		case Problem::TitleCrashed: return Text::GameCrashed;
 		case Problem::TitleClosed: return Text::GameClosed;
 		case Problem::TitleStopped: return Text::GameStopped;
+		case Problem::TvOnly: return Text::TvOnly;
 		case Problem::NotClosed: return Text::NotClosed;
 	}
 	return Text::None;
@@ -487,7 +488,8 @@ void Pages::BuildRunning(float& y) {
 	const Rect        column = Column(100000);
 	const Rect        r      = {column.x, y, column.w, HEIGHT};
 	const std::string name   = TitleName(s.title);
-	const bool        open   = s.step == TitleStep::Running;
+	const bool        runs   = s.step == TitleStep::Running;
+	const bool        open   = runs && !s.tv_only; // it can be seen here
 	auto&             card   = AddAct(Look::Panel, r, "", Act::PickRunning);
 	card.scrolls             = true;
 	card.enabled             = open || (s.may_start && !s.service_away && s.step != TitleStep::Closing);
@@ -499,9 +501,9 @@ void Pages::BuildRunning(float& y) {
 	picture.id      = s.title;
 
 	float right = r.Right() - 24;
-	if (!s.may_start && s.has_service) {
-		const float w = m_painter.Width(Say(Text::WatchOnly), Style::TEXT_SMALL) + 1;
-		auto&       e = Add(Look::Label, {right - w, r.y, w, HEIGHT}, Text::WatchOnly);
+	if (const Text only = s.tv_only ? Text::TvOnly : !s.may_start && s.has_service ? Text::WatchOnly : Text::None; only != Text::None) {
+		const float w = m_painter.Width(Say(only), Style::TEXT_SMALL) + 1;
+		auto&       e = Add(Look::Label, {right - w, r.y, w, HEIGHT}, only);
 		e.scrolls     = true;
 		e.warns       = true;
 		right -= w + 24;
@@ -511,7 +513,7 @@ void Pages::BuildRunning(float& y) {
 	const float text_w = right - text_x;
 	const bool  two    = m_painter.Width(name, Style::TEXT_NAME) > text_w; // lines
 	Add(Look::Name, {text_x, r.y + (two ? 9.0f : 20.0f), text_w, two ? 64.0f : 40.0f}, name).scrolls = true;
-	auto& step   = Add(open ? Look::Label : Look::Spinner, {text_x, r.y + (two ? 77.0f : 64.0f), text_w, 32}, StepText(s.step));
+	auto& step   = Add(runs ? Look::Label : Look::Spinner, {text_x, r.y + (two ? 77.0f : 64.0f), text_w, 32}, StepText(s.step));
 	step.scrolls = true;
 	y += HEIGHT + BAND_GAP;
 }
@@ -899,7 +901,7 @@ void Pages::BuildQuestion() {
 			}
 			const bool paired   = s.problem != Problem::NotStarted || !IsPairing(); // else it is the pairing that has not started, and no title
 			const bool of_title = paired && (s.problem == Problem::NotStarted || s.problem == Problem::Ended || s.problem == Problem::TitleCrashed || s.problem == Problem::TitleClosed ||
-			                                 s.problem == Problem::TitleStopped || s.problem == Problem::NotClosed);
+			                                 s.problem == Problem::TitleStopped || s.problem == Problem::NotClosed || s.problem == Problem::TvOnly);
 			const std::string which = !of_title ? std::string() : !s.problem_title.empty() ? NameOf(s.problem_title, s.problem_title) : title;
 			const bool        both  = !which.empty() && !s.problem_note.empty();
 			if (s.problem == Problem::NotFound && box != nullptr && box->paired) {
@@ -914,12 +916,12 @@ void Pages::BuildQuestion() {
 		case Question::Connecting: Ask(Text::Connecting, BoxName(s.system), {{Text::Cancel}}, Tone::Waits); break;
 		case Question::Starting: BuildStarting(); break;
 		case Question::PlayOrClose: {
-			const bool open = s.step == TitleStep::Running;
+			const bool open = s.step == TitleStep::Running && !s.tv_only;
 			const auto as   = [&](Text text, bool two) { // player 2's place may be somebody else's
 				const Text why = !two || s.second_is_ours ? Text::None : s.second == SecondPlace::Taken ? Text::Taken : s.second == SecondPlace::VrGame ? Text::VrGame : Text::None;
 				return Choice {text, open && why == Text::None, why, true};
 			};
-			std::vector<Choice> choices = {{SeeText(), open}};
+			std::vector<Choice> choices = {{SeeText(), open, s.tv_only ? Text::TvOnly : Text::None, s.tv_only}};
 			if (s.second != SecondPlace::None) {
 				const bool two = PlaysAs() == 2;
 				choices        = {as(SeeText(), two), as(two ? Text::PlayAsOne : Text::PlayAsTwo, !two)};
