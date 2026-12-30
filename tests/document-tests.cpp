@@ -331,7 +331,7 @@ void Blocks(const Document& d) {
 	const auto                all = [&](size_t size) { return std::span<const uint8_t>(out).first(size); };
 
 	const PictureFacts facts {.frame = 1, .coded_width = 1600, .coded_height = 800, .eye_width = 800, .eye_height = 800, .headset_state = 1, .head = POSE, .lenses = LENSES,
-	                          .columns = 2, .rows = 3, .code_us = 1};
+	                          .columns = 2, .rows = 3, .code_us = 1, .bits = 10};
 	const std::array<uint16_t, 10> tables = {};
 	const std::array<uint16_t, 2>  joined = {3, 4};
 	const auto                     reads  = [](std::span<const uint8_t> in) {
