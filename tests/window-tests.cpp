@@ -140,6 +140,8 @@ void TheData() {
 	CHECK(data.State().link == LinkStep::Connecting && library.to == session.to && library.kept.empty() && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == system);
 	session.status = {.connection = 1, .link = LinkStep::Connected, .figures = {.asked = {2560, 1440}, .shown = {1920, 1080}}};
 	CHECK(follow().step == TitleStep::Loading && data.State().show == Show::Pages && !data.ShowsTitle()); // the window is not black meanwhile
+	library.lacks = false;
+	CHECK(data.Lacks("MADE1", Art::Start, 1280, 720)); // without a service there are none
 	CHECK(data.State().figures.asked == PictureSize {} && data.State().figures.shown.width == 1920);
 	session.status.picture = true;
 	CHECK(follow().step == TitleStep::Running && data.State().show == Show::Nothing && data.ShowsTitle());
@@ -388,6 +390,7 @@ public:
 
 	// What goes on there when the player picks it.
 	explicit Served(const SystemNow& first = {.may_start = true}) {
+		library.lacks   = false;
 		library.missing = false;
 		for (const char* id: {"MADE1", "MADE2", "MADE3"}) {
 			library.titles.push_back({.list = 1, .id = Id(id), .name = MadeUpLibrary::Words((std::string("Name ") + id).c_str()), .vr = std::string_view(id) == "MADE3"});
@@ -395,8 +398,12 @@ public:
 		system = data.AddSystem("192.0.2.7");
 		data.Connect(system);
 		CHECK(Follow().link == LinkStep::Connecting && session.status.link == LinkStep::None);
+		CHECK(!data.Lacks("MADE1", Art::Start, 1280, 720)); // whether there is a library is not known yet
 		library.status = {.service = ServiceIs::There, .link = LinkStep::Connected, .now = first, .titles = 1};
 		Follow();
+		CHECK(!data.Lacks("MADE1", Art::Start, 1280, 720)); // now it is as the library says
+		library.lacks = true;
+		CHECK(data.Lacks("MADE1", Art::Start, 1280, 720));
 	}
 	const AppState& Follow(uint64_t later_us = 16000) {
 		m_now += later_us;

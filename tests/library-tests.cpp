@@ -438,6 +438,7 @@ void AList() {
 	CHECK(Until([&] { return HasList(library, 2); }) && library.Titles()[1].art[0] == 501);
 	host.SayList(3, {});
 	CHECK(Until([&] { return HasList(library, 0); }));
+	CHECK(library.Lacks(Id("MADE10000"), ArtKind::Start, 100, 100)); // an empty list is one too
 
 	// What goes on.
 	host.Say({.step = RunStep::Loading, .run = 5, .title = Id("MADE10001"), .name = Words("One"), .takes_app = true});

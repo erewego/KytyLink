@@ -328,6 +328,7 @@ public:
 	std::filesystem::path             kept;
 	bool                              again = false;
 	bool                              stays = false;
+	bool                              lacks = true; // every picture
 	int                               forgotten = 0; // systems
 
 	static KytyLink::TitleId Id(const char* text) {
@@ -355,7 +356,7 @@ public:
 	bool                                     Start(const KytyLink::TitleId& title, KytyLink::PlayOn on, uint32_t ends) override { return Note({.start = true, .title = title, .on = on, .run = ends}); }
 	bool                                     CloseTitle(uint32_t run, bool outside) override { return Note({.run = run, .outside = outside}); }
 	bool                                     Picture(const KytyLink::TitleId&, KytyLink::ArtKind, int, int, KytyLink::TitlePicture&) override { return false; }
-	bool                                     Lacks(const KytyLink::TitleId&, KytyLink::ArtKind, int, int) override { return true; }
+	bool                                     Lacks(const KytyLink::TitleId&, KytyLink::ArtKind, int, int) override { return lacks; }
 	void                                     Forget(const std::filesystem::path&, const KytyLink::PublicKey&) override { forgotten++; }
 
 private:
