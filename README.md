@@ -78,8 +78,8 @@ Take one file from the [page of releases](https://github.com/erewego/KytyLink/re
 
 1. Dashboard, **+**, **Desktop**.
 2. In the browser there, download the file from the page of releases.
-3. Open it in the folder Downloads. When the desktop asks: **Execute**, then **Continue**.
-4. Wait for "Added to Steam".
+3. In the folder Downloads, take `.download` off the end of its name, if it is there.
+4. Open it. When the desktop asks: **Execute**, then **Continue**. Wait for "In Steam".
 5. Start KytyLink from Steam's library.
 
 [If something of that is different, a newer version, and how to remove it](packages/frame/HOWTO.md)
@@ -96,7 +96,7 @@ Settings, **Add to Steam** puts KytyLink there with its name, icon and pictures.
 - If Steam runs, the row says "Close Steam". Close it while KytyLink is open, wait until the row says "In Steam", and start it again.
 - If you move KytyLink to another folder, the row says "Update in Steam".
 - Steam from Flatpak or Snap is left alone: add KytyLink by hand, with Games, Add a Non-Steam Game.
-- On a Steam Frame the install file does it. Steam cannot be closed there, so it is asked to take KytyLink as it runs; an entry from an older folder is kept, and starts the new one from then on.
+- On a Steam Frame the install file does it. Steam cannot be closed there, so it is asked to take KytyLink as it runs; an entry from an older folder is kept, and starts the new one from then on, as long as that folder is there.
 
 The pictures alone are in [packages/steam-art](packages/steam-art), and in the folders for Windows and the Steam Frame: right-click KytyLink in the library, Manage, Set custom artwork
 (`library.png`); on its page, right-click the background (`hero.png`) and then the name (`logo.png`). `header.png` is for the wide tile.

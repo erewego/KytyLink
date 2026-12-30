@@ -8,30 +8,41 @@ All in the headset. No PC, no developer mode, no password.
 
 1. Open the dashboard, choose **+**, then **Desktop**.
 2. There, in the browser, go to the [page of releases](https://github.com/erewego/KytyLink/releases) and download **`install-kytylink-frame.desktop`**. If the browser asks whether to keep it, keep it.
-3. Open the folder Downloads and open the file. The desktop asks what to do with it, and whether you trust it: **Execute**, then **Continue**.
-4. A window says "Installed" and "Added to Steam". Close it.
+3. Open the folder Downloads. Firefox puts `.download` behind the file's name: take that off again (F2), so that it ends in `.desktop`.
+4. Open the file. The desktop asks what to do with it, and whether you trust it: **Execute**, then **Continue**. A window says "Installed" and "In Steam". Close it.
 5. Start **KytyLink** from Steam's library, among the non-Steam games. Always from there: only so its window gets the controllers.
 
 Leave Steam Input on for it.
 
 | If | Then |
 |---|---|
-| there is no browser on the desktop | install one in Discover, the desktop's own shop |
-| the file is called `...desktop.download` (Firefox does that) | rename it, so that it ends in `.desktop` |
-| the file opens as text, or nothing happens | open Konsole on the desktop, and paste this line: `curl -fsS @OPEN: the address of this version's files@/frame.sh \| sh` |
-| it says that Steam has not answered | look in the library. If KytyLink is not there: Steam, Games, **Add a Non-Steam Game to My Library**, KytyLink |
-| it says that Steam has another KytyLink | remove that one from the library, and open the file again |
+| there is no browser on the desktop | install Firefox in Discover, the desktop's own shop |
+| the file opens as text, or nothing happens | open Konsole on the desktop, and paste this line: `curl -fsS https://github.com/erewego/KytyLink/releases/download/v0.1.0/frame.sh \| sh` |
+| "Not downloaded" | the line below it says where to look: the internet, the headset's date, or a new install file |
+| "No answer" | Steam was asked and has not answered. Look in the library. If KytyLink is not there: Steam, Games, **Add a Non-Steam Game to My Library**, KytyLink |
+| "Old entry" | Steam has a KytyLink that is not there any more, or that is not ours to change. Remove it from the library, and open the file again |
+| "0.2.0 installed" | you have a newer version than this file's. **Cancel** leaves it; **Install older** puts the older one in its place |
 
 **A newer version**: the same steps with the file of that version. Pairing and settings stay, and so does the entry in Steam. If something goes wrong on the way, the version that you have stays as it is.
 
+**If KytyLink was in Steam before, from another folder**: that entry stays, because nobody can change it while Steam runs. In its folder there is a link to the new KytyLink from then on, and what was
+in the link's place lies beside it, with `.before-kytylink` at the end of its name. **Keep that folder**: without it the entry starts nothing and has no picture. If you want to be rid of it, remove
+KytyLink from Steam, delete the folder, and open the install file again.
+
 **To remove it**: on the desktop, in the menu, **Remove KytyLink**. It asks whether pairing and settings go too. The entry in Steam is removed in Steam: KytyLink, Manage, Remove non-Steam game from your library.
 
-**What the file does**: it downloads KytyLink from the page of releases, by HTTPS and from nowhere else, checks that it is the one that it was made for, and puts it into `~/.local/share/kytylink/app`, with
-two entries in the menu beside it (`~/.local/share/applications`). It changes nothing else, and nothing is sent. The app itself asks the internet for nothing, so it does not say when there is a newer version.
+**What the file does**: it downloads KytyLink from the page of releases, by HTTPS and from nowhere else, and checks that it is the one that it was made for. Nothing is sent. It needs no rights, and writes only this:
+
+- `~/.local/share/kytylink`: the app in `app`, its picture, `KytyLink.desktop` (which Steam is given) and `install.txt`
+- `~/.local/share/applications`: two entries in the menu, KytyLink and Remove KytyLink
+- in Steam: the entry, which Steam makes itself, and the pictures for it. To ask Steam it makes the empty file `/tmp/addnonsteamgamefile`, as SteamOS does
+- in the folder of an older KytyLink that Steam starts: the link, as said above
+
+The app itself asks the internet for nothing, so it does not say when there is a newer version.
 
 **Tried in a Steam Frame**, one evening, with one person: pairing; a game in the window at 1920x1080 and 120 pictures a second, started from Steam, with the headset's controllers as a gamepad; a VR
-game with all of the app in VR (`--headset`). **Not tried there yet**: this way to install it (by tests with a made-up Steam and a server on the same machine only), and that the window goes into VR for a
-game and comes back (by tests with a made-up headset only).
+game with all of the app in VR (`--headset`). This way to install it was tried there by the line for Konsole, with the package from a server on the headset itself, over an entry from another folder.
+**Not tried there yet**: the file on the desktop, a new entry in Steam by it, and that the window goes into VR for a game and comes back (by tests with a made-up headset only).
 
 ## Play
 
@@ -53,7 +64,8 @@ Bitrate is 400 Mbit/s at first: over the Frame's Wi-Fi more brought no more, and
 ## If something is wrong
 
 Send `~/.local/share/kytylink/report.txt`, and `report-before.txt` if it is there. The app writes the first at each start, and keeps the one before if that start was cut off; Settings > Report adds
-how it runs now. If it was not installed: `install.txt` in the same folder. There are no names, addresses or serial numbers in it, and it can be read before it is sent. The files beside them are this headset's key and its pairing: give them to nobody.
+how it runs now. There are no names, addresses or serial numbers in it, and it can be read before it is sent. If it was
+not installed: `install.txt` in the same folder. In that one the path of your home folder can stand. The files beside them are this headset's key and its pairing: give them to nobody.
 
 ## From a PC, for developers
 
@@ -68,5 +80,3 @@ ssh steamos@frame ./kytylink-0.1.0-frame/kytylink.sh                       # or 
 ```
 
 If the name `frame` is not found, use the headset's address from its network settings. In a window that Steam has not started the controllers' ray works the pages as a mouse, and their buttons do nothing.
-
-An entry in Steam from such a folder is kept: nobody can change it while Steam runs, so at the place that it looks for there is a link to the installed KytyLink from then on. Do not delete that link.
