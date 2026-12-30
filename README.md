@@ -208,8 +208,8 @@ HP's later ones (Reverb G2) have A, B, X and Y and no trackpad: as Meta's Touch,
 | Trigger | L2, R2 |
 | Menu: on the left, on a Neo 3 either one | Options |
 
-That is where the headset's software has Pico's own kind. SteamVR does not: there they come as Meta's Touch, the same but for **Menu, which probably does nothing**. SteamVR's file for them has
-no such button, nor has the one for Meta's. Then Options, Share, Kyty's menu and the panel are out of reach until you give a button that place under SteamVR's controller bindings.
+That is where the headset's software has Pico's own kind. SteamVR does not: there they come as Meta's Touch, the same but for **Menu, which probably does nothing**: SteamVR's file for them has
+no such button, nor has the one for a Quest's. For that there are [both sticks](#both-sticks-for-menu).
 
 **PlayStation VR2 Sense**, on a PC with Sony's adapter
 
@@ -218,7 +218,24 @@ no such button, nor has the one for Meta's. Then Options, Share, Kyty's menu and
 | Stick, and pressed | the stick, L3, R3 |
 | Cross, Circle; Square, Triangle | themselves |
 | L1, R1; L2, R2 | themselves |
-| Create, Options, PS | **probably nothing**: OpenXR has no kind of its own for these controllers, SteamVR hands them out as Meta's Touch, and its file for that leaves these buttons out. So Share, Kyty's menu and the panel are out of reach as well, until you give a button the place of Menu under SteamVR's controller bindings |
+| Both sticks pressed | Options: [see below](#both-sticks-for-menu) |
+| Create, Options, PS | **probably nothing**: OpenXR has no kind of its own for these controllers, SteamVR hands them out as Meta's Touch, and its file for that leaves these buttons out |
+
+#### Both sticks for Menu
+
+Only for controllers that come as Meta's Touch through SteamVR: PS VR2 Sense, Pico, Quest. There both sticks, pressed at once (within a quarter of a second), are the Menu button that does not arrive:
+
+| Both sticks pressed | is |
+|---|---|
+| alone | Options |
+| with the right grip (R1) held | Share |
+| with the left grip (L1) held | Kyty's menu |
+| with both grips held | the panel |
+
+If Menu does arrive, because SteamVR has learned it or you have given a button that place under its controller bindings, its first press ends this, and both sticks are L3 and R3 again.
+
+What it cannot do: a game that wants L3 and R3 pressed together, as some do for a special move or a photo mode, gets Options there. Press one a little later than the other, and it gets both. And a
+game hears the first of the two sticks for a moment before it gets Options.
 
 ## Settings
 
@@ -228,6 +245,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 |---|---|
 | Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad. Beside it, what is in the way of a [Steam Controller](#play) |
 | Swap A/B, X/Y | Off or On: the lower and the right button change places, and so do the left and the upper one, for whoever is used to a Nintendo pad. In games and on these pages alike, on every controller, a headset's too; the signs at the bottom of a page follow. Not on the keyboard. Kyty's own settings for buttons come after it |
+| Pads in background | Off or On: controllers go on playing the game while another window is in front, and can open and close the panel. Not the keyboard and the mouse, and not on the other pages. A program in front may get the same presses. On Windows the system allows it; what Steam Input gives an app that is not in front is Steam's to decide, and "Direct" does not depend on that. Not in a headset |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |

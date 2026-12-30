@@ -365,13 +365,19 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 			note(i, HeadsetFacts::Grip::Missing);
 			continue;
 		}
-		now.shapes = now.shapes || m_kinds[i]->shapes;
+		now.shapes  = now.shapes || m_kinds[i]->shapes;
+		now.no_menu = now.no_menu || m_kinds[i]->no_menu;
 		ReadHand(i, time, now);
 		hand.grip = Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
 		hand.sure = hand.grip && (sight.flags & TRACKED) == TRACKED;
 		hand.aim  = Locate(xr, m_aims[i], seat, time, PLACED);
 		note(i, HeadsetFacts::Grip::There);
 	}
+	if (now.no_menu && !m_menu_came && (now.held & 1u << static_cast<uint32_t>(PadButton::Start)) != 0) {
+		m_menu_came = true;
+		m_news.push_back(m_profile + ": the menu button arrives, and the sticks do not stand in for it any more");
+	}
+	now.no_menu = now.no_menu && !m_menu_came;
 	for (size_t i = 0; i < 2; i++) {
 		NoteGrip(i, now.hands[i]);
 	}
@@ -407,8 +413,9 @@ void HandControls::AskProfile(HeadsetFacts& facts) {
 	}
 	const auto& name = right.empty() ? left : right;
 	if (!name.empty() && m_profile != name) {
-		m_profile = name;
-		m_notes   = {};
+		m_profile   = name;
+		m_notes     = {};
+		m_menu_came = false;
 		if (const auto* const called = m_kinds[right.empty() ? LEFT : RIGHT]->called; called != nullptr) {
 			m_news.push_back(m_profile + ": " + called);
 		}

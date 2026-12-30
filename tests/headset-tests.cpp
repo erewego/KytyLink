@@ -671,6 +671,51 @@ void Buttons() {
 	now.hands[LEFT].felt  = 0;
 	pad.Swap(false);
 	take();
+	// No menu button arrives: both sticks pressed at once stand in for it, with the grips for what it is with a stick. With a kind that has one they are just that.
+	const uint32_t both   = bit(PadButton::LeftStick) | bit(PadButton::RightStick);
+	const auto     sticks = [&](uint32_t grips, PadButton first = PadButton::LeftStick, uint64_t later_us = 100000) { // what the title has then
+		now.held = grips;
+		take();
+		now.held = grips | bit(first);
+		take();
+		CHECK(state().held == now.held); // whoever presses one is not to wait
+		at += later_us;
+		now.held = grips | both;
+		take();
+		const uint32_t is = state().held & ~grips;
+		now.held          = grips | bit(first);
+		take();
+		CHECK((state().held & both) == (is == both ? bit(first) : 0)); // the one that is let go last is no press of its own
+		now.held = 0;
+		take();
+		CHECK(state().held == 0);
+		return is;
+	};
+	CHECK(sticks(0) == both);
+	now.no_menu = true;
+	for (const PadButton first: {PadButton::LeftStick, PadButton::RightStick}) {
+		CHECK(sticks(0, first) == bit(PadButton::Start) && sticks(bit(PadButton::RightShoulder), first) == bit(PadButton::Back));
+		CHECK(sticks(bit(PadButton::LeftShoulder), first) == (bit(PadButton::Start) | bit(PadButton::LeftStick)));
+		CHECK(!pad.TakeChord() && sticks(0, first, 300000) == both); // the second one so late is meant for the title
+	}
+	now.held = bit(PadButton::LeftShoulder) | bit(PadButton::RightShoulder);
+	take();
+	now.held |= both;
+	take();
+	CHECK(state().held == 0 && pad.TakeChord() && !pad.TakeChord());
+	now.held = 0;
+	take();
+	now.held = both; // both in one look, and one of them again while the other stays down
+	take();
+	CHECK(state().held == bit(PadButton::Start));
+	now.held = bit(PadButton::RightStick);
+	take();
+	now.held = both;
+	take();
+	CHECK(state().held == bit(PadButton::Start));
+	now.held = 0;
+	take();
+	now.no_menu = false;
 	// The Steam Frame's have both, and a cross.
 	now.hands[LEFT].has |= bit(PadButton::Back) | bit(PadButton::Up);
 	CHECK(menu(bit(PadButton::LeftStick)) == bit(PadButton::Start));
@@ -2578,6 +2623,42 @@ void OtherHands(MadeUpCoder& coder) {
 			CHECK(!shakes.empty() && shakes[0].hz == (sense ? 170.0f : 0.0f));
 		});
 		CHECK(said == (sense ? "controllers: " + touch + ": PS VR2 Sense controllers, which come as Touch\n" : ""));
+	}
+	// SteamVR's Touch, which is a Quest's or a Pico's: no menu button is known to come from it. As soon as one does the sticks are only sticks, until other controllers are in the hands. Elsewhere, and
+	// with the kinds that have one there, they always are.
+	const std::string plus  = "/interaction_profiles/meta/touch_controller_plus";
+	const std::string index = "/interaction_profiles/valve/index_controller";
+	struct Way {
+		const char* headset;
+		const char* software;
+		std::string profile;
+		bool        stands_in;
+	};
+	for (const auto& way: {Way {"Made-up headset", "SteamVR/OpenXR", touch, true}, Way {"Made-up headset", "SteamVR/OpenXR", plus, true}, Way {"playstation_vr2", "SteamVR/OpenXR", touch, true},
+	                       Way {"SteamVR", "Made-up runtime", touch, false}, Way {"Made-up headset", "Made-up runtime", plus, false}, Way {"Made-up headset", "SteamVR/OpenXR", index, false}}) {
+		ToHost     t(coder, {.called = way.headset, .software = way.software, .controllers = way.profile});
+		const auto both = [&] {
+			t.Take({{"left/input/thumbstick/click", 1}});
+			const uint32_t is = t.Take({{"right/input/thumbstick/click", 1}}).held;
+			t.Take({{"left/input/thumbstick/click", 0}, {"right/input/thumbstick/click", 0}});
+			return is;
+		};
+		constexpr uint32_t ONLY_STICKS = 1u << static_cast<uint32_t>(PadButton::LeftStick) | 1u << static_cast<uint32_t>(PadButton::RightStick);
+		t.pad.ToTitle(true);
+		t.Take();
+		CHECK(both() == (way.stands_in ? bit(PadButton::Start) : ONLY_STICKS));
+		if (!way.stands_in) {
+			continue;
+		}
+		CHECK(t.Take({{"left/input/menu/click", 1}}).held == bit(PadButton::Start) && !t.s.look.controllers.no_menu);
+		t.Take({{"left/input/menu/click", 0}});
+		CHECK(both() == ONLY_STICKS);
+		t.s.headset.Controllers(index);
+		t.Take();
+		CHECK(both() == ONLY_STICKS);
+		t.s.headset.Controllers(way.profile);
+		t.Take();
+		CHECK(both() == bit(PadButton::Start));
 	}
 	const auto said = Told(coder, {.controllers = touch}, "controllers: ", [&](Stage& s) {
 		ControllersNow& now = s.look.controllers;

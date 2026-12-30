@@ -532,7 +532,7 @@ XRAPI_ATTR XrResult XRAPI_CALL ResultToString(XrInstance, XrResult result, char*
 
 XRAPI_ATTR XrResult XRAPI_CALL GetInstanceProperties(XrInstance, XrInstanceProperties* out) {
 	RULE(out->type == XR_TYPE_INSTANCE_PROPERTIES, "type of XrInstanceProperties");
-	std::strcpy(out->runtimeName, "Made-up runtime");
+	std::strcpy(out->runtimeName, g->wish.software.c_str());
 	out->runtimeVersion = XR_MAKE_VERSION(1, 2, 3);
 	return XR_SUCCESS;
 }

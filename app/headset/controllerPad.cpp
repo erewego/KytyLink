@@ -18,6 +18,8 @@ constexpr uint32_t Bit(PadButton b) {
 	return 1u << static_cast<uint32_t>(b);
 }
 
+constexpr uint32_t STICKS = Bit(PadButton::LeftStick) | Bit(PadButton::RightStick);
+constexpr uint32_t GRIPS  = Bit(PadButton::LeftShoulder) | Bit(PadButton::RightShoulder);
 constexpr uint32_t FACES = Bit(PadButton::South) | Bit(PadButton::East) | Bit(PadButton::West) | Bit(PadButton::North);
 
 // Two single bits of it, each in the other's place.
@@ -50,6 +52,24 @@ uint32_t ControllerPad::MenuButton(const ControllersNow& now) {
 	return m_menu_is;
 }
 
+// `held` with what both sticks are in it, in place of them.
+uint32_t ControllerPad::BothSticks(uint32_t held, bool stand_in, uint64_t now_us) {
+	const uint32_t sticks = held & STICKS;
+	if (sticks == 0) {
+		m_stick_at = 0;
+		m_both     = false;
+		return held;
+	}
+	const uint32_t before = m_held & STICKS;
+	m_stick_at            = m_stick_at != 0 ? m_stick_at : now_us;
+	if (!m_both && stand_in && sticks == STICKS && before != STICKS && now_us - m_stick_at <= AT_ONCE_US) {
+		const uint32_t grips = held & GRIPS;
+		m_both               = true;
+		m_both_are           = grips == 0 ? Bit(PadButton::Start) : grips == Bit(PadButton::LeftShoulder) ? Bit(PadButton::Start) | Bit(PadButton::LeftStick) : Bit(PadButton::Back); // (with both it is the chord for the panel)
+	}
+	return m_both ? (held & ~STICKS) | (sticks == STICKS ? m_both_are : 0) : held;
+}
+
 // What is held and touched, by its meaning: with the four buttons swapped, if that is wanted.
 ControllersNow ControllerPad::Meant(const ControllersNow& now) {
 	ControllersNow is = now;
@@ -75,7 +95,7 @@ void ControllerPad::Take(const ControllersNow& seen, bool focused, const Plane& 
 		m_parts   = {};
 	}
 
-	const uint32_t held = (now.held & ~Bit(PadButton::Start)) | MenuButton(now);
+	const uint32_t held = BothSticks((now.held & ~Bit(PadButton::Start)) | MenuButton(now), now.no_menu, now_us);
 	Press(held, now, events);
 	for (size_t i = 0; i < PAD_BUTTONS; i++) {
 		if (((held ^ m_held) >> i & 1u) != 0) {
