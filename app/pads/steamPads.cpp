@@ -1,6 +1,6 @@
 #include "app/pads/steamPads.h"
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__) // (Android is Linux too, and gives such rights by asking the player)
 
 #include "app/pads/whichPads.h"
 
