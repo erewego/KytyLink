@@ -2,6 +2,8 @@
 
 #include "app/headset/eyeSize.h"
 #include "app/headset/handControls.h"
+#include "app/headset/handModels.h"
+#include "app/headset/handsLayer.h"
 #include "app/headset/hdrWay.h"
 #include "app/headset/headset.h"
 #include "app/headset/headsetImage.h"
@@ -24,6 +26,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <span>
 #include <utility>
 #include <vector>
@@ -47,7 +50,6 @@ constexpr float ROOM_AWAY_M  = 1.5f; // and in a title that is all around
 constexpr float VIEW         = FLAT_WIDTH_M / FLAT_AWAY_M;
 
 constexpr float    RAY_WIDTH_M = 0.006f;
-constexpr float    RAY_FIRST_M = 0.06f; // the controller itself
 constexpr uint32_t RAY_WIDTH   = 16;
 constexpr uint32_t RAY_HEIGHT  = 256;
 
@@ -85,6 +87,13 @@ bool WantsFine() {
 	return ThisSystem::Switch("KYTYLINK_BITS") != "8";
 }
 
+// KYTYLINK_HANDS: how the controllers are seen with the pages. By itself as the headset has them; "plain": the app's own shape; "off": the beam alone.
+enum class HandsWish : uint8_t { Own, Plain, Off };
+HandsWish WishForHands() {
+	const std::string v = ThisSystem::Switch("KYTYLINK_HANDS");
+	return v == "off" ? HandsWish::Off : v == "plain" ? HandsWish::Plain : HandsWish::Own;
+}
+
 class HeadsetVulkan final: public HeadsetScreen {
 public:
 	explicit HeadsetVulkan(XrWay way): m_runtime(way) {}
@@ -112,7 +121,10 @@ public:
 	void                        MayFollow(bool may) override { m_headset.MayFollow(may); }
 	bool                        Rest(bool& worn) override;
 	void                        Shake(const std::array<float, 2>& strengths) override;
-	void                        Show(const std::optional<Ray>& ray) override { m_ray = ray; }
+	void                        Show(const std::optional<Ray>& ray, bool hands) override {
+		m_ray        = ray;
+		m_with_hands = hands;
+	}
 	PlayerCan                   Can() override;
 	[[nodiscard]] PictureSize   PagesSize() const override;
 	[[nodiscard]] Plane         PagesPlane() const override;
@@ -153,6 +165,9 @@ private:
 	bool     ReadyTitle(HeadsetImage& image, uint32_t width, uint32_t height, uint32_t layers);
 	void     TellLight(HeadsetImage& image) const;
 	void     DrawPages(ImDrawData& pages);
+	bool     ReadyHands(VkResult& result);
+	void     TellHands();
+	[[nodiscard]] bool ShowsRay() const;
 	void     Compose(bool title, bool pages);
 
 	[[nodiscard]] float EyeAcross(float tangent) const; // the headset's own pixels across a part of the view; 0: not known yet
@@ -214,6 +229,11 @@ private:
 	uint64_t             m_printed     = 0;     // PagesDrawing::Print of what is in m_pages_image
 
 	std::optional<Ray>                                 m_ray;
+	HandsWish                                          m_hands_wish = HandsWish::Own;
+	HandModels                                         m_hand_models;
+	HandsLayer                                         m_hands;
+	ControllersNow                                     m_controllers; // of the last Look
+	bool                                               m_with_hands = false;
 	std::array<XrCompositionLayerProjectionView, 2>    m_views = {};
 	XrCompositionLayerProjection                       m_around {};
 	std::array<XrCompositionLayerQuad, 5>              m_quads = {};
@@ -280,6 +300,8 @@ bool HeadsetVulkan::Start(Error& error) {
 		error.Set("Headset unsuited");
 		return false;
 	}
+	m_hands_wish = WishForHands();
+	m_hand_models.Begin(m_runtime, m_headset.Session(), m_hands_wish == HandsWish::Own ? HandModels::Wish::Own : HandModels::Wish::Plain);
 	m_hdr.Look(m_runtime.Calls(), m_headset.Session(), m_runtime.Has(XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME), formats);
 	m_report != nullptr ? m_report->Line("HDR: %s", m_hdr.Says().c_str()) : void();
 	return StartDrawing(error);
@@ -306,6 +328,10 @@ bool HeadsetVulkan::StartDrawing(Error& error) {
 			m_hdr.NotDrawn();
 			m_report != nullptr ? m_report->Line("HDR: %s", m_hdr.Says().c_str()) : void();
 		}
+	}
+	if (m_hands_wish != HandsWish::Off) {
+		m_hands.Begin(m_runtime, m_headset.Session(), m_gpu, m_format);
+		TellHands();
 	}
 	const auto eyes = WishForEyes();
 	m_most_eighths  = eyes.eighths;
@@ -407,6 +433,7 @@ void HeadsetVulkan::StopDrawing() {
 	for (auto* const image: {&m_eyes, &m_flat, &m_menu_image, &m_pages_image, &m_ray_image, &m_test_image}) {
 		image->Release();
 	}
+	m_hands.End();
 	m_menu.End();
 	m_decoder.End();
 	m_choice.End();
@@ -418,6 +445,7 @@ void HeadsetVulkan::StopDrawing() {
 
 void HeadsetVulkan::Stop() {
 	StopDrawing();
+	m_hand_models.End();
 	m_headset.End();
 	TellFacts();
 	m_gpu.End();
@@ -518,8 +546,9 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 	if (state == Headset::State::Lost && !m_is_lost) {
 		Lose();
 	}
-	look.lost  = m_is_lost;
-	look.state = m_headset.Read(look.controllers);
+	look.lost     = m_is_lost;
+	look.state    = m_headset.Read(look.controllers);
+	m_controllers = look.controllers;
 	TellFacts();
 	if (!m_due) {
 		m_sleeper.Until(NowUs() + REST_US);
@@ -787,6 +816,37 @@ VkResult HeadsetVulkan::LookAtCard() {
 	return r;
 }
 
+// The controllers, as they are to be seen in this picture. True: there is something to be drawn for them.
+bool HeadsetVulkan::ReadyHands(VkResult& result) {
+	if (m_hands_wish == HandsWish::Off || !m_hands.Works()) {
+		return false;
+	}
+	if (m_headset.TakeOtherHands()) {
+		m_hand_models.Others();
+	}
+	HandsLayer::View view {.eye_width = m_runtime.EyeWidth(), .page = PagesPlane()};
+	const bool       seen = m_headset.Focused() && m_headset.EyesFromSeat(view.eyes); // (the headset's own menu brings its own hands)
+	m_hand_models.Follow(m_controllers, m_headset.Seat(), m_headset.Time(), NowUs());
+	const bool draws = m_hands.Prepare(seen ? m_hand_models.All() : std::span<const HandModels::Placed>(), view, result);
+	TellHands();
+	return draws;
+}
+
+void HeadsetVulkan::TellHands() {
+	auto news = m_hand_models.TakeNews();
+	if (auto more = m_hands.TakeNews(); !more.empty()) {
+		news.push_back(std::move(more));
+	}
+	for (const auto& line: news) {
+		m_report != nullptr ? m_report->Line("controllers: %s", line.c_str()) : void();
+	}
+}
+
+// It begins at a controller that is seen, or that is only out of view. While that one's model is on its way, or nobody knows where it is, there is no beam either.
+bool HeadsetVulkan::ShowsRay() const {
+	return m_ray && m_ray_image.Shown() && (m_hands_wish == HandsWish::Off || !m_hands.Works() || m_hands.IsReady(m_ray->hand));
+}
+
 // All that is new, into the headset's images.
 VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	VkResult r = m_gpu.Finish();
@@ -816,8 +876,9 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	const bool     hangs       = has_pages && Ready(m_pages_image, m_pages_picture.Width(), m_pages_picture.Height());
 	const bool     ray         = m_ray && pages != nullptr && !m_ray_image.Shown() && Ready(m_ray_image, RAY_WIDTH, RAY_HEIGHT);
 	const bool     test        = m_wish.picture_test && m_test_until == 0 && ReadyTest();
-	if (!m_draws_title && !m_takes_menu && !menu && !has_pages && !ray && !test) {
-		return VK_SUCCESS;
+	const bool     hands       = pages != nullptr && m_with_hands && ReadyHands(r);
+	if (r != VK_SUCCESS || (!m_draws_title && !m_takes_menu && !menu && !has_pages && !ray && !test && !hands)) {
+		return r;
 	}
 
 	if ((r = m_gpu.BeginFrame()) != VK_SUCCESS) {
@@ -852,6 +913,9 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	if (test) {
 		m_pipes.DrawTest(m_test_image);
 	}
+	if (hands) {
+		m_hands.Record(m_gpu.Commands());
+	}
 	m_gpu.Mark(Gpu::Moment::End);
 	r = m_gpu.Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
 
@@ -882,6 +946,9 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	}
 	if (ray) {
 		m_ray_image.Give();
+	}
+	if (hands) {
+		m_hands.Give();
 	}
 	if (test && XR_SUCCEEDED(m_test_image.Give())) {
 		m_test_until = NowUs() + TEST_US;
@@ -932,15 +999,15 @@ void HeadsetVulkan::Compose(bool title, bool pages) {
 	}
 	if (pages && m_pages_image.Shown()) {
 		hang(m_pages_image, plane.centre, plane.width, plane.width * shape(m_pages_image), true);
-		if (m_ray && m_ray_image.Shown()) {
-			float         length = 0;
-			const Vector3 way    = {m_ray->to[0] - m_ray->from[0], m_ray->to[1] - m_ray->from[1], m_ray->to[2] - m_ray->from[2]};
-			const float   all    = std::max(std::hypot(way[0], way[1], way[2]), 1e-3f);
-			const float   first  = std::min(RAY_FIRST_M / all, 0.5f);
-			const Pose    where  = Along({m_ray->from[0] + first * way[0], m_ray->from[1] + first * way[1], m_ray->from[2] + first * way[2]}, m_ray->to, {}, length);
+		if (ShowsRay()) {
+			float      length = 0;
+			const Pose where  = Along(m_ray->from, m_ray->to, {}, length);
 			if (length > 0) {
 				hang(m_ray_image, where, RAY_WIDTH_M, length, true);
 			}
+		}
+		if (m_with_hands) {
+			std::ranges::copy(m_hands.Layers(m_headset.Seat()), std::back_inserter(m_layers));
 		}
 	}
 	if (m_test_image.Shown() && NowUs() < m_test_until) {

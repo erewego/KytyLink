@@ -33,6 +33,7 @@ struct HeadsetLook {
 struct Ray {
 	Vector3 from = {};
 	Vector3 to   = {};
+	size_t  hand = RIGHT; // that points
 };
 
 // A screen that is a headset. The title's flat picture hangs in the room and its eyes are all around; the emulator's menu hangs in front of both, and the
@@ -53,7 +54,8 @@ public:
 	virtual bool Look(HeadsetLook& look, Error& error) = 0;
 	// How strong each controller is to shake, left and right, 0 to 1: the strongest since the last call. Once a refresh.
 	virtual void Shake(const std::array<float, 2>& strengths) = 0;
-	virtual void Show(const std::optional<Ray>& ray)          = 0; // from now on, with the pages
+	// From now on, with the pages: the ray, and the two controllers as they are now. `hands`: the player works the pages; over a title alone there is nothing of ours to be seen.
+	virtual void Show(const std::optional<Ray>& ray, bool hands) = 0;
 	virtual void Pace(uint32_t title)                         = 0; // Headset::Pace
 	virtual void MayFollow(bool may)                          = 0; // Headset::MayFollow
 	// Another screen shows the app while nobody wears the headset. All that this one has for drawing is let go, and only the session stays, to hear when somebody puts it on (`worn`). To be called every now

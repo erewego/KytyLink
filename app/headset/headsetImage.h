@@ -47,6 +47,7 @@ public:
 	[[nodiscard]] uint32_t              UsedWidth() const { return m_used.width; }
 	[[nodiscard]] uint32_t              UsedHeight() const { return m_used.height; }
 	[[nodiscard]] uint32_t              Layers() const { return m_layers; }
+	[[nodiscard]] size_t                Count() const { return m_images.size(); } // that take turns
 	[[nodiscard]] VkImage               Image() const { return m_images[m_at].image; }
 	[[nodiscard]] VkImageView           View(uint32_t layer) const { return m_views[size_t {m_at} * m_layers + layer]; }
 	[[nodiscard]] XrSwapchainSubImage   What(uint32_t layer = 0) const; // is shown

@@ -70,6 +70,8 @@ public:
 	[[nodiscard]] bool Focused() const { return m_focused; }
 	// The player has looked straight ahead anew. Once each time.
 	bool          TakeRecentred() { return std::exchange(m_recentred, false); }
+	// Other controllers may be there, or look otherwise. Once each time.
+	bool          TakeOtherHands() { return std::exchange(m_other_hands, false); }
 	HandControls& Hands() { return m_controllers; }
 	HeadsetFacts& Facts() { return m_facts; } // for the report
 
@@ -81,10 +83,12 @@ public:
 	// What the title drew the eyes for, as layers: the pose from the seat that counted when it was told where the head is.
 	XrSpace PlaceEyes(uint64_t state, const std::optional<Pose>& head, const Lenses& drawn_for, std::array<XrPosef, 2>& poses, std::array<XrFovf, 2>& views) const;
 	[[nodiscard]] const Lenses& Glasses() const { return m_lenses; } // all 0: not known yet
+	// Where the eyes are, from the seat, and what each sees. False: that is not known now.
+	bool EyesFromSeat(std::array<XrView, 2>& eyes) const { return Eyes(eyes, Seat()); }
 
 private:
 	bool MakeSpace(XrReferenceSpaceType type, XrSpace& space) const;
-	bool Eyes(std::array<XrView, 2>& eyes) const;
+	bool Eyes(std::array<XrView, 2>& eyes, XrSpace from) const;
 	void Sit(uint64_t now_us);
 	bool HasMoved(const Pose& head, const Pose& seat, uint64_t now_us);
 	void Changed(XrSessionState state);
@@ -115,6 +119,7 @@ private:
 	bool           m_move        = false; // to where the player wants it, from
 	XrTime         m_move_from   = 0;     // this time on
 	bool           m_recentred   = false;
+	bool           m_other_hands = false;
 	bool           m_may_follow  = false;
 	Vector3        m_still       = {};     // where the head is, but for a little, since
 	uint64_t       m_still_at    = 0;      // 0: it was not seen yet

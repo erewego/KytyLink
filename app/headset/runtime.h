@@ -40,6 +40,10 @@ public:
 	[[nodiscard]] const std::vector<std::string>& Offers() const { return m_offers; } // the names of all extensions that it has, of use here or not
 	// The colours of the headset's own display, where it says them (XR_FB_color_space).
 	[[nodiscard]] std::optional<XrColorSpaceFB> Colours() const { return m_colours; }
+	// How it hands out pictures of its controllers: with parts that move (XR_EXT_interaction_render_model), as a whole (XR_FB_render_model), or not at all.
+	enum class Models : uint8_t { None, Moving, Whole };
+	[[nodiscard]] Models                 GivesModels() const { return m_models; }
+	[[nodiscard]] const char*            WhyNoModels() const { return m_no_models; }
 	[[nodiscard]] const std::string&     Name() const { return m_name; }       // of the runtime, its version and the headset
 	[[nodiscard]] bool                   FollowsEyes() const { return m_eyes; }
 	[[nodiscard]] bool                   KnowsWorn() const { return m_worn; }  // it tells whether somebody wears it
@@ -54,6 +58,7 @@ public:
 
 private:
 	bool MakeInstance(Error& error);
+	void SeeModels(bool may_load);
 	bool FindHeadset(Error& error);
 
 	const XrWay              m_way;
@@ -64,6 +69,9 @@ private:
 	std::vector<std::string> m_offers;
 	std::optional<XrColorSpaceFB> m_colours;
 	std::string              m_name;
+	Models                   m_models      = Models::None;
+	const char*              m_no_models   = "";
+	bool                     m_without_models = false; // it did not start with them
 	bool                     m_away        = false;
 	bool                     m_eyes        = false;
 	bool                     m_worn        = false;

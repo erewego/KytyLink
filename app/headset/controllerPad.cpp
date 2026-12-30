@@ -101,7 +101,7 @@ void ControllerPad::Point(const ControllersNow& now, const Plane& pages, std::ve
 	if (RayOnPlane(hand.aim, pages, x, y) && x >= 0 && x < 1 && y >= 0 && y < 1) {
 		to = Joined(pages.centre, {{0, 0, 0, 1}, {(x - 0.5f) * pages.width, (0.5f - y) * pages.height, 0}}).position;
 	}
-	m_ray = Ray {from, to};
+	m_ray = Ray {from, to, m_pointer.Pointing()};
 }
 
 // What does the same for the pages as on a pad.

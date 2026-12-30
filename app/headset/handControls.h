@@ -73,6 +73,7 @@ std::optional<Pose> Locate(const XrCalls& calls, XrSpace what, XrSpace base, XrT
 
 inline constexpr XrSpaceLocationFlags TURNED = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
 inline constexpr XrSpaceLocationFlags PLACED = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+inline constexpr XrSpaceLocationFlags TRACKED = XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
 
 Pose    FromXr(const XrPosef& pose);
 XrPosef ToXr(const Pose& pose);
