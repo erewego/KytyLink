@@ -1,14 +1,17 @@
-// How long the player takes for a picture, into memory: screen_bench [pictures of each size]
+// How long the player takes for a picture, into memory: screen_bench [pictures of each size [fragment]]. With the last word by PyroWave's second way
 #include "app/player/player.h"
 #include "transport/sleeper.h"
 
+#include "by-fragment.h"
 #include "made-up-video.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <numeric>
+#include <string_view>
 #include <vector>
 
 using namespace KytyLink;
@@ -28,7 +31,8 @@ struct Times {
 } // namespace
 
 int main(int argc, char** argv) {
-	const int   count = argc > 1 ? std::max(std::atoi(argv[1]), 10) : 600;
+	const int   count  = argc > 1 ? std::max(std::atoi(argv[1]), 10) : 600;
+	const auto  folder = argc > 2 && std::string_view(argv[2]) == "fragment" ? FolderForFragment("screen-bench") : std::filesystem::path(); // empty: the usual way
 	MadeUpCoder coder;
 	if (!coder.Begin()) {
 		std::printf("no graphics card can code\n");
@@ -42,6 +46,7 @@ int main(int argc, char** argv) {
 		MadeUpFeed feed;
 		Error      error;
 		const auto screen = MakeScreen({.memory_width = c.to_width, .memory_height = c.to_height, .memory_rate = 0});
+		screen->Use(nullptr, folder);
 		if (!screen->Begin(nullptr, feed, error)) {
 			std::printf("%s\n", error.Text());
 			return 1;
@@ -96,6 +101,7 @@ int main(int argc, char** argv) {
 	const auto    screen = MakeScreen({.memory_width = 1920, .memory_height = 1080, .memory_rate = 0});
 	MadeUpPicture large;
 	MadeUpPicture small;
+	screen->Use(nullptr, folder);
 	if (!screen->Begin(nullptr, feed, error) || !coder.Make({.width = 1920, .height = 1080}, 1, 1920 * 1080 / 8, large) ||
 	    !coder.Make({.width = 1280, .height = 720}, 1, 1280 * 720 / 8, small)) {
 		return 1;
@@ -111,5 +117,8 @@ int main(int argc, char** argv) {
 	}
 	std::printf("another size with each picture, 1920x1080 and 1280x720; the very first took %.1f ms\n", first_time[0]);
 	change.Say("from the packets to the pixels");
+	if (!folder.empty()) {
+		std::filesystem::remove_all(folder);
+	}
 	return 0;
 }

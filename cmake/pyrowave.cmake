@@ -61,6 +61,17 @@ pyrowave_change(pyrowave_encoder.cpp "	info.size = aligned_width * aligned_heigh
 " "	info.size = VkDeviceSize(aligned_width) * aligned_height * (chroma == ChromaSubsampling::Chroma420 ? 9 : 18) / 4;
 ")
 
+# The pictures between its steps have 16 bits. By compute shaders those of the small levels, from the third on, have 32, since what is lost there is seen in many pixels; by fragment shaders none had.
+# So a picture with 10 bits a colour came out coarser that way, which is the usual one with Qualcomm's own driver (a Quest). Now it is the same levels in both.
+pyrowave_change(pyrowave_common.cpp "		uint32_t horiz_output_width = aligned_width >> (level + 1);
+" "		if (Configuration::get().get_precision() == 1 && level >= WaveletFP16Levels)
+		{
+			format = VK_FORMAT_R32_SFLOAT;
+			vert_chroma_format = VK_FORMAT_R32G32_SFLOAT;
+		}
+		uint32_t horiz_output_width = aligned_width >> (level + 1);
+")
+
 # Its own build makes this one only when it is built alone.
 add_library(pyrowave-shared SHARED EXCLUDE_FROM_ALL "${pyrowave_SOURCE_DIR}/pyrowave_c.cpp" "${granite_SOURCE_DIR}/video/scaler.cpp")
 target_link_libraries(pyrowave-shared PRIVATE pyrowave granite-vulkan granite-math)

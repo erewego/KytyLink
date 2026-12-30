@@ -5,7 +5,7 @@ copy that is handed on. The build puts this file, LICENSE and Roboto-LICENSE.txt
 
 | What | By | Licence | What for |
 |---|---|---|---|
-| [PyroWave](https://github.com/Themaister/pyrowave) and its base [Granite](https://github.com/Themaister/Granite) | Hans-Kristian Arntzen | MIT | codes and unpacks the pictures; a library of its own beside the program. Changed in one place, which `cmake/pyrowave.cmake` shows |
+| [PyroWave](https://github.com/Themaister/pyrowave) and its base [Granite](https://github.com/Themaister/Granite) | Hans-Kristian Arntzen | MIT | codes and unpacks the pictures; a library of its own beside the program. Changed in three places, which `cmake/pyrowave.cmake` shows |
 | [libsodium](https://libsodium.org) 1.0.23 | Frank Denis | ISC | encrypts all that goes over the network |
 | [SDL](https://libsdl.org) 3.4.22 | Sam Lantinga and others | Zlib | window, pads, sound |
 | [Dear ImGui](https://github.com/ocornut/imgui) 1.92.9b | Omar Cornut | MIT | makes the triangles of the pages |
