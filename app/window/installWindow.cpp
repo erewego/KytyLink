@@ -93,6 +93,8 @@ InstallPage::Shown PageOf(const Install& install) {
 	}
 	if (install.IsOver()) {
 		shown.buttons = {"Close"};
+	} else if (install.Asks()) {
+		shown.buttons = {"Cancel", "Install older"};
 	}
 	return shown;
 }
@@ -105,13 +107,22 @@ int Put(InstallWindow* window, const Options& options, InstallPlaces places) {
 	Install        install(std::move(places));
 	const uint64_t end    = options.seconds != 0 ? NowUs() + options.seconds * uint64_t {1000000} : ~uint64_t {0};
 	bool           closed = false;
+	bool           seen   = false; // how it ended
 	int            press  = -1;
 	while (!install.IsOver() || (window != nullptr && !closed && press < 0 && NowUs() < end)) { // (closed before the end: it goes on without)
-		if (window != nullptr && !closed && !window->Show(PageOf(install), press, closed)) {
-			window = nullptr;
-		}
-		if (window == nullptr || closed) {
+		if (window != nullptr && !closed) {
+			window = window->Show(PageOf(install), press, closed) ? window : nullptr;
+			seen   = seen || (window != nullptr && install.IsOver());
+		} else {
 			SDL_Delay(50);
+		}
+		if (install.Asks() && (window == nullptr || closed || press >= 0 || NowUs() >= end)) {
+			if (window != nullptr && press != 1) {
+				std::printf("Cancelled.\n");
+				return INSTALL_SEEN;
+			}
+			install.Answer(window != nullptr);
+			press = -1;
 		}
 		install.Follow(NowUs());
 	}
@@ -120,18 +131,27 @@ int Put(InstallWindow* window, const Options& options, InstallPlaces places) {
 	}
 	std::printf("%s\n", install.Next().c_str());
 	std::fprintf(stderr, "%s\n", install.Why().c_str());
-	return Result(install.Failed(), window != nullptr);
+	return Result(install.Failed(), seen);
+}
+
+// For whoever has to help: the page has no room for it.
+void NoteFault(const std::filesystem::path& file, const Error& error) {
+	std::fprintf(stderr, "%s\n", error.Text());
+	if (FILE* const out = std::fopen(file.c_str(), "ae"); out != nullptr) {
+		std::fprintf(out, "removing: %s\n", error.Text());
+		std::fclose(out);
+	}
 }
 
 int TakeAway(InstallWindow* window, const InstallPlaces& places) {
 	if (window == nullptr) { // nobody was asked
-		std::printf("KytyLink has no window here, and nothing was removed.\n");
+		std::printf("Not removed.\nThere is no window here to ask in.\n");
 		return INSTALL_FAILED_NOT_SEEN;
 	}
 	const InstallPage::Shown ask = {.head    = "Remove KytyLink?",
 	                                .lines   = {},
-	                                .next    = "The paired systems and the settings can stay, for when you install it again.",
-	                                .buttons = {"Remove, keep pairing", "Remove everything", "Cancel"}};
+	                                .next    = "Pairing and settings can stay for a later install.",
+	                                .buttons = {"Cancel", "Keep pairing", "Remove all"}};
 	int  press  = -1;
 	bool closed = false;
 	while (press < 0 && !closed) {
@@ -139,17 +159,22 @@ int TakeAway(InstallWindow* window, const InstallPlaces& places) {
 			return INSTALL_FAILED_NOT_SEEN;
 		}
 	}
-	if (closed || press == 2) {
+	if (closed || press == 0) {
 		return INSTALL_SEEN;
 	}
 	Error              error;
-	const bool         removed = RemoveApp(places, press == 1, error);
-	InstallPage::Shown said {.head = "KytyLink", .lines = {}, .next = "In Steam it is removed by hand: KytyLink, Manage, Remove non-Steam game from your library.", .buttons = {"Close"}};
-	if (removed) {
-		said.lines = {{InstallPage::Mark::Tick, press == 1 ? "Removed, with pairing and settings" : "Removed. Pairing and settings are kept"}};
-	} else {
-		said.lines = {{InstallPage::Mark::Fault, "Not removed"}, {InstallPage::Mark::Fault, error.Text()}};
-		said.next  = "";
+	const bool         all     = press == 2;
+	const Removal      removal = RemoveApp(places, all, error);
+	const bool         removed = removal == Removal::Done;
+	InstallPage::Shown said {.head = "KytyLink", .lines = {{InstallPage::Mark::Tick, "Removed"}}, .next = "In Steam, remove it by hand: KytyLink, Manage.", .buttons = {"Close"}};
+	if (removed && !all) {
+		said.lines.push_back({InstallPage::Mark::Tick, "Pairing kept"});
+	} else if (!removed) {
+		said.lines = {{InstallPage::Mark::Fault, "Not removed"}};
+		said.next  = removal == Removal::Open         ? "Close KytyLink, then try again."
+		             : removal == Removal::Installing ? "It is being installed. Try again after that."
+		                                              : "Some of it is left. Install it again, then remove it.";
+		NoteFault(places.own / "install.txt", error);
 	}
 	press = -1;
 	while (press < 0 && !closed && window->Show(said, press, closed)) {
@@ -163,9 +188,11 @@ int RunInstall(const Options& options) {
 	InstallPlaces places;
 	Error         error;
 	if (!FindInstallPlaces(options.steam, places, error)) {
-		std::printf("%s\n", error.Text());
+		std::fprintf(stderr, "%s\n", error.Text());
+		std::printf("%s.\nGet a new install file from the page of releases.\n", options.task == Task::Remove ? "Not removed" : "Not installed");
 		return INSTALL_FAILED_NOT_SEEN;
 	}
+	places.version = KYTYLINK_VERSION;
 	std::optional<InstallWindow> window;
 	if (!options.hidden) {
 		window.emplace();

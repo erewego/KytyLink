@@ -48,7 +48,7 @@ int InstallPage::Take(const PageEvent& e) {
 		case PageEvent::Kind::Point: m_focus = under < count ? under : m_focus; break;
 		case PageEvent::Kind::PointerPress: press = under < count ? under : -1; break;
 		case PageEvent::Kind::Press: press = m_focus < count ? m_focus : -1; break;
-		case PageEvent::Kind::Back: press = count - 1; break;
+		case PageEvent::Kind::Back: press = count > 0 ? 0 : -1; break;
 		default: break;
 	}
 	return m_now >= m_ready ? press : -1;

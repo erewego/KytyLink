@@ -294,11 +294,14 @@ int main(int argc, char** argv) {
 	}
 	using Mark = InstallPage::Mark;
 	for (const auto& [name, shown]: std::initializer_list<std::pair<const char*, InstallPage::Shown>> {
-	         {"install-begins", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Adding to Steam"}}, "", {}}},
-	         {"install-done", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "Added to Steam"}}, "Start KytyLink from Steam.", {"Close"}}},
-	         {"install-silent", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Fault, "Steam was asked, and has not answered"}},
-	                             "Look for KytyLink in Steam. If it is not there: Add a Non-Steam Game, then KytyLink.", {"Close"}}},
-	         {"install-remove", {"Remove KytyLink?", {}, "The paired systems and the settings can stay, for when you install it again.", {"Remove, keep pairing", "Remove everything", "Cancel"}}}}) {
+	         {"install-begins", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Asking Steam"}}, "", {}}},
+	         {"install-done", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "In Steam"}}, "Start KytyLink from Steam.", {"Close"}}},
+	         {"install-silent", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Fault, "No answer"}}, "Look in Steam. If KytyLink is not there: Add a Non-Steam Game.", {"Close"}}},
+	         {"install-led", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "In Steam"}}, "Start it from Steam. Keep the folder ~/kytylink-0.1.0-frame.", {"Close"}}},
+	         {"install-older", {"KytyLink 0.1.0", {{Mark::Fault, "0.2.0 installed"}}, "This file has the older 0.1.0.", {"Cancel", "Install older"}}},
+	         {"install-failed", {"KytyLink 0.1.0", {{Mark::Fault, "Not installed"}}, "Make some room, then open the file again.", {"Close"}}},
+	         {"install-remove", {"Remove KytyLink?", {}, "Pairing and settings can stay for a later install.", {"Cancel", "Keep pairing", "Remove all"}}},
+	         {"install-removed", {"KytyLink", {{Mark::Tick, "Removed"}, {Mark::Tick, "Pairing kept"}}, "In Steam, remove it by hand: KytyLink, Manage.", {"Close"}}}}) {
 		if ((argc <= 2 || std::string(name).find(argv[2]) != std::string::npos) && !SaveInstall(argv[1], name, shown)) {
 			failed++;
 		}

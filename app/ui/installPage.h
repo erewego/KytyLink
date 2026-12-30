@@ -24,7 +24,7 @@ public:
 		std::string              head;
 		std::vector<Line>        lines;
 		std::string              next;    // what the player does now, up to three lines of it
-		std::vector<std::string> buttons; // the first one has the focus
+		std::vector<std::string> buttons; // the first one has the focus, and is what Back does: the one that changes nothing
 	};
 
 	// Of its window; it looks the same at any size of about this shape.
@@ -38,7 +38,7 @@ public:
 
 	[[nodiscard]] ImGuiContext* Context() const { return m_context.get(); }
 
-	// The button that this presses, else -1. Back is the last one.
+	// The button that this presses, else -1. Back is the first one.
 	int         Take(const PageEvent& event);
 	ImDrawData* Frame(int width, int height, uint64_t now_us, const Shown& shown);
 

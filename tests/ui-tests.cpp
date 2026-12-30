@@ -3677,11 +3677,11 @@ void BrokenNames() {
 void ThePageThatInstalls() {
 	using Mark = InstallPage::Mark;
 	const InstallPage::Shown fault {"KytyLink 0.10.10",
-	                                {{Mark::Fault, "Not installed"}, {Mark::Fault, "the package cannot be put in its place: Read-only file system"}},
-	                                "Nothing was changed. If there is little room left, make some. Then open the install file again.",
+	                                {{Mark::Tick, "Installed"}, {Mark::Fault, "No menu entry"}, {Mark::Fault, "No answer"}},
+	                                "Look in Steam. If KytyLink is not there: Add a Non-Steam Game.",
 	                                {"Close"}};
-	const InstallPage::Shown remove {"Remove KytyLink?", {}, "The paired systems and the settings can stay, for when you install it again.", {"Remove, keep pairing", "Remove everything", "Cancel"}};
-	const InstallPage::Shown turns {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Adding to Steam"}}, "", {}};
+	const InstallPage::Shown remove {"Remove KytyLink?", {}, "Pairing and settings can stay for a later install.", {"Cancel", "Keep pairing", "Remove all"}};
+	const InstallPage::Shown turns {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Asking Steam"}}, "", {}};
 	for (const auto [width, height]: {std::pair {880, 500}, {1920, 1080}, {640, 480}, {3840, 2160}}) {
 		g_where = "installing at " + std::to_string(width) + "x" + std::to_string(height);
 		InstallPage page;
@@ -3710,13 +3710,13 @@ void ThePageThatInstalls() {
 		frame(fault, 5);
 		CHECK(press(Kind::Press) == 0 && press(Kind::Back) == 0);
 		frame(remove, 6);
-		CHECK(page.Cut().empty() && page.Buttons().size() == 3 && press(Kind::Back) == 2 && press(Kind::Press) == 0);
+		CHECK(page.Cut().empty() && page.Buttons().size() == 3 && press(Kind::Back) == 0 && press(Kind::Press) == 0);
 		for (int i = 0; i < 3; i++) {
 			const Rect r = page.Buttons()[static_cast<size_t>(i)];
 			CHECK(r.x >= 0 && r.Right() <= 1 && r.y >= 0 && r.Bottom() <= 1 && press(Kind::PointerPress, r.CentreX(), r.CentreY()) == i);
 			CHECK(press(Kind::Press) == i && press(Kind::Move) == -1);
 		}
-		CHECK(press(Kind::Press) == 2 && press(Kind::PointerPress, 0.5f, 0.1f) == -1);
+		CHECK(press(Kind::Press) == 2 && press(Kind::Back) == 0 && press(Kind::PointerPress, 0.5f, 0.1f) == -1);
 	}
 }
 
