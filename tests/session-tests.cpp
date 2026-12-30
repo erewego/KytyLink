@@ -1511,6 +1511,18 @@ void WhoseFault() {
 		CHECK(send(p, T + 300000) == PictureSent::Yes && send(p, T + 301000) == PictureSent::Yes && send(p, T + 309000) == PictureSent::Yes);
 		CHECK((figures(p) == std::array {2u, 1u, 0u, 1u}));
 	}
+	{ // Nothing is heard of them for a while. A wish that leaves size and ceiling as they are, as another brightness does, takes nothing from what is known of the network.
+		HostPictures p;
+		begin(p);
+		for (uint64_t at = 0; at < 200000; at += 16667) {
+			(void)send(p, T + at);
+		}
+		CHECK(p.TakeFigures().why == RateControl::Reason::Silence);
+		p.Change(agreed, 0);
+		CHECK(p.TakeFigures().why == RateControl::Reason::Silence);
+		p.Change(agreed, 4000000);
+		CHECK(p.TakeFigures().why != RateControl::Reason::Silence);
+	}
 	{ // One that there is no room for: not sent, and not the network's.
 		HostPictures p;
 		begin(p);

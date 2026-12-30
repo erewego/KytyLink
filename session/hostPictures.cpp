@@ -79,7 +79,7 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 
 void HostPictures::Change(const Agreement& agreed, uint64_t a_second) {
 	const std::lock_guard lock(m_mutex);
-	if (m_rate) {
+	if (m_rate && (agreed != m_agreed || a_second != m_a_second)) {
 		const bool carried = IsFullColour(agreed.codec) && !IsFullColour(m_agreed.codec); // (it comes only after a try)
 		m_agreed           = agreed;
 		m_a_second         = a_second;

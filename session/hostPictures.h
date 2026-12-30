@@ -69,7 +69,7 @@ class HostPictures {
 public:
 	// `a_second`: CeilingBytes. When a title is suddenly quicker, its pictures are smaller from the next one on, and not only when another size was agreed on.
 	void Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, uint64_t a_second, const SdrLook& look);
-	// Another size or speed for the same app.
+	// Another size or speed for the same app. When it is none, nothing that is known of the network is forgotten.
 	void Change(const Agreement& agreed, uint64_t a_second);
 	void Change(const SdrLook& look);
 	// Whether the network carries them in full colour, before it runs and while it has too few bytes (RateControl::Try).
