@@ -60,6 +60,7 @@ public:
 	void HasReport(const std::string& at) { m_state.report = at; }
 	void Reporting(bool now) { m_state.reporting = now; }
 	void HasCrashed(const std::string& before) { m_trouble = {Problem::Crashed, before, {}}; }
+	void IsOutsideSteam() { m_trouble = {Problem::OutsideSteam, {}, {}}; }
 	void HasSteam(SteamEntry entry, SteamStep step) {
 		m_state.steam      = entry;
 		m_state.steam_step = step;

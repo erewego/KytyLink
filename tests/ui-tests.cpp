@@ -1,6 +1,7 @@
 // The app's pages without a window: everything is reached with a pad, with the keys and with a pointer, each alone; the focus is never lost;
 // nothing is cut off or lies over something else; and events in any order do no harm.
 #include "app/ui/focus.h"
+#include "app/ui/installPage.h"
 #include "app/ui/look.h"
 #include "app/ui/pages.h"
 #include "app/ui/ray.h"
@@ -436,6 +437,7 @@ const std::vector<std::pair<const char*, Before>> STARTS = {
 	{"lost", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Lost; }},
 	{"not started", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::NotStarted; }},
 	{"crashed", [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::Crashed; d.state.problem_note = "Android/data/kytylink.app/files/report-before.txt"; }},
+	{"outside Steam", [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::OutsideSteam; }},
 	{"ended", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::Ended; d.state.problem_note = "Out of memory"; }},
 	{"ended, and which", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::TitleCrashed; d.state.problem_title = "Harbour Lights"; d.state.problem_note = "Out of memory"; }},
 	{"files that are away", [](MadeUpData& d) { d.Connected(9); d.state.titles[0].away = d.state.titles[2].away = true; }},
@@ -2540,6 +2542,11 @@ void WhatCannotBeStartedNow() {
 
 // How a title ended, which one, and why if that is known.
 void HowATitleEnded() {
+	{
+		g_where = "outside Steam";
+		Player p(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::OutsideSteam; });
+		CHECK(p.Says("Outside Steam", true) && p.Says("No controllers", true) && p.Find(Act::Answer, 1) == nullptr);
+	}
 	for (const auto& [problem, words]: {std::pair {Problem::Ended, "Game ended"}, {Problem::TitleCrashed, "Game crashed"}, {Problem::TitleClosed, "Game closed"}, {Problem::TitleStopped, "Game stopped"},
 	                                    {Problem::NotStarted, "Not started"}, {Problem::NotClosed, "Not closed"}}) {
 		g_where = words;
@@ -2622,7 +2629,7 @@ void FaultsAreAmber() {
 		}
 		return count;
 	};
-	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired, Problem::Crashed, Problem::TitleCrashed, Problem::TitleClosed, Problem::TitleStopped, Problem::NotClosed}) {
+	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired, Problem::Crashed, Problem::TitleCrashed, Problem::TitleClosed, Problem::TitleStopped, Problem::NotClosed, Problem::OutsideSteam}) {
 		g_where = "problem " + std::to_string(static_cast<int>(problem));
 		Player p(By::Pad, [&](MadeUpData& d) { d.Boxes(); d.state.problem = problem; });
 		CHECK(amber(p) > 50);
@@ -3724,6 +3731,53 @@ void BrokenNames() {
 	CHECK(p.Says("Out of memory", true));
 }
 
+// The page of "--install": all of it is there at any shape of the window, and each button by a pointer, the keys and a pad.
+void ThePageThatInstalls() {
+	using Mark = InstallPage::Mark;
+	const InstallPage::Shown fault {"KytyLink 0.10.10",
+	                                {{Mark::Tick, "Installed"}, {Mark::Fault, "No menu entry"}, {Mark::Fault, "No answer"}},
+	                                "Start it from Steam. Keep the folder ~/kytylink-0.1.0-frame. Its pictures show after the headset restarts.",
+	                                {"Close"}};
+	const InstallPage::Shown remove {"Remove KytyLink?", {}, "Pairing and settings can stay for a later install.", {"Cancel", "Keep pairing", "Remove all"}};
+	const InstallPage::Shown turns {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Asking Steam"}}, "", {}};
+	for (const auto [width, height]: {std::pair {880, 500}, {1920, 1080}, {640, 480}, {3840, 2160}}) {
+		g_where = "installing at " + std::to_string(width) + "x" + std::to_string(height);
+		InstallPage page;
+		ImGui::SetCurrentContext(page.Context());
+		Raster   raster;
+		uint64_t now   = 0;
+		auto     frame = [&](const InstallPage::Shown& shown, int times = 1) {
+			for (int i = 0; i < times; i++) {
+				raster.Textures(page.Frame(width, height, now += 100'000, shown));
+			}
+		};
+		const auto press = [&](Kind kind, float x = 0, float y = 0) {
+			PageEvent e;
+			e.kind = kind;
+			e.down = true;
+			e.x    = x;
+			e.y    = y;
+			e.direction = Direction::Right;
+			return page.Take(e);
+		};
+		CHECK(press(Kind::Press) == -1);
+		frame(turns);
+		CHECK(page.Cut().empty() && page.Buttons().empty() && press(Kind::Press) == -1 && press(Kind::Back) == -1);
+		frame(fault);
+		CHECK(page.Cut().empty() && page.Buttons().size() == 1 && press(Kind::Press) == -1); // too soon: it was for what was there before
+		frame(fault, 5);
+		CHECK(press(Kind::Press) == 0 && press(Kind::Back) == 0);
+		frame(remove, 6);
+		CHECK(page.Cut().empty() && page.Buttons().size() == 3 && press(Kind::Back) == 0 && press(Kind::Press) == 0);
+		for (int i = 0; i < 3; i++) {
+			const Rect r = page.Buttons()[static_cast<size_t>(i)];
+			CHECK(r.x >= 0 && r.Right() <= 1 && r.y >= 0 && r.Bottom() <= 1 && press(Kind::PointerPress, r.CentreX(), r.CentreY()) == i);
+			CHECK(press(Kind::Press) == i && press(Kind::Move) == -1);
+		}
+		CHECK(press(Kind::Press) == 2 && press(Kind::Back) == 0 && press(Kind::PointerPress, 0.5f, 0.1f) == -1);
+	}
+}
+
 void SteamInputSaysWhatItIs() {
 	g_where = "Steam Input";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(5); });
@@ -4483,7 +4537,7 @@ void AnythingGoes(uint32_t seed, int count) {
 			switch (upto(20)) {
 				case 0: s.link = static_cast<LinkStep>(upto(3)); break;
 				case 1: s.pairing = static_cast<PairingStep>(upto(5)); break;
-				case 2: s.problem = static_cast<Problem>(upto(static_cast<uint32_t>(Problem::NotClosed) + 1)); break;
+				case 2: s.problem = static_cast<Problem>(upto(static_cast<uint32_t>(Problem::OutsideSteam) + 1)); break;
 				case 3: s.step = static_cast<TitleStep>(upto(6)); break;
 				case 4: s.show = static_cast<Show>(upto(3)); break;
 				case 5: s.title = s.titles.empty() ? "gone" : s.titles[upto(static_cast<uint32_t>(s.titles.size()))].id; break;
@@ -4693,6 +4747,7 @@ int main(int argc, char** argv) {
 		{"an address without a box", AnAddressWithoutABox},
 		{"broken names", BrokenNames},
 		{"Steam Input says what it is", SteamInputSaysWhatItIs},
+		{"the page that installs", ThePageThatInstalls},
 		{"how to play", HowToPlay},
 		{"backgrounds follow the focus", BackgroundsFollowTheFocus},
 		{"backgrounds stand still", BackgroundsStandStill},

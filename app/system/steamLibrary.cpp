@@ -75,7 +75,8 @@ public:
 	Pictures(const Pictures&)            = delete;
 	Pictures& operator=(const Pictures&) = delete;
 
-	void Keep() { m_made.clear(); }
+	void               Keep() { m_made.clear(); }
+	[[nodiscard]] bool AreNew() const { return !m_made.empty(); }
 
 	// Without `anew` only those that are missing: the player may have others.
 	bool Write(uint32_t number, bool anew, bool icon, Error& error) {
@@ -142,6 +143,8 @@ public:
 		}
 		if (m_here.ask == nullptr) {
 			Write();
+		} else if (m_entry == SteamEntry::Moved && m_here.lead != nullptr) {
+			Lead();
 		} else if (Error error; m_here.ask(m_here, error)) {
 			m_step = SteamStep::Asked;
 			m_news = "it runs and was asked to take this app";
@@ -162,6 +165,15 @@ public:
 		}
 	}
 
+	void AddPictures() override {
+		SteamShortcuts list;
+		uint32_t       number = 0;
+		Error          error;
+		if (Look(list, number, error) && m_entry == SteamEntry::There && !PicturesFor(number, error)) {
+			m_news = std::string("no pictures: ") + error.Text();
+		}
+	}
+
 private:
 	void Fail(const Error& error) {
 		m_step = SteamStep::Failed;
@@ -171,6 +183,8 @@ private:
 	// The list, and what of this app is in it. False: `error` says why there is no list; m_entry says whether that may change.
 	bool Look(SteamShortcuts& list, uint32_t& number, Error& error) {
 		m_entry             = SteamEntry::NoSteam;
+		m_starts.clear();
+		m_number = 0;
 		const auto userdata = m_here.folder / "userdata";
 		if (m_here.folder.empty() || !IsOwnFolder(userdata)) {
 			error.Set("there is none of this user's");
@@ -200,9 +214,39 @@ private:
 			error.Set("its list of other programs is broken");
 			return false;
 		}
-		const auto has = list.Look(NAME, program, number);
-		m_entry        = has == SteamShortcuts::Has::Program ? SteamEntry::There : has == SteamShortcuts::Has::Name ? SteamEntry::Moved : SteamEntry::Missing;
+		const auto has = list.Look(NAME, program, number, &m_starts, Text(m_here.own));
+		m_number       = number;
+		m_entry        = has == SteamShortcuts::Has::Program || (has == SteamShortcuts::Has::Name && LeadsHere()) ? SteamEntry::There
+		                 : has == SteamShortcuts::Has::Name                                                       ? SteamEntry::Moved
+		                                                                                                          : SteamEntry::Missing;
 		return true;
+	}
+
+	// The entry has another path, but starts this app all the same: there is a link to it, or Steam has written down another way than ours to start it: something else of the package, or the menu's entry
+	// that it was given (AskSteam).
+	[[nodiscard]] bool LeadsHere() const {
+		std::error_code none;
+		std::error_code neither;
+		const auto      there   = m_here.lead != nullptr ? std::filesystem::canonical(m_starts, none) : std::filesystem::path();
+		const auto      program = std::filesystem::canonical(m_here.program, neither);
+		if (there.empty() || none || neither) {
+			return false;
+		}
+		return there == program || Text(there).starts_with(Text(program.parent_path() / "")) || there == std::filesystem::canonical(m_here.own / "KytyLink.desktop", none);
+	}
+
+	void Lead() {
+		SteamShortcuts list;
+		uint32_t       number = 0;
+		Error          error;
+		m_step = SteamStep::None;
+		if (!Look(list, number, error) || (m_entry == SteamEntry::Moved && !m_here.lead(m_starts, m_here, error))) {
+			Fail(error);
+		} else if (m_entry == SteamEntry::Moved) {
+			m_entry = SteamEntry::There;
+			m_news  = "the entry in its library leads to this app now";
+			AddPictures();
+		}
 	}
 
 	void Write() {
@@ -280,14 +324,18 @@ private:
 			m_entry = m_entry == SteamEntry::NoSteam ? SteamEntry::Missing : m_entry; // (it is there: it was asked)
 			return;
 		}
-		Pictures pictures(m_config / "grid");
 		m_step = SteamStep::None;
-		if (number != 0 && pictures.Write(number, false, false, error)) {
-			pictures.Keep();
-			m_news = "it has taken this app into its library";
-		} else {
-			m_news = std::string("it has taken this app into its library, without pictures: ") + error.Text();
+		m_news = PicturesFor(number, error) ? "it has taken this app into its library" : std::string("it has taken this app into its library, without pictures: ") + error.Text();
+	}
+
+	bool PicturesFor(uint32_t number, Error& error) {
+		Pictures pictures(m_config / "grid");
+		if (number == 0 || !pictures.Write(number, false, false, error)) {
+			return false;
 		}
+		m_pictures_wait = m_pictures_wait || (pictures.AreNew() && m_here.runs());
+		pictures.Keep();
+		return true;
 	}
 
 	SteamHere             m_here;

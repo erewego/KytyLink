@@ -85,6 +85,8 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::NoSteam, "No Steam"},
 	{Text::CloseSteam, "Close Steam"},
 	{Text::SteamAsked, "Steam asked"},
+	{Text::OutsideSteam, "Outside Steam"},
+	{Text::NoControllers, "No controllers"},
 	{Text::NotWritten, "Not written"},
 	{Text::FullScreen, "Full screen"},
 	{Text::MuteBehind, "Mute in background"},

@@ -35,12 +35,12 @@ enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries
 
 // OtherKey: the system there is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
 // Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
-// Crashed: this app, the last time.
+// Crashed: this app, the last time. OutsideSteam: Steam has not started this app, and only then do the headset's controllers reach it.
 // Ended (it is not known how, or memory ran out), TitleCrashed, TitleClosed (from another device), TitleStopped (somebody ended it from outside), NotStarted, NotClosed: about the title that
 // AppState::problem_title names. One that the player has ended himself, with this app or in the title, is no problem.
 //
 // The others are about AppState::system. While that is connected, they are about the one that AskForCode has named, or that was sought.
-enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed };
+enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed, OutsideSteam };
 
 struct TitleInfo {
 	std::string id;

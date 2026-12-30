@@ -83,6 +83,7 @@ const char* NameOf(Problem problem) {
 		case Problem::Ended: return "the title has ended";
 		case Problem::Unpaired: return "the host has unpaired this device";
 		case Problem::Crashed: return "it crashed the last time";
+		case Problem::OutsideSteam: return "Steam has not started it";
 		case Problem::TitleCrashed: return "the title has crashed";
 		case Problem::TitleClosed: return "another device has closed the title";
 		case Problem::TitleStopped: return "the title was ended from outside";
@@ -493,10 +494,16 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	ReadyForPages(*m_pages->Context());
 	m_data->HasReport(WhereReport());
 	const bool      asks  = !options.hidden || !options.steam.empty();
-	const SteamHere steam = asks ? FindSteam(options.steam) : SteamHere {}; // once, for all that want to know something of it
+	const SteamHere steam = options.has_steam != nullptr ? *options.has_steam : asks ? FindSteam(options.steam) : SteamHere {}; // once, for all that want to know something of it
 	if (asks) {
 		m_steam_runs = steam.from_it ? nullptr : steam.runs;
 		m_steam      = MakeSteamLibrary(steam);
+	}
+	if (!options.not_by_steam.empty()) {
+		Say("not started through Steam: %s", options.not_by_steam.c_str());
+	}
+	if (options.no_controllers) {
+		m_data->IsOutsideSteam();
 	}
 	if (m_report.BrokeBefore()) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));

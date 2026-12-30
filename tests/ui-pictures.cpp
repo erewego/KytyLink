@@ -1,4 +1,5 @@
 // Every page as a PNG at the sizes that matter, drawn without a window: ui_pictures <folder> [part of a name]
+#include "app/ui/installPage.h"
 #include "app/ui/pages.h"
 
 #include "ui-made-up-data.h"
@@ -236,10 +237,27 @@ const std::vector<Scene> SCENES = {
 	{"error-system-gone", [](MadeUpData& d) { d.Boxes(); d.follows = false; }, [](Player& p) { p.Move(Direction::Down, 3); p.Press(); p.Lose(); }},
 	{"error-lost", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Lost; }, {}},
 	{"error-ended", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::Ended; d.state.problem_title = "Harbour Lights"; d.state.problem_note = "Out of memory"; }, {}},
+	{"outside-steam", [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::OutsideSteam; }, {}},
 	{"error-game-crashed", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::TitleCrashed; d.state.problem_title = "Harbour Lights"; }, {}},
 	{"error-game-closed", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::TitleClosed; d.state.problem_title = "Harbour Lights"; }, {}, By::Keys},
 	{"error-not-started", [](MadeUpData& d) { d.Connected(15); d.state.problem = Problem::NotStarted; d.state.problem_title = "Rook"; d.state.problem_note = "Another game runs"; }, {}},
 };
+
+// The page of "--install" and "--remove", in its own window's size.
+bool SaveInstall(const std::string& folder, const std::string& name, const InstallPage::Shown& shown) {
+	InstallPage page;
+	ImGui::SetCurrentContext(page.Context());
+	Raster                raster;
+	std::vector<uint32_t> picture;
+	for (uint64_t now = 16'000; now < 1'600'000; now += 16'000) {
+		raster.Textures(page.Frame(InstallPage::WIDTH, InstallPage::HEIGHT, now, shown));
+	}
+	raster.Draw(page.Frame(InstallPage::WIDTH, InstallPage::HEIGHT, 1'600'000, shown), InstallPage::WIDTH, InstallPage::HEIGHT, 0xFF000000, picture);
+	SDL_Surface* surface = SDL_CreateSurfaceFrom(InstallPage::WIDTH, InstallPage::HEIGHT, SDL_PIXELFORMAT_RGBA32, picture.data(), InstallPage::WIDTH * 4);
+	const bool   saved   = SDL_SavePNG(surface, (folder + "/" + name + ".png").c_str());
+	SDL_DestroySurface(surface);
+	return saved;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -275,6 +293,20 @@ int main(int argc, char** argv) {
 				std::fprintf(stderr, "%s: %s\n", file.c_str(), SDL_GetError());
 				failed++;
 			}
+		}
+	}
+	using Mark = InstallPage::Mark;
+	for (const auto& [name, shown]: std::initializer_list<std::pair<const char*, InstallPage::Shown>> {
+	         {"install-begins", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Asking Steam"}}, "", {}}},
+	         {"install-done", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "In Steam"}}, "Start KytyLink from Steam. Its pictures show after the headset restarts.", {"Close"}}},
+	         {"install-silent", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Fault, "No answer"}}, "Look in Steam. If KytyLink is not there: Add a Non-Steam Game.", {"Close"}}},
+	         {"install-led", {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Tick, "In Steam"}}, "Start it from Steam. Keep the folder ~/kytylink-0.1.0-frame. Its pictures show after the headset restarts.", {"Close"}}},
+	         {"install-older", {"KytyLink 0.1.0", {{Mark::Fault, "0.2.0 installed"}}, "This file has the older 0.1.0.", {"Cancel", "Install older"}}},
+	         {"install-failed", {"KytyLink 0.1.0", {{Mark::Fault, "Not installed"}}, "Make some room, then open the file again.", {"Close"}}},
+	         {"install-remove", {"Remove KytyLink?", {}, "Pairing and settings can stay for a later install.", {"Cancel", "Keep pairing", "Remove all"}}},
+	         {"install-removed", {"KytyLink", {{Mark::Tick, "Removed"}, {Mark::Tick, "Pairing kept"}}, "In Steam, remove it by hand: KytyLink, Manage.", {"Close"}}}}) {
+		if ((argc <= 2 || std::string(name).find(argv[2]) != std::string::npos) && !SaveInstall(argv[1], name, shown)) {
+			failed++;
 		}
 	}
 	return failed == 0 ? 0 : 1;

@@ -9,6 +9,7 @@ add_library(kytylink_ui STATIC
 	app/ui/element.h
 	app/ui/events.h
 	app/ui/focus.cpp app/ui/focus.h
+	app/ui/installPage.cpp app/ui/installPage.h
 	app/ui/layout.cpp
 	app/ui/look.h
 	app/ui/pages.cpp app/ui/pages.h
