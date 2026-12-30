@@ -547,6 +547,8 @@ void Pictures() {
 		CHECK(Until([&] { library.Status(); return library.Picture(first(), ArtKind::Background, 1280, 720, picture); }) && picture.width == 1280 && picture.height == 720);
 		CHECK(Get(library, first(), ArtKind::Logo, 1920, picture) && picture.width == 1920);
 		CHECK(library.Asked() == 5 && folder.Files() == 5);
+		// This host does not know the picture of the start, and is not asked for it.
+		CHECK(library.Titles()[0].art[3] == 0 && Never(library, first(), ArtKind::Start) && library.Asked() == 5);
 		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && library.Asked() == 5); // from the disk
 		CHECK(Never(library, Id("MADE10003"), ArtKind::Icon) && Never(library, Id("NOBODY"), ArtKind::Icon) && library.Asked() == 5);
 		// Its picture is another one now: the old file goes.
@@ -555,6 +557,17 @@ void Pictures() {
 		host.SayList(2, next);
 		CHECK(Until([&] { return library.Status().titles != 0 && library.Titles()[0].art[0] == 9999; }));
 		CHECK(Get(library, first(), ArtKind::Icon, 200, picture) && UnpackPng(Png(256, 256, 9999), {256, 256}, {}, right) && picture.rgba == right.rgba && library.Asked() == 6 && folder.Files() == 5);
+	}
+	{ // One that knows it, and has it for one of the two. It is kept as the others are.
+		const Folder of_its_own;
+		Host         host(keys);
+		host.titles        = Titles(2);
+		host.titles[0].art = {100, 1100, 2100, 3100};
+		AppLibrary library;
+		library.Connect(host.At(), keys.OfApp(), of_its_own.path);
+		CHECK(Until([&] { return HasList(library, 2); }));
+		CHECK(Get(library, first(), ArtKind::Start, 1920, picture) && picture.width == 1920 && Get(library, first(), ArtKind::Start, 1920, picture) && library.Asked() == 1 && of_its_own.Files() == 1);
+		CHECK(Never(library, Id("MADE10001"), ArtKind::Start) && library.Asked() == 1);
 	}
 	// The next start of the app, and the system has another address.
 	{
@@ -770,7 +783,7 @@ void Unpacking() {
 
 void KeptOnTheDisk() {
 	for (const char* title: {"MADE10000", "a", "A-b_c-icon-small", "x-icon-small-0000000000000001", "12345678901234567890123456789012"}) {
-		for (const auto kind: {ArtKind::Icon, ArtKind::Background, ArtKind::Logo}) {
+		for (const auto kind: {ArtKind::Icon, ArtKind::Background, ArtKind::Logo, ArtKind::Start}) {
 			for (const auto size: {ArtSize::Small, ArtSize::Large}) {
 				for (const uint64_t stamp: {uint64_t {1}, ~uint64_t {0}, uint64_t {0x1234567890abcdef}}) {
 					const ArtName name = {Id(title), kind, size, stamp};

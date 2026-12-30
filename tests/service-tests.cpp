@@ -1179,15 +1179,17 @@ void Pictures() {
 	CHECK(done(5) && app.art[0].head.width == 256 && app.art[0].head.stamp == 1 && app.art[1].head.width == 1920 && app.art[1].head.bytes > 6000000);
 	CHECK(app.art[2].head.lack == ArtLack::NoArt && app.art[3].head.lack == ArtLack::NoArt && app.art[4].head.lack == ArtLack::NoArt);
 	app.art.clear();
+	CHECK(app.AskArt(6, "MADE00001", ArtKind::Start) && app.AskArt(7, "MADE00003", ArtKind::Start) && done(2) && app.art[0].head.width == 1280 && app.art[0].head.stamp == 4 && app.art[1].head.lack == ArtLack::NoArt);
+	app.art.clear();
 	// More questions than may wait: each has its answer, in their order, and what goes on is not held up.
 	system.titles.With([&] { system.titles.art = [](TitlesHere::ArtCopy&) { Pause(20 * MS); return ArtLack::NoArt; }; });
-	for (uint32_t i = 6; i < 106; i++) {
+	for (uint32_t i = 8; i < 108; i++) {
 		CHECK(app.AskArt(i, "MADE00001"));
 	}
 	CHECK(done(100));
 	uint32_t later = 0;
 	for (uint32_t i = 0; i < 100 && i < app.art.size(); i++) {
-		CHECK(app.art[i].head.number == 6 + i);
+		CHECK(app.art[i].head.number == 8 + i);
 		later += app.art[i].head.lack == ArtLack::ArtLater ? 1 : 0;
 	}
 	CHECK(later >= 60 && later <= 84);

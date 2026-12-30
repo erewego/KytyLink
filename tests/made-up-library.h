@@ -113,7 +113,7 @@ public:
 		KytyLink::SetText(facts.name, name.data());
 		facts.last_played_s = i % 3 == 0 ? 0 : 1790000000 - i * 86400;
 		facts.vr            = i % 5 == 4;
-		facts.art           = {i * 10 + 1, i * 10 + 2, i % 4 == 3 ? 0 : i * 10 + 3}; // some have no logo
+		facts.art           = {i * 10 + 1, i * 10 + 2, i % 4 == 3 ? 0 : i * 10 + 3, i % 4 == 2 ? 0 : i * 10 + 4}; // some have no logo, some no picture of the start
 		return facts;
 	}
 
@@ -146,15 +146,15 @@ public:
 		if (facts == m_titles.end()) {
 			return KytyLink::ArtLack::NoArt;
 		}
-		copy.width  = icon ? (large ? 512 : 256) : logo ? (large ? 960 : 640) : (large ? 1920 : 1280);
-		copy.height = icon ? copy.width : logo ? copy.width / 4 : copy.width * 9 / 16;
+		copy.width  = icon ? (large ? 512 : 256) : (large ? 1920 : 1280);
+		copy.height = icon ? copy.width : copy.width * 9 / 16; // (the logo's too: it is a layer, as the title has it)
 		copy.stamp  = facts->art[static_cast<size_t>(kind) - 1];
 		Png        png(copy.width, copy.height, logo);
 		const auto colour = static_cast<uint32_t>(copy.stamp * 0x9e3779b1u) | 0x20202000u;
 		for (uint32_t y = 0; y < copy.height; y++) {
 			for (uint32_t x = 0; x < copy.width; x++) {
 				const bool stripe = (x + y) / 16 % 4 == 0;
-				const bool letter = x > copy.width / 8 && x < copy.width * 7 / 8 && y > copy.height / 3 && y < copy.height * 2 / 3;
+				const bool letter = x > copy.width / 8 && x < copy.width / 2 && y > copy.height * 2 / 3 && y < copy.height * 5 / 6;
 				png.Set(x, y, logo ? (letter ? 0xffffffffu : 0) : (stripe ? colour : (colour >> 1u & 0x7f7f7f00u)) | 0xffu);
 			}
 		}

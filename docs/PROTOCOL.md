@@ -73,7 +73,7 @@ A title that is to close is asked, as if its player had done it at the host. If 
 NoAnswer is also a title that was started and is not there after two minutes. It has a run from the start on, and can be closed in the same way.
 When another title comes than the one that was started, that one's run is NotStarted in entry 8 of Now, and the other one has another run.
 
-**Pictures** come only when they are asked for: icon, background and the logo that lies over it, the title's own, made smaller but never larger. The app keeps them, and sees by the numbers in Title when one is another. Each ArtAsk gets an Art, in the order of the questions; then its bytes in
+**Pictures** come only when they are asked for: icon, background, the layer with the logo that lies over it, and the one that is shown under that layer while the title starts, the title's own, made smaller but never larger. The app keeps them, and sees by the numbers in Title when one is another. Each ArtAsk gets an Art, in the order of the questions; then its bytes in
 ArtPieces, in order and with no other Art between them. 8,388,608 bytes at most. When more than 16 questions wait, the rest is answered with ArtLater.
 
 ## Pairing
@@ -392,6 +392,7 @@ says in Player. A host may leave it out, and an app may skip it: then the app ta
 | 5 | 1 | 1: it can be played in a headset |
 | 6 | 1 | Here or Away |
 | 7 | 24 | for icon, background and logo a number of 8 bytes that is another one when the picture is; 0: there is none |
+| 8 | 8 | the same for Start. Not there: there is none, or the host does not know that kind, and is not asked for it |
 
 ### Now
 
@@ -441,7 +442,7 @@ says in Player. A host may leave it out, and an app may skip it: then the app ta
 |---|---|---|
 | 1* | 4 | number of the question, from 1, over all ArtAsks |
 | 2* | text | the title's id |
-| 3* | 1 | Icon, Background or Logo |
+| 3* | 1 | Icon, Background, Logo or Start |
 | 4* | 1 | Small: an icon within 256x256, the others within 1280x720. Large: 512x512 and 1920x1080 |
 | 5 | 1 | 1: the app can unpack JPEG as well as PNG |
 
@@ -499,7 +500,8 @@ A number that is not known counts as the one with a star; ArtKind and ArtCoding 
 | Failed | 8 | answer* |
 | Icon | 1 | kind of picture: square |
 | Background | 2 | kind |
-| Logo | 3 | kind: over the background, clear but for the logo |
+| Logo | 3 | kind: a layer over Background or Start, whole and as large as that, clear but for what is on it |
+| Start | 4 | kind: under that layer while the title starts |
 | Small | 1 | size |
 | Large | 2 | size* |
 | Comes | 0 | art |

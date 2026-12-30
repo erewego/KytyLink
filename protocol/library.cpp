@@ -11,7 +11,12 @@ namespace {
 
 enum class EnterItem : uint16_t { Instance = 1 };
 enum class HeadItem : uint16_t { List = 1, Titles = 2 };
-enum class TitleItem : uint16_t { List = 1, Id = 2, Name = 3, LastPlayed = 4, Vr = 5, Files = 6, Art = 7 };
+enum class TitleItem : uint16_t { List = 1, Id = 2, Name = 3, LastPlayed = 4, Vr = 5, Files = 6, Art = 7, Start = 8 };
+// The first of TitleFacts::art are in one entry, whose size stays what it was in the first build. Each kind that came later has an entry of its own.
+constexpr size_t FIRST_KINDS = 3;
+constexpr size_t START       = static_cast<size_t>(ArtKind::Start) - 1;
+static_assert(START == FIRST_KINDS && ART_KINDS == START + 1);
+
 enum class NowItem : uint16_t { Step = 1, Title = 2, Name = 3, Headset = 4, TakesApp = 5, OtherApp = 6, MayStart = 7, Last = 8, LastTitle = 9, LastText = 10, Second = 11, Watch = 12 };
 enum class StartItem : uint16_t { Number = 1, Title = 2, On = 3, Ends = 4 };
 enum class CloseItem : uint16_t { Number = 1, Run = 2, Outside = 3 };
@@ -156,8 +161,11 @@ size_t WriteTitleFacts(const TitleFacts& facts, std::span<uint8_t> out) {
 		e.Add(TitleItem::Vr).U8(facts.vr ? 1 : 0);
 		e.Add(TitleItem::Files).U8(static_cast<uint8_t>(facts.files));
 		e.Add(TitleItem::Art);
-		for (const uint64_t stamp: facts.art) {
+		for (const uint64_t stamp: std::span(facts.art).first(FIRST_KINDS)) {
 			w.U64(stamp);
+		}
+		if (facts.art[START] != 0) {
+			e.Add(TitleItem::Start).U64(facts.art[START]);
 		}
 	});
 }
@@ -172,10 +180,11 @@ bool ReadTitleFacts(std::span<const uint8_t> message, TitleFacts& facts) {
 			case TitleItem::Vr: one.vr = v.Flag(); break;
 			case TitleItem::Files: one.files = Known(v.U8(), TitleFiles::Away, TitleFiles::Here); break;
 			case TitleItem::Art:
-				for (uint64_t& stamp: one.art) {
+				for (uint64_t& stamp: std::span(one.art).first(FIRST_KINDS)) {
 					stamp = v.U64();
 				}
 				break;
+			case TitleItem::Start: one.art[START] = v.U64(); break;
 			default: return false;
 		}
 		return true;

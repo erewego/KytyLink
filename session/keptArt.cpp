@@ -25,7 +25,7 @@ namespace fs = std::filesystem;
 constexpr std::string_view ENDING = ".png";
 constexpr auto             LOOKED = std::chrono::hours(1); // a file that is read more often than that is not marked each time
 
-constexpr std::array<std::pair<ArtKind, std::string_view>, 3> KINDS = {{{ArtKind::Icon, "icon"}, {ArtKind::Background, "background"}, {ArtKind::Logo, "logo"}}};
+constexpr std::array<std::pair<ArtKind, std::string_view>, ART_KINDS> KINDS = {{{ArtKind::Icon, "icon"}, {ArtKind::Background, "background"}, {ArtKind::Logo, "logo"}, {ArtKind::Start, "start"}}};
 constexpr std::array<std::pair<ArtSize, std::string_view>, 2> SIZES = {{{ArtSize::Small, "small"}, {ArtSize::Large, "large"}}};
 
 template <typename E, size_t N>
