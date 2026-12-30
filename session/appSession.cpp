@@ -93,6 +93,7 @@ void AppSession::TakeWish(AppCan& can) {
 	can.look         = Checked(m_wish.look);
 	can.player       = m_wish.player;
 	can.fine         = m_wish.fine;
+	can.due_times    = m_wish.due_times;
 	can.choice       = m_wish.choice;
 	can.light        = m_wish.hdr && m_wish.light && IsRight(*m_wish.light) ? m_wish.light : std::nullopt;
 }

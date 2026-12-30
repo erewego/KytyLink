@@ -59,6 +59,7 @@ struct PictureFacts {
 	uint32_t              rows    = 0;
 	uint32_t              code_us = 0; // from the title's picture being ready to the coded one
 	uint32_t              bits    = USUAL_BITS; // a colour, of an SDR picture before it was coded: with more than the usual ones planes of 16 bits show them
+	std::optional<uint32_t> due_us = {}; // when the host gave this picture to its own screen: the lowest 32 bits of its clock, as PieceHead::started_us. None: it had not yet, or does not say
 
 	[[nodiscard]] size_t Tables() const { return (size_t {columns} + rows) * 2; } // places that follow
 	bool                 operator==(const PictureFacts&) const = default;

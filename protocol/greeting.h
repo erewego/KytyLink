@@ -39,7 +39,9 @@ enum class Capability : uint16_t {
 	Player         = 21, // the app: which one its player wants to be, 1 or 2, or 0: none, he only watches; not there: 1. The host: the last one that can be asked for; not there: there is no choice
 	Fine           = 22, // not 0: SDR pictures with more than 8 bits a colour are of use to it (Fact::Bits); not there: it gets 8
 	Choice         = 23, // the app: another number each time that its player has chosen Player, so that the same one chosen again counts as well; not there: only another one does
-	Watch          = 24  // the host, not 0: an app can say 0 there. One without it would take that for 1
+	Watch          = 24, // the host, not 0: an app can say 0 there. One without it would take that for 1
+	// 25 is kept for sound of more than two channels.
+	DueTimes       = 26  // not 0: the app can use the time at which a picture is due (Fact::Due); not there: it gets none
 };
 
 // Every greeting is as long as this, or twice or three times that: whoever listens would else see by its size how long the device's name is.

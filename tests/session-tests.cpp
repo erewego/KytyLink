@@ -543,6 +543,24 @@ void Settling() {
 		return back.fine;
 	};
 	CHECK(fine(true) && !fine(false));
+	{ // The same with the times at which pictures are due: an app that does not want them says, to the byte, what one of version 0.1 says.
+		AppCan can {.width = 1280, .height = 800, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .sound = true, .pads = 16, .ceiling_kbit = 100000}, back;
+		can.instance.fill(7);
+		std::strcpy(can.name.data(), "App");
+		const auto sum = [&](size_t size) { // FNV-1a
+			uint64_t s = 0xcbf29ce484222325ull;
+			for (const uint8_t byte: std::span(out).first(size)) {
+				s = (s ^ byte) * 0x100000001b3ull;
+			}
+			return s;
+		};
+		GreetingReader r;
+		size_t         size = WriteAppGreeting(can, out);
+		CHECK(size == GREETING_BYTES && sum(size) == 0xc96ac29a204ed2a3 && ReadAppGreeting(std::span(out).first(size), ANY, back) && !back.due_times);
+		can.due_times = true;
+		size          = WriteAppGreeting(can, out);
+		CHECK(size == GREETING_BYTES && ReadAppGreeting(std::span(out).first(size), ANY, back) && back == can && r.Read(std::span(out).first(size)) && r.Has(Capability::DueTimes));
+	}
 	const std::array<char, 64> host_name = {"TV"};
 	for (const HostPlayers& players: {HostPlayers {}, HostPlayers {.last = 2}, HostPlayers {.last = 2, .watch = true}}) {
 		CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, players, out))) == players);
@@ -568,7 +586,7 @@ void Settling() {
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
-	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = full.fine = true;
+	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = full.fine = full.due_times = true;
 	full.pads                                        = 16;
 	full.player                                      = 2;
 	full.ceiling_kbit                                = 200000;
@@ -2309,6 +2327,38 @@ void FineColours() {
 	CHECK(came(false) == USUAL_BITS && rig.host.Status().connection == connection);
 }
 
+// When a picture is due goes to an app that has said that it can use it, and to no other: not to one of version 0.1. What the title does not know is not said.
+void DueTimes() {
+	Rig rig(Offer());
+	rig.app.Connect(rig.relay.Door(), Secret(), {});
+	CHECK(Connected(rig.app) && Until(SECOND, [&] { return rig.host.Status().connection != 0; }));
+	MadeUpPictures pictures;
+	const auto     came = [&](bool wants, std::optional<uint32_t> due) { // the next picture there, made once the host knows of the wish, is as it has to be
+		uint64_t from = 0;
+		return Until(5 * SECOND, [&] {
+			const auto wanted = rig.host.NextPicture(NowUs());
+			if (wanted.connection != 0 && wanted.due_times == wants) {
+				const auto coded      = pictures.Next(wanted);
+				pictures.facts.due_us = due;
+				from                  = from == 0 ? pictures.facts.frame : from;
+				CHECK(rig.host.SendPicture(NowUs(), wanted, pictures.facts, {}, coded) == PictureSent::Yes);
+			}
+			const auto* p = rig.app.Player().TakePicture(NowUs(), NowUs());
+			if (p == nullptr || from == 0 || p->facts.frame < from) {
+				return false;
+			}
+			CHECK(p->facts.due_us == (wants ? due : std::nullopt));
+			return true;
+		});
+	};
+	const uint32_t connection = rig.host.Status().connection;
+	CHECK(came(false, 12345) && !rig.host.Status().app.due_times);
+	rig.app.Wish({.due_times = true});
+	CHECK(came(true, 12345) && rig.host.Status().app.due_times && came(true, std::nullopt) && came(true, 0));
+	rig.app.Wish({});
+	CHECK(came(false, 12345) && rig.host.Status().connection == connection);
+}
+
 // Both eyes with the tables that spread them out, and a way that is narrower than a home network's.
 void Eyes() {
 	HostOffer offer    = Offer();
@@ -3380,6 +3430,7 @@ int main(int argc, char** argv) {
 	run("frame rate", FrameRates);
 	run("eyes", Eyes);
 	run("fine-colours", FineColours);
+	run("due-times", DueTimes);
 	run("room", LittleRoom);
 	run("vanishing", Vanishing);
 	run("firewall", Firewall);

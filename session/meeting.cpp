@@ -63,6 +63,9 @@ size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
 	if (can.fine) { // (one without it says nothing, as one of before)
 		w.Number(Capability::Fine, 1);
 	}
+	if (can.due_times) { // (the same)
+		w.Number(Capability::DueTimes, 1);
+	}
 	if (can.choice != 0) {
 		w.Number(Capability::Choice, can.choice);
 	}
@@ -110,6 +113,7 @@ bool ReadAppGreeting(std::span<const uint8_t> message, const HostPlayers& player
 	can.head          = Number(r, Capability::Head, 0) != 0;
 	can.eyes          = Number(r, Capability::Eyes, 0) != 0;
 	can.fine          = Number(r, Capability::Fine, 0) != 0;
+	can.due_times     = Number(r, Capability::DueTimes, 0) != 0;
 	can.pads          = static_cast<uint8_t>(std::min<uint32_t>(Number(r, Capability::Pads, 0), MAX_PADS));
 	const uint64_t player = r.Number(Capability::Player, 1);
 	can.player            = player <= 2 && players.Has(static_cast<uint8_t>(player)) ? static_cast<uint8_t>(player) : uint8_t {1};

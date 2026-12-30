@@ -1629,6 +1629,9 @@ void Messages() {
 	auto fine = eyes; // with ten bits a colour
 	fine.bits = 10;
 	Message("facts, ten bits", fine, 0, write_facts, read_facts);
+	auto due   = eyes; // and when it is due: any number is a time, 0 too
+	due.due_us = 0;
+	Message("facts, due", due, 0, write_facts, read_facts);
 	Message("facts, flat", PictureFacts {.frame = 1, .coded_width = 1280, .coded_height = 800, .flat_width = 1280, .flat_height = 800}, 0, write_facts, read_facts);
 	Message("facts, black", PictureFacts {.frame = 1}, 0, write_facts, read_facts);
 	{
@@ -1658,7 +1661,15 @@ void Messages() {
 		// The usual bits are not said, so such a picture has the bytes that it always had; others are one entry more, which one who does not know it skips.
 		const size_t longer = write_facts(fine, out);
 		CHECK(longer == size + 4 + 1 && read_facts(std::span<const uint8_t>(out).first(longer), back) && back.bits == 10);
-		CHECK(write_facts(eyes, out) == size && read_facts(std::span<const uint8_t>(out).first(size), back) && back.bits == USUAL_BITS);
+		CHECK(write_facts(eyes, out) == size && read_facts(std::span<const uint8_t>(out).first(size), back) && back.bits == USUAL_BITS && !back.due_us);
+		// The same with the time that it is due. Without one these are the bytes of version 0.1, which did not know it.
+		due.due_us = UINT32_MAX;
+		const size_t with_due = write_facts(due, out);
+		CHECK(with_due == size + 4 + 4 && read_facts(std::span<const uint8_t>(out).first(with_due), back) && back.due_us == UINT32_MAX);
+		const PictureFacts flat {.frame = 0x1122, .colour = Colour::Hdr10, .coded_width = 1280, .coded_height = 736, .flat_width = 1280, .flat_height = 720, .code_us = 1500};
+		const std::vector<uint8_t> as_before {0x34, 0x00, 0x01, 0x00, 0x08, 0x00, 0x22, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x08, 0x00, 0x00, 0x05, 0x00, 0x00, 0xe0, 0x02, 0x00, 0x00, 0x04, 0x00, 0x08, 0x00, 0x00, 0x05, 0x00, 0x00, 0xd0, 0x02, 0x00, 0x00, 0x0a, 0x00, 0x04, 0x00, 0xdc, 0x05, 0x00, 0x00};
+		CHECK(write_facts(flat, out) == as_before.size() && std::equal(as_before.begin(), as_before.end(), out.begin()));
+		CHECK(read_facts(as_before, back) && back == flat);
 
 		// Packets that were cut.
 		const std::array<uint16_t, 3> pieces {1, 2, 700};

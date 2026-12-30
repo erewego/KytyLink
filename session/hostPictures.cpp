@@ -47,7 +47,7 @@ uint32_t HostPictures::CeilingNow(uint64_t now_us) {
 	return static_cast<uint32_t>(std::clamp<uint64_t>(m_unspent, 1, m_agreed.picture_bytes));
 }
 
-void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, uint64_t a_second, const SdrLook& look, bool fine) {
+void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, uint64_t a_second, const SdrLook& look, bool fine, bool due_times) {
 	const std::lock_guard lock(m_mutex);
 	const uint32_t        packets = std::min(agreed.picture_pieces, MAX_PACKETS);
 	m_sender.emplace(PictureSenderSettings {.most_packets = packets, .app_room = agreed.picture_pieces});
@@ -63,6 +63,7 @@ void HostPictures::Begin(uint32_t connection, MediaEnd& media, const Agreement& 
 	m_packet_bytes = PACKET_BYTES;
 	m_look         = look;
 	m_fine         = fine;
+	m_due_times    = due_times;
 	m_tries        = false;
 	m_media        = &media;
 	m_next_at      = 0;
@@ -90,10 +91,11 @@ void HostPictures::Change(const Agreement& agreed, uint64_t a_second) {
 	}
 }
 
-void HostPictures::Change(const SdrLook& look, bool fine) {
+void HostPictures::Change(const SdrLook& look, bool fine, bool due_times) {
 	const std::lock_guard lock(m_mutex);
-	m_look = look;
-	m_fine = fine;
+	m_look      = look;
+	m_fine      = fine;
+	m_due_times = due_times;
 }
 
 void HostPictures::TryFullColour(bool on) {
@@ -181,6 +183,7 @@ PictureWanted HostPictures::Next(uint64_t now_us, bool again) {
 	        .colour      = m_agreed.colour,
 	        .look        = m_look,
 	        .fine        = m_fine && m_agreed.colour == Colour::Sdr709,
+	        .due_times   = m_due_times,
 	        .bytes       = bytes,
 	        .most_packet = MostPiece(),
 	        .why         = NotWanted::No};
@@ -194,6 +197,7 @@ PictureSent HostPictures::Send(uint64_t now_us, const PictureWanted& wanted, con
                                const CoderOutput& output, Replaced* replaced) {
 	PictureFacts facts = made;
 	facts.bits         = wanted.fine ? made.bits : USUAL_BITS; // (an app that did not ask for more is not told a word of it)
+	facts.due_us       = wanted.due_times ? made.due_us : std::nullopt;
 	const std::lock_guard lock(m_mutex);
 	if (m_connection == 0 || wanted.connection != m_connection) {
 		return PictureSent::Nobody;

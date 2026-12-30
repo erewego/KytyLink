@@ -6,7 +6,7 @@ namespace KytyLink {
 
 namespace {
 
-enum class Fact : uint16_t { Frame = 1, Coding = 2, CodedSize = 3, FlatSize = 4, EyeSize = 5, HeadsetState = 6, Head = 7, Lenses = 8, Tables = 9, CodeTime = 10, Joined = 11, Bits = 12 };
+enum class Fact : uint16_t { Frame = 1, Coding = 2, CodedSize = 3, FlatSize = 4, EyeSize = 5, HeadsetState = 6, Head = 7, Lenses = 8, Tables = 9, CodeTime = 10, Joined = 11, Bits = 12, Due = 13 };
 
 bool IsRight(const PictureFacts& f) {
 	const bool coded = f.coded_width != 0 && f.coded_height != 0;
@@ -70,6 +70,9 @@ size_t WritePictureFacts(const PictureFacts& f, std::span<const uint16_t> tables
 		if (f.bits != USUAL_BITS) {
 			e.Add(Fact::Bits).U8(static_cast<uint8_t>(f.bits));
 		}
+		if (f.due_us) {
+			e.Add(Fact::Due).U32(*f.due_us);
+		}
 		if (!joined.empty()) {
 			e.Add(Fact::Joined);
 			for (const uint16_t piece: joined) {
@@ -114,6 +117,7 @@ bool ReadPictureFacts(std::span<const uint8_t> in, PictureFacts& facts, std::spa
 			case Fact::CodeTime: f.code_us = v.U32(); break;
 			case Fact::Joined: pieces = v.Rest(); break;
 			case Fact::Bits: f.bits = v.U8(); break;
+			case Fact::Due: f.due_us = v.U32(); break;
 			default: return false;
 		}
 		return true;
