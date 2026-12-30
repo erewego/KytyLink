@@ -72,6 +72,8 @@ enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
 
 struct Settings {
 	Controllers controllers = Controllers::Direct;
+	bool        one_trackpad = false; // of two the left one is a title's whole touchpad and the right one nothing. False: each is half of it
+	uint32_t    click        = 100;   // how strongly a trackpad clicks that does not by itself (CLICKS in sizes.h)
 	PictureSize picture;
 	bool        fullscreen = false; // how the window opens. Not in a headset
 	uint32_t    fullscreen_presses = 0; // so often has the player set that. The window follows each time, also when it is what was set before. Not kept
@@ -177,6 +179,8 @@ struct AppState {
 	SteamEntry             steam         = SteamEntry::NotHere;
 	SteamStep              steam_step    = SteamStep::None;
 	PadTrouble             pad_trouble   = PadTrouble::None;
+	bool                   trackpads     = false; // a pad with two of them is there,
+	bool                   clicks        = false; // and one that this app makes click. Their settings are seen only then
 	Figures                figures;
 	bool                   weak_network  = false; // for some seconds: the sign for it is shown while the title has the screen alone
 };

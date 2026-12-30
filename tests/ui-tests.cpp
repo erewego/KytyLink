@@ -3597,11 +3597,11 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_TRACKPADS, SETTING_CLICK, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";
-				Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); d.state.screen_hdr = true; });
+				Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); d.state.screen_hdr = d.state.trackpads = d.state.clicks = true; });
 				p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
 				const auto place = [&]() {
 					for (const auto& e: p.pages->Elements()) {
@@ -4158,6 +4158,36 @@ void SteamInputSaysWhatItIs() {
 	p.data.state.pad_trouble = PadTrouble::None;
 	p.Settle();
 	CHECK(note().empty());
+}
+
+void TheTrackpads() {
+	g_where = "trackpads";
+	Player p(By::Pad, [](MadeUpData& d) { d.Connected(5); });
+	p.Send(Kind::Tab);
+	CHECK(p.Find(Act::Change, SETTING_TRACKPADS) == nullptr && p.Find(Act::Change, SETTING_CLICK) == nullptr); // no such pad
+	p.data.state.trackpads = true;                                                                               // a Steam Deck's: it clicks without us
+	p.Settle();
+	CHECK(p.Find(Act::Change, SETTING_CLICK) == nullptr && p.Find(Act::Change, SETTING_TRACKPADS)->value == "Split" && !p.data.state.settings.one_trackpad);
+	p.Move(Direction::Down);
+	p.Move(Direction::Right);
+	CHECK(p.Find(Act::Change, SETTING_TRACKPADS)->value == "Single" && p.data.state.settings.one_trackpad);
+	p.Move(Direction::Left);
+	CHECK(p.Find(Act::Change, SETTING_TRACKPADS)->value == "Split" && !p.data.state.settings.one_trackpad);
+	p.data.state.clicks = true;
+	p.Settle();
+	p.Move(Direction::Down);
+	const auto click = [&]() { return p.Find(Act::Change, SETTING_CLICK)->value; };
+	CHECK(click() == "100%");
+	for (const auto& [says, is]: {std::pair {"150%", 150u}, {"200%", 200u}, {"Off", 0u}, {"25%", 25u}, {"50%", 50u}}) {
+		p.Move(Direction::Right);
+		CHECK(click() == says && p.data.state.settings.click == is);
+	}
+	p.Move(Direction::Left);
+	CHECK(click() == "25%");
+	p.data.state.trackpads = p.data.state.clicks = false; // it is switched off, and the player goes on
+	p.Settle();
+	p.Move(Direction::Down);
+	CHECK(p.Find(Act::Change, SETTING_CLICK) == nullptr && p.Says("Picture size"));
 }
 
 void HowToPlay() {
@@ -5817,6 +5847,7 @@ int main(int argc, char** argv) {
 		{"an address without a box", AnAddressWithoutABox},
 		{"broken names", BrokenNames},
 		{"Steam Input says what it is", SteamInputSaysWhatItIs},
+		{"the trackpads", TheTrackpads},
 		{"the page that installs", ThePageThatInstalls},
 		{"how to play", HowToPlay},
 		{"backgrounds follow the focus", BackgroundsFollowTheFocus},

@@ -688,6 +688,12 @@ void Pages::BuildSettings() {
 	const bool  steam = s.settings.controllers == Controllers::SteamInput;
 	const Text  note  = s.pad_trouble == PadTrouble::NoRight ? Text::NoAccess : steam ? Text::AsXboxPad : s.pad_trouble == PadTrouble::SteamToo ? Text::SteamToo : Text::None;
 	AddSetting(y, column, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), Say(note), true);
+	if (s.trackpads) {
+		AddSetting(y, column, SETTING_TRACKPADS, Text::Trackpads, Say(s.settings.one_trackpad ? Text::Single : Text::Split), "", false);
+	}
+	if (s.clicks) {
+		AddSetting(y, column, SETTING_CLICK, Text::ClickFeedback, s.settings.click == 0 ? std::string(Say(Text::Off)) : Number(s.settings.click, "%"), "", false);
+	}
 	const bool other = s.link == LinkStep::Connected && s.figures.shown.width != 0 && s.figures.shown != s.settings.picture;
 	AddSetting(y, column, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
 	if (!s.headset) {

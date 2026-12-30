@@ -85,6 +85,7 @@ void SdlPads::Work() {
 	}
 	LeaveKeyboard();
 	m_grips.End();
+	m_clicks.End();
 	m_known      = {};
 	m_connection = 0;
 }
@@ -118,6 +119,11 @@ void SdlPads::Tick(uint64_t now_us) {
 	m_keyboard.ToTitle(m_shows);
 	if (!m_shows || lost || m_seats[m_fingers_on].pad == nullptr) { // (of the events that are missing one may be a finger that went up)
 		m_fingers.LetGo(m_seats[m_fingers_on].title);
+	}
+	for (Seat& seat: m_seats) {
+		if (seat.pad != nullptr) {
+			seat.pad->OneTrackpad(m_settings.one_trackpad, seat.title);
+		}
 	}
 	Hear(events);
 	m_fingers.Tick(now_us, m_seats[m_fingers_on].title);
@@ -215,6 +221,8 @@ void SdlPads::Say(PadWay chosen) {
 			now.other_way   = now.other_way || seat.is.way != chosen;
 			if (const PadSeen what = seat.pad->Seen(); what.maker == VALVE) {
 				now.steam_pad = now.steam_pad || what.way == PadWay::Direct;
+				now.trackpads = now.trackpads || seat.pad->HasTrackpads();
+				now.clicks    = now.clicks || (seat.pad->HasTrackpads() && what.way == PadWay::Direct && ClickTicks::Can(what.maker, what.product));
 				now.no_right  = false;
 			}
 			now.needs_cable = now.needs_cable || (seat.pad->IsDualSense() && seat.pad->IsWireless());
@@ -250,6 +258,7 @@ void SdlPads::Leave(uint8_t number) {
 	}
 	m_sounds.Set(number, {});
 	m_grips.Set(number, {});
+	m_clicks.Gone(number);
 	if (seat.told) {
 		m_link->Gone(number);
 	}
@@ -280,6 +289,11 @@ void SdlPads::Hear(std::span<const PadEvent> events) {
 				if (Seat* seat = Find(e.pad); seat != nullptr) {
 					m_pressed_last = e.kind == Kind::Button && e.down ? static_cast<uint8_t>(seat - m_seats.data()) : m_pressed_last;
 					seat->pad->Take(e, seat->title);
+					if (const auto click = seat->pad->ClickOf(e); click && m_shows && m_connection != 0 && m_settings.click != 0) {
+						if (const PadSeen what = seat->pad->Seen(); what.way == PadWay::Direct && ClickTicks::Can(what.maker, what.product)) {
+							m_clicks.Tick(static_cast<uint8_t>(seat - m_seats.data()), seat->pad->Id(), {seat->pad->Path(), what.maker, what.product}, ClickTicks::Report(click->right, click->down, m_settings.click));
+						}
+					}
 				}
 				break;
 			case Kind::Key:

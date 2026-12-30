@@ -731,6 +731,13 @@ void Pages::Change(int setting, int by) {
 		case SETTING_CONTROLLERS:
 			settings.controllers = settings.controllers == Controllers::Direct ? Controllers::SteamInput : Controllers::Direct;
 			break;
+		case SETTING_TRACKPADS: settings.one_trackpad = !settings.one_trackpad; break;
+		case SETTING_CLICK: {
+			const auto now   = std::ranges::find(CLICKS, settings.click);
+			const auto count = static_cast<int>(CLICKS.size());
+			settings.click   = CLICKS[static_cast<size_t>((static_cast<int>(now != CLICKS.end() ? now - CLICKS.begin() : 0) + count + by) % count)];
+			break;
+		}
 		case SETTING_PICTURE: settings.picture = NextSize(settings.picture, by); break;
 		case SETTING_FULLSCREEN: // the other one of what is seen
 			settings.fullscreen = !State().fullscreen.value_or(settings.fullscreen);

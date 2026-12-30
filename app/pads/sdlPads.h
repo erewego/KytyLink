@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_APP_PADS_SDLPADS_H_
 #define KYTYLINK_APP_PADS_SDLPADS_H_
 
+#include "app/pads/clickTicks.h"
 #include "app/pads/fingerMouse.h"
 #include "app/pads/gamepad.h"
 #include "app/pads/gripSounds.h"
@@ -34,6 +35,8 @@ struct PadsNow {
 	bool     other_way   = false; // one of them is not there in the way that was chosen, and is used in the other one
 	bool     needs_cable = false; // a DualSense is there by Bluetooth: without waveform, speaker and microphone
 	bool     steam_pad   = false; // one of Valve's own controllers is used directly
+	bool     trackpads   = false; // one has two trackpads (Gamepad::HasTrackpads),
+	bool     clicks      = false; // and is one that this app makes click (ClickTicks)
 	uint32_t grips       = 0;     // Steam Controllers that feel a title's haptics as they are
 	GripFault no_grips   = GripFault::None; // one of them does not, though it should
 	bool     cured       = false; // one was left switched on, and is off now (GripMark)
@@ -53,7 +56,7 @@ public:
 
 	SdlPads(): SdlPads(m_system_places) {}
 	explicit SdlPads(SoundPlaces& places): SdlPads(places, std::make_shared<SystemGripPorts>()) {} // for a test, as the next one
-	SdlPads(SoundPlaces& places, std::shared_ptr<GripPorts> ports): m_sounds(places), m_grips(std::move(ports), m_mark) {}
+	SdlPads(SoundPlaces& places, std::shared_ptr<GripPorts> ports): m_sounds(places), m_grips(ports, m_mark), m_clicks(std::move(ports)) {}
 	~SdlPads() override { End(); }
 
 	bool Begin(PadsLink& link, Error& error) override;
@@ -135,7 +138,8 @@ private:
 	SystemSoundPlaces m_system_places; // (first: m_sounds ends before it)
 	PadSounds         m_sounds;
 	const std::shared_ptr<GripMark> m_mark = std::make_shared<GripMark>(); // (before m_grips)
-	GripSounds        m_grips; // the pads' thread's
+	GripSounds        m_grips; // the pads' thread's, as the next one
+	ClickTicks        m_clicks;
 	PadEvents         m_events;
 	std::shared_ptr<MotionSwitch> m_motion_switch = std::make_shared<SystemMotionSwitch>();
 	bool              m_only_virtual = false;

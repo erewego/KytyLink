@@ -438,6 +438,146 @@ void Clicks() {
 	CHECK(Until([&] { return desk.Last(0).IsHeld(PadButton::Misc2); }) && !desk.Last(0).IsHeld(PadButton::Touchpad));
 }
 
+// Single: the left one is all of a title's touchpad, and the right one nothing.
+void OneTrackpad() {
+	for (const uint16_t product: {0x1205, 0x1302}) {
+		Desk             desk;
+		const VirtualPad pad({.maker = VALVE, .product = product, .name = "Two trackpads", .surfaces = 2, .fingers = 2});
+		CHECK(Until([&] { return desk.Is(0) && desk.pads.Now().trackpads; }) && desk.pads.Now().clicks == (product != 0x1205));
+		Rest();
+		const auto touched = [&](size_t finger, bool down, uint16_t x) {
+			return Until([&] {
+				const auto t = desk.Last(0).touches[finger];
+				return t.down == down && (!down || t.x == x);
+			});
+		};
+		const auto held = [&](bool is) { return Until([&] { return desk.Last(0).IsHeld(PadButton::Touchpad) == is; }); };
+		pad.Touch(0, 0, true, 0.5f, 0.5f);
+		pad.Touch(1, 0, true, 0.5f, 0.5f);
+		pad.Button(SDL_GAMEPAD_BUTTON_MISC2, true);
+		CHECK(touched(0, true, 16384) && touched(1, true, 49151) && held(true));
+		desk.pads.Set({.one_trackpad = true}); // with fingers down
+		CHECK(touched(0, false, 0) && touched(1, false, 0) && held(false));
+		pad.Button(SDL_GAMEPAD_BUTTON_MISC2, false);
+		pad.Touch(1, 0, true, 0.25f, 0.5f);
+		pad.Button(SDL_GAMEPAD_BUTTON_MISC2, true);
+		Rest();
+		CHECK(touched(0, false, 0) && touched(1, false, 0) && held(false));
+		pad.Touch(0, 0, true, 0.75f, 0.5f);
+		pad.Touch(0, 1, true, 0.25f, 0.5f);
+		pad.Button(SDL_GAMEPAD_BUTTON_TOUCHPAD, true);
+		CHECK(touched(0, true, 49151) && touched(1, true, 16384) && held(true));
+		desk.pads.Set({});
+		CHECK(touched(0, false, 0) && touched(1, false, 0) && held(false));
+		pad.Button(SDL_GAMEPAD_BUTTON_TOUCHPAD, false);
+		pad.Touch(0, 0, true, 0.5f, 0.5f);
+		CHECK(touched(0, true, 16384) && held(false));
+	}
+	Desk desk; // another maker's two are not meant by it
+	desk.pads.Set({.one_trackpad = true});
+	const VirtualPad pad({.product = 0x0b13, .name = "Two touchpads", .surfaces = 2, .fingers = 1});
+	CHECK(Until([&] { return desk.Is(0); }) && !desk.pads.Now().trackpads);
+	Rest();
+	pad.Touch(1, 0, true, 1, 0);
+	CHECK(Until([&] { return desk.Last(0).touches[1].down && desk.Last(0).touches[1].x == 65535; }));
+}
+
+// What a Steam Controller is sent when its trackpads are pressed.
+void ClicksAreFelt() {
+	const auto pressed = [](const VirtualPad& pad, SDL_GamepadButton which) {
+		pad.Button(which, true);
+		pad.Button(which, false);
+	};
+	{
+		MadeUpPorts ports;
+		Desk        desk(true, ports, {.click = 100});
+		VirtualPad  pad({.maker = VALVE, .product = 0x1304, .name = "Its trackpads click", .surfaces = 2, .fingers = 1});
+		CHECK(Until([&] { return desk.Is(0) && desk.pads.Now().clicks; }));
+		Rest();
+		CHECK(ports.Opened() == 0); // nothing before the first click
+		const auto sent = [&](size_t which, const std::vector<std::vector<uint8_t>>& is) {
+			const bool well = Until([&] {
+				const std::lock_guard lock(ports.mutex);
+				return ports.all.size() > which && ports.all[which]->sent.size() >= is.size();
+			});
+			const std::lock_guard lock(ports.mutex);
+			return well && std::exchange(ports.all[which]->sent, {}) == is;
+		};
+		pressed(pad, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+		CHECK(sent(0, {{0x82, 1, 1, 0}, {0x82, 1, 1, 0xfa}})); // -6 dB when it is let go
+		desk.pads.Set({.click = 50});
+		Rest();
+		pressed(pad, SDL_GAMEPAD_BUTTON_MISC2);
+		CHECK(sent(0, {{0x82, 2, 1, 0xfa}, {0x82, 2, 1, 0xf4}}) && ports.Opened() == 1 && ports.asked.product == 0x1304);
+		const auto none = [&]() {
+			Rest();
+			const std::lock_guard lock(ports.mutex);
+			return ports.all[0]->sent.empty();
+		};
+		desk.pads.Set({.click = 0});
+		Rest();
+		pressed(pad, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+		CHECK(none());
+		desk.pads.Set({.one_trackpad = true, .click = 100});
+		Rest();
+		pressed(pad, SDL_GAMEPAD_BUTTON_MISC2); // it is nothing then
+		CHECK(none());
+		desk.pads.ToTitle(false); // the pages have it
+		Rest();
+		pressed(pad, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+		CHECK(none());
+		desk.pads.ToTitle(true);
+		Rest();
+		pressed(pad, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+		CHECK(sent(0, {{0x82, 1, 1, 0}, {0x82, 1, 1, 0xfa}}));
+		pad.Unplug();
+		CHECK(Until([&] {
+			const std::lock_guard lock(ports.mutex);
+			return !ports.all[0]->open;
+		}));
+		const VirtualPad next({.maker = VALVE, .product = 0x1302, .name = "Another one", .surfaces = 2, .fingers = 1});
+		CHECK(Until([&] { return desk.pads.Now().clicks; }));
+		Rest();
+		pressed(next, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+		CHECK(sent(1, {{0x82, 1, 1, 0}, {0x82, 1, 1, 0xfa}}));
+	}
+	for (const uint16_t product: {0x1205, 0x1303}) { // a Steam Deck's: Steam does it. By Bluetooth: nobody knows
+		MadeUpPorts      ports;
+		Desk             desk(true, ports, {.click = 100});
+		const VirtualPad pad({.maker = VALVE, .product = product, .name = "It is not ours to click", .surfaces = 2, .fingers = 1});
+		CHECK(Until([&] { return desk.Is(0) && desk.pads.Now().trackpads; }) && !desk.pads.Now().clicks);
+		Rest();
+		pressed(pad, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+		CHECK(Until([&] { return desk.Last(0).presses[static_cast<size_t>(PadButton::Touchpad)] == 1; }));
+		Rest();
+		CHECK(ports.Opened() == 0);
+	}
+	{ // One that does not answer holds up neither its buttons nor the end.
+		MadeUpPorts      ports;
+		uint64_t         began = 0;
+		{
+			Desk             desk(true, ports, {.click = 100});
+			const VirtualPad pad({.maker = VALVE, .product = 0x1302, .name = "It hangs", .surfaces = 2, .fingers = 1});
+			CHECK(Until([&] { return desk.Is(0); }));
+			Rest();
+			pressed(pad, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+			CHECK(Until([&] { return ports.Count(0, 0x82) == 2; }));
+			ports.all[0]->hangs = true;
+			for (int i = 0; i < 20; i++) {
+				pressed(pad, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+			}
+			CHECK(Until([&] { return desk.Last(0).presses[static_cast<size_t>(PadButton::Touchpad)] == 21; }));
+			began = NowUs();
+		}
+		CHECK(NowUs() - began < 2000000 && ports.Count(0, 0x82) == 3);
+		ports.all[0]->hangs = false;
+		CHECK(Until([&] { return !ports.all[0]->inside; }));
+		Rest();
+		CHECK(ports.Count(0, 0x82) == 3); // and what had waited is not sent any more
+	}
+	CHECK((ClickTicks::Report(false, true, 200) == std::array<uint8_t, 4> {0x82, 1, 1, 6}) && (ClickTicks::Report(true, false, 25) == std::array<uint8_t, 4> {0x82, 2, 1, 0xee}));
+}
+
 void ChordAndKeys() {
 	Desk desk;
 	PushKey(SDL_SCANCODE_ESCAPE, true);
@@ -1413,6 +1553,8 @@ int main(int argc, char** argv) {
 	States();
 	TwoSurfaces();
 	Clicks();
+	OneTrackpad();
+	ClicksAreFelt();
 	ChordAndKeys();
 	SteamInput();
 	NotFromSteam();

@@ -119,19 +119,21 @@ void Gamepad::FollowMotion(uint64_t now_us, MotionWatch::Need need, MotionSwitch
 void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 	switch (e.kind) {
 		case PadEvent::Kind::Button:
-			// With two of them each half of a title's one can be pressed: SDL has the left one's as "touchpad" and the right one's as "misc2" (the Deck, and Valve's controller of 2026).
-			if (const auto b = static_cast<PadButton>(e.code); m_surfaces == 2 && Seen().maker == VALVE && (b == PadButton::Touchpad || b == PadButton::Misc2)) {
-				m_clicked[b == PadButton::Touchpad ? 0 : 1] = e.down;
-				to.Button(PadButton::Touchpad, m_clicked[0] || m_clicked[1]);
+			// With two of them each half of a title's one can be pressed.
+			if (const auto b = static_cast<PadButton>(e.code); HasTrackpads() && (b == PadButton::Touchpad || b == PadButton::Misc2)) {
+				if (const auto click = ClickOf(e)) {
+					m_clicked[click->right ? 1 : 0] = click->down;
+					to.Button(PadButton::Touchpad, m_clicked[0] || m_clicked[1]);
+				}
 			} else {
 				to.Button(b, e.down);
 			}
 			break;
 		case PadEvent::Kind::Touch:
 			// Two of them side by side, one for each thumb, are the two halves of a title's one.
-			if (m_surfaces < 2) {
+			if (m_surfaces < 2 || (m_one_trackpad && HasTrackpads() && e.code == 0)) {
 				to.Touch(e.finger, e.down, Place(e.x), Place(e.y));
-			} else if (e.finger == 0 && e.code < 2) {
+			} else if (e.finger == 0 && e.code < 2 && !(m_one_trackpad && HasTrackpads())) {
 				to.Touch(e.code, e.down, Place((static_cast<float>(e.code) + e.x) / 2), Place(e.y));
 			}
 			break;
@@ -146,6 +148,29 @@ void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 			Moved(m_motion.acceleration, to);
 			break;
 		default: break;
+	}
+}
+
+// SDL has the left one's as "touchpad" and the right one's as "misc2" (the Deck, and Valve's controller of 2026).
+std::optional<Gamepad::Click> Gamepad::ClickOf(const PadEvent& e) const {
+	const auto b     = static_cast<PadButton>(e.code);
+	const bool right = b == PadButton::Misc2;
+	if (e.kind != PadEvent::Kind::Button || (!right && b != PadButton::Touchpad) || !HasTrackpads() || (right && m_one_trackpad)) {
+		return std::nullopt;
+	}
+	return Click {.right = right, .down = e.down};
+}
+
+void Gamepad::OneTrackpad(bool is, PadForTitle& to) {
+	if (is == m_one_trackpad) {
+		return;
+	}
+	m_one_trackpad = is;
+	if (HasTrackpads()) {
+		m_clicked = {};
+		to.Button(PadButton::Touchpad, false);
+		to.Touch(0, false, 0, 0);
+		to.Touch(1, false, 0, 0);
 	}
 }
 

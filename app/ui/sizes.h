@@ -22,6 +22,13 @@ inline constexpr int SETTING_TONE        = 7;
 inline constexpr int SETTING_FRAME_RATE  = 8; // not in a headset
 inline constexpr int SETTING_FULL_COLOUR = 9; // the same
 
+inline constexpr int SETTING_TRACKPADS   = 16; // only with a pad that has two
+inline constexpr int SETTING_CLICK       = 17; // only with one that this app makes click
+
+// In parts of a hundred of the controller's own strength, as Kyty has them.
+inline constexpr std::array<uint32_t, 6> CLICKS = {0, 25, 50, 100, 150, 200};
+static_assert(std::ranges::find(CLICKS, Settings().click) != CLICKS.end());
+
 // In Mbit/s; the first is automatic.
 inline constexpr std::array<uint32_t, 8> BITRATES         = {0, 50, 100, 200, 300, 400, 600, 800};
 inline constexpr int                     BRIGHTNESS_STEPS = 5; // each way

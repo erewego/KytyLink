@@ -21,6 +21,7 @@ enum class Text : uint8_t {
 	Controllers, Direct, SteamInput, AsXboxPad, NoAccess, SteamToo, PictureSize, Automatic, Now, Hdr, Sdr, SdrHeadset, HdrRefused, FullColour, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
 	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, OutsideSteam, NoControllers, NotWritten,
 	FullScreen, MuteBehind, ConnectionWarning,
+	Trackpads, Split, Single, ClickFeedback,
 	// Questions
 	CloseGame, QuitThis, Switch, Closes, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair, PlayerOne, PlayerTwo, Watch, Taken, VrGame, Player, Watching, RunningInVr,
 	// Problems
