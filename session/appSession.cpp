@@ -354,6 +354,8 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 	Outcome                o {.problem = Problem::Lost};
 	std::optional<Close>   goodbye;
 	std::optional<int64_t> trip;
+	std::optional<uint8_t> place;                // that the host has said in this connection
+	bool                   said_covered = false; // so the host takes it before it has heard anything
 	if (!m_media_thread.Start<&AppSession::Datagrams>(*this, "link media")) {
 		goodbye = Closing(CloseReason::NoRoom);
 		o       = {.final = true, .problem = Problem::NoMemory};
@@ -388,6 +390,7 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 				const std::lock_guard lock(m_mutex);
 				m_network = network;
 			} else if (uint8_t player = 0; ReadPlace(message, player)) {
+				place = player;
 				Tell(target.number, [&](SessionStatus& s) { s.player = player; });
 			} else if (ReadAgreement(message, another) && another.session == agreed.session) {
 				agreed = another;
@@ -426,6 +429,11 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 			m_said = can;
 			m_feed.MayBe(can.hdr, can.full_colour);
 			m_line->Say(std::span<const uint8_t>(out).first(WriteAppGreeting(m_said, out)));
+		}
+		if (const bool covered = m_covered && Plays(place, m_said.player); covered != said_covered) {
+			std::array<uint8_t, 64> out;
+			said_covered = covered;
+			m_line->Say(std::span<const uint8_t>(out).first(WriteCovered(covered, out)));
 		}
 		if (const uint64_t heard = m_heard_at; now > std::max(heard, began) + NO_MEDIA_US) {
 			Error error;

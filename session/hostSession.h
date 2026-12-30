@@ -25,8 +25,9 @@ class HostPairing;
 class TitleAtService;
 
 enum class HostNews : uint8_t {
-	App,  // one has come or is gone, or wants something else of the pictures (HostSession::Status, HostPairing::Devices)
-	Input // something new from its pads or its headset (HostSession::Pads)
+	App,    // one has come or is gone, or wants something else of the pictures (HostSession::Status, HostPairing::Devices)
+	Input,  // something new from its pads or its headset (HostSession::Pads)
+	Covered // HostStatus::covered is another
 };
 
 struct HostSettings {
@@ -54,6 +55,8 @@ struct HostStatus {
 	std::optional<PublicKey> device   = {}; // its lasting key, if it came in by that and not by the secret
 	Agreement              agreed     = {};
 	HalfColour             half_colour = HalfColour::Wanted; // why it is not in full colour
+	bool                   covered    = false; // something of the app's own system lies over the title, and the app is a player: the title can be told what it is told when the emulator's own menu is
+	                                            // open. Never of one that only watches, nor of one that is gone
 	Close                  last       = {}; // how the one before ended. Other without a text: it was lost
 	uint32_t               sent_away  = 0;  // so many came while another one was there
 	uint32_t               refused    = 0;  // or did not get past the door: they knew no secret or are not paired, said nothing, or had to go because others came

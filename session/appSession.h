@@ -42,6 +42,8 @@ public:
 	void HasNoHeadset(); // any more. What a connection was told it was told: this is for the next one
 	void Headset(const HeadsetState& state);
 	void Recentre() { m_pads.Recentre(); }
+	// Something of this system lies over the title, a menu of Steam's for one. The host hears of it as long as this app is a player, each connection anew. Any thread, as often as one likes.
+	void Covered(bool is) { m_covered = is; }
 	// As PadsEnd::Strongest.
 	std::array<float, 2> Strongest(uint8_t pad) { return m_pads.Strongest(pad); }
 
@@ -102,6 +104,7 @@ private:
 	Error                   m_error;
 	std::optional<AppFigures> m_says; // for the host, from the datagrams' thread to the connection's
 	std::optional<NetworkFigures> m_network; // from the host, the other way
+	std::atomic<bool>       m_covered {false};
 	bool                    m_head = false;
 	bool                    m_eyes = false;
 

@@ -1608,6 +1608,15 @@ void Messages() {
 		Answer back;
 		CHECK(read(std::span<const uint8_t>(buffer).first(WritePing(ControlKind::Pong, 5, buffer)), back) && back == Answer {5});
 	}
+	{
+		struct Covers {
+			bool is                               = false;
+			bool operator==(const Covers&) const = default;
+		};
+		for (const bool is: {true, false}) {
+			Message("covered", Covers {is}, 6, [](const Covers& c, std::span<uint8_t> out) { return WriteCovered(c.is, out); }, [](std::span<const uint8_t> in, Covers& c) { return ReadCovered(in, c.is); });
+		}
+	}
 	const size_t recentre = WriteRecentre(buffer);
 	uint64_t     number   = 0;
 	CHECK(recentre == CONTROL_HEAD_BYTES && ReadRecentre(std::span<const uint8_t>(buffer).first(recentre)) &&

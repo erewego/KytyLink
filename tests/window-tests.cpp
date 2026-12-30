@@ -1,7 +1,7 @@
 // The app whole, hidden: against a host in the same program, with a pad of SDL's that is not there.
 //
 // "window_tests against ADDRESS SECRETFILE [presses]" does the pad's part against a host in another program (made_up_host), which shakes the pad while its
-// lower button is held. "window_tests pairs ASKS_AT ADDRESS LOG COMMANDS FOLDER" finds that program, is paired by it and connected by the keys, and
+// lower button is held, and then has Steam's menu open for a second. "window_tests pairs ASKS_AT ADDRESS LOG COMMANDS FOLDER" finds that program, is paired by it and connected by the keys, and
 // each unpairs the other: its output goes to LOG, and it is told by lines that are added to COMMANDS.
 // "window_tests library MADE_UP_SERVICE" starts that program and does with it all that a player does with the library, once with the keys, once with a pad and once with a pointer (Linux).
 // "window_tests pointer" is short: the pointer of the window alone.
@@ -2162,6 +2162,7 @@ bool Whole(const SessionSecret& secret) {
 		const uint64_t taken   = s.window.Pictures().taken;
 		menu(true);
 		CHECK(s.Until([&] { return !s.pad.state.IsHeld(PadButton::South); }, SECOND_US) && !s.window.TitleHasPads() && !s.window.TitleHasKeys());
+		CHECK(s.Until([&] { return s.host.Status().covered; }, SECOND_US)); // the title can be told
 		pad.Set(SDL_GAMEPAD_BUTTON_EAST, true);
 		PushKey(SDL_SCANCODE_F11);
 		PushKey(SDL_SCANCODE_ESCAPE);
@@ -2170,6 +2171,7 @@ bool Whole(const SessionSecret& secret) {
 		CHECK(s.window.Pictures().taken > taken && s.window.Sound().loud == 1 && s.window.Status().link == LinkStep::Connected);
 		menu(false);
 		CHECK(s.Until([&] { return s.window.TitleHasPads(); }, SECOND_US));
+		CHECK(s.Until([&] { return !s.host.Status().covered; }, SECOND_US));
 		s.For(200000);
 		CHECK(s.pad.state.held == 0); // they are still down
 		// Two menus right after each other, as they are opened: nothing in between is a press.
@@ -3084,6 +3086,23 @@ int Against(const char* address, const char* secret, int presses) {
 				            list->size(), presses, static_cast<double>((*list)[list->size() / 2]) / 1000, static_cast<double>(list->back()) / 1000);
 			}
 		}
+		// The host hears of the menu, or does not know the message and goes on: the same connection, and the pad is as good as before.
+		MadeUpGamescope gamescope {{.input_app = 769, .shown_app = 5}};
+		const uint32_t  connection = window.Status().connection;
+		const uint64_t  taken      = window.Pictures().taken;
+		window.PretendGamescope(gamescope.Root());
+		CHECK(until([&] { return !window.TitleHasPads(); }, SECOND_US));
+		until([] { return false; }, SECOND_US);
+		gamescope.says.input_app = 5;
+		CHECK(until([&] { return window.TitleHasPads(); }, SECOND_US));
+		const uint32_t turns = pad.turns;
+		until([] { return false; }, 200000);
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
+		CHECK(until([&] { return pad.turns != turns; }, SECOND_US));
+		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
+		until([] { return false; }, 500000);
+		CHECK(window.Status().connection == connection && connection != 0 && window.Pictures().taken > taken);
+		std::printf("Steam's menu opened and closed: connection %u before and %u after\n", connection, window.Status().connection);
 	}
 	window.End();
 	return Result();

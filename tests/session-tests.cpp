@@ -2195,6 +2195,154 @@ void WhichPlayer() {
 	}
 }
 
+// A menu of the app's own system lies over the title: the emulator hears of it, but only from an app that is a player, and only as long as that one is there.
+void WhatLiesOverIt() {
+	struct Emulator {
+		HostSession           host;
+		Relay                 relay;
+		std::atomic<uint32_t> changes {0};
+	} emulator;
+	auto& host  = emulator.host;
+	auto& relay = emulator.relay;
+	Error error;
+	CHECK(relay.Listen(error));
+	HostSettings settings = Behind(relay);
+	settings.players      = {.last = 2, .watch = true};
+	settings.tell         = [](void* self, HostNews what) { static_cast<Emulator*>(self)->changes += what == HostNews::Covered ? 1 : 0; };
+	settings.tell_context = &emulator;
+	CHECK(host.Begin(settings, Offer(), error));
+	relay.Begin(host.Door(0));
+	const auto covered = [&](bool is) { return Until(SECOND, [&] { return host.Status().covered == is; }); };
+	const auto stays   = [&](bool is) { // a while
+		return !Until(SECOND / 5, [&] { return host.Status().covered != is; });
+	};
+	const auto here = [&](AppSession& app, uint32_t after) { return Connected(app, 10 * SECOND) && Until(SECOND, [&] { return host.Status().connection > after; }); };
+
+	// It opens and closes. Said again without a change it is no news.
+	AppSession app("App");
+	app.Connect(relay.Door(), Secret(), {});
+	CHECK(here(app, 0) && stays(false) && emulator.changes == 0);
+	app.Covered(true);
+	CHECK(covered(true) && Until(SECOND, [&] { return emulator.changes == 1; }));
+	app.Covered(true);
+	CHECK(stays(true) && emulator.changes == 1);
+	app.Covered(false);
+	CHECK(covered(false) && Until(SECOND, [&] { return emulator.changes == 2; }) && stays(false));
+
+	// The app is lost while it is open: nothing lies there any more. When it comes back it says so anew.
+	app.Covered(true);
+	CHECK(covered(true));
+	uint32_t seen = host.Status().connection;
+	relay.Vanish();
+	CHECK(Until(10 * SECOND, [&] {
+		const auto now = host.Status();
+		CHECK(!now.covered || now.connection != 0);
+		return now.connection != seen;
+	}));
+	CHECK(here(app, seen) && covered(true));
+	// And the same when it leaves; the next app has none.
+	app.Disconnect();
+	CHECK(Until(3 * SECOND, [&] { return host.Status().connection == 0; }) && !host.Status().covered);
+	{
+		AppSession next("Next");
+		seen = emulator.changes;
+		next.Connect(relay.Door(), Secret(), {});
+		CHECK(here(next, 0) && stays(false) && emulator.changes == seen);
+		next.Disconnect();
+		CHECK(Until(3 * SECOND, [&] { return host.Status().connection == 0; }));
+	}
+
+	// One that only watches never says it. As player 2 it counts like player 1, and no longer when it is none any more, whether its own player has chosen that or the emulator has made it so.
+	app.Connect(relay.Door(), Secret(), {.player = 0});
+	CHECK(here(app, 0) && stays(false));
+	app.Wish({.player = 2});
+	CHECK(covered(true));
+	app.Wish({.player = 0});
+	CHECK(covered(false) && stays(false));
+	app.Wish({.player = 1});
+	CHECK(covered(true));
+	for (const uint8_t player: {uint8_t {0}, uint8_t {2}, uint8_t {0}, uint8_t {1}}) {
+		host.AppIs(player);
+		CHECK(covered(player != 0) && stays(player != 0));
+	}
+	app.Disconnect();
+	CHECK(Until(3 * SECOND, [&] { return host.Status().connection == 0; }));
+
+	// Nor does the host believe one that watches, whatever it says. What nobody knows is skipped by its size, as a host without this message does with it.
+	for (const uint8_t player: {uint8_t {0}, uint8_t {1}}) {
+		Line           line;
+		TcpSocket      connection;
+		const AppCan   can {.instance = {uint8_t {7}, player}, .rate = 60000, .pieces = 4096, .pyrowave = true, .sdr = true, .player = player};
+		const uint64_t until = NowUs() + 5 * SECOND;
+		const auto     say = [&](auto write) {
+			std::array<uint8_t, MAX_CONTROL> out;
+			return line.Say(std::span<const uint8_t>(out).first(write(std::span<uint8_t>(out))));
+		};
+		CHECK(connection.Connect(host.Door(0), until, error) && line.Begin(std::move(connection), Secret(), until, error));
+		line.Begin();
+		CHECK(say([&](std::span<uint8_t> out) { return WriteAppGreeting(can, out); }));
+		uint16_t port = 0;
+		CHECK(Until(2 * SECOND, [&] {
+			std::span<const uint8_t> message;
+			Agreement                agreed;
+			if (line.Hear(NowUs() + 1000, message) == Line::Got::Message && ReadAgreement(message, agreed)) {
+				CHECK(say([&](std::span<uint8_t> out) { return WriteWay(host.Door(0), 9, agreed.session, out); }));
+				port = 9;
+			}
+			return port != 0 && host.Status().connection != 0;
+		}));
+		CHECK(say([](std::span<uint8_t> out) { return WriteControl(ControlKind {47}, out, [](ByteWriter& w) { w.U32(1); }); }));
+		CHECK(say([](std::span<uint8_t> out) { return WriteCovered(true, out); }));
+		CHECK(player == 0 ? stays(false) : covered(true));
+		CHECK(host.Status().connection != 0);
+		line.Finish({.reason = CloseReason::Left});
+		CHECK(Until(3 * SECOND, [&] { return host.Status().connection == 0; }) && !host.Status().covered);
+	}
+
+	// The app keeps it to itself while it is no player: what comes at a host that is nothing but its line.
+	const auto       secret  = Secret();
+	const uint64_t   until   = NowUs() + 10 * SECOND;
+	const auto       players = HostPlayers {.last = 2, .watch = true};
+	Door             door;
+	FirstMessages    answered;
+	Line             line;
+	MediaEnd         media;
+	Address          from;
+	AppCan           can;
+	std::vector<bool> heard;
+	const auto say = [&](auto write) {
+		std::array<uint8_t, MAX_CONTROL> out;
+		return line.Say(std::span<const uint8_t>(out).first(write(std::span<uint8_t>(out))));
+	};
+	const auto hears = [&](const std::vector<bool>& what, uint64_t most) { // nothing else, and nothing after it
+		return Until(most, [&] {
+			std::span<const uint8_t> message;
+			if (bool is = false; line.Hear(NowUs() + 1000, message) == Line::Got::Message && ReadCovered(message, is)) {
+				heard.push_back(is);
+			}
+			return !what.empty() && heard == what;
+		}) || heard == what;
+	};
+	CHECK(door.Open(Address::Loopback(Family::V4, 0), {.secret = &secret}, answered, error) && media.Open(Address::Loopback(Family::V4, 0), 0, error));
+	AppSession watcher("App");
+	watcher.Covered(true);
+	watcher.Connect(door.Local(), secret, {.player = 0});
+	CHECK(door.Next(until, line.Way(), from, error) == Door::Got::App);
+	line.Begin();
+	const uint32_t session = line.TakeKeys().Session();
+	CHECK(Until(3 * SECOND, [&] {
+		std::span<const uint8_t> message;
+		return line.Hear(NowUs() + 1000, message) == Line::Got::Message && ReadAppGreeting(message, players, can);
+	}) && can.player == 0);
+	Agreement agreed;
+	CHECK(Settle(Offer(), can, session, agreed));
+	CHECK(say([&](std::span<uint8_t> out) { return WriteHostGreeting(std::string_view("Host"), players, out); }) && say([&](std::span<uint8_t> out) { return WriteAgreement(agreed, out); }) &&
+	      say([&](std::span<uint8_t> out) { return WriteWay(door.Local(), media.Port(), session, out); }));
+	CHECK(Connected(watcher) && hears({}, SECOND / 2));
+	CHECK(say([](std::span<uint8_t> out) { return WritePlace(2, out); }) && hears({true}, SECOND)); // a controller there has joined
+	CHECK(say([](std::span<uint8_t> out) { return WritePlace(0, out); }) && hears({true, false}, SECOND) && !hears({true, false, true}, SECOND / 5));
+}
+
 // The frame rate that the player sets: the emulator is told, and the pictures follow, in the same connection.
 void FrameRates() {
 	HostOffer offer = Offer();
@@ -3377,6 +3525,7 @@ int main(int argc, char** argv) {
 	run("late headset, little room", LateHeadsetWithLittleRoom);
 	run("wishes", Wishes);
 	run("which player", WhichPlayer);
+	run("what lies over it", WhatLiesOverIt);
 	run("frame rate", FrameRates);
 	run("eyes", Eyes);
 	run("fine-colours", FineColours);

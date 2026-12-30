@@ -145,7 +145,7 @@ the same time and press keys with it. Close Steam, or start KytyLink from Steam.
 
 **Steam's menus** over the app, on a Steam Deck and wherever else Steam's Gaming Mode shows it: as long as one is open, nothing of controllers, keys, pointer, touch or gyro reaches the game or the app's pages;
 only Steam's own keyboard types into the pages. What was held is let go, and a button that is still down when the menu closes counts from its next press on. Picture and sound go on. The Steam button itself is PS for the game, as long as controllers are on "Direct",
-and is there before the menu is. On a desktop, in Windows or Linux, Steam draws its overlay into the app's own
+and is there before the menu is. The game is told of the menu as of Kyty's own, so that many pause by themselves; this needs the Kyty after the one that came with KytyLink 0.1.0. On a desktop, in Windows or Linux, Steam draws its overlay into the app's own
 window, and the app is not told, nor is it by the window that a Steam Frame shows: a controller that it reads itself ("Direct") goes on playing under it. Open the app's own panel first there.
 
 **The way back to the app** stands on the page that you see while a game starts, with the buttons of the pad that you have, and in the settings under **Controllers**. Where a game's picture comes without that page,

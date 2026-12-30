@@ -152,6 +152,7 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 13 | Figures | app: about once a second |
 | 14 | Network | host: about once a second while the title draws |
 | 15 | Place | host: which player the app is now; when the app has come, and each time that it has become another |
+| 16 | Covered | app: something of its system lies over the title, or no longer; at each change, and soon after it has come when it is so already |
 | 32 | Card | both, only in pairing |
 | 48 | Enter | app, first, in place of a Greeting: the connection is one to the library, and so are all below |
 | 49 | Library | host: a list begins |
@@ -362,6 +363,16 @@ says in Player. A host may leave it out, and an app may skip it: then the app ta
 | Id | Size | What |
 |---|---|---|
 | 1* | 1 | the first player that a pad of the app's has or gets back when it is switched on again; 0: none. While no pad of the app's has come yet, what was chosen |
+
+### Covered
+
+A menu of the app's own system is over the title, Steam's for one, so that its player cannot play: an emulator can tell the title what it tells it when its own menu is open, and many titles pause by
+themselves then. Only an app that is a player says 1; as soon as it is none any more it says 0. Without this message nothing lies there. For the host as well it counts only while the app is there and is a
+player: after a lost connection the app says it anew. A host that does not know this skips it, and the title goes on as before.
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 1 | 1: something lies over it |
 
 ### Card
 

@@ -396,6 +396,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 	std::array<uint8_t, MAX_CONTROL> out;
 	bool                             more = false;
 	std::optional<uint8_t>           said_place;
+	bool                             covered = false; // as the app says it
 	while (!replaced) {
 		std::span<const uint8_t> message;
 		const auto               got = line->Hear(more ? 0 : NowUs() + LISTEN_US, message);
@@ -408,6 +409,8 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 		}
 		if (AppFigures says; got == Line::Got::Message && ReadAppFigures(message, says)) {
 			Said(says);
+		} else if (bool is = false; got == Line::Got::Message && ReadCovered(message, is)) {
+			covered = is;
 		} else if (got == Line::Got::Message && pads.Message(message)) { // one that nobody knows is from a later build
 			Tell(HostNews::Input);
 		}
@@ -468,10 +471,16 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 		}
 		std::optional<NetworkFigures> network;
 		std::optional<uint8_t>        is;
+		bool                          lies_anew = false; // or no longer
 		{
 			const std::lock_guard lock(mutex);
-			network = std::exchange(tells, std::nullopt);
-			is      = place;
+			network         = std::exchange(tells, std::nullopt);
+			is              = place;
+			const bool lies = covered && Plays(is, app.player);
+			lies_anew       = lies != std::exchange(status.covered, lies);
+		}
+		if (lies_anew) {
+			Tell(HostNews::Covered);
 		}
 		if (is && is != said_place && line->Say(std::span<const uint8_t>(out).first(WritePlace(*is, out)))) {
 			said_place = is;
