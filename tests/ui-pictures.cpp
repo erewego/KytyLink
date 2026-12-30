@@ -274,6 +274,7 @@ const std::vector<Scene> SCENES = {
 	{"settings-steam-input", [](MadeUpData& d) { d.Connected(15); d.state.settings.picture = {3840, 2160}; }, [](Player& p) { p.Tab(); p.Move(Direction::Right); }, By::Keys},
 	{"settings-steam-too", [](MadeUpData& d) { d.Connected(15); d.state.pad_trouble = PadTrouble::SteamToo; }, [](Player& p) { p.Tab(); }, By::Pad, PadLook::Steam},
 	{"settings-steam-pad-no-access", [](MadeUpData& d) { d.Connected(15); d.state.pad_trouble = PadTrouble::NoRight; }, [](Player& p) { p.Tab(); }, By::Keys},
+	{"settings-trackpads", [](MadeUpData& d) { d.Connected(15); d.state.trackpads = d.state.clicks = true; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 4); }, By::Pad, PadLook::Steam},
 	{"settings-no-service", [](MadeUpData& d) { d.Connected(1); d.state.sound_moves = false; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 2); }},
 	{"panel", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; }, {}, By::Pad, PadLook::PlayStation},
 	{"panel-picture", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.screen_hdr = false; d.state.settings.most_mbit = 100; d.state.settings.brightness = 2; d.state.settings.tone = ToneStyle::Highlights; }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Move(Direction::Down, 3); }, By::Pad, PadLook::PlayStation},

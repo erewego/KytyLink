@@ -66,6 +66,7 @@ public:
 		m_state.steam_step = step;
 	}
 	void HasPadTrouble(PadTrouble is) { m_state.pad_trouble = is; }
+	void HasTrackpads(bool is, bool click) { m_state.trackpads = is, m_state.clicks = click; }
 	void HasWeakNetwork(bool is) { m_state.weak_network = is && m_state.settings.warns && !m_state.headset; }
 	void HasPanelWay(const PanelWay& is) { m_state.to_panel = is; }
 	void HasNoPicture(bool is) { m_state.no_picture = is; }

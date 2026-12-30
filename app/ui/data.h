@@ -76,6 +76,8 @@ struct Settings {
 	Controllers controllers = Controllers::Direct;
 	bool        swaps_buttons = false; // A and B, and X and Y, have each other's place: for the title, and on the pages, which press by what is Cross for the title
 	bool        pads_behind = false; // they are the title's also while the window is not in front; keyboard and mouse never are. Not in a headset
+	bool        one_trackpad = false; // of two the left one is a title's whole touchpad and the right one nothing. False: each is half of it
+	uint32_t    click        = 100;   // how strongly a trackpad clicks that does not by itself (CLICKS in sizes.h)
 	PictureSize picture;
 	bool        fullscreen = false; // how the window opens. Not in a headset
 	bool        fullscreen_chosen = false; // the player has: else it is as it suits the place (AppWindow::OpensWhole)
@@ -182,6 +184,8 @@ struct AppState {
 	SteamEntry             steam         = SteamEntry::NotHere;
 	SteamStep              steam_step    = SteamStep::None;
 	PadTrouble             pad_trouble   = PadTrouble::None;
+	bool                   trackpads     = false; // a pad with two of them is there,
+	bool                   clicks        = false; // and one that this app makes click. Their settings are seen only then
 	Figures                figures;
 	bool                   no_picture    = false; // pictures come and none can be shown: a sign for it, in a headset too
 	PanelWay               to_panel;              // with a pad that is there, or the keyboard

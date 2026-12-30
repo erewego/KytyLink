@@ -159,6 +159,64 @@ void Fingers() {
 	CHECK(out->size() == 1 && (*out)[0].kind == Kind::PointerGone); // and nothing is pressed
 }
 
+// The mouse that gamescope makes of a finger, in a window of 800x500.
+void FingersAsMouse() {
+	Asked      ask;
+	uint64_t   now  = 5'000'000'000;
+	const auto move = [&](float x, float y, bool held) -> std::vector<PageEvent>& {
+		SDL_Event e        = {};
+		e.type             = SDL_EVENT_MOUSE_MOTION;
+		e.motion.timestamp = now += 8'000'000;
+		e.motion.x         = x;
+		e.motion.y         = y;
+		e.motion.state     = held ? SDL_BUTTON_LMASK : 0;
+		return ask(e);
+	};
+	const auto press = [&](bool down, float x, float y) -> std::vector<PageEvent>& {
+		SDL_Event e        = {};
+		e.type             = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+		e.button.timestamp = now;
+		e.button.button    = SDL_BUTTON_LEFT;
+		e.button.down      = down;
+		e.button.x         = x;
+		e.button.y         = y;
+		return ask(e);
+	};
+	const auto drag = [&](float from, float to) { // how far the page went
+		now += 500'000'000;
+		move(400, from, false);
+		CHECK(press(true, 400, from).empty()); // not yet
+		float all = 0;
+		for (int i = 1; i <= 10; i++) {
+			for (const auto& e: move(400, from + (to - from) * static_cast<float>(i) / 10, true)) {
+				CHECK(e.kind == Kind::Scroll);
+				all += e.y;
+			}
+		}
+		const auto& out = press(false, 400, to);
+		CHECK(out.size() == 1 && out[0].kind == Kind::PointerGone); // nothing is pressed
+		return all;
+	};
+	ask.events.FingersAsMouse(true);
+	CHECK(Near(drag(400, 150), 0.5f) && Near(drag(100, 200), -0.2f));
+	now += 500'000'000;
+	move(200, 250, false);
+	CHECK(press(true, 200, 250).empty());
+	const auto& out = press(false, 200, 250);
+	CHECK(out.size() == 2 && out[0].kind == Kind::PointerPress && Near(out[0].x, 0.25f) && Near(out[0].y, 0.5f) && out[1].kind == Kind::PointerGone); // once, when it goes up
+
+	for (int x = 200; x < 300; x += 10) { // a mouse presses at once, and only then
+		CHECK(move(static_cast<float>(x), 250, false).size() == 1 && ask.out[0].kind == Kind::Point);
+	}
+	CHECK(press(true, 300, 250).size() == 1 && ask.out[0].kind == Kind::PointerPress && press(false, 300, 250).empty());
+
+	Asked other; // where nobody makes one of fingers a jump and a press are a mouse's
+	std::swap(ask.events, other.events);
+	now += 500'000'000;
+	move(600, 100, false);
+	CHECK(press(true, 600, 100).size() == 1 && ask.out[0].kind == Kind::PointerPress && press(false, 600, 100).empty());
+}
+
 void PadAndSticks() {
 	Asked ask;
 	auto* out = &ask.Button(1, SDL_GAMEPAD_BUTTON_DPAD_UP);
@@ -286,6 +344,7 @@ int main(int argc, char** argv) {
 	Keys();
 	Mouse();
 	Fingers();
+	FingersAsMouse();
 	PadAndSticks();
 	MarkAndIcon();
 	if (argc > 1 && std::string(argv[1]) == "pads") {

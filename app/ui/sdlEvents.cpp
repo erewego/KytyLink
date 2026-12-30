@@ -86,24 +86,30 @@ void SdlEvents::Take(const SDL_Event& e, int width, int height, std::vector<Page
 			break;
 		case SDL_EVENT_WINDOW_MOUSE_LEAVE: Event(out, PageEvent::Kind::PointerGone, By::Pointer); break;
 		case SDL_EVENT_MOUSE_MOTION:
-			if (e.motion.which != SDL_TOUCH_MOUSEID) { // SDL's mouse for a finger: the finger comes itself
+			if (e.motion.which != SDL_TOUCH_MOUSEID && // SDL's mouse for a finger: the finger comes itself
+			    !TakeAsFinger(m_finger_mouse.Moved(e.motion.x * w, e.motion.y * h, (e.motion.state & SDL_BUTTON_LMASK) != 0, e.motion.timestamp / 1000), e.motion.x * w, e.motion.y * h, out)) {
 				auto& to = Event(out, PageEvent::Kind::Point, By::Pointer);
 				to.x     = e.motion.x * w;
 				to.y     = e.motion.y * h;
 			}
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
-			if (e.button.which == SDL_TOUCH_MOUSEID) {
+		case SDL_EVENT_MOUSE_BUTTON_UP: {
+			const bool  down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+			const float x    = e.button.x * w;
+			const float y    = e.button.y * h;
+			if (e.button.which == SDL_TOUCH_MOUSEID || TakeAsFinger(m_finger_mouse.Button(e.button.button == SDL_BUTTON_LEFT, down, x, y, e.button.timestamp / 1000), x, y, out) || !down) {
 				break;
 			}
 			if (e.button.button == SDL_BUTTON_LEFT) {
 				auto& to = Event(out, PageEvent::Kind::PointerPress, By::Pointer);
-				to.x     = e.button.x * w;
-				to.y     = e.button.y * h;
+				to.x     = x;
+				to.y     = y;
 			} else if (e.button.button == SDL_BUTTON_RIGHT || e.button.button == SDL_BUTTON_X1) {
 				Event(out, PageEvent::Kind::Back, By::Pointer);
 			}
 			break;
+		}
 		case SDL_EVENT_MOUSE_WHEEL:
 			if (e.wheel.which != SDL_TOUCH_MOUSEID) {
 				Event(out, PageEvent::Kind::Scroll, By::Pointer).y = -e.wheel.y * WHEEL;
@@ -112,7 +118,7 @@ void SdlEvents::Take(const SDL_Event& e, int width, int height, std::vector<Page
 		case SDL_EVENT_FINGER_DOWN:
 		case SDL_EVENT_FINGER_MOTION:
 		case SDL_EVENT_FINGER_UP:
-		case SDL_EVENT_FINGER_CANCELED: TakeFinger(e.tfinger, out); break;
+		case SDL_EVENT_FINGER_CANCELED: TakeFinger(e.type, e.tfinger.fingerID, e.tfinger.x, e.tfinger.y, out); break;
 		default: break;
 	}
 }
@@ -268,35 +274,45 @@ void SdlEvents::TakeStick(const SDL_GamepadAxisEvent& e, std::vector<PageEvent>&
 	pad.direction = direction;
 }
 
+bool SdlEvents::TakeAsFinger(FingerMouse::Is is, float x, float y, std::vector<PageEvent>& out) {
+	using Is = FingerMouse::Is;
+	if (is == Is::Mouse) {
+		return false;
+	}
+	constexpr SDL_FingerID THE_ONE = 1; // (it makes a mouse of one only)
+	TakeFinger(is == Is::Begins ? SDL_EVENT_FINGER_DOWN : is == Is::Moves ? SDL_EVENT_FINGER_MOTION : is == Is::Ends ? SDL_EVENT_FINGER_UP : SDL_EVENT_FINGER_CANCELED, THE_ONE, x, y, out);
+	return true;
+}
+
 // A tap presses when the finger goes up; a finger that moves drags the page along.
-void SdlEvents::TakeFinger(const SDL_TouchFingerEvent& e, std::vector<PageEvent>& out) {
+void SdlEvents::TakeFinger(Uint32 type, SDL_FingerID finger, float x, float y, std::vector<PageEvent>& out) {
 	const auto at = [&](PageEvent::Kind kind) {
 		auto& to = Event(out, kind, By::Pointer);
-		to.x     = e.x;
-		to.y     = e.y;
+		to.x     = x;
+		to.y     = y;
 	};
-	if (e.type == SDL_EVENT_FINGER_DOWN) {
+	if (type == SDL_EVENT_FINGER_DOWN) {
 		if (m_finger == 0) {
-			m_finger = e.fingerID;
+			m_finger = finger;
 			m_drags  = false;
-			m_down_x = e.x;
-			m_down_y = e.y;
-			m_last_y = e.y;
+			m_down_x = x;
+			m_down_y = y;
+			m_last_y = y;
 		}
 		return;
 	}
-	if (e.fingerID != m_finger || m_finger == 0) {
+	if (finger != m_finger || m_finger == 0) {
 		return;
 	}
-	if (e.type == SDL_EVENT_FINGER_MOTION) {
-		m_drags = m_drags || std::abs(e.x - m_down_x) + std::abs(e.y - m_down_y) > TAP;
+	if (type == SDL_EVENT_FINGER_MOTION) {
+		m_drags = m_drags || std::abs(x - m_down_x) + std::abs(y - m_down_y) > TAP;
 		if (m_drags) {
-			Event(out, PageEvent::Kind::Scroll, By::Pointer).y = m_last_y - e.y;
-			m_last_y                                           = e.y;
+			Event(out, PageEvent::Kind::Scroll, By::Pointer).y = m_last_y - y;
+			m_last_y                                           = y;
 		}
 		return;
 	}
-	if (e.type == SDL_EVENT_FINGER_UP && !m_drags) {
+	if (type == SDL_EVENT_FINGER_UP && !m_drags) {
 		at(PageEvent::Kind::PointerPress);
 	}
 	Event(out, PageEvent::Kind::PointerGone, By::Pointer); // nothing points any more

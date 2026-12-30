@@ -133,7 +133,13 @@ unpairing the machine deletes them.
 **To quit**: Settings, Quit, or Escape (Circle) under Systems. The game goes on in Kyty.
 
 **Controllers**: one at the device with the app is one of Kyty's, with its own kind, buttons, touchpad and gyro. Vibration, light and trigger effects come back to it, and on a DualSense
-also its fine haptics and its speaker, where the system lets the app do that. The two trackpads of a Steam Deck or a Steam Controller (2026) are the left and the right half of the touchpad, and either can be pressed. "Xbox pad" in the settings takes the controller as Steam Input gives it.
+also its fine haptics and its speaker, where the system lets the app do that. The two trackpads of a Steam Deck or a Steam Controller (2026) are the left and the right half of the touchpad, and either can be pressed; with "Trackpads" on Single the left one is the whole touchpad and the right one does nothing. A press is felt as a click: on a Steam Controller this app
+makes it, as strong as "Click feedback" says; on a Steam Deck Steam does, and there is no such setting. "Xbox pad" in the settings takes the controller as Steam Input gives it.
+
+**A touch screen** (a Steam Deck's, a tablet's) is the controller's touchpad while you play: the place on the picture is the place on the touchpad, a swipe is a swipe, and a tap presses it there. A finger that stays where it came down for half a second holds it pressed until you lift it. That needs a controller, and goes to
+the one you pressed last. One finger works by itself; for two on a Steam Deck choose the command "Touchscreen Native Support" in the game's layout in Steam. A controller without a touchpad has one from the first time a finger was on
+the screen, and its View button is then no longer the touchpad's press, as Kyty makes it for such a controller; to the title it is once taken out and
+put in again at that moment. Not with **Watch** and not in a VR game.
 
 **Fine haptics on a Steam Controller** (2026), only with `--grip-haptics`: on its two grips you feel what the title does with a DualSense's, by the cable, by its receiver (the Puck), and on Windows by Bluetooth;
 not on a Quest. **Not tried with a real controller yet**: it follows what others have measured, and that is why it is off by itself, and the controller vibrates simply. So it does too when it does not take the haptics,
@@ -256,6 +262,8 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Controllers | Direct, or Steam Input: the controller as Steam gives it, an Xbox pad. Beside it, what is in the way of a [Steam Controller](#play) |
 | Swap A/B, X/Y | Off or On: the lower and the right button change places, and so do the left and the upper one, for whoever is used to a Nintendo pad. In games and on these pages alike, on every controller, a headset's too; the signs at the bottom of a page follow. Not on the keyboard. Kyty's own settings for buttons come after it |
 | Pads in background | Off or On: controllers go on playing the game while another window is in front, and can open and close the panel. Not the keyboard and the mouse, and not on the other pages. A program in front may get the same presses. On Windows the system allows it; what Steam Input gives an app that is not in front is Steam's to decide, and "Direct" does not depend on that. Not in a headset |
+| Trackpads | with a Steam Deck or a Steam Controller: Split, each is half of the touchpad, or Single, the left one is all of it and the right one nothing |
+| Click feedback | with a Steam Controller (2026) by cable or by its receiver: how strongly its trackpads click in a title, 100% by itself. Not on a Steam Deck, where Steam makes the click |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. In Steam's Gaming Mode, as on a Steam Deck, it opens On as long as you have not changed this row; elsewhere Off. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |

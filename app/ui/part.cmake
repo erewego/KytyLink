@@ -23,7 +23,7 @@ target_include_directories(kytylink_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(kytylink_ui PUBLIC imgui kytylink_app_parts PRIVATE roboto)
 # What a window gives them. By itself, because a headset's face has no use for it.
 add_library(kytylink_ui_sdl STATIC app/ui/sdlEvents.cpp app/ui/sdlEvents.h)
-target_link_libraries(kytylink_ui_sdl PUBLIC kytylink_ui SDL3::SDL3-static)
+target_link_libraries(kytylink_ui_sdl PUBLIC kytylink_ui kytylink_pad_for_title SDL3::SDL3-static)
 foreach (library kytylink_ui kytylink_ui_sdl)
 	target_compile_options(${library} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4;/GR-,-Wall;-Wextra;-fno-exceptions;-fno-rtti>)
 endforeach()

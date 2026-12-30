@@ -4,6 +4,7 @@
 #include "app/system/thisSystem.h"
 #include "app/ui/look.h"
 #include "app/ui/pages.h"
+#include "app/player/fit.h"
 #include "app/ui/sdlEvents.h"
 #include "app/window/windowPlace.h"
 #include "session/secretFile.h"
@@ -133,6 +134,12 @@ bool SetIcon([[maybe_unused]] SDL_Window* window) {
 #else
 	return true;
 #endif
+}
+
+// gamescope does it, and says it to nobody. In a headset its pointer is a laser, which is no finger.
+bool MakesMouseOfFingers() {
+	const auto place = WindowPlace::Here();
+	return place.gamescope && !WindowPointer::Choose(place, ThisSystem::Switch("KYTYLINK_POINTER")).dot;
 }
 
 // The renderer still has something to do for the pages' textures, though nothing of them is to be seen: to give their memory back above all.
@@ -522,6 +529,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 			Say("%s", root != nullptr ? "gamescope tells when Steam's menu is open: pads and keys rest then" : "gamescope cannot be asked here whether Steam's menu is open: pads that are used directly go on under it");
 			m_gamescope.Begin(std::move(root), place.display);
 		}
+		m_events->FingersAsMouse(MakesMouseOfFingers());
 		*pointer.why != '\0' ? Say("the pointer is %s: %s", pointer.dot ? "a dot" : "the system's arrow", pointer.why) : void();
 		m_window_screen = MakeScreen(m_screen_wish);
 		m_screen        = m_window_screen.get();
@@ -540,6 +548,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	m_report.Step("pads");
 	m_pads = std::make_unique<SdlPads>();
 	m_pads->FromSteam(steam.from_it);
+	m_pads->FingersAsMouse(MakesMouseOfFingers());
 	m_pads->KeepGripMark(m_own.empty() ? m_own : m_own / "grips-on");
 	if (options.hidden) {
 		m_pads->OnlyVirtual();
@@ -812,6 +821,7 @@ void AppWindow::FollowPadTrouble(uint64_t now_us) {
 		Say("%s", too ? "Steam runs too while a Steam Controller is used directly: it may press keys and move the mouse with it" : "no more: Steam beside a Steam Controller that is used directly");
 	}
 	m_data->HasPanelWay(m_controllers != nullptr && m_controllers->IsThere() ? m_controllers->ToPanel() : pads.pads != 0 ? PanelWay {PanelWay::By::Shoulders, m_events->Look()} : PanelWay {});
+	m_data->HasTrackpads(pads.trackpads, pads.clicks);
 	m_data->HasPadTrouble(pads.no_right ? PadTrouble::NoRight : m_steam_too ? PadTrouble::SteamToo : PadTrouble::None);
 }
 
@@ -1081,6 +1091,22 @@ void AppWindow::ListenBehind(bool is) {
 	}
 }
 
+// Where the title's picture is, for the fingers on it. None in a headset, where nobody sees the window, none on a picture for two eyes, and none while the player only looks on.
+void AppWindow::ShowPicture() {
+	SdlPads::Window window;
+	int             width = 0, height = 0;
+	const AppState& now    = m_data->State();
+	const auto      status = m_session->Status();
+	if (m_headset == nullptr && m_window != nullptr && !status.agreed.eyes && now.told_player.value_or(static_cast<uint8_t>(now.player)) != 0 && SDL_GetWindowSize(m_window, &width, &height) && width > 0 && height > 0) {
+		const PictureSize shown = status.figures.shown;
+		const Placed      at    = FitInto(static_cast<uint32_t>(width), static_cast<uint32_t>(height), shown.width, shown.height);
+		window.width            = static_cast<float>(width);
+		window.height           = static_cast<float>(height);
+		window.picture          = {static_cast<float>(at.x) / window.width, static_cast<float>(at.y) / window.height, static_cast<float>(at.width) / window.width, static_cast<float>(at.height) / window.height};
+	}
+	m_pads->Shows(window);
+}
+
 // Whose the pads, keyboard and mouse are, and what the player has set.
 void AppWindow::ShareOut(uint64_t now_us) {
 	const Settings& wanted = m_data->State().settings;
@@ -1121,6 +1147,7 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, m_clicks_through ? "1" : "0");
 	}
 
+	ShowPicture();
 	const PadsNow pads  = m_pads->Now();
 	const bool    mouse = title && pads.keyboard;
 	m_feed->LooksAtKeys(title && pads.pads == 0);
@@ -1136,7 +1163,7 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		sleeps ? SDL_EnableScreenSaver() : SDL_DisableScreenSaver();
 	}
 
-	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .swaps = wanted.swaps_buttons, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
+	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .swaps = wanted.swaps_buttons, .one_trackpad = wanted.one_trackpad, .click = wanted.click, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
 		m_pad_settings = pads_as;
 		m_pads->Set(pads_as);
 	}

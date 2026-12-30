@@ -50,6 +50,15 @@ public:
 	[[nodiscard]] bool HasSilentMotion() const { return m_motion_watch.IsSilent(); }
 	[[nodiscard]] bool HasMotionSwitchedOn() const { return m_motion_watch.WasSwitchedOn(); }
 	void Take(const PadEvent& event, PadForTitle& to);
+	// Two trackpads, one for each thumb: a Steam Deck's, and those of Valve's own controllers.
+	[[nodiscard]] bool HasTrackpads() const { return m_surfaces == 2 && Seen().maker == VALVE; }
+	// PadSettings::one_trackpad. What is held on them is let go of when that changes.
+	void OneTrackpad(bool is, PadForTitle& to);
+	struct Click {
+		bool right = false;
+		bool down  = false;
+	};
+	[[nodiscard]] std::optional<Click> ClickOf(const PadEvent& event) const; // of a trackpad, when it is one for the title
 	// Where sticks and triggers are now.
 	void Look(PadForTitle& to);
 	// Buttons and fingers as they are now: only when events were lost, because this can be ahead of those that are still to be taken.
@@ -75,6 +84,7 @@ private:
 	MotionWatch                           m_motion_watch;
 	bool                                  m_tells_motion = true;
 	int                                   m_surfaces = 0; // touchpads
+	bool                                  m_one_trackpad = false;
 	std::array<bool, 2>                   m_clicked  = {}; // of two of them
 	PadState::Motion                      m_motion;
 	std::optional<DualSenseEffects>       m_dualsense; // it takes its reports

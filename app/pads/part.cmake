@@ -1,10 +1,14 @@
 # The pads: every one that SDL sees, and what comes back for them.
 include(cmake/sdl3.cmake)
 find_package(Threads REQUIRED)
-# What the title gets to see of a pad, whoever holds it: also for a headset's controllers, without SDL.
-add_library(kytylink_pad_for_title STATIC app/pads/padForTitle.cpp app/pads/padForTitle.h)
+# What the title gets to see of a pad, whoever holds it: also for a headset's controllers, without SDL. And what a finger on the screen is, for the pads and for the pages.
+add_library(kytylink_pad_for_title STATIC
+	app/pads/fingerMouse.cpp app/pads/fingerMouse.h
+	app/pads/padForTitle.cpp app/pads/padForTitle.h
+	app/pads/screenFingers.cpp app/pads/screenFingers.h)
 target_link_libraries(kytylink_pad_for_title PUBLIC kytylink_protocol)
 add_library(kytylink_pads STATIC
+	app/pads/clickTicks.cpp app/pads/clickTicks.h
 	app/pads/dualSense.cpp app/pads/dualSense.h
 	app/pads/gamepad.cpp app/pads/gamepad.h
 	app/pads/gripMark.cpp app/pads/gripMark.h

@@ -1,6 +1,8 @@
 #ifndef KYTYLINK_APP_PADS_SDLPADS_H_
 #define KYTYLINK_APP_PADS_SDLPADS_H_
 
+#include "app/pads/clickTicks.h"
+#include "app/pads/fingerMouse.h"
 #include "app/pads/gamepad.h"
 #include "app/pads/gripSounds.h"
 #include "app/pads/keyboardPad.h"
@@ -8,6 +10,7 @@
 #include "app/pads/padForTitle.h"
 #include "app/pads/padNumbers.h"
 #include "app/pads/padSounds.h"
+#include "app/pads/screenFingers.h"
 #include "app/pads/soundPlaces.h"
 #include "app/pads/steamPads.h"
 #include "app/pads/whichPads.h"
@@ -32,6 +35,8 @@ struct PadsNow {
 	bool     other_way   = false; // one of them is not there in the way that was chosen, and is used in the other one
 	bool     needs_cable = false; // a DualSense is there by Bluetooth: without waveform, speaker and microphone
 	bool     steam_pad   = false; // one of Valve's own controllers is used directly
+	bool     trackpads   = false; // one has two trackpads (Gamepad::HasTrackpads),
+	bool     clicks      = false; // and is one that this app makes click (ClickTicks)
 	uint32_t grips       = 0;     // Steam Controllers that feel a title's haptics as they are
 	GripFault no_grips   = GripFault::None; // one of them does not, though it should
 	bool     cured       = false; // one was left switched on, and is off now (GripMark)
@@ -51,7 +56,7 @@ public:
 
 	SdlPads(): SdlPads(m_system_places) {}
 	explicit SdlPads(SoundPlaces& places): SdlPads(places, std::make_shared<SystemGripPorts>()) {} // for a test, as the next one
-	SdlPads(SoundPlaces& places, std::shared_ptr<GripPorts> ports): m_sounds(places), m_grips(std::move(ports), m_mark) {}
+	SdlPads(SoundPlaces& places, std::shared_ptr<GripPorts> ports): m_sounds(places), m_grips(ports, m_mark), m_clicks(std::move(ports)) {}
 	~SdlPads() override { End(); }
 
 	bool Begin(PadsLink& link, Error& error) override;
@@ -67,6 +72,17 @@ public:
 	[[nodiscard]] bool IsOnlyVirtual() const { return m_only_virtual; }
 	// Before Begin: Steam has started this app, and its pads are for it (Nameless).
 	void FromSteam(bool is) { m_from_steam = is; }
+	// Before Begin: the system makes a mouse of the fingers on the screen (FingerMouse).
+	void FingersAsMouse(bool may) { m_finger_mouse.Begin(may); }
+	// Any time: the window's width and height in its mouse's measure, and where the title's picture is in it, for fingers on it. No picture: they are nothing to the title.
+	struct Window {
+		float                  width  = 0;
+		float                  height = 0;
+		ScreenFingers::Picture picture;
+
+		bool operator==(const Window&) const = default;
+	};
+	void Shows(const Window& window);
 	// Before Begin: the file for GripMark.
 	void KeepGripMark(const std::filesystem::path& file) { m_mark->Open(file); }
 	// Before Begin, for a test: how a pad's motion sensor is switched.
@@ -111,6 +127,8 @@ private:
 	void       Tick(uint64_t now_us);
 	void       Look();
 	void       Hear(std::span<const PadEvent> events);
+	void       HearMouse(const PadEvent& e);
+	void       HearFinger(ScreenFingers::Phase phase, uint32_t finger, float x, float y);
 	void       FollowConnection();
 	void       Serve(uint8_t number, uint64_t now_us);
 	void       ServeKeyboard(uint64_t now_us);
@@ -124,7 +142,8 @@ private:
 	SystemSoundPlaces m_system_places; // (first: m_sounds ends before it)
 	PadSounds         m_sounds;
 	const std::shared_ptr<GripMark> m_mark = std::make_shared<GripMark>(); // (before m_grips)
-	GripSounds        m_grips; // the pads' thread's
+	GripSounds        m_grips; // the pads' thread's, as the next one
+	ClickTicks        m_clicks;
 	PadEvents         m_events;
 	std::shared_ptr<MotionSwitch> m_motion_switch = std::make_shared<SystemMotionSwitch>();
 	bool              m_only_virtual = false;
@@ -138,8 +157,9 @@ private:
 	std::atomic<bool> m_to_title = false;
 	std::atomic<bool> m_keys_to_title = false;
 	std::atomic<bool> m_chord    = false;
-	std::mutex        m_mutex; // for these two
+	std::mutex        m_mutex; // for these three
 	PadSettings       m_wanted;
+	Window            m_window_wanted;
 	PadsNow           m_now;
 
 	// The thread's own.
@@ -155,6 +175,12 @@ private:
 	std::array<Known, 64>       m_known;
 	KeyboardPad                 m_keyboard;
 	std::optional<uint8_t>      m_keyboard_number;
+	Window                      m_window;
+	FingerMouse                 m_finger_mouse;
+	ScreenFingers               m_fingers;
+	uint8_t                     m_fingers_on   = 0;     // the pad that has them, and
+	uint8_t                     m_pressed_last = 0;     // that a button was pressed on last: it is in the player's hands
+	bool                        m_screen_used  = false; // a finger was on the screen, so it is one for fingers
 };
 
 } // namespace KytyLink

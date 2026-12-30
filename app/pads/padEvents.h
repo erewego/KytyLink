@@ -18,8 +18,9 @@ struct PadEvent {
 		Gyro,          // x, y, z
 		Acceleration,
 		Key,           // `code`
-		MouseButton,   // `code`
-		MouseMoved,    // x, y
+		MouseButton,   // `code`; x and y where it is, in the window's measure
+		MouseMoved,    // x, y: so far; at_x, at_y: to there, `down`: with the left button
+		Finger,        // on the screen: `pad` its number, `code` ScreenFingers::Phase; x and y in parts of the window
 		PadsChanged,   // one came or went
 		SoundsChanged, // the same with a sound device
 	};
@@ -29,10 +30,12 @@ struct PadEvent {
 	uint8_t  finger = 0;
 	uint16_t code   = 0;
 	uint32_t pad    = 0; // SDL's id
-	uint32_t at_us  = 0; // Gyro: the pad's clock
+	uint64_t at_us  = 0; // Gyro, Acceleration: the pad's clock; mouse and fingers: SDL's
 	float    x      = 0;
 	float    y      = 0;
 	float    z      = 0;
+	float    at_x   = 0;
+	float    at_y   = 0;
 };
 
 // Looks at SDL's events as they come about, in whichever thread that is, and keeps what belongs to pads for the pads' own thread. So that one misses

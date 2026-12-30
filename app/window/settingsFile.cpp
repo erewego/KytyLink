@@ -18,7 +18,7 @@ constexpr long   MOST_SIZE  = 16384;
 
 std::string SettingsFile::Text(const Settings& s) {
 	const auto line = [](const char* name, long value) { return std::string(name) + " " + std::to_string(value) + "\n"; };
-	return line("steam-input", s.controllers == Controllers::SteamInput) + line("swap-buttons", s.swaps_buttons) + line("controllers-in-background", s.pads_behind) + line("width", static_cast<long>(s.picture.width)) + line("height", static_cast<long>(s.picture.height)) + line("full-screen", s.fullscreen) + (s.fullscreen_chosen ? line("full-screen-chosen", 1) : "") + line("mute-in-background", s.mute_behind) + line("connection-warning", s.warns) +
+	return line("steam-input", s.controllers == Controllers::SteamInput) + line("swap-buttons", s.swaps_buttons) + line("controllers-in-background", s.pads_behind) + line("one-trackpad", s.one_trackpad) + line("trackpad-click", static_cast<long>(s.click)) + line("width", static_cast<long>(s.picture.width)) + line("height", static_cast<long>(s.picture.height)) + line("full-screen", s.fullscreen) + (s.fullscreen_chosen ? line("full-screen-chosen", 1) : "") + line("mute-in-background", s.mute_behind) + line("connection-warning", s.warns) +
 	       line("frame-rate", static_cast<long>(s.frame_rate)) + (s.mbit_chosen || s.most_mbit != KYTYLINK_USUAL_MBIT ? line("mbit", static_cast<long>(s.most_mbit)) : "") + line("hdr", s.hdr) + line("full-colour", s.full_colour) + line("brightness", s.brightness) + line("vr-brightness", s.vr_brightness) + line("tone", static_cast<long>(s.tone)) + line("eyes", s.eyes);
 }
 
@@ -45,6 +45,10 @@ Settings SettingsFile::Read(const std::string& text) {
 			s.swaps_buttons = value != 0;
 		} else if (name == "controllers-in-background" && flag) {
 			s.pads_behind = value != 0;
+		} else if (name == "one-trackpad" && flag) {
+			s.one_trackpad = value != 0;
+		} else if (name == "trackpad-click" && std::ranges::find(CLICKS, static_cast<uint32_t>(value)) != CLICKS.end()) {
+			s.click = static_cast<uint32_t>(value);
 		} else if (name == "width" && value >= 0 && value <= MOST_SIZE) {
 			s.picture.width = static_cast<uint32_t>(value);
 		} else if (name == "height" && value >= 0 && value <= MOST_SIZE) {
