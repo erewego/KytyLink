@@ -207,6 +207,15 @@ HP's later ones (Reverb G2) have A, B, X and Y and no trackpad: as Meta's Touch,
 That is where the headset's software has Pico's own kind. SteamVR does not: there they come as Meta's Touch, the same but for **Menu, which probably does nothing**. SteamVR's file for them has
 no such button, nor has the one for Meta's. Then Options, Share, Kyty's menu and the panel are out of reach until you give a button that place under SteamVR's controller bindings.
 
+**PlayStation VR2 Sense**, on a PC with Sony's adapter
+
+| On the controller | is |
+|---|---|
+| Stick, and pressed | the stick, L3, R3 |
+| Cross, Circle; Square, Triangle | themselves |
+| L1, R1; L2, R2 | themselves |
+| Create, Options, PS | **probably nothing**: OpenXR has no kind of its own for these controllers, SteamVR hands them out as Meta's Touch, and its file for that leaves these buttons out. So Share, Kyty's menu and the panel are out of reach as well, until you give a button the place of Menu under SteamVR's controller bindings |
+
 ## Settings
 
 They are kept on this device. Those marked * are also in the panel, under Picture, and count at once.

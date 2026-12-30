@@ -365,6 +365,7 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 			note(i, HeadsetFacts::Grip::Missing);
 			continue;
 		}
+		now.shapes = now.shapes || m_kinds[i]->shapes;
 		ReadHand(i, time, now);
 		hand.grip = Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
 		hand.sure = hand.grip && (sight.flags & TRACKED) == TRACKED;
@@ -397,7 +398,7 @@ void HandControls::AskProfile(HeadsetFacts& facts) {
 	facts.Profile(HeadsetFacts::Device::Left, left);
 	facts.Profile(HeadsetFacts::Device::Right, right);
 	for (size_t i = 0; i < 2; i++) {
-		const auto& kind = KindOf(i == LEFT ? left : right);
+		const auto& kind = KindOf(i == LEFT ? left : right, m_runtime->Name());
 		if (m_kinds[i] != &kind) {
 			m_kinds[i]     = &kind;
 			m_trackpads[i] = {};

@@ -303,7 +303,7 @@ constexpr TrackpadRule MIXED_PAD = {.lower_is = {PadButton::West, PadButton::Sou
 // The menu button, on either hand: with one stick or the other pressed it is something else, and one thumb cannot do both.
 constexpr TrackpadRule INDEX_PAD = {.middle = 9, .middle_is = {PadButton::Start, PadButton::Start}};
 
-// SteamVR passes a wish for no frequency on as 0. By what others report an Index then does not shake at all. Not tried here.
+// SteamVR passes a wish for no frequency on as 0. By what others report an Index then does not shake at all, and a Sense clicks once. Not tried here.
 constexpr float SHAKE_HZ = 170;
 
 // The first that fits.
@@ -315,14 +315,16 @@ constexpr HandKind KINDS[] = {
     {.profile = "/interaction_profiles/bytedance/pico_neo3_controller", .called = "Pico Neo 3 controllers"},
     {.profile = "/interaction_profiles/bytedance/pico4_controller", .called = "Pico 4 controllers"},
     {.profile = "/interaction_profiles/bytedance/pico_ultra_controller_bd", .called = "Pico 4 Ultra controllers"},
+    // OpenXR has no profile for these. SteamVR hands them out as Touch, by its file for them, and names the headset so.
+    {.profile = "/interaction_profiles/oculus/touch_controller", .headset = "playstation_vr2", .called = "PS VR2 Sense controllers, which come as Touch", .shake_hz = SHAKE_HZ, .shapes = true},
     {.profile = nullptr},
 };
 
 } // namespace
 
-const HandKind& KindOf(std::string_view profile) {
+const HandKind& KindOf(std::string_view profile, std::string_view headset) {
 	const HandKind* kind = KINDS;
-	while (kind->profile != nullptr && profile != kind->profile) {
+	while (kind->profile != nullptr && (profile != kind->profile || (kind->headset != nullptr && headset.find(kind->headset) == std::string_view::npos))) {
 		kind++;
 	}
 	return *kind;

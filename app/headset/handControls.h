@@ -62,7 +62,7 @@ private:
 	bool                                m_ask     = true;
 	uint32_t                            m_seen    = 0; // which hands were there
 	// Of each hand: they may be of two kinds.
-	std::array<const HandKind*, 2>      m_kinds   = {&KindOf({}), &KindOf({})};
+	std::array<const HandKind*, 2>      m_kinds   = {&KindOf({}, {}), &KindOf({}, {})};
 	std::array<Trackpad, 2>             m_trackpads;
 	std::array<bool, 2>                 m_pressed = {}; // the grip, by our mark
 	std::array<bool, 2>                 m_closed  = {}; // the hand around it

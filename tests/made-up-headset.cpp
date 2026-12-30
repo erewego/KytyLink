@@ -545,7 +545,7 @@ XRAPI_ATTR XrResult XRAPI_CALL GetSystem(XrInstance, const XrSystemGetInfo* info
 
 XRAPI_ATTR XrResult XRAPI_CALL GetSystemProperties(XrInstance, XrSystemId, XrSystemProperties* out) {
 	RULE(out->type == XR_TYPE_SYSTEM_PROPERTIES, "type of XrSystemProperties");
-	std::strcpy(out->systemName, "Made-up headset");
+	std::strcpy(out->systemName, g->wish.called.c_str());
 	out->graphicsProperties = {8192, 8192, 16};
 	for (auto* next = static_cast<XrBaseOutStructure*>(out->next); next != nullptr; next = next->next) {
 		if (next->type == XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT) {

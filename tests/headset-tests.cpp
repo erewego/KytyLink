@@ -161,9 +161,9 @@ void Tables() {
 void Trackpads() {
 	const auto button = [](const TrackpadRule& rule, size_t hand, float x, float y) { return Trackpad().Take(rule, hand, {.on = true, .x = x, .y = y, .press = 1}, 0).button; };
 	const auto ms     = [](int64_t at) { return at * 1000000; };
-	const TrackpadRule& wand  = *KindOf("/interaction_profiles/htc/vive_controller").trackpad;
-	const TrackpadRule& mixed = *KindOf("/interaction_profiles/microsoft/motion_controller").trackpad;
-	const TrackpadRule& index = *KindOf("/interaction_profiles/valve/index_controller").trackpad;
+	const TrackpadRule& wand  = *KindOf("/interaction_profiles/htc/vive_controller", "").trackpad;
+	const TrackpadRule& mixed = *KindOf("/interaction_profiles/microsoft/motion_controller", "").trackpad;
+	const TrackpadRule& index = *KindOf("/interaction_profiles/valve/index_controller", "").trackpad;
 	{ // The parts, on either side of each border.
 		CHECK(button(wand, RIGHT, 0, 0) == PadButton::RightStick && button(wand, LEFT, 0, 0) == PadButton::LeftStick);
 		CHECK(button(wand, RIGHT, 0, -0.49f) == PadButton::RightStick && button(wand, RIGHT, 0, -0.51f) == PadButton::South && button(wand, LEFT, 0, -0.51f) == PadButton::West);
@@ -636,6 +636,14 @@ void Buttons() {
 		now.held = bit(PadButton::LeftStick) | bit(PadButton::Start);
 		take();
 		CHECK(state().held == now.held);
+		now.held = 0;
+		take();
+	}
+	for (const bool shapes: {false, true}) { // how the pages call its buttons
+		now.shapes = shapes;
+		now.held   = bit(PadButton::South);
+		take();
+		CHECK(std::ranges::any_of(events, [&](const PageEvent& e) { return e.kind == PageEvent::Kind::Press && e.pad == (shapes ? PadLook::PlayStation : PadLook::Xbox); }));
 		now.held = 0;
 		take();
 	}
@@ -2523,12 +2531,29 @@ void Kinds(MadeUpCoder& coder) {
 	}
 }
 
-// Others in the hands from one moment to the next, and a trackpad that tells no finger.
+// PS VR2 Sense, whose buttons come under Touch's names and without its menu; others in the hands from one moment to the next; and a runtime that has none of all this.
 void OtherHands(MadeUpCoder& coder) {
 	const auto        bit   = [](PadButton b) { return 1u << static_cast<uint32_t>(b); };
 	const std::string touch = "/interaction_profiles/oculus/touch_controller";
 	const std::string wand  = "/interaction_profiles/htc/vive_controller";
 	const std::string mixed = "/interaction_profiles/microsoft/motion_controller";
+	for (const char* const headset: {"playstation_vr2", "Made-up headset"}) {
+		const bool sense = std::string(headset) == "playstation_vr2";
+		const auto said  = Told(coder, {.called = headset, .controllers = touch}, "controllers: ", [&](Stage& s) {
+			s.headset.Hold(0, Pose {{0, 0, 0, 1}, {-0.2f, 1.6f, -0.3f}});
+			s.headset.Hold(1, Pose {{0, 0, 0, 1}, {0.2f, 1.6f, -0.3f}});
+			s.headset.Set("left/input/y/click", 1);
+			s.headset.Set("left/input/squeeze/value", 1);
+			s.Steps(3);
+			CHECK(s.look.controllers.held == (bit(PadButton::North) | bit(PadButton::LeftShoulder)) && s.look.controllers.shapes == sense && s.look.controllers.profile == touch);
+			CHECK(s.screen->Look(s.look, s.error));
+			s.screen->Shake({1, 0});
+			CHECK(s.screen->Draw(true, nullptr, s.error));
+			const auto shakes = s.headset.TakeShakes();
+			CHECK(!shakes.empty() && shakes[0].hz == (sense ? 170.0f : 0.0f));
+		});
+		CHECK(said == (sense ? "controllers: " + touch + ": PS VR2 Sense controllers, which come as Touch\n" : ""));
+	}
 	const auto said = Told(coder, {.controllers = touch}, "controllers: ", [&](Stage& s) {
 		ControllersNow& now = s.look.controllers;
 		s.headset.Hold(0, Pose {{0, 0, 0, 1}, {-0.2f, 1.6f, -0.3f}});

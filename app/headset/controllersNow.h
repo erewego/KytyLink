@@ -36,6 +36,7 @@ struct ControllersNow {
 	std::array<Hand, 2>                 hands   = {}; // left, right
 	uint32_t                            held    = 0;  // a bit for each PadButton
 	std::optional<std::array<float, 3>> gaze    = {}; // of the eyes, as the head sees it
+	bool                                shapes  = false; // its buttons bear shapes, not letters
 	std::string                         profile = {}; // of the controllers, OpenXR's name; empty: none was there yet
 
 	[[nodiscard]] bool Has(PadButton b) const { return ((hands[LEFT].has | hands[RIGHT].has) >> static_cast<uint32_t>(b) & 1u) != 0; }

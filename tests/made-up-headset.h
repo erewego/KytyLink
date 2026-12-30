@@ -39,6 +39,7 @@ public:
 		XrFovf      left         = {-0.94f, 0.70f, 0.78f, -0.78f}; // the right eye mirrors it
 		float       eyes_apart   = 0.064f;
 		float       turned_out   = 0;     // each display to its side, in radians
+		std::string called       = "Made-up headset"; // its name
 		std::string controllers  = "/interaction_profiles/valve/frame_controller_valve";
 		std::vector<float> rates = {};    // that the app can ask for, as a standalone one's; it begins with the first, unless it goes as fast as it can. None: it cannot
 		float       stuck_at     = 0; // its display has this rate, whatever it says; 0: the one that it says

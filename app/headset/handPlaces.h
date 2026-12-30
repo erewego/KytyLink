@@ -63,12 +63,14 @@ extern const std::array<HandProfile, 11> HAND_PROFILES;
 // What is to be done with a kind beyond its places.
 struct HandKind {
 	const char*         profile;            // null: any other
+	const char*         headset  = nullptr; // and the headset's name has this in it: for controllers that come under another kind's profile. Null: any
 	const char*         called   = nullptr; // in the report. Null: the profile says enough
 	const TrackpadRule* trackpad = nullptr; // null: it has none
 	bool                presses_grip = false; // its grip tells how hard, and is a shoulder from a mark of ours on, not from the runtime's
 	float               shake_hz = 0;       // 0: the runtime chooses
+	bool                shapes   = false;   // its buttons bear shapes, not letters
 };
-const HandKind& KindOf(std::string_view profile);
+const HandKind& KindOf(std::string_view profile, std::string_view headset);
 
 } // namespace KytyLink
 
