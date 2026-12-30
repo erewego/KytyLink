@@ -10,7 +10,7 @@
 #
 # What each part needs its own build.sh says (packages/PART/build.sh). CMAKE_WORDS: more words for cmake, for all parts.
 # RELEASE_AT: https://.../vV, the folder in which the files of this version will lie, without the last slash; for "frame". The version's tag is "v" and the version, and nothing else is taken.
-# It refuses a checkout with changes, a notice that is missing, a text in which something is still open (@OPEN...@), a package with a path of this machine in it, and
+# It refuses a checkout with changes, a library from a folder that is missing or not the one that cmake/ names (packages/sources.sh), a notice that is missing, a text in which something is still open (@OPEN...@), a package with a path of this machine in it, and
 # packages that are not from the same commit. --trial lets the open texts, a missing AppImage and a missing RELEASE_AT pass; "sums" without it then refuses those packages.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/.." && pwd)
@@ -25,6 +25,8 @@ NOTICES=(LICENSE THIRD-PARTY.md app/ui/Roboto-LICENSE.txt)
 changed=$(git status --porcelain) || fail "this is no checkout"
 [ -z "$changed" ] || fail "the checkout has changes:"$'\n'"$changed"
 commit=$(git rev-parse HEAD)
+# shellcheck disable=SC2086
+bash packages/sources.sh ${CMAKE_WORDS:-} || fail "nothing was built"
 for notice in "${NOTICES[@]}"; do [ -s "$notice" ] || fail "$notice is missing"; done
 if open=$(git grep -n '@OPEN[^@]*@' -- '*.md' '*.txt'); then
 	[ -n "$trial" ] || fail "still open:"$'\n'"$open"
