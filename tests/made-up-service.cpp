@@ -43,7 +43,8 @@ constexpr char USAGE[] =
     "  --each              the first titles each do one of these, in this order, and are called so\n"
     "  --off-at-end        it was switched off when it ends; else it is back in a moment\n"
     "\n"
-    "Typed here: \"devices\", \"unpair [NAME]\", \"may NAME\" and \"may-not NAME\" start and close, \"start ID\" as a player at the system would, \"now\", \"add\" one title more,\n"
+    "Typed here: \"devices\", \"unpair [NAME]\", \"may NAME\" and \"may-not NAME\" start and close, \"start ID\" and \"quit\" as a player at the system would,\n"
+    "\"stop\" ends the title from outside, \"now\", \"add\" one title more,\n"
     "\"allow\" new devices again after too many wrong codes, \"off\" ends it as when it is switched off, \"end\" as if it were back in a moment\n";
 
 constexpr std::array DOES = {"slow", "crash", "memory", "stop", "no-answer", "absent", "other", "away", "not-yet"};
@@ -131,6 +132,7 @@ public:
 		}
 		m_title = title;
 		m_how.reset();
+		m_stopped = false;
 		return RunAnswer::Accepted;
 	}
 	std::optional<Ended> HasEnded(const TitleId& title) override {
@@ -147,6 +149,14 @@ public:
 			syscall(SYS_pidfd_send_signal, process, SIGKILL, nullptr, 0);
 		} else if (title == m_title && m_process > 0) {
 			kill(m_process, SIGKILL);
+		}
+	}
+	// The title that runs, by somebody at the system: its player, or from outside.
+	void End(bool by_player) {
+		const std::lock_guard lock(m_mutex);
+		if (m_process > 0) {
+			m_stopped = !by_player;
+			kill(m_process, by_player ? SIGTERM : SIGKILL);
 		}
 	}
 	bool MayStart(const PublicKey& device) override {
@@ -174,7 +184,7 @@ private:
 		if (waitpid(m_process, &status, WNOHANG) != m_process) {
 			return false;
 		}
-		m_how     = Ended {.why = WIFSIGNALED(status) || WEXITSTATUS(status) == 1 ? RunEnd::Crashed : WEXITSTATUS(status) == 12 ? RunEnd::OutOfMemory : RunEnd::Quit};
+		m_how     = Ended {.why = m_stopped ? RunEnd::Stopped : WIFSIGNALED(status) || WEXITSTATUS(status) == 1 ? RunEnd::Crashed : WEXITSTATUS(status) == 12 ? RunEnd::OutOfMemory : RunEnd::Quit};
 		m_process = 0;
 		return true;
 	}
@@ -183,6 +193,7 @@ private:
 	pid_t                  m_process = 0;
 	TitleId                m_title   = {};
 	std::optional<Ended>   m_how;
+	bool                   m_stopped = false; // End, from outside
 	uint64_t               m_clear_at = 0;
 	std::vector<PublicKey> may_not;
 };
@@ -206,6 +217,8 @@ void Obey(LinkService& service, OwnFolder& own, Titles& titles) {
 		} else if (word == "start") {
 			LibraryText text = {};
 			titles.Start(IdOf(rest), PlayOn::AsSet, {}, text);
+		} else if (word == "quit" || word == "stop") {
+			titles.End(word == "quit");
 		} else if (word == "now") {
 			std::printf("step %d, run %u, title %s, %u apps, door %s\n", static_cast<int>(now.now.step), now.now.run, now.now.title.data(), now.apps, now.listens ? "open" : "shut");
 		} else if (word == "add") {

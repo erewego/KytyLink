@@ -89,7 +89,7 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
    only once, at their start, how bright the screen is. The app goes to no other run by itself, neither here nor in 3: when somebody at the system was quicker with another title, the player reads that his was not started, and sees the other one on the page.
 5. **To the pages and back**: the second connection stays, as today. Whoever leaves the picture comes to the page Library, with that title in the focus.
    **Lost while the player looks at it**: when the picture comes back it is shown again. That is no jump, for he has not left. So it is also when the system has put the app away meanwhile, and after "Try again" (`AppData::TryAgain`), if the same title still runs. After "Back", or from the pages, it is not.
-6. **The title ends**: both connections say so. Session's Close is only the end of that connection; what the player reads comes from Now: `last`, when its run is one that this app has started or seen. The app is back on the page Library. Whoever has closed the title himself reads nothing. When Now still
+6. **The title ends**: both connections say so. Session's Close is only the end of that connection; what the player reads comes from Now: `last`, when its run is one that this app has started or seen. The app is back on the page Library. Whoever has ended the title himself, with this app or in the title (Quit), reads nothing. When Now still
    says after three seconds that the title runs, it has only sent this app away: "Connection lost".
 7. **The title starts itself again** (`goes_on`): the run stays the same and the step is Starting. The app shows that, and goes back to it as in 4.
 8. **The library's connection is lost** while a title is seen: nothing is said over the title. The app looks for it again, and the buttons for starting and closing are grey meanwhile. The service that is back may give the same title another run: the app takes it over when the title's id is the same.
@@ -107,7 +107,7 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 | `second_is_ours` | this app is player 2 and its session is there or being looked for |
 | `title_seen` | the picture of the run in Now was here. Without a service always true |
 | `service_away` | the library is not connected, though there was a service |
-| `problem`, `problem_note`, `problem_title` | `last`: Quit, Unknown and OutOfMemory are Ended, Asked by another device TitleClosed, Stopped TitleStopped, Crashed TitleCrashed, NotStarted that; with `text`. `RunReply`: NotStarted or NotClosed, with `text` or a word or two for the number. Else as before |
+| `problem`, `problem_note`, `problem_title` | `last`: Quit is none, and Asked and Stopped are none when it was asked for with this app; Unknown and OutOfMemory are Ended, Asked by another device TitleClosed, Stopped TitleStopped, Crashed TitleCrashed, NotStarted that; with `text`. `RunReply`: NotStarted or NotClosed, with `text` or a word or two for the number. Else as before |
 | `Start(title, in_vr, running)`, `CloseTitle(running)`, `EndTitle(running)` | `ends` and `run`: that of Now at the moment when the player was asked, if its title is `running`; else nothing is sent. `WaitLonger`: CloseTitle again |
 
 ## What goes on
@@ -127,6 +127,7 @@ or after it was ended from outside, it has ended: `HasEnded` may not leave that 
 **Another title attaches than the one that was started**: somebody at the system was quicker. The start is off (NotStarted, with its run), and the one that is there gets a run of its own. One with `goes_on` is the same title still, whatever its id.
 
 **How it ended**: what the title said last (Ending). Without that, what `HasEnded` finds within five seconds: the emulator's script knows the status of the program and whether memory ran out. Else Crashed.
+**Quit is only for what the player did**, in the emulator's menu or in the title's own, for apps say nothing about it. An end that nobody can account for is Unknown.
 After CloseTitle it is Asked in any case, and Stopped after `outside`.
 
 **A start** is accepted when the device may, the title is on the list and its files are there, nothing is starting or closing, and the run that the app names in `ends` is the one that runs. That one is closed first, as by
