@@ -79,7 +79,8 @@ void TheOptions() {
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen == true && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(o.face == Face::Automatic && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--window", "--fullscreen"}, o) && o.face == Face::Window && o.fullscreen == true && Reads({"--fullscreen", "--headset"}, o) && o.face == Face::Headset);
-	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
+	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && o.task == Task::Play && !Reads({"--steam"}, o));
+	CHECK(Reads({"--install", "--hidden"}, o) && o.task == Task::Install && o.hidden && Reads({"--fullscreen", "--remove"}, o) && o.task == Task::Remove && Reads({}, o) && o.task == Task::Play);
 	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
 	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
 	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");

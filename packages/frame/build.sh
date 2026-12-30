@@ -5,6 +5,7 @@
 #             Xss, PulseAudio, PipeWire and udev. SDL loads them when it runs, so that a machine without one of them does without. Not said: then there
 #             is no sound, and the build says so
 #   OUT       where all of it goes; build-frame in the repository if not said
+#   RELEASE_AT  https://... of the folder on the page of releases in which it will lie: then the files are made that install it from there (installer.sh)
 #
 # Also CMake, ninja or make, and aarch64-linux-gnu-g++. The C library here must not be newer than the one there (a Frame has 2.43).
 set -euo pipefail
@@ -28,3 +29,4 @@ install -m 644 "$here"/../steam-art/*.png "$OUT/$name/steam-art/"
 tar -C "$OUT" --owner=0 --group=0 --numeric-owner --sort=name -czf "$OUT/$name.tar.gz" "$name"
 echo "needs of the C library: $(aarch64-linux-gnu-objdump -T "$OUT/$name/bin/kytylink" "$OUT/$name"/lib/kytylink/*.so.* | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
 (cd "$OUT" && sha256sum "$name.tar.gz" | tee "$name.tar.gz.sha256")
+[ -z "${RELEASE_AT:-}" ] || bash "$here/installer.sh" "$OUT/$name.tar.gz" "$RELEASE_AT" "$OUT"

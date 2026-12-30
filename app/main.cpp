@@ -1,5 +1,8 @@
 #include "app/system/thisSystem.h"
 #include "app/window/appWindow.h"
+#ifdef KYTYLINK_INSTALLS
+#include "app/window/installWindow.h"
+#endif
 
 #include <SDL3/SDL_main.h>
 
@@ -46,6 +49,16 @@ int main(int argc, char** argv) {
 		std::printf("%s", USAGE);
 		return 2;
 	}
+#ifdef KYTYLINK_INSTALLS
+	if (options.task != Task::Play) {
+		return RunInstall(options);
+	}
+#else
+	if (options.task != Task::Play) {
+		std::printf("%s", USAGE);
+		return 2;
+	}
+#endif
 	const auto window = std::make_unique<AppWindow>();
 	Error      error;
 	if (window->Begin(options, error)) {

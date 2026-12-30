@@ -554,6 +554,21 @@ void TheAsking() {
 	CHECK(entry.find("\nName=KytyLink\nExec=\"" + PROGRAM + "\"\nIcon=" + (own / "kytylink.png").string() + "\n") != std::string::npos && fs::exists(own / "kytylink.png"));
 	steam.here.program = "/home/$(me)/kytylink.sh";
 	CHECK(!AskSteam(steam.here, error));
+	// Without "steam" the desktop's own way to such an address.
+	steam.here.program = "/home/me/kytylink/app/kytylink.sh";
+	fs::rename(steam.folder / "bin" / "steam", steam.folder / "bin" / "xdg-open");
+	fs::remove(steam.folder / "bin" / "said");
+	fs::remove(steam.folder / "bin" / "done");
+	setenv("PATH", ((steam.folder / "bin").string()).c_str(), 1);
+	CHECK(AskSteam(steam.here, error));
+	for (int i = 0; i < 500 && !fs::exists(steam.folder / "bin" / "done"); i++) {
+		usleep(10000);
+	}
+	setenv("PATH", path.c_str(), 1);
+	CHECK(Read(steam.folder / "bin" / "said") == "1|steam://addnonsteamgame/" + address);
+	// A headset's own list of programs takes no quotes, so there are some only where they are needed.
+	CHECK(Read(own / "KytyLink.desktop").find("\nExec=/home/me/kytylink/app/kytylink.sh\n") != std::string::npos);
+	CHECK(MenuEntry("A", "/a b/c", " --x", "/i") == "[Desktop Entry]\nType=Application\nName=A\nExec=\"/a b/c\" --x\nIcon=/i\nTerminal=false\nCategories=Game;\n");
 }
 #endif
 

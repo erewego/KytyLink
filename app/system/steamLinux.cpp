@@ -99,7 +99,7 @@ bool AskSteam(const SteamHere& here, Error& error) {
 		error.Set("the app's place has a sign in it that an entry cannot have");
 		return false;
 	}
-	const std::string text = "[Desktop Entry]\nType=Application\nName=KytyLink\nExec=\"" + program + "\"\nIcon=" + icon.native() + "\nTerminal=false\nCategories=Game;\n";
+	const std::string text = MenuEntry("KytyLink", program, "", icon);
 	if (!WriteOwnFile(icon, {STEAM_ICON, STEAM_ICON_BYTES}, true, error) || !WriteOwnFile(entry, {reinterpret_cast<const uint8_t*>(text.data()), text.size()}, true, error)) {
 		return false;
 	}
@@ -119,14 +119,56 @@ bool AskSteam(const SteamHere& here, Error& error) {
 			address += code.data();
 		}
 	}
-	const char* const words[] = {"steam", address.c_str(), nullptr};
-	SDL_Process*      steam   = SDL_CreateProcess(words, false);
-	if (steam == nullptr) {
-		error.Set("\"steam\" does not start");
+	for (const char* const by: {"steam", "xdg-open"}) { // (SteamOS itself does it by the second one, which needs a desktop)
+		const char* const words[] = {by, address.c_str(), nullptr};
+		if (SDL_Process* steam = SDL_CreateProcess(words, false); steam != nullptr) {
+			SDL_DestroyProcess(steam); // (it goes on: it hands the address to the Steam that runs)
+			return true;
+		}
+	}
+	error.Set("\"steam\" does not start");
+	return false;
+}
+
+// Only what is a KytyLink of ours is touched, or what is not there any more, and only below the player's home.
+bool LeadOn(const std::string& old, const SteamHere& here, Error& error) {
+	const auto        at   = std::filesystem::path(old).lexically_normal();
+	const auto        name = at.filename();
+	const std::string home = Told("HOME");
+	std::error_code   failed;
+	const auto        is   = std::filesystem::symlink_status(at, failed).type();
+	bool              ours = name == "kytylink.sh" || name == "window.sh" || name == "kytylink";
+	if (is == std::filesystem::file_type::regular && name != "kytylink") { // a script that starts one
+		std::string text(4096, '\0');
+		std::ifstream(at, std::ios::binary).read(text.data(), static_cast<std::streamsize>(text.size()));
+		ours = IsOwnFile(at) && text.starts_with("#!") && text.find("kytylink") != std::string::npos;
+	} else if (is != std::filesystem::file_type::not_found && is != std::filesystem::file_type::symlink && !IsOwnFile(at)) {
+		ours = false;
+	}
+	if (!ours || !home.starts_with('/') || !at.native().starts_with(home + "/")) {
+		error.Set("the entry in its library starts something that is not ours to change");
 		return false;
 	}
-	SDL_DestroyProcess(steam); // (it goes on: it hands the address to the Steam that runs)
-	return true;
+	std::filesystem::create_directories(at.parent_path(), failed);
+	const auto link = at.parent_path() / (".kytylink-" + std::to_string(getpid()));
+	std::filesystem::create_symlink(here.program, link, failed);
+	if (!failed) {
+		std::filesystem::rename(link, at, failed);
+	}
+	if (failed) {
+		std::error_code ignored;
+		std::filesystem::remove(link, ignored);
+		error.Set("nothing can be put where the entry in its library looks", failed.value());
+	}
+	return !failed;
+}
+
+// A path of plain signs stands without quotes: a Frame's own list of programs takes an entry only so.
+std::string MenuEntry(const std::string& name, const std::filesystem::path& program, const std::string& options, const std::filesystem::path& icon) {
+	const auto&       path  = program.native();
+	const bool        plain = std::ranges::all_of(path, [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || std::string_view("/._+-").find(c) != std::string_view::npos; });
+	const std::string quote = plain ? "" : "\"";
+	return "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=" + quote + path + quote + options + "\nIcon=" + icon.native() + "\nTerminal=false\nCategories=Game;\n";
 }
 
 bool IsOwnFolder(const std::filesystem::path& path) {
@@ -158,8 +200,8 @@ SteamHere FindSteam(const std::filesystem::path& instead) {
 	here.runs            = SteamRuns;
 	here.from_it         = !here.folder.empty() && !id.empty() && id != "0";
 	if (IsFrame()) {
-
 		here.ask    = AskSteam;
+		here.lead   = LeadOn;
 		here.marker = "/tmp/addnonsteamgamefile";
 		here.own    = ThisSystem::OwnFolder();
 	}

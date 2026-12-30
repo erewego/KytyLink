@@ -24,14 +24,20 @@ struct SteamHere {
 	bool (*ask)(const SteamHere& here, Error& error) = nullptr;
 	std::filesystem::path marker;                         // for `ask`: the file that Steam wants to see beside it,
 	std::filesystem::path own;                            // and our folder
+	// The same Steam, when it has an entry already that starts `old`, another copy of this app: nobody can change it, and asked again Steam would make a second one. So what lies at `old` leads here
+	// from then on. Null: there is no such way.
+	bool (*lead)(const std::string& old, const SteamHere& here, Error& error) = nullptr;
 };
 
 // `instead`: a folder in place of the player's Steam, for a test. Nothing counts as running there.
 SteamHere FindSteam(const std::filesystem::path& instead);
 
 #ifndef _WIN32
-// The `ask` of a Steam Frame.
+// The `ask` and the `lead` of a Steam Frame.
 bool AskSteam(const SteamHere& here, Error& error);
+bool LeadOn(const std::string& old, const SteamHere& here, Error& error);
+// An entry for the system's menu. `options`: with a blank before them.
+std::string MenuEntry(const std::string& name, const std::filesystem::path& program, const std::string& options, const std::filesystem::path& icon);
 #endif
 
 // It is there, no link, and this user's.
@@ -48,7 +54,9 @@ public:
 
 	virtual void Add()                   = 0; // the player wants it: a new entry with its pictures, or the old one brought up to where the app is now
 	virtual void Follow(uint64_t now_us) = 0;
+	virtual void AddPictures()           = 0; // those that an entry which is there does not have
 
+	[[nodiscard]] const std::string& Starts() const { return m_starts; } // the path of what its entry starts; empty: there is none
 	[[nodiscard]] SteamEntry Entry() const { return m_entry; }
 	[[nodiscard]] SteamStep  Step() const { return m_step; }
 	// What has happened, for the log, without names and places; empty: nothing new.
@@ -58,6 +66,7 @@ protected:
 	SteamEntry  m_entry = SteamEntry::NoSteam;
 	SteamStep   m_step  = SteamStep::None;
 	std::string m_news;
+	std::string m_starts;
 };
 
 // Null: this system has no such library.

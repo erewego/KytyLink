@@ -203,17 +203,22 @@ bool SteamShortcuts::Read(std::string bytes) {
 	return false;
 }
 
-SteamShortcuts::Has SteamShortcuts::Look(std::string_view name, std::string_view program, uint32_t& number) const {
+SteamShortcuts::Has SteamShortcuts::Look(std::string_view name, std::string_view program, uint32_t& number, std::string* starts) const {
 	Has      has  = Has::Nothing;
 	size_t   end  = 0;
 	uint32_t next = 0;
 	number        = 0;
 	Walk(
 	    [&](const Entry& entry) {
-		    const Has is = SamePath(PathIn(Of(entry.program)), program) ? Has::Program : SameName(Of(entry.name), name) ? Has::Name : Has::Nothing;
+		    const auto path = PathIn(Of(entry.program));
+		    const bool ours = SameName(Of(entry.name), name) || path.ends_with("/kytylink.sh"); // (its player may call it as he likes)
+		    const Has  is   = SamePath(path, program) ? Has::Program : ours ? Has::Name : Has::Nothing;
 		    if (is > has) {
 			    has    = is;
 			    number = NumberOf(entry);
+			    if (starts != nullptr) {
+				    *starts = PathIn(Of(entry.program));
+			    }
 		    }
 	    },
 	    end, next);

@@ -23,15 +23,15 @@ class SteamShortcuts {
 public:
 	enum class Has : uint8_t {
 		Nothing,
-		Name,    // but it starts another program: this one has moved, or is a newer one
+		Name,    // or that of our package's starter, but it starts another program: this one has moved, or is a newer one
 		Program,
 	};
 
 	// False: broken, or not such a file. No bytes at all are a list with nothing in it.
 	bool Read(std::string bytes);
 
-	// `number`: Steam's for it, by which its pictures are named; 0: it has none yet.
-	[[nodiscard]] Has Look(std::string_view name, std::string_view program, uint32_t& number) const;
+	// `number`: Steam's for it, by which its pictures are named; 0: it has none yet. `starts`: the path of what the entry that was found starts.
+	[[nodiscard]] Has Look(std::string_view name, std::string_view program, uint32_t& number, std::string* starts = nullptr) const;
 
 	// In place of the one with this name (of which the options, and all else that is not named here, stay), else as a new one at the end. It returns the number.
 	uint32_t Put(const SteamShortcut& shortcut);

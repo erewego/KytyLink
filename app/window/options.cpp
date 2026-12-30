@@ -39,6 +39,10 @@ const char USAGE[] = "kytylink [...]\n"
                      "  --log FILE         writes there what happens, and each second how it goes\n"
                      "  --report FOLDER    for report.txt, which is written at each start; if not said, the app's own. With --hidden there is none\n"
                      "\n"
+                     "Only from the package for a Steam Frame:\n"
+                     "  --install          puts the package where it stays, ~/.local/share/kytylink/app, in place of an older one, and adds it to the menu and to Steam\n"
+                     "  --remove           asks, and takes all of that away again\n"
+                     "\n"
                      "For tests:\n"
                      "  --secret FILE      in place of pairing. The host needs the same; \"two_ends secret FILE\" makes one\n"
                      "  --keys FOLDER      for this device's key and the hosts it is paired with, in place of the user's own; it has to be there\n"
@@ -60,6 +64,10 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 		}
 		if (word == "--fullscreen") {
 			options.fullscreen = true;
+			continue;
+		}
+		if (word == "--install" || word == "--remove") {
+			options.task = word == "--install" ? Task::Install : Task::Remove;
 			continue;
 		}
 		if (word == "--headset") {

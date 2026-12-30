@@ -1,6 +1,7 @@
 // The app's pages without a window: everything is reached with a pad, with the keys and with a pointer, each alone; the focus is never lost;
 // nothing is cut off or lies over something else; and events in any order do no harm.
 #include "app/ui/focus.h"
+#include "app/ui/installPage.h"
 #include "app/ui/look.h"
 #include "app/ui/pages.h"
 #include "app/ui/ray.h"
@@ -3672,6 +3673,53 @@ void BrokenNames() {
 	CHECK(p.Says("Out of memory", true));
 }
 
+// The page of "--install": all of it is there at any shape of the window, and each button by a pointer, the keys and a pad.
+void ThePageThatInstalls() {
+	using Mark = InstallPage::Mark;
+	const InstallPage::Shown fault {"KytyLink 0.10.10",
+	                                {{Mark::Fault, "Not installed"}, {Mark::Fault, "the package cannot be put in its place: Read-only file system"}},
+	                                "Nothing was changed. If there is little room left, make some. Then open the install file again.",
+	                                {"Close"}};
+	const InstallPage::Shown remove {"Remove KytyLink?", {}, "The paired systems and the settings can stay, for when you install it again.", {"Remove, keep pairing", "Remove everything", "Cancel"}};
+	const InstallPage::Shown turns {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Adding to Steam"}}, "", {}};
+	for (const auto [width, height]: {std::pair {880, 500}, {1920, 1080}, {640, 480}, {3840, 2160}}) {
+		g_where = "installing at " + std::to_string(width) + "x" + std::to_string(height);
+		InstallPage page;
+		ImGui::SetCurrentContext(page.Context());
+		Raster   raster;
+		uint64_t now   = 0;
+		auto     frame = [&](const InstallPage::Shown& shown, int times = 1) {
+			for (int i = 0; i < times; i++) {
+				raster.Textures(page.Frame(width, height, now += 100'000, shown));
+			}
+		};
+		const auto press = [&](Kind kind, float x = 0, float y = 0) {
+			PageEvent e;
+			e.kind = kind;
+			e.down = true;
+			e.x    = x;
+			e.y    = y;
+			e.direction = Direction::Right;
+			return page.Take(e);
+		};
+		CHECK(press(Kind::Press) == -1);
+		frame(turns);
+		CHECK(page.Cut().empty() && page.Buttons().empty() && press(Kind::Press) == -1 && press(Kind::Back) == -1);
+		frame(fault);
+		CHECK(page.Cut().empty() && page.Buttons().size() == 1 && press(Kind::Press) == -1); // too soon: it was for what was there before
+		frame(fault, 5);
+		CHECK(press(Kind::Press) == 0 && press(Kind::Back) == 0);
+		frame(remove, 6);
+		CHECK(page.Cut().empty() && page.Buttons().size() == 3 && press(Kind::Back) == 2 && press(Kind::Press) == 0);
+		for (int i = 0; i < 3; i++) {
+			const Rect r = page.Buttons()[static_cast<size_t>(i)];
+			CHECK(r.x >= 0 && r.Right() <= 1 && r.y >= 0 && r.Bottom() <= 1 && press(Kind::PointerPress, r.CentreX(), r.CentreY()) == i);
+			CHECK(press(Kind::Press) == i && press(Kind::Move) == -1);
+		}
+		CHECK(press(Kind::Press) == 2 && press(Kind::PointerPress, 0.5f, 0.1f) == -1);
+	}
+}
+
 void SteamInputSaysWhatItIs() {
 	g_where = "Steam Input";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(5); });
@@ -4625,6 +4673,7 @@ int main(int argc, char** argv) {
 		{"an address without a box", AnAddressWithoutABox},
 		{"broken names", BrokenNames},
 		{"Steam Input says what it is", SteamInputSaysWhatItIs},
+		{"the page that installs", ThePageThatInstalls},
 		{"how to play", HowToPlay},
 		{"backgrounds follow the focus", BackgroundsFollowTheFocus},
 		{"backgrounds stand still", BackgroundsStandStill},

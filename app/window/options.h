@@ -16,7 +16,11 @@ enum class Face : uint8_t {
 	Headset
 };
 
+// What the program is started for.
+enum class Task : uint8_t { Play, Install, Remove };
+
 struct Options {
+	Task                  task = Task::Play;
 	std::string           connect; // empty: the player types it on the page
 	std::filesystem::path secret;  // empty: by pairing
 	std::filesystem::path keys;    // the folder for what is kept of that; empty: the user's own for this program

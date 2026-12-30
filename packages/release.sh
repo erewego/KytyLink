@@ -4,12 +4,13 @@
 #   windows   kytylink-V-windows.zip              on Windows, in the shell that comes with git
 #   quest     kytylink-V-quest.apk                on Windows or Linux
 #   linux     kytylink-V-linux-x86_64.AppImage    on Linux
-#   frame     kytylink-V-frame.tar.gz             on Linux
-#   sums      SHA256SUMS, when all four are in FOLDER (what was made elsewhere is copied there first, with FOLDER/commits)
+#   frame     kytylink-V-frame.tar.gz             on Linux; with install-kytylink-frame.desktop and frame.sh, which fetch it from RELEASE_AT and know its checksum
+#   sums      SHA256SUMS, when all of these are in FOLDER (what was made elsewhere is copied there first, with FOLDER/commits)
 #
 # What each part needs its own build.sh says (packages/PART/build.sh). CMAKE_WORDS: more words for cmake, for all parts.
+# RELEASE_AT: https://... of the folder in which the files of this version will lie, without the last slash; for "frame".
 # It refuses a checkout with changes, a notice that is missing, a text in which something is still open (@OPEN...@), a package with a path of this machine in it, and
-# packages that are not from the same commit. --trial lets the open texts and a missing AppImage pass; "sums" without it then refuses those packages.
+# packages that are not from the same commit. --trial lets the open texts, a missing AppImage and a missing RELEASE_AT pass; "sums" without it then refuses those packages.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/.." && pwd)
 fail() { echo "release.sh: $*" >&2; exit 1; }
@@ -53,7 +54,7 @@ make() { # PART: from the beginning
 	OUT=$folder/build/$1 bash "packages/$1/build.sh" ${CMAKE_WORDS:-} > "$folder/build/$1.log" 2>&1 || { tail -30 "$folder/build/$1.log"; fail "$1 failed: $folder/build/$1.log"; }
 }
 
-wanted=("kytylink-$VERSION-windows.zip" "kytylink-$VERSION-linux-x86_64.AppImage" "kytylink-$VERSION-frame.tar.gz" "kytylink-$VERSION-quest.apk")
+wanted=("kytylink-$VERSION-windows.zip" "kytylink-$VERSION-linux-x86_64.AppImage" "kytylink-$VERSION-frame.tar.gz" "kytylink-$VERSION-quest.apk" install-kytylink-frame.desktop frame.sh)
 for part in "$@"; do
 	case $part in
 		windows) make windows; take windows "$folder/build/windows/${wanted[0]}" ;;
@@ -64,7 +65,11 @@ for part in "$@"; do
 				cp "$folder/build/linux/${wanted[1]}" "$folder/"; mv "$folder/commits/kytylink-$VERSION-linux-x86_64.tar.gz" "$folder/commits/${wanted[1]}"
 				rm "$folder/kytylink-$VERSION-linux-x86_64.tar.gz"; echo "linux: ${wanted[1]}"
 			fi ;;
-		frame) make frame; take frame "$folder/build/frame/${wanted[2]}" ;;
+		frame)
+			[ -n "${RELEASE_AT:-}" ] || [ -n "$trial" ] || fail "RELEASE_AT is not said: where the files of this version will lie"
+			RELEASE_AT='' make frame; take frame "$folder/build/frame/${wanted[2]}"
+			bash packages/frame/installer.sh "$folder/${wanted[2]}" "${RELEASE_AT:-https://not-published.invalid}" "$folder"
+			for file in "${wanted[@]:4}"; do echo "$commit $trial" > "$folder/commits/$file"; done ;;
 		quest) make quest; take quest "$folder/build/quest/${wanted[3]}" ;;
 		sums)
 			[ -z "$trial" ] || [ -f "$folder/${wanted[1]}" ] || wanted[1]=kytylink-$VERSION-linux-x86_64.tar.gz
