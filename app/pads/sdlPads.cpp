@@ -179,7 +179,7 @@ void SdlPads::Look() {
 	}
 	for (uint8_t i = 0; i < MAX_PADS; i++) {
 		if (Seat& seat = m_seats[i]; seat.pad != nullptr) {
-			seat.is = seat.pad->Describe(i);
+			seat.is = seat.pad->Describe(i, m_shows && m_connection != 0);
 			seat.title.Has(seat.pad->Battery());
 		}
 	}
@@ -196,6 +196,8 @@ void SdlPads::Say(PadWay chosen) {
 			now.grips += m_grips.Can(i) ? 1 : 0;
 			now.no_grips = now.no_grips != GripFault::None ? now.no_grips : m_grips.Failed(i);
 			now.pads++;
+			now.moves       = now.moves || seat.pad->HasMotionSwitchedOn();
+			now.no_motion   = now.no_motion || seat.pad->HasSilentMotion();
 			now.other_way   = now.other_way || seat.is.way != chosen;
 			if (const PadSeen what = seat.pad->Seen(); what.maker == VALVE) {
 				now.steam_pad = now.steam_pad || what.way == PadWay::Direct;
@@ -229,6 +231,7 @@ void SdlPads::Sit(std::unique_ptr<Gamepad> pad) {
 void SdlPads::Leave(uint8_t number) {
 	Seat& seat = m_seats[number];
 	if (seat.pad->IsThere()) {
+		seat.pad->FollowMotion(NowUs(), MotionWatch::Need::None, *m_motion_switch, seat.title);
 		seat.pad->Do(NowUs(), {}, false, PadSoundTo::AsItIs);
 	}
 	m_sounds.Set(number, {});
@@ -326,6 +329,7 @@ void SdlPads::Serve(uint8_t number, uint64_t now_us) {
 	Seat&      seat      = m_seats[number];
 	const bool connected = m_connection != 0;
 	seat.pad->ListenToMotion(connected);
+	seat.pad->FollowMotion(now_us, !connected ? MotionWatch::Need::None : m_shows ? MotionWatch::Need::Now : MotionWatch::Need::Later, *m_motion_switch, seat.title);
 	seat.pad->Look(seat.title);
 	if (seat.title.TakeChord()) {
 		m_chord = true;

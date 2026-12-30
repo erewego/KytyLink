@@ -35,6 +35,8 @@ struct PadsNow {
 	uint32_t grips       = 0;     // Steam Controllers that feel a title's haptics as they are
 	GripFault no_grips   = GripFault::None; // one of them does not, though it should
 	bool     cured       = false; // one was left switched on, and is off now (GripMark)
+	bool     moves       = false; // the motion sensor of one was off, and is switched on for the title (MotionWatch)
+	bool     no_motion   = false; // nothing comes from the motion sensor of one, and the next title is told of none
 	bool     no_right    = false; // one of them is there and the system does not let this user open it (MayNotOpenSteamPad), and none is used
 	bool     keyboard    = false; // keyboard and mouse are a pad now: the window should hold the mouse while the title is shown
 
@@ -63,6 +65,8 @@ public:
 	void FromSteam(bool is) { m_from_steam = is; }
 	// Before Begin: the file for GripMark.
 	void KeepGripMark(const std::filesystem::path& file) { m_mark->Open(file); }
+	// Before Begin, for a test: how a pad's motion sensor is switched.
+	void SwitchMotionBy(std::shared_ptr<MotionSwitch> by) { m_motion_switch = std::move(by); }
 	// Before Begin, for a test: MayNotOpenSteamPad's folders, so that nothing depends on what is plugged into the machine.
 	void HidFolders(const std::filesystem::path& listed, const std::filesystem::path& devices) {
 		m_listed  = listed;
@@ -118,6 +122,7 @@ private:
 	const std::shared_ptr<GripMark> m_mark = std::make_shared<GripMark>(); // (before m_grips)
 	GripSounds        m_grips; // the pads' thread's
 	PadEvents         m_events;
+	std::shared_ptr<MotionSwitch> m_motion_switch = std::make_shared<SystemMotionSwitch>();
 	bool              m_only_virtual = false;
 	bool              m_from_steam   = false;
 	std::filesystem::path m_listed   = HID_LISTED;

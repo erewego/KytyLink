@@ -21,6 +21,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -1116,6 +1117,116 @@ int Places() {
 	return 0;
 }
 
+// A Deck's sensor, as Steam leaves it: off, on for one of its menus, and off again.
+class MadeUpSwitch final: public MotionSwitch {
+public:
+	bool Send(const std::string& /*path*/, uint16_t maker, uint16_t product, const std::array<uint8_t, MOTION_REPORT>& report) override {
+		const std::lock_guard lock(mutex);
+		ok = ok && maker == VALVE && product == 0x1205 && (report == MotionReport(true) || report == MotionReport(false));
+		written.push_back(report == MotionReport(true));
+		on = works ? written.back() : on;
+		return true;
+	}
+	std::vector<bool> Written() {
+		const std::lock_guard lock(mutex);
+		return written;
+	}
+
+	std::mutex        mutex;
+	std::vector<bool> written;
+	std::atomic<bool> on    = false;
+	std::atomic<bool> works = true;
+	bool              ok    = true;
+};
+
+void MotionThatIsOff() {
+	const auto                 by = std::make_shared<MadeUpSwitch>();
+	MadeUpPlaces               places;
+	MadeUpPadsLink             link;
+	const std::array<float, 3> none {}, gyro {1, -2, 3}, gravity {0, 9.8f, 0};
+	const auto                 feed = [&](const VirtualPad& pad, bool on) { // as its driver does it, one report of both
+		SDL_SendJoystickVirtualSensorData(pad.joy, SDL_SENSOR_GYRO, 4000000, on ? gyro.data() : none.data(), 3);
+		SDL_SendJoystickVirtualSensorData(pad.joy, SDL_SENSOR_ACCEL, 4000000, on ? gravity.data() : none.data(), 3);
+		SDL_UpdateJoysticks();
+	};
+	const auto run = [&](const VirtualPad& pad, const std::function<bool()>& until, uint32_t most_ms) {
+		return Until([&] {
+			feed(pad, by->on);
+			SDL_Delay(3);
+			return until();
+		}, most_ms);
+	};
+	const auto motion = [&] {
+		const auto states = link.Of(0).states;
+		return !states.empty() && states.back().motion.has_value();
+	};
+	const auto told = [&] {
+		const auto is = link.Of(0).description;
+		return is && (is->can & PAD_GYRO) != 0;
+	};
+	{
+		SdlPads pads(places);
+		Error   error;
+		pads.HidFolders("made-up, and not there", "made-up, and not there");
+		pads.SwitchMotionBy(by);
+		link.Connect();
+		CHECK(pads.Begin(link, error));
+		const VirtualPad deck({.maker = VALVE, .product = 0x1205, .name = "Made-up Deck", .motion = true, .surfaces = 2, .fingers = 1});
+		CHECK(!run(deck, [&] { return !by->Written().empty(); }, 400)); // no title: it is left as it is
+		CHECK(told() && !motion());
+		pads.ToTitle(true);
+		CHECK(run(deck, motion, 3000) && by->Written() == std::vector<bool> {true} && told());
+		CHECK(link.Of(0).states.back().motion->gyro == gyro);
+		CHECK(run(deck, [&] { return pads.Now().moves; }, 1000) && !pads.Now().no_motion);
+		by->on = false; // Steam closes its menu
+		CHECK(run(deck, [&] { return !motion(); }, 1000));
+		CHECK(run(deck, motion, 3000) && by->Written() == (std::vector<bool> {true, true}));
+		pads.ToTitle(false); // it opens one, and has the sensor for itself: it is not taken away from it,
+		CHECK(!run(deck, [&] { return by->Written().size() != 2; }, 400) && by->on);
+		link.End(); // the title is over
+		CHECK(run(deck, [&] { return !by->on; }, 1000) && by->Written() == (std::vector<bool> {true, true, false}));
+		CHECK(run(deck, [&] { return !motion(); }, 1000));
+		link.Connect();
+		pads.ToTitle(true);
+		CHECK(run(deck, [&] { return by->on && motion(); }, 3000));
+		pads.End(); // it goes as it came
+		CHECK(!by->on && by->Written() == (std::vector<bool> {true, true, false, true, false}) && by->ok);
+	}
+	{ // One that does not do it is not told as having one, and is not asked all the time.
+		by->works = false;
+		by->written.clear();
+		SdlPads pads(places);
+		Error   error;
+		pads.HidFolders("made-up, and not there", "made-up, and not there");
+		pads.SwitchMotionBy(by);
+		pads.ToTitle(true);
+		CHECK(pads.Begin(link, error));
+		const VirtualPad deck({.maker = VALVE, .product = 0x1205, .name = "Made-up Deck", .motion = true, .surfaces = 2, .fingers = 1});
+		CHECK(run(deck, [&] { return pads.Now().no_motion; }, 6000) && !motion() && told()); // for the title it would be a pad pulled out
+		pads.ToTitle(false);
+		CHECK(run(deck, [&] { return !told(); }, 1000));
+		pads.ToTitle(true);
+		by->on = true; // and then something comes after all
+		CHECK(run(deck, motion, 2000) && !told());
+		pads.ToTitle(false);
+		CHECK(run(deck, told, 1000));
+	}
+	{ // Another maker's: nothing is written, and it is told as what it is.
+		by->on = false;
+		by->written.clear();
+		SdlPads pads(places);
+		Error   error;
+		pads.HidFolders("made-up, and not there", "made-up, and not there");
+		pads.SwitchMotionBy(by);
+		pads.ToTitle(true);
+		CHECK(pads.Begin(link, error));
+		const VirtualPad pad({.product = 0x0b13, .name = "Only zeros", .motion = true});
+		CHECK(run(pad, [&] { return pads.Now().no_motion; }, 6000) && told());
+		pads.ToTitle(false);
+		CHECK(run(pad, [&] { return !told(); }, 1000) && by->Written().empty());
+	}
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1176,6 +1287,7 @@ int main(int argc, char** argv) {
 	NotFromSteam();
 	NoRight();
 	OnlySteams();
+	MotionThatIsOff();
 	Effects();
 	GripHaptics();
 	GripReceivers();

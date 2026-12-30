@@ -142,6 +142,7 @@ and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Se
 **A Steam Controller** (2015, 2026) or a Steam Deck's own controls work without Steam too, by SDL's drivers; not tried with real ones yet. If something is in the way, **Controllers** in the settings says it.
 "No access", on Linux: the system does not let you open it, which two rules for udev allow ([what to do](packages/linux/HOWTO.md#a-steam-controller-without-steam)). "Steam runs": Steam may use it at
 the same time and press keys with it. Close Steam, or start KytyLink from Steam.
+Steam leaves the motion sensor of a Steam Deck off when nothing of its own wants it. With **Controllers** on Direct, KytyLink switches it on for as long as a game is on the screen, and off again when you disconnect.
 
 **Player 1 or 2**: a game that you start, and one that you go to with **Play**, has you as player 1: your first controller has that place at once, and whoever had it gets it back when you leave.
 With **Player 2** player 1 stays as it is; it is grey while somebody is player 2 ("Taken") and in a VR game. More controllers join with their PS button.

@@ -75,7 +75,8 @@ const char* Gamepad::Path() const {
 	return path != nullptr ? path : "";
 }
 
-PadDescription Gamepad::Describe(uint8_t number) {
+PadDescription Gamepad::Describe(uint8_t number, bool playing) {
+	m_tells_motion = playing ? m_tells_motion : !HasSilentMotion();
 	const PadSeen          seen = Seen();
 	const SDL_PropertiesID has  = SDL_GetGamepadProperties(m_pad);
 	const char*            name = SDL_GetGamepadName(m_pad);
@@ -84,7 +85,7 @@ PadDescription Gamepad::Describe(uint8_t number) {
 	const auto can = [&](uint32_t what, bool it_can) { d.can |= it_can ? what : 0; };
 	m_surfaces     = SDL_GetNumGamepadTouchpads(m_pad);
 	can(PAD_TOUCHPAD, m_surfaces > 0);
-	can(PAD_GYRO, SDL_GamepadHasSensor(m_pad, SDL_SENSOR_GYRO) && SDL_GamepadHasSensor(m_pad, SDL_SENSOR_ACCEL));
+	can(PAD_GYRO, SDL_GamepadHasSensor(m_pad, SDL_SENSOR_GYRO) && SDL_GamepadHasSensor(m_pad, SDL_SENSOR_ACCEL) && m_tells_motion);
 	can(PAD_BATTERY, Battery().has_value());
 	can(PAD_MOTORS | PAD_HAPTICS, SDL_GetBooleanProperty(has, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false) || IsDualSense());
 	can(PAD_LIGHT_BAR, SDL_GetBooleanProperty(has, SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false) || IsDualSense());
@@ -95,11 +96,23 @@ PadDescription Gamepad::Describe(uint8_t number) {
 void Gamepad::ListenToMotion(bool listen) {
 	if (listen != m_listens) {
 		m_listens = listen;
+		m_motion_watch.Restart();
 		for (const SDL_SensorType sensor: {SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL}) {
 			if (SDL_GamepadHasSensor(m_pad, sensor)) {
 				SDL_SetGamepadSensorEnabled(m_pad, sensor, listen);
 			}
 		}
+	}
+}
+
+void Gamepad::FollowMotion(uint64_t now_us, MotionWatch::Need need, MotionSwitch& by, PadForTitle& to) {
+	const PadSeen what = Seen();
+	const auto    wish = m_motion_watch.Next(now_us, what.way == PadWay::Direct && HasMotionSwitch(what.maker, what.product), need);
+	if (wish != MotionWatch::Wish::Nothing) {
+		by.Send(Path(), what.maker, what.product, MotionReport(wish == MotionWatch::Wish::On)); // (whether it did anything is seen by what comes)
+	}
+	if (!m_motion_watch.Moves()) { // no motion is something else than a pad that is held still in space
+		to.NoMotion();
 	}
 }
 
@@ -117,14 +130,21 @@ void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 		case PadEvent::Kind::Gyro:
 			m_motion.at_us = e.at_us;
 			m_motion.gyro  = {e.x, e.y, e.z};
-			to.Moved(m_motion);
+			Moved(m_motion.gyro, to);
 			break;
 		case PadEvent::Kind::Acceleration:
 			m_motion.at_us        = e.at_us;
 			m_motion.acceleration = {e.x, e.y, e.z};
-			to.Moved(m_motion);
+			Moved(m_motion.acceleration, to);
 			break;
 		default: break;
+	}
+}
+
+void Gamepad::Moved(const std::array<float, 3>& values, PadForTitle& to) {
+	m_motion_watch.Heard(values);
+	if (m_motion_watch.Moves()) {
+		to.Moved(m_motion);
 	}
 }
 
