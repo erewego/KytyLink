@@ -7,9 +7,10 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
-#include <cstdio>
+#include <charconv>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unistd.h>
 
@@ -20,16 +21,29 @@ namespace {
 // Those that SDL has a driver for: the controller of 2015 (cable, receiver, twice Bluetooth), the Deck's, and the one of 2026 (cable, Bluetooth, two receivers).
 constexpr std::array<unsigned, 9> PRODUCTS = {0x1102, 0x1142, 0x1105, 0x1106, 0x1205, 0x1302, 0x1303, 0x1304, 0x1305};
 
-// PRODUCTS.size(): none of them.
+// Among PRODUCTS; their number: none of them. The kernel says of each HID device which one it is, in a line of its uevent: "HID_ID=", then bus, maker and product as hexadecimal numbers with a
+// colon between them.
 size_t WhichOf(const std::filesystem::path& listed) {
-	std::ifstream in(listed / "device" / "uevent");
-	for (std::string line; std::getline(in, line);) {
-		unsigned bus = 0, maker = 0, product = 0;
-		if (std::sscanf(line.c_str(), "HID_ID=%x:%x:%x", &bus, &maker, &product) == 3) {
-			return maker == VALVE ? static_cast<size_t>(std::ranges::find(PRODUCTS, product) - PRODUCTS.begin()) : PRODUCTS.size();
-		}
+	constexpr std::string_view NAME = "HID_ID=";
+	std::ifstream              in(listed / "device" / "uevent");
+	std::string                line;
+	while (std::getline(in, line) && !line.starts_with(NAME)) {
 	}
-	return PRODUCTS.size();
+	if (!line.starts_with(NAME)) {
+		return PRODUCTS.size();
+	}
+	std::array<unsigned, 3> numbers = {};
+	const char*             at      = line.data() + NAME.size();
+	const char* const       end     = line.data() + line.size();
+	for (size_t i = 0; i < numbers.size(); i++) {
+		const auto [after, error] = std::from_chars(at, end, numbers[i], 16);
+		const bool last           = i + 1 == numbers.size();
+		if (error != std::errc() || (last ? after != end : after == end || *after != ':')) {
+			return PRODUCTS.size();
+		}
+		at = last ? after : after + 1;
+	}
+	return numbers[1] == VALVE ? static_cast<size_t>(std::ranges::find(PRODUCTS, numbers[2]) - PRODUCTS.begin()) : PRODUCTS.size();
 }
 
 } // namespace

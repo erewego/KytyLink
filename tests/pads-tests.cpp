@@ -749,6 +749,11 @@ void Rights() {
 	add("hidraw0", of("0003:0000054C:00000CE6"), false);
 	add("hidraw1", of("0003:000028DE:00001100"), false); // Valve's too, and no controller
 	add("hidraw2", "nothing", false);
+	add("hidraw8", of("0003:000028DE"), false); // lines that are not as the kernel writes them
+	add("hidraw9", of("0003:000028DE:00001304:1"), false);
+	add("hidraw10", of("0003:000028DE:"), false);
+	add("hidraw11", of(":000028DE:00001304"), false);
+	add("hidraw12", "HID_ID=", false);
 	fs::create_directories(listed / "hidraw3");
 	add("hidraw4", of("0003:000028DE:00001304"), false, false); // it is listed, and has no device here: rights would not help
 	CHECK(!MayNotOpenSteamPad(listed, devices));
