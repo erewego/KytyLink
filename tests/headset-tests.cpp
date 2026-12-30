@@ -2182,6 +2182,47 @@ size_t Count(const std::string& in, const std::string& what) {
 	return n;
 }
 
+// The player goes to the window and comes back, and it is one session all the time: it is asked once what it can show, HDR comes back with the pictures, in the light and the colours that were
+// chosen, and what the headset has refused in it stays refused.
+void HdrAndTheWindow(MadeUpCoder& coder) {
+	const std::vector<int> PQ   = {XR_COLOR_SPACE_SRGB_NONLINEAR_SONY, XR_COLOR_SPACE_BT2020_PQ_SONY};
+	const auto             away = [](Stage& s) {
+		bool worn = false;
+		for (int i = 0; i < 3; i++) {
+			CHECK(s.screen->Rest(worn) && worn);
+		}
+		CHECK(s.screen->Begin(nullptr, s.feed, s.error) && s.headset.Sessions() == 1);
+		s.Steps(3);
+	};
+	const auto red = [](Stage& s) {
+		ShowFields(s, true);
+		return s.headset.Nits(0, 0.625f, 0.5f);
+	};
+	auto said = Told(coder, {.spaces = PQ}, "HDR: ", [&](Stage& s) {
+		s.Steps(3);
+		const auto plain = red(s);
+		s.screen->Set({.panel = true, .brightness = 5});
+		s.Steps(2);
+		const auto before = red(s);
+		away(s);
+		const auto after = red(s);
+		CHECK(plain && before && after && s.screen->Can().hdr);
+		if (plain && before && after) {
+			const auto same = [&](size_t i) { return std::abs((*after)[i] - (*before)[i]) <= (*before)[i] * 0.02f + 0.1f; }; // (it is dithered)
+			CHECK(same(0) && same(1) && same(2) && (*before)[0] > (*plain)[0] * 2);
+			std::printf("red in HDR: %.1f nits; in the panel's colours and brighter %.1f, and after a while at the window %.1f\n", (*plain)[0], (*before)[0], (*after)[0]);
+		}
+	});
+	CHECK(Count(said, "the headset takes images of kind") == 1 && Count(said, "the title is shown") == 1);
+	said = Told(coder, {.spaces = PQ, .refuses_spaces = true}, "HDR: ", [&](Stage& s) {
+		s.Steps(3);
+		CHECK(!red(s) && s.screen->Figures().hdr_refused);
+		away(s);
+		CHECK(!red(s) && s.screen->Figures().hdr_refused && !s.screen->Can().hdr);
+	});
+	CHECK(Count(said, "refused it") == 1);
+}
+
 // What the runtime does stands in the report: each step that a player is asked for.
 void RuntimeTold(MadeUpCoder& coder) {
 	constexpr XrSpaceLocationFlags TRACKED = XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
@@ -3457,6 +3498,7 @@ int main(int argc, char** argv) {
 		Fine(coder);
 		Brighter(coder);
 		Hdr(coder);
+		HdrAndTheWindow(coder);
 		FlatLight(coder);
 		Panel(coder);
 	} else {
@@ -3467,6 +3509,7 @@ int main(int argc, char** argv) {
 		Fine(coder);
 		Brighter(coder);
 		Hdr(coder);
+		HdrAndTheWindow(coder);
 		FlatLight(coder);
 		Panel(coder);
 		Menu(coder);
