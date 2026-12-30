@@ -114,7 +114,7 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	const auto other_rate = [this](uint32_t rate) { return m_state.headset ? std::max(rate, m_said.rate) - std::min(rate, m_said.rate) > m_said.rate / 50 : rate != m_said.rate; };
 	// (While the window has the pages, what the host was told of the headset stays: the title goes on in there.)
 	const bool other_screen = m_may_headset && status.link == LinkStep::Connected && status.headset != m_state.headset;
-	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && !other_screen && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player)) {
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && !other_screen && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player || wish.choice != m_said.choice)) {
 		m_said = wish; // another screen, or another wish of the player's
 		m_session.Wish(wish);
 	}
@@ -153,8 +153,8 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 		m_state.second     = SecondPlace::None; // (nobody says it)
 		m_state.watch      = false;
 	}
-	m_state.player              = m_player;
-	m_state.second_is_ours      = m_player == 2 && status.link != LinkStep::None;
+	m_state.player              = status.link != LinkStep::None ? status.player.value_or(m_player) : m_player; // (a pad may have joined or been made to leave since he chose)
+	m_state.second_is_ours      = m_state.player == 2 && status.link != LinkStep::None;
 	m_state.figures             = status.figures;
 	m_state.figures.full_colour = seen && IsFullColour(agreed.codec);
 	m_state.figures.asked       = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish
@@ -539,6 +539,7 @@ PlayerCan PagesData::Wish() const {
 	can.look.tone       = s.tone == ToneStyle::Highlights ? ToneMapping::Highlights : s.tone == ToneStyle::Contrast ? ToneMapping::Contrast : ToneMapping::Natural;
 	can.look.white_nits = WhiteOf(s.brightness);
 	can.player          = m_player;
+	can.choice          = m_choice;
 	return can;
 }
 

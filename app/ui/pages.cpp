@@ -424,7 +424,7 @@ void Pages::Answer(Text answer) {
 			if (answer == Text::CloseGame) {
 				m_ask = Question::CloseGame;
 			} else if (answer != Text::Cancel) {
-				m_data.Play(answer == Text::PlayAsOne ? 1 : answer == Text::PlayAsTwo ? 2 : answer == Text::Watch ? 0 : PlaysAs());
+				GoToTitle(answer);
 			}
 			break;
 		case Question::CloseGame:
@@ -660,10 +660,19 @@ bool Pages::HasChoice() const {
 	return std::any_of(ways.begin() + 1, ways.end(), [this](int player) { return WhyNot(player) == Text::None; });
 }
 
+// Going back to it is no choice: he stays what he is, whatever has made him that.
+void Pages::GoToTitle(Text way) {
+	if (way == Text::Continue) {
+		m_data.Continue();
+	} else {
+		m_data.Play(way == Text::PlayAsTwo ? 2 : way == Text::Watch ? 0 : 1);
+	}
+}
+
 // Whoever may not close it may have nothing to choose.
 void Pages::PickRunning() {
 	if (!State().may_start && !HasChoice()) {
-		m_data.Play(PlaysAs());
+		GoToTitle(SeeText());
 		return;
 	}
 	m_moved    = true; // (it comes back to it, or to its place among the others)

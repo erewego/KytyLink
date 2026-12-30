@@ -97,6 +97,7 @@ public:
 	void Continue() override;
 	void Play(int player) override {
 		m_player = static_cast<uint8_t>(player);
+		m_choice++;
 		Continue();
 	}
 	void ShowPages() override { m_show = Show::Pages; }
@@ -196,6 +197,7 @@ private:
 	Shown                m_shown;
 	uint32_t             m_run       = 0;        // that was started or seen here, last; 0: none
 	uint8_t              m_player    = 1;        // that the player here has chosen to be in that run; 0: he only watches. It stays when the connection is lost or put away
+	uint32_t             m_choice    = 0;        // so often he has: the same one again is a new wish, for he may be another by now (SessionStatus::player)
 	uint32_t             m_seen_run  = 0;        // the last one that the session was opened for
 	bool                 m_may_go    = false;    // to m_run by itself, as soon as it takes apps
 	std::string          m_run_name;

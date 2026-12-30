@@ -150,6 +150,7 @@ private:
 	void Disconnect();
 	void PickTitle(const std::string& id);
 	void PickRunning();
+	void GoToTitle(Text way); // by one of the answers of Question::PlayOrClose
 	void StartPicked();
 	void Start(bool in_vr); // the picked one
 	void Change(int setting, int by);

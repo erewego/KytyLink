@@ -103,7 +103,8 @@ connection (`shutdown`: closing its own descriptor would not do, for the one in 
 | `titles`, `titles_known` | Title; `LibraryStatus::titles` not 0. A title that runs and is not on the list is added by its name in Now |
 | `has_service`, `may_start` | `LibraryStatus::service`, `SystemNow::may_start` |
 | `step`, `title` | `SystemNow`. Without a service from Session, as before |
-| `second`, `player` | `SystemNow::second`; what the player here has chosen for this run (`Play`), 1 until then |
+| `second` | `SystemNow::second` |
+| `player` | `SessionStatus::player` while the session is there or being looked for: a pad may have joined, or been made to leave. Without it what the player here has chosen for this run (`Play`), 1 until then |
 | `watch` | `SystemNow::watch` |
 | `second_is_ours` | this app is player 2 and its session is there or being looked for |
 | `title_seen` | the picture of the run in Now was here. Without a service always true |

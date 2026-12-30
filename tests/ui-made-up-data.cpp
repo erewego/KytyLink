@@ -348,7 +348,7 @@ void MadeUpData::Continue() {
 
 void MadeUpData::Play(int player) {
 	Continue();
-	wishes.back() += player == 2 ? " as 2" : player == 0 ? " to watch" : "";
+	wishes.back() += player == 0 ? " to watch" : player == 2 ? " as 2" : " as 1";
 	state.player = player;
 }
 

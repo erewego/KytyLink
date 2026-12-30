@@ -1574,7 +1574,7 @@ void WatchOnlyEndsNothing() {
 
 // Without a service nobody may start anything: it is not this device that may only watch. And a setting that would do nothing is grey.
 void WithoutAService() {
-	const auto without = [](MadeUpData& d) { d.state.may_start = d.state.has_service = d.state.sound_moves = false; };
+	const auto without = [](MadeUpData& d) { d.state.may_start = d.state.has_service = d.state.sound_moves = false; d.state.title_seen = true; };
 	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
 		for (const bool runs: {false, true}) {
 			g_where = std::string("without a service, ") + NameOf(way) + (runs ? ", running" : "");
@@ -2262,13 +2262,13 @@ void WhoPlays() {
 		p.Settle();
 		p.Press(p.Find(Act::PickRunning));
 		CHECK(p.Choice("Continue") != nullptr && p.Choice("Play as Player 1")->enabled && p.Choice("Play as Player 2") == nullptr && !p.Says("Taken"));
-		p.Press(p.Choice("Continue"));
-		CHECK(p.data.wishes.back() == "continue as 2");
+		p.Press(p.Choice("Continue")); // (that is no new choice)
+		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 2);
 		p.data.state.show = Show::Pages;
 		p.Settle();
 		p.Press(p.Find(Act::PickRunning));
 		p.Press(p.Choice("Play as Player 1"));
-		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 1);
+		CHECK(p.data.wishes.back() == "continue as 1" && p.data.state.player == 1);
 
 		// Not connected any more, and somebody else is player 2 by now.
 		p.data.state.player         = 2;
@@ -2283,8 +2283,8 @@ void WhoPlays() {
 		p.data.state.second = SecondPlace::Free; // while it is asked
 		p.Settle();
 		CHECK(p.Choice("Continue")->enabled && !p.Says("Taken"));
-		p.Press(p.Choice("Continue"));
-		CHECK(p.data.wishes.back() == "continue as 2");
+		p.Press(p.Choice("Continue")); // (that is no new choice)
+		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 2);
 
 		for (const auto& [second, why]: {std::pair {SecondPlace::Taken, "Taken"}, {SecondPlace::VrGame, "VR game"}}) {
 			g_where = why + who;
@@ -2298,7 +2298,7 @@ void WhoPlays() {
 			q.Settle();
 			CHECK(q.Choice("Play as Player 2")->enabled && !q.Says(why));
 			q.Press(q.Choice("Play"));
-			CHECK(q.data.wishes.back() == "continue");
+			CHECK(q.data.wishes.back() == "continue as 1");
 		}
 
 		g_where = "one that loads" + who;
@@ -2323,7 +2323,7 @@ void WhoPlays() {
 		for (const SecondPlace second: {SecondPlace::None, SecondPlace::Taken, SecondPlace::VrGame}) {
 			Player h(way, run(second, false));
 			h.Press(h.Find(Act::PickRunning));
-			CHECK(h.pages->Asked() == Question::None && h.data.wishes.back() == "continue");
+			CHECK(h.pages->Asked() == Question::None && h.data.wishes.back() == "continue as 1");
 		}
 	}
 }
@@ -2358,12 +2358,21 @@ void WhoWatches() {
 		back(p);
 		CHECK(p.Choice("Continue")->enabled && p.Choice("Play as Player 1")->enabled && p.Choice("Play as Player 2")->enabled && p.Choice("Watch") == nullptr && p.Reachable() == p.Focusable());
 		p.Press(p.Choice("Continue"));
-		CHECK(p.data.wishes.back() == "continue to watch");
+		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 0);
 		back(p);
 		p.Press(p.Choice("Play as Player 1"));
-		CHECK(p.data.wishes.back() == "continue" && p.data.state.player == 1);
+		CHECK(p.data.wishes.back() == "continue as 1" && p.data.state.player == 1);
 		back(p);
 		CHECK(p.Choice("Play as Player 1") == nullptr);
+		p.Press(p.Choice("Watch"));
+		CHECK(p.data.wishes.back() == "continue to watch");
+
+		g_where = "one of his pads has joined" + who; // the place is his own, and he can watch again at once
+		p.data.state.player         = 2;
+		p.data.state.second         = SecondPlace::Taken;
+		p.data.state.second_is_ours = true;
+		back(p);
+		CHECK(p.Choice("Continue")->enabled && p.Choice("Play as Player 1")->enabled && p.Choice("Play as Player 2") == nullptr && !p.Says("Taken") && p.Choice("Watch")->enabled);
 		p.Press(p.Choice("Watch"));
 		CHECK(p.data.wishes.back() == "continue to watch");
 
@@ -2393,7 +2402,7 @@ void WhoWatches() {
 		CHECK(g.data.wishes.back() == "continue to watch");
 		Player h(way, run(SecondPlace::VrGame, true, false));
 		h.Press(h.Find(Act::PickRunning));
-		CHECK(h.pages->Asked() == Question::None && h.data.wishes.back() == "continue");
+		CHECK(h.pages->Asked() == Question::None && h.data.wishes.back() == "continue as 1");
 	}
 }
 
@@ -3599,7 +3608,7 @@ void TheTitleThatRuns() {
 			CHECK(p.pages->Asked() == Question::None && p.data.wishes.size() == 1 && (way == By::Pointer || p.Focused()->act == Act::PickRunning)); // (a pointer still points where the answer was)
 			p.Press(p.Find(Act::PickRunning));
 			p.Press(p.Choice("Play"));
-			CHECK(p.data.wishes.back() == "continue" && p.pages->Alone());
+			CHECK(p.data.wishes.back() == "continue as 1" && p.pages->Alone());
 
 			g_where = "back in the library" + who;
 			p.data.state.title_seen = true;
@@ -3634,7 +3643,7 @@ void TheTitleThatRuns() {
 			Player w(way, [&](MadeUpData& d) { d.Connected(9); d.Run(TitleStep::Running); d.state.may_start = false; d.state.headset = headset; });
 			CHECK(w.Says("Watch only") && w.Find(Act::PickRunning)->verb == Text::Play);
 			w.Press(w.Find(Act::PickRunning));
-			CHECK(w.pages->Asked() == Question::None && w.data.wishes.size() == 1 && w.data.wishes[0] == "continue");
+			CHECK(w.pages->Asked() == Question::None && w.data.wishes.size() == 1 && w.data.wishes[0] == "continue as 1");
 		}
 	}
 	for (const bool panel: {false, true}) {
