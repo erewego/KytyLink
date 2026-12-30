@@ -3959,6 +3959,42 @@ double Contrast(const Viewer& v, const std::vector<uint32_t>& drawn, const Rect&
 void EveryTextCanBeRead() {
 	double                        least = 100;
 	std::map<std::string, double> of;
+	const auto read = [&](Viewer& v, int kind) {
+		const auto drawn = v.Drawn();
+		std::string name;
+		const auto look  = [&](const char* what, const Rect& r, ImU32 ink) {
+			g_where        = std::string(what) + " (" + name + ") at " + std::to_string(v.width);
+			const double c = Contrast(v, drawn, r, ink);
+			g_where        = std::string(what) + " (" + name + ") at " + std::to_string(v.width) + "x" + std::to_string(v.height) + ", kind " + std::to_string(kind) + ": " + std::to_string(c);
+			CHECK(c >= 4.5);
+			least    = std::min(least, c);
+			of[what] = of.count(what) != 0 ? std::min(of[what], c) : c;
+		};
+		const float h = static_cast<float>(v.height) / v.pages.Scale();
+		look("help", {Style::MARGIN + 38, h - Style::BOTTOM / 2 - 10, 60, 20}, Style::GREY);
+		for (const auto& e: v.pages.Elements()) {
+			const Rect r = v.pages.Shown(e);
+			if ((kind == 6 && !e.top) || (e.scrolls && (r.y < v.pages.View().y || r.Bottom() > v.pages.View().Bottom()))) {
+				continue;
+			}
+			name = e.text;
+			switch (e.look) {
+				case Look::Tab: look("tab", {r.x + 14, r.y + 8, r.w - 28, r.h - 16}, e.marked || e.key == v.pages.Elements()[static_cast<size_t>(v.pages.Focus())].key ? Style::WHITE : Style::GREY); break;
+				case Look::Tile: look("name of a title", {r.x + 8, r.y + r.w - Style::TILE_PAD + Style::TILE_GAP, r.w - 16, Style::TILE_NAME}, Style::WHITE); break;
+				case Look::System: look("system", {r.x + Style::SYSTEM_NAME, r.y + 10, r.w - Style::SYSTEM_NAME - Style::SYSTEM_DOT, r.h - 20}, Style::WHITE); break;
+				case Look::Label: look("label", {r.x, r.y + 6, e.centred ? r.w : 100, r.h - 12}, e.warns ? Style::AMBER : Style::ACCENT); break;
+				case Look::Spinner: look("how far it is", {r.x + 36, r.y + 5, 60, r.h - 10}, Style::GREY); break;
+				case Look::Name: look("name", {r.x, r.y + 4, 200, r.h - 8}, Style::WHITE); break;
+				case Look::Button:
+					if (!e.enabled) { // it is meant to be faint
+						break;
+					}
+					look("button", {r.x + 12, r.y + 12, r.w - 24, r.h - 24}, e.marked ? Style::ON_ACCENT : Style::WHITE);
+					break;
+				default: break;
+			}
+		}
+	};
 	for (const auto [width, height]: SIZES) {
 		for (const int kind: {0, 1, 2, 3, 4, 5, 6, 7}) { // a title in focus; the tabs; one runs; watch only; that, and one runs; further down; starting; and back
 			OwnArt data;
@@ -3982,54 +4018,31 @@ void EveryTextCanBeRead() {
 			} else if (kind >= 6) {
 				v.Send(Kind::Press);
 			}
+			if (kind == 6) { // from its first moment on
+				int at = 0;
+				for (const int frame: {1, 4, 8, 12, 16, 20, 26}) {
+					v.Frames(frame - at);
+					at = frame;
+					CHECK(v.pages.Asked() == Question::Starting);
+					read(v, kind);
+				}
+			}
 			v.Frames(90);
+			CHECK(kind != 6 || v.pages.Asked() == Question::Starting);
 			if (kind == 7) { // in the first frame
 				CHECK(v.pages.Asked() == Question::Starting);
 				v.Send(Kind::Back);
 				v.Frames(1, 1000);
 				CHECK(v.pages.Asked() == Question::None);
 			}
-			CHECK(kind != 6 || v.pages.Asked() == Question::Starting);
 			CHECK(v.pages.Behind().Here().seen >= 1);
-			const auto drawn = v.Drawn();
-			std::string name;
-			const auto look  = [&](const char* what, const Rect& r, ImU32 ink) {
-				g_where        = std::string(what) + " (" + name + ") at " + std::to_string(width);
-				const double c = Contrast(v, drawn, r, ink);
-				g_where        = std::string(what) + " (" + name + ") at " + std::to_string(width) + "x" + std::to_string(height) + ", kind " + std::to_string(kind) + ": " + std::to_string(c);
-				CHECK(c >= 4.5);
-				least    = std::min(least, c);
-				of[what] = of.count(what) != 0 ? std::min(of[what], c) : c;
-			};
-			const float h = static_cast<float>(height) / v.pages.Scale();
-			look("help", {Style::MARGIN + 38, h - Style::BOTTOM / 2 - 10, 60, 20}, Style::GREY);
-			for (const auto& e: v.pages.Elements()) {
-				const Rect r = v.pages.Shown(e);
-				if ((kind == 6 && !e.top) || (e.scrolls && (r.y < v.pages.View().y || r.Bottom() > v.pages.View().Bottom()))) {
-					continue;
-				}
-				name = e.text;
-				switch (e.look) {
-					case Look::Tab: look("tab", {r.x + 14, r.y + 8, r.w - 28, r.h - 16}, e.marked || e.key == v.pages.Elements()[static_cast<size_t>(v.pages.Focus())].key ? Style::WHITE : Style::GREY); break;
-					case Look::Tile: look("name of a title", {r.x + 8, r.y + r.w - Style::TILE_PAD + Style::TILE_GAP, r.w - 16, Style::TILE_NAME}, Style::WHITE); break;
-					case Look::System: look("system", {r.x + Style::SYSTEM_NAME, r.y + 10, r.w - Style::SYSTEM_NAME - Style::SYSTEM_DOT, r.h - 20}, Style::WHITE); break;
-					case Look::Label: look("label", {r.x, r.y + 6, e.centred ? r.w : 100, r.h - 12}, e.warns ? Style::AMBER : Style::ACCENT); break;
-					case Look::Name: look("name", {r.x, r.y + 4, 200, r.h - 8}, Style::WHITE); break;
-					case Look::Button:
-						if (!e.enabled) { // it is meant to be faint
-							break;
-						}
-						look("button", {r.x + 12, r.y + 12, r.w - 24, r.h - 24}, e.marked ? Style::ON_ACCENT : Style::WHITE);
-						break;
-					default: break;
-				}
-			}
+			read(v, kind);
 		}
 	}
 	for (const auto& [what, c]: of) {
 		std::printf("  %-16s %.2f to 1\n", what.c_str(), c);
 	}
-	CHECK(of.size() == 7);
+	CHECK(of.size() == 8);
 }
 
 void AStartShowsThePictureAsItIs() {
@@ -4047,24 +4060,35 @@ void AStartShowsThePictureAsItIs() {
 		v.Send(Kind::Press);
 		v.Frames(60);
 		CHECK(v.pages.Asked() == Question::Starting);
-		const auto  drawn  = v.Drawn();
-		const float bar    = [&]() {
-			for (const auto& e: v.pages.Elements()) {
-				if (e.look == Look::Bar) {
-					return e.rect.y;
-				}
-			}
-			return 0.0f;
-		}();
-		CHECK(bar > 0.75f * h);
-		// Down to the bar: its edges, its middle, and where the tabs and the titles were.
+		const auto  drawn = v.Drawn();
+		const float fades = h - Style::BOTTOM - Style::START_ROOM - Style::START_FADE;
+		CHECK(fades > 0.6f * h);
+		// Down to where it becomes dark: its edges, its middle, and where the tabs and the titles were.
 		for (const float x: {2.0f, w / 2, w - 2}) {
-			for (const float y: {2.0f, bar / 2, bar - 2}) {
+			for (const float y: {2.0f, fades / 2, fades - 2}) {
 				CHECK(v.At(drawn, x, y) == data.colour);
 			}
 		}
-		const auto expected = static_cast<double>(w * bar * v.pages.Scale() * v.pages.Scale());
-		CHECK(std::abs(static_cast<double>(count(drawn)) / expected - 1) < 0.01);
+		const auto expected = static_cast<double>(w * fades * v.pages.Scale() * v.pages.Scale());
+		CHECK(static_cast<double>(count(drawn)) / expected > 0.99);
+		// From there it becomes darker without a step, and is still seen at the page's lower edge.
+		const auto part = [&](uint32_t under, int shift) { return Style::EDGES_SHARE * static_cast<float>(under >> shift & 255u) + (1 - Style::EDGES_SHARE) * static_cast<float>(Style::GROUND >> shift & 255u); };
+		for (const float x: {2.0f, w / 2, w - 2}) {
+			int last = Light(data.colour);
+			for (float y = fades - 4; y < h - 1; y += 1) {
+				if (x > w / 4 && x < w * 3 / 4 && y > h - Style::BOTTOM) { // (the help may be as long as that)
+					break;
+				}
+				const int light = Light(v.At(drawn, x, y));
+				CHECK(light <= last && light >= last - 12);
+				last = light;
+			}
+		}
+		for (const float x: {2.0f, w - 2}) {
+			for (const int shift: {0, 8, 16}) {
+				CHECK(std::abs(static_cast<float>(v.At(drawn, x, h - 1) >> shift & 255u) - part(data.colour, shift)) <= 2);
+			}
+		}
 		g_where = "and back, at once";
 		v.Send(Kind::Press);
 		v.Frames(1, 1000);

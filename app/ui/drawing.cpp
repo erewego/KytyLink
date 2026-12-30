@@ -80,10 +80,6 @@ void Pages::Draw(const Element& e, bool focused) {
 		case Look::Name: p.Write(r, e.text, TEXT_NAME, WHITE, align, r.h > 2 * TEXT_NAME ? 2 : 1); break;
 		case Look::Head: p.Write(r, e.text, TEXT_HEAD, e.warns ? AMBER : WHITE, align); break;
 		case Look::Shade: p.Fill(r, SHADE); break;
-		case Look::Bar:
-			p.Fill(r, GROUND);
-			p.Line(r.x, r.y, r.Right(), r.y, LINE, 1);
-			break;
 		case Look::Mark: p.Mark(r); break;
 		case Look::Dot: p.Disc(r.x + r.w / 2, r.CentreY(), r.w / 2, e.warns ? AMBER : ACCENT); break;
 		case Look::Picture: DrawPicture(e.id, e.text, r, true); break;
@@ -263,7 +259,7 @@ void Pages::Draw(const Element& e, bool focused) {
 }
 
 // The background of the title in focus, over that of the one before, over GROUND. Behind the library it fills the page and is dark; while a title
-// starts, it is seen as it is.
+// starts, it is seen as it is, but for a soft dark edge at the bottom, where the text stands.
 void Pages::DrawBackdrop() {
 	const float whole = m_whole * m_whole * (3 - 2 * m_whole);
 	// Always at the same place, over the whole page: only the dark over it goes and comes. On a page of another shape its edges are cut.
@@ -278,14 +274,14 @@ void Pages::DrawBackdrop() {
 			m_painter.Picture(place(static_cast<float>(side->picture->Width) / static_cast<float>(side->picture->Height)), side->picture->GetTexRef(), clear(side->seen));
 		}
 	}
-	if (m_backdrop.IsSeen() && whole < 1) {
+	if (m_backdrop.IsSeen() && (whole < 1 || m_question == Question::Starting)) {
 		DrawDark(1 - whole);
 	}
 	if (const auto& here = m_backdrop.Here(); here.logo != nullptr && whole > 0) {
-		// Where the title has it. Only what the bar or the page's edge would hide is moved, by no more than it needs: a logo is there to be read.
+		// Where the title has it. Only what would lie under the text there or beyond the page's edge is moved, by no more than it needs: a logo is there to be read.
 		constexpr float APART = 16;
 		const Rect      layer = place(here.layer_shape);
-		const Rect      room  = {APART, APART, m_width - 2 * APART, m_height - BOTTOM - START_BAR - 2 * APART};
+		const Rect      room  = {APART, APART, m_width - 2 * APART, m_height - BOTTOM - START_ROOM - 2 * APART};
 		const float     fits  = std::min({1.0f, room.w / (here.logo_at.w * layer.w), room.h / (here.logo_at.h * layer.h)});
 		const float     w     = here.logo_at.w * layer.w * fits;
 		const float     h     = here.logo_at.h * layer.h * fits;
@@ -295,28 +291,42 @@ void Pages::DrawBackdrop() {
 	}
 }
 
-// GROUND over it all, as much as the text needs that stands there. From left to right it is the same: anything else looks like a smear.
+// GROUND over it all, as much as the text needs that stands there. From left to right it is the same: anything else looks like a smear. `dark`: how much of what the
+// library needs. While a title starts there is a soft edge at the bottom besides, from its first moment and never above the other one but instead of it, whichever is darker.
 void Pages::DrawDark(float dark) {
 	constexpr int   STEPS = 16;
 	constexpr float FROM  = TOP + BAND / 2;
 	constexpr float TO    = TOP + 2 * BAND;
 
 	const auto strip = [&](float y0, float y1, float share0, float share1) {
-		const auto  colour = [&](float share) { return (GROUND & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround((1 - share) * dark * 255)) << IM_COL32_A_SHIFT; };
+		const auto  colour = [&](float share) { return (GROUND & ~IM_COL32_A_MASK) | static_cast<ImU32>(std::lround((1 - share) * 255)) << IM_COL32_A_SHIFT; };
 		const ImU32 above  = colour(share0);
 		const ImU32 below  = colour(share1);
 		m_painter.Blend({0, y0, m_width, y1 - y0}, {above, above, below, below});
 	};
-	const auto share = [](float t) { return EDGES_SHARE + (NAMES_SHARE - EDGES_SHARE) * t * t * (3 - 2 * t); };
-	strip(0, FROM, EDGES_SHARE, EDGES_SHARE);
-	for (int i = 0; i < STEPS; i++) {
-		const float t0 = static_cast<float>(i) / STEPS;
-		const float t1 = static_cast<float>(i + 1) / STEPS;
-		strip(FROM + (TO - FROM) * t0, FROM + (TO - FROM) * t1, share(t0), share(t1));
+	const auto library = [&](float share) { return 1 - (1 - share) * dark; };
+	const auto soft    = [](float t) { return t * t * (3 - 2 * t); };
+	const auto over    = [&](float y0, float y1, const auto& share) {
+		for (int i = 0; i < STEPS; i++) {
+			const float t0 = static_cast<float>(i) / STEPS;
+			const float t1 = static_cast<float>(i + 1) / STEPS;
+			strip(y0 + (y1 - y0) * t0, y0 + (y1 - y0) * t1, share(t0), share(t1));
+		}
+	};
+	const float edges = library(EDGES_SHARE);
+	const float names = library(NAMES_SHARE);
+	strip(0, FROM, edges, edges);
+	over(FROM, TO, [&](float t) { return edges + (names - edges) * soft(t); });
+	if (m_question == Question::Starting) {
+		const float text = m_height - BOTTOM - START_ROOM;
+		strip(TO, text - START_FADE, names, names);
+		over(text - START_FADE, text + START_DARK, [&](float t) { return std::min(names, 1 - (1 - EDGES_SHARE) * soft(t)); });
+		strip(text + START_DARK, m_height, EDGES_SHARE, EDGES_SHARE);
+		return;
 	}
 	const float end = m_height - (HasHelp() ? BOTTOM : 0);
-	strip(TO, end, NAMES_SHARE, NAMES_SHARE);
-	strip(end, m_height, EDGES_SHARE, EDGES_SHARE);
+	strip(TO, end, names, names);
+	strip(end, m_height, edges, edges);
 }
 
 void Pages::DrawPicture(const std::string& title, std::string_view name, const Rect& r, bool enabled) {
@@ -391,7 +401,7 @@ void Pages::DrawHelp() {
 	const bool  asked = m_question != Question::None;
 	const float y     = panel && !asked ? m_view.Bottom() - 32 : m_height - BOTTOM / 2;
 	float       x     = panel && !asked ? m_view.x + 24 : MARGIN;
-	if (!panel && HasHelp()) {
+	if (!panel && HasHelp() && m_question != Question::Starting) {
 		m_painter.Line(0, m_height - BOTTOM, m_width, m_height - BOTTOM, LINE, 1);
 	}
 	if (m_by == By::Pad && tabs && !asked) { // beside what they turn

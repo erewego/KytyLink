@@ -50,7 +50,10 @@ inline constexpr float SCROLL_BAR  = 8;
 // Above the others: the title that runs.
 inline constexpr float BAND        = 120;
 
-inline constexpr float START_BAR   = 88; // over the help while a title starts, and over the lower edge of its picture
+// While a title starts: its name and how far it is, over the help and over its picture, which becomes dark there.
+inline constexpr float START_ROOM  = 88;  // for both
+inline constexpr float START_FADE  = 128; // so far above them it begins,
+inline constexpr float START_DARK  = 44;  // and here, between the name and the smaller text, it is as dark as at the edges
 
 // How much of the picture behind the library is seen; the rest is GROUND. So much that every text has 4.5 to 1 against it where the picture is white:
 // the tabs and the help are grey, the names white, also under FOCUS. While a title starts its logo has 3 to 1 at least.
