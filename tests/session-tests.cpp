@@ -1900,8 +1900,8 @@ void ColourInClumps() {
 	rig.relay.mbit     = 200; // now it is the network
 	const uint64_t slower = NowUs();
 	CHECK(Until(12 * SECOND, [&] { return colour() == HalfColour::Network; }));
-	std::printf("clumps for a minute: not in full colour %u times of 600, %u %% of the bytes in the worst second, %llu crowded; at 200 Mbit/s 4:2:0 after %.1f s\n", half, least,
-	            static_cast<unsigned long long>(crowded), static_cast<double>(NowUs() - slower) / 1e6);
+	std::printf("clumps for a minute: not in full colour %u times of 600, %u %% of the bytes in the worst second, %llu crowded; at 200 Mbit/s 4:2:0 after %.1f s; the network's own thread up to %.1f ms late\n", half, least,
+	            static_cast<unsigned long long>(crowded), static_cast<double>(NowUs() - slower) / 1e6, static_cast<double>(rig.relay.LateUs()) / 1000);
 	CHECK(!slow && half <= 100 && crowded > 200); // (on a machine that is busy a try takes some seconds)
 	title.join();
 	CHECK(over && !IsFullColour(rig.app.Status().agreed.codec) && watcher.wrong == 0);

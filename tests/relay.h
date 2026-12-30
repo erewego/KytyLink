@@ -66,6 +66,8 @@ public:
 
 	[[nodiscard]] uint64_t Lost() const { return m_lost; }
 	[[nodiscard]] uint64_t Passed() const { return m_passed; }
+	// So long has a datagram waited for this one's thread at most: what is left of that at the ends no reckoning takes away.
+	[[nodiscard]] uint64_t LateUs() const { return m_late_us; }
 
 private:
 	static constexpr uint64_t QUEUE_US = 30000;
@@ -146,7 +148,16 @@ private:
 		System::CloseSocket(pair.app);
 	}
 
-	void Take(uint64_t now, Flow* flow, bool to_host, std::span<const uint8_t> bytes) {
+	// When this machine had the datagram. This thread may have got round to it a good while later, on a busy machine or beside other tests: that is no property of the network that it plays, so all
+	// that depends on time is reckoned from then on, and what should have gone out meanwhile goes out at once.
+	uint64_t CameAt(uint64_t now, size_t i) {
+		const uint64_t came = m_in.Came(i);
+		const uint64_t late = came != 0 ? now - std::min(came, now) : 0;
+		m_late_us           = std::max(m_late_us.load(), late);
+		return now - late;
+	}
+
+	void Take(uint64_t came, Flow* flow, bool to_host, std::span<const uint8_t> bytes) {
 		if (cut || no_datagrams || flow->dead || bytes.size() > narrow) {
 			return;
 		}
@@ -158,10 +169,10 @@ private:
 			m_lost++;
 			return;
 		}
-		uint64_t out = now;
+		uint64_t out = came;
 		if (const uint32_t most = mbit; most != 0 && !to_host) {
-			m_free_ns = std::max(m_free_ns, now * 1000);
-			if (m_free_ns > (now + QUEUE_US) * 1000) {
+			m_free_ns = std::max(m_free_ns, came * 1000);
+			if (m_free_ns > (came + QUEUE_US) * 1000) {
 				m_lost++;
 				return;
 			}
@@ -194,14 +205,14 @@ private:
 					}
 					flow = m_flows.emplace_back(std::move(f)).get();
 				}
-				Take(now, flow, true, m_in[i]);
+				Take(CameAt(now, i), flow, true, m_in[i]);
 			}
 		} while (m_in.Full());
 		for (auto& f: m_flows) {
 			do {
 				f->host.Receive(m_in, ignored);
 				for (size_t i = 0; i < m_in.Count(); i++) {
-					Take(now, f.get(), false, m_in[i]);
+					Take(CameAt(now, i), f.get(), false, m_in[i]);
 				}
 			} while (m_in.Full());
 		}
@@ -261,6 +272,7 @@ private:
 	std::atomic<bool>                  m_vanish {false};
 	std::atomic<uint64_t>              m_lost {0};
 	std::atomic<uint64_t>              m_passed {0};
+	std::atomic<uint64_t>              m_late_us {0};
 	std::list<Pair>                    m_pairs;
 	std::vector<std::unique_ptr<Flow>> m_flows;
 	std::multimap<uint64_t, Datagram>  m_on_way;
