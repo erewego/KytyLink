@@ -751,6 +751,38 @@ void BothEyes(MadeUpCoder& coder) {
 	CHECK(s.screen->Figures().refused == 1 && s.headset.See(0, 200, 200).rgba == good.rgba);
 }
 
+// ---- What the report says of colours
+
+std::string ReportOf(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish, int* colours = nullptr) {
+	const auto folder = std::filesystem::absolute("headset-tests-colours");
+	std::filesystem::remove_all(folder);
+	std::filesystem::create_directories(folder);
+	{
+		ReportFile report;
+		CHECK(report.Open(folder));
+		Stage s(coder, wish, &report);
+		s.Steps(3);
+		if (colours != nullptr) {
+			*colours = s.headset.Colours();
+		}
+		CHECK(s.headset.Broken().empty());
+		report.Close();
+	}
+	std::ifstream     in(folder / "report.txt", std::ios::binary);
+	const std::string text((std::istreambuf_iterator<char>(in)), {});
+	std::filesystem::remove_all(folder);
+	return text;
+}
+
+void Colours(MadeUpCoder& coder) {
+	int  named = 0;
+	auto text  = ReportOf(coder, {}, &named);
+	const auto says = [&](const char* what) { return text.find(what) != std::string::npos; };
+	CHECK(says("the headset's software offers ") && says(" XR_EXT_of_no_use") && says("kinds of images: 37 43 126; used: 43") && !says("colour spaces") && !says("own colours") && named == -1);
+	text = ReportOf(coder, {.names_colours = true, .spaces = {0, 2}}, &named);
+	CHECK(says("kinds of images: 37 43 126 64; used: 43") && says("images of kind 43: 0") && says("images of kind 64: 0 2") && says("the display's own colours: 5") && named == -1);
+}
+
 // ---- How fine it is
 
 // A dark ramp of 32 greys that are one of 1023 apart, in upright stripes, in each eye. What the eye sees of each stripe on average, against what the title drew: in steps of 8 bits.
@@ -2433,11 +2465,13 @@ int main(int argc, char** argv) {
 	} else {
 		FlatPicture(coder);
 		BothEyes(coder);
+		Colours(coder);
 		Fine(coder);
 		Menu(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);
 		BothEyes(coder);
+		Colours(coder);
 		Fine(coder);
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();

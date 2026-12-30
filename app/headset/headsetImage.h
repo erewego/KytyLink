@@ -17,8 +17,12 @@ public:
 	HeadsetImage(const HeadsetImage&)            = delete;
 	HeadsetImage& operator=(const HeadsetImage&) = delete;
 
-	// The kind that all of them have. VK_FORMAT_UNDEFINED: the runtime has none that is of use.
-	static VkFormat FormatOf(const XrCalls& calls, XrSession session);
+	// All that the runtime has, its favourite first.
+	static std::vector<int64_t> Formats(const XrCalls& calls, XrSession session);
+	// The colour spaces that it takes images of this kind in (XR_SONY_swapchain_color_space).
+	static std::vector<XrColorSpaceSONY> Spaces(const XrCalls& calls, XrSession session, VkFormat format);
+	// The kind that all of them have. VK_FORMAT_UNDEFINED: there is none that is of use.
+	static VkFormat FormatOf(const std::vector<int64_t>& all);
 
 	// What was there goes first, unless it is just like that. No frame may be out.
 	XrResult Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers = 1);

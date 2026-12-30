@@ -1475,6 +1475,16 @@ void SettingsValues() {
 			p.Press(p.Find(Act::Change, SETTING_TONE));
 			CHECK(p.Find(Act::Change, SETTING_TONE)->value == next);
 		}
+		// A headset without HDR: grey, and the row says why. One that has it says nothing.
+		p.data.state.headset    = true;
+		p.data.state.screen_hdr = false;
+		p.Settle();
+		CHECK(!p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note == "SDR headset");
+		p.data.state.screen_hdr = true;
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note.empty());
+		p.data.state.headset = false;
+		p.Settle();
 		// Nothing is made SDR now: grey, and nothing changes. The bitrate stays.
 		p.data.state.makes_sdr = false;
 		p.Settle();

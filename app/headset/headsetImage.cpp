@@ -6,13 +6,31 @@
 
 namespace KytyLink {
 
-VkFormat HeadsetImage::FormatOf(const XrCalls& calls, XrSession session) {
+std::vector<int64_t> HeadsetImage::Formats(const XrCalls& calls, XrSession session) {
 	uint32_t count = 0;
 	calls.EnumerateSwapchainFormats(session, 0, &count, nullptr);
 	std::vector<int64_t> all(count);
 	if (XR_FAILED(calls.EnumerateSwapchainFormats(session, count, &count, all.data()))) {
-		return VK_FORMAT_UNDEFINED;
+		return {};
 	}
+	return all;
+}
+
+std::vector<XrColorSpaceSONY> HeadsetImage::Spaces(const XrCalls& calls, XrSession session, VkFormat format) {
+	const XrColorSpacesEnumerateInfoSONY about {XR_TYPE_COLOR_SPACES_ENUMERATE_INFO_SONY, nullptr, format};
+	uint32_t                             count = 0;
+	if (calls.EnumerateColorSpacesSONY == nullptr || XR_FAILED(calls.EnumerateColorSpacesSONY(session, &about, 0, &count, nullptr))) {
+		return {};
+	}
+	std::vector<XrColorSpaceSONY> all(count);
+	if (XR_FAILED(calls.EnumerateColorSpacesSONY(session, &about, count, &count, all.data()))) {
+		return {};
+	}
+	all.resize(std::min<size_t>(count, all.size()));
+	return all;
+}
+
+VkFormat HeadsetImage::FormatOf(const std::vector<int64_t>& all) {
 	// The shaders give light. Of these the first two keep it as fine as a screen does, and the last one finer.
 	for (const VkFormat format: {VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R16G16B16A16_SFLOAT}) {
 		if (std::ranges::find(all, int64_t {format}) != all.end()) {

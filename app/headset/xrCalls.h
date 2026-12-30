@@ -29,7 +29,8 @@ using XrWay = PFN_xrGetInstanceProcAddr;
 
 // These come with extensions, and may be missing.
 #define KYTYLINK_XR_MAY_CALL(X)                                                                                                                              \
-	X(EnumerateDisplayRefreshRatesFB) X(GetDisplayRefreshRateFB) X(PerfSettingsSetPerformanceLevelEXT) X(RequestDisplayRefreshRateFB)
+	X(EnumerateColorSpacesSONY) X(EnumerateDisplayRefreshRatesFB) X(GetDisplayRefreshRateFB) X(PerfSettingsSetPerformanceLevelEXT) X(RequestDisplayRefreshRateFB)       \
+	X(SetColorSpaceFB)
 
 struct XrCalls {
 	// These two are there before there is an instance.

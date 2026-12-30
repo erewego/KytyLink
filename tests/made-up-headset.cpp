@@ -171,6 +171,7 @@ struct MadeUpHeadset::Parts {
 	uint32_t                         drawn     = 0;
 	uint32_t                         late      = 0;
 	float                            rate      = 0;
+	int                              colours = -1; // XrColorSpaceFB
 	int                              level     = -1;
 	std::vector<std::string>         extensions;
 	VkPhysicalDevice                 card   = VK_NULL_HANDLE;
@@ -389,6 +390,12 @@ std::vector<const char*> Offered() {
 	if (!g->wish.rates.empty()) {
 		all.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
 	}
+	if (g->wish.names_colours) {
+		all.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
+	}
+	if (!g->wish.spaces.empty()) {
+		all.push_back(XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+	}
 	if (g->wish.has_levels) {
 		all.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
 	}
@@ -482,6 +489,8 @@ XRAPI_ATTR XrResult XRAPI_CALL GetSystemProperties(XrInstance, XrSystemId, XrSys
 			reinterpret_cast<XrSystemEyeGazeInteractionPropertiesEXT*>(next)->supportsEyeGazeInteraction = XR_TRUE;
 		} else if (next->type == XR_TYPE_SYSTEM_USER_PRESENCE_PROPERTIES_EXT) {
 			reinterpret_cast<XrSystemUserPresencePropertiesEXT*>(next)->supportsUserPresence = XR_TRUE;
+		} else if (next->type == XR_TYPE_SYSTEM_COLOR_SPACE_PROPERTIES_FB) {
+			reinterpret_cast<XrSystemColorSpacePropertiesFB*>(next)->colorSpace = XR_COLOR_SPACE_QUEST_FB;
 		} else {
 			RULE(false, "an unknown part of XrSystemProperties");
 		}
@@ -772,7 +781,29 @@ XRAPI_ATTR XrResult XRAPI_CALL StopHapticFeedback(XrSession, const XrHapticActio
 // ---- Images
 
 XRAPI_ATTR XrResult XRAPI_CALL EnumerateSwapchainFormats(XrSession, uint32_t room, uint32_t* count, int64_t* out) {
-	return FillList<int64_t>({VK_FORMAT_R8G8B8A8_UNORM, g->wish.format, VK_FORMAT_D32_SFLOAT}, room, count, out);
+	std::vector<int64_t> all = {VK_FORMAT_R8G8B8A8_UNORM, g->wish.format, VK_FORMAT_D32_SFLOAT};
+	if (!g->wish.spaces.empty()) {
+		all.push_back(VK_FORMAT_A2B10G10R10_UNORM_PACK32);
+	}
+	return FillList(all, room, count, out);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL EnumerateColorSpacesSONY(XrSession, const XrColorSpacesEnumerateInfoSONY* info, uint32_t room, uint32_t* count, XrColorSpaceSONY* out) {
+	RULE(info->type == XR_TYPE_COLOR_SPACES_ENUMERATE_INFO_SONY, "a question about colour spaces of another type");
+	std::vector<XrColorSpaceSONY> all;
+	if (info->format == VK_FORMAT_A2B10G10R10_UNORM_PACK32) {
+		for (const int space: g->wish.spaces) {
+			all.push_back(static_cast<XrColorSpaceSONY>(space));
+		}
+	} else if (info->format == g->wish.format) {
+		all.push_back(XR_COLOR_SPACE_SRGB_NONLINEAR_SONY);
+	}
+	return FillList(all, room, count, out);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL SetColorSpaceFB(XrSession, const XrColorSpaceFB space) {
+	g->colours = space;
+	return XR_SUCCESS;
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL CreateSwapchain(XrSession, const XrSwapchainCreateInfo* info, XrSwapchain* out) {
@@ -1250,6 +1281,10 @@ float MadeUpHeadset::Rate() const {
 
 const std::vector<float>& MadeUpHeadset::Asked() const {
 	return m->asked;
+}
+
+int MadeUpHeadset::Colours() const {
+	return m->colours;
 }
 
 int MadeUpHeadset::Level() const {

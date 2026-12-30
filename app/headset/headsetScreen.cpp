@@ -52,6 +52,7 @@ constexpr uint32_t RAY_HEIGHT  = 256;
 constexpr uint32_t MOST_EYE     = 4096;
 constexpr uint32_t EVEN_EYE     = ~15u;
 constexpr uint32_t USUAL_EYES   = 12; // EyeSize
+constexpr size_t   MOST_LINE    = 360; // of the report
 constexpr VkFormat PAGES_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
 
 VkResult UnlessNoRoom(VkResult result) {
@@ -121,12 +122,14 @@ public:
 
 private:
 	bool Start(Error& error);
+	void DescribeDisplay();
 	void Stop();
 	void Lose();
 	bool StartAgain(Error& error);
 	void Step(const char* what) { m_report != nullptr ? m_report->Step(what) : void(); }
 	void Describe();
 	void DescribeRates();
+	void DescribeColours(const std::vector<int64_t>& formats);
 	void FollowTime();
 	bool ReadyEyes();
 
@@ -238,7 +241,10 @@ bool HeadsetVulkan::Start(Error& error) {
 		return false;
 	}
 	DescribeRates();
-	m_format       = HeadsetImage::FormatOf(m_runtime.Calls(), m_headset.Session());
+	const auto formats = HeadsetImage::Formats(m_runtime.Calls(), m_headset.Session());
+	m_format           = HeadsetImage::FormatOf(formats);
+	DescribeDisplay();
+	DescribeColours(formats);
 	if (m_format == VK_FORMAT_UNDEFINED) {
 		error.Set("Headset unsuited");
 		return false;
@@ -280,6 +286,47 @@ void HeadsetVulkan::DescribeRates() {
 		rates += " " + std::to_string(std::lround(rate));
 	}
 	m_report->Line("rates to choose from:%s", rates.empty() ? " none" : rates.c_str());
+}
+
+// Where the headset's software says which colours its display has (XR_FB_color_space). Nothing is set.
+void HeadsetVulkan::DescribeDisplay() {
+	if (m_report != nullptr && m_runtime.Colours()) {
+		m_report->Line("the display's own colours: %d of XrColorSpaceFB", static_cast<int>(*m_runtime.Colours()));
+	}
+}
+
+// For whoever reads the report: what the headset's software has, whether this app uses it or not. HDR would have to be in it.
+void HeadsetVulkan::DescribeColours(const std::vector<int64_t>& formats) {
+	if (m_report == nullptr) {
+		return;
+	}
+	std::string line = "the headset's software offers " + std::to_string(m_runtime.Offers().size()) + ":";
+	for (const auto& name: m_runtime.Offers()) {
+		if (line.size() + name.size() > MOST_LINE) {
+			m_report->Line("%s", line.c_str());
+			line = "and";
+		}
+		line += " " + name;
+	}
+	m_report->Line("%s", line.c_str());
+	line = "kinds of images:";
+	for (const int64_t format: formats) {
+		line += " " + std::to_string(format);
+	}
+	m_report->Line("%.300s; used: %d", line.c_str(), static_cast<int>(m_format));
+	if (!m_runtime.Has(XR_SONY_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) {
+		return;
+	}
+	for (const VkFormat format: {VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT}) {
+		if (std::ranges::find(formats, int64_t {format}) == formats.end()) {
+			continue;
+		}
+		line = "colour spaces of images of kind " + std::to_string(static_cast<int>(format)) + ":";
+		for (const auto space: HeadsetImage::Spaces(m_runtime.Calls(), m_headset.Session(), format)) {
+			line += " " + std::to_string(static_cast<int>(space));
+		}
+		m_report->Line("%.300s", line.c_str());
+	}
 }
 
 void HeadsetVulkan::Stop() {
