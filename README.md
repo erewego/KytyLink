@@ -144,7 +144,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Bitrate * | the most that pictures may take: Automatic, 50, 100, 200, 300, 400, 600 or 800 Mbit/s. At first 400 on a Steam Frame and a Quest, [for their Wi-Fi](#network), and Automatic on a PC |
 | HDR * | Automatic or Off. Grey when the screen has no HDR; in a headset it says why: "SDR headset", or "Headset refuses" |
 | Full colour * | On or Off: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0" beside it: [it does not run now](#full-colour). Not in a headset |
-| Brightness * | for an HDR game that is shown in SDR, and for a VR game in a headset. Grey otherwise |
+| Brightness * | for an HDR game that is shown in SDR, and for a VR game in a headset, which has a value of its own. Grey otherwise |
 | Tone mapping * | for an HDR game that is shown in SDR. Grey otherwise |
 | Sound | always here in this version |
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |

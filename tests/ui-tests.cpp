@@ -1499,10 +1499,14 @@ void SettingsValues() {
 		p.data.state.brightens_here = true;
 		p.Settle();
 		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled);
+		// It has its own value: 0 at first, whatever the other is.
+		CHECK(p.data.state.settings.brightness == -BRIGHTNESS_STEPS && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "0" && p.Find(Act::Change, SETTING_BRIGHTNESS)->step == 0);
+		p.Press(bright);
+		CHECK(p.data.state.settings.vr_brightness == 1 && p.data.state.settings.brightness == -BRIGHTNESS_STEPS && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "+1");
 		p.data.state.brightens_here = false;
 		p.data.state.whitens_here   = true; // nor for what is made SDR here
 		p.Settle();
-		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled);
+		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "-5");
 		p.data.state.whitens_here = false;
 		p.data.state.makes_sdr = true;
 		p.Settle();

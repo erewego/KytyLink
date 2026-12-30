@@ -3,7 +3,7 @@
 
 #include <cmath>
 
-// How bright a title's picture is shown in a headset, by the player's steps of Brightness (0: as it came). All of it is here.
+// How bright a VR title's eyes are shown in a headset, by the player's steps of Brightness for VR (0: as they came). All of it is here. A flat picture is not touched by it.
 namespace KytyLink {
 
 // The picture's own numbers, 0 to 1, to this power. Black and the brightest stay where they are, so nothing is cut off, and what is dark gains most: titles for a headset are made
@@ -18,7 +18,7 @@ inline float CurveOf(int steps) {
 inline constexpr float VR_PEAK_NITS   = 265;
 inline constexpr float SDR_WHITE_NITS = 203;
 inline float NitsOf(bool eyes, int steps) {
-	return (eyes ? VR_PEAK_NITS : SDR_WHITE_NITS) * std::exp2(static_cast<float>(steps) / 5);
+	return eyes ? VR_PEAK_NITS * std::exp2(static_cast<float>(steps) / 5) : SDR_WHITE_NITS;
 }
 
 } // namespace KytyLink

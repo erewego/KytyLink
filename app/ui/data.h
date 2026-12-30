@@ -82,7 +82,8 @@ struct Settings {
 	bool        full_colour = true; // 4:4:4 for a flat title, when the host can and the network carries it. False: 4:2:0
 	uint32_t    frame_rate = 0; // of the title at most, frames a second; 0: as many as the screen shows. In a headset only the headset's own counts
 	uint32_t    most_mbit  = KYTYLINK_USUAL_MBIT; // that the pictures may take of the network; 0: as much as they need. The package says what it is at first (CMakeLists.txt)
-	int         brightness = 0; // of SDR that is made of an HDR title, and of a VR title in a headset: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
+	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
+	int         vr_brightness = 0; // the same of a VR title in a headset. One row shows the one that counts now (AppState::Brightness)
 	ToneStyle   tone       = ToneStyle::Natural;
 };
 
@@ -160,6 +161,7 @@ struct AppState {
 	bool                   makes_sdr     = true;  // `brightness` and `tone` count for the title that runs, or none runs; false: it is SDR itself, or is seen in HDR
 	bool                   brightens_here = false; // but `brightness` counts all the same: this app does it, for a VR title in a headset,
 	bool                   whitens_here   = false; // or for an HDR title's picture that this app makes SDR itself, in a headset without HDR
+	[[nodiscard]] int      Brightness() const { return brightens_here ? settings.vr_brightness : settings.brightness; } // that counts now
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew

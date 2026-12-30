@@ -900,6 +900,24 @@ void Fine(MadeUpCoder& coder) {
 	CHECK(before.most > 0.4 && before.apart < 13 && switched.most > 0.4 && switched.most < 1.5 && switched.apart < 20);
 }
 
+constexpr std::array<uint8_t, 12> FIELDS = {255, 255, 255, 128, 128, 128, 255, 0, 0, 0, 0, 0}; // white, grey, red, black, beside each other
+void ShowFields(Stage& s, bool eyes) {
+	const uint32_t       across = eyes ? 2 * EYE : EYE;
+	std::vector<uint8_t> rgba(size_t {across} * EYE * 4);
+	for (size_t i = 0; i < rgba.size(); i++) {
+		rgba[i] = i % 4 == 3 ? 255 : FIELDS[i / 4 % EYE * 4 / EYE * 3 + i % 4];
+	}
+	PictureFacts facts {.coded_width = across, .coded_height = EYE};
+	(eyes ? facts.eye_width : facts.flat_width)   = EYE;
+	(eyes ? facts.eye_height : facts.flat_height) = EYE;
+	facts.lenses                                  = eyes ? std::optional(LENSES) : std::nullopt;
+	MadeUpPicture picture;
+	CHECK(s.coder.Code(rgba, facts, {}, size_t {across} * EYE / 8, picture));
+	picture.facts.head = s.look.state.head;
+	s.feed.Put(picture);
+	s.Steps(2);
+}
+
 // Brightness, of a picture that stands still: what is dark gains most, black and white stay, and 0 is the picture as it came, to the bit.
 void Brighter(MadeUpCoder& coder) {
 	Stage s(coder);
@@ -936,27 +954,15 @@ void Brighter(MadeUpCoder& coder) {
 	CHECK(less[0] < 0.6 && less[3] > 254.4 && less[1] < 12 && less[2] < 98);
 	(void)seen(0);
 	CHECK(s.headset.See(0, 300, 300).rgba == as_it_is);
+	ShowFields(s, false); // a flat picture is not touched by it
+	const auto flat = s.headset.See(0, 300, 300).rgba;
+	s.screen->Set({.brightness = 5});
+	s.Steps(2);
+	CHECK(s.headset.See(0, 300, 300).rgba == flat);
 }
 
 // ---- HDR, by a headset's software that has it. (None that has it is known: this one is made up.)
 
-constexpr std::array<uint8_t, 12> FIELDS = {255, 255, 255, 128, 128, 128, 255, 0, 0, 0, 0, 0}; // white, grey, red, black, beside each other
-void ShowFields(Stage& s, bool eyes) {
-	const uint32_t       across = eyes ? 2 * EYE : EYE;
-	std::vector<uint8_t> rgba(size_t {across} * EYE * 4);
-	for (size_t i = 0; i < rgba.size(); i++) {
-		rgba[i] = i % 4 == 3 ? 255 : FIELDS[i / 4 % EYE * 4 / EYE * 3 + i % 4];
-	}
-	PictureFacts facts {.coded_width = across, .coded_height = EYE};
-	(eyes ? facts.eye_width : facts.flat_width)   = EYE;
-	(eyes ? facts.eye_height : facts.flat_height) = EYE;
-	facts.lenses                                  = eyes ? std::optional(LENSES) : std::nullopt;
-	MadeUpPicture picture;
-	CHECK(s.coder.Code(rgba, facts, {}, size_t {across} * EYE / 8, picture));
-	picture.facts.head = s.look.state.head;
-	s.feed.Put(picture);
-	s.Steps(2);
-}
 void ShowPq(Stage& s) { // flat, of 0, 100, 1000 and 4000 nits
 	std::vector<uint16_t> rgb(size_t {EYE} * EYE * 3);
 	for (size_t i = 0; i < rgb.size(); i++) {

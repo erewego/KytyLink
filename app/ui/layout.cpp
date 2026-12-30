@@ -666,9 +666,9 @@ void Pages::AddPictureSettings(float& y, const Rect& column) {
 		const bool other = s.settings.full_colour && s.link == LinkStep::Connected && s.figures.shown.width != 0 && !s.figures.full_colour;
 		AddSetting(y, column, SETTING_FULL_COLOUR, Text::FullColour, Say(s.settings.full_colour ? Text::On : Text::Off), other ? std::string(Say(Text::Now)) + " 4:2:0" : std::string(), true);
 	}
-	auto& brightness = AddSetting(y, column, SETTING_BRIGHTNESS, Text::Brightness, (s.settings.brightness > 0 ? "+" : "") + std::to_string(s.settings.brightness), "", false, s.makes_sdr || s.brightens_here || s.whitens_here);
+	auto& brightness = AddSetting(y, column, SETTING_BRIGHTNESS, Text::Brightness, (s.Brightness() > 0 ? "+" : "") + std::to_string(s.Brightness()), "", false, s.makes_sdr || s.brightens_here || s.whitens_here);
 	brightness.steps = static_cast<int8_t>(BRIGHTNESS_STEPS);
-	brightness.step  = static_cast<int8_t>(s.settings.brightness);
+	brightness.step  = static_cast<int8_t>(s.Brightness());
 	const Text tone  = s.settings.tone == ToneStyle::Highlights ? Text::Highlights : s.settings.tone == ToneStyle::Contrast ? Text::Contrast : Text::Natural;
 	AddSetting(y, column, SETTING_TONE, Text::ToneMapping, Say(tone), "", false, s.makes_sdr);
 }

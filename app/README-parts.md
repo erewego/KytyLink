@@ -84,7 +84,7 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
   asks for. The ceiling is one for a second: a title that makes fewer pictures than were agreed on has more for each (`Settle`, by the pace that `HostPictures` has seen), and when it is suddenly quicker
   `HostPictures` gives no more than what came together since the last picture. Brightness and tone mapping count only where the host makes SDR of an HDR title
   (`AppState::makes_sdr`), and not for what this app turns into SDR itself while its window moves. For a VR title in a headset brightness is done here (`AppState::brightens_here`,
-  `app/headset/shownLight.h`), and tone mapping is grey. So it is for the pictures in HDR that still come when a headset shows none any more: they are made SDR here, with the numbers that the host and the
+  `app/headset/shownLight.h`), and tone mapping is grey; the row then shows and changes a value of its own, `Settings::vr_brightness`, which no flat picture goes by. So it is for the pictures in HDR that still come when a headset shows none any more: they are made SDR here, with the numbers that the host and the
   window would give them (`shaders/shown.glsl`), read as such a screen reads them, by gamma 2.2 (`AppState::whitens_here`).
 - The frame rate is `PlayerCan::rate`, the lower of the screen's and the player's, and is said again when the window comes to another screen. The host sends no more than that, and Kyty has it as
   `HostStatus::app.rate` for the title's own limit. In a headset the row is not there.
