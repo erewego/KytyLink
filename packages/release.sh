@@ -88,7 +88,8 @@ for part in "$@"; do
 				[ -z "$how" ] || [ -n "$trial" ] || fail "$file was made with --trial"
 			done
 			sed -n 's/^#://p' "$folder/${wanted[4]}" | cmp -s - "$folder/frame.sh" || fail "${wanted[4]} and frame.sh do not do the same"
-			[ "$(value PACKAGE) $(value SHA256)  -" = "${wanted[2]} $(sha256sum < "$folder/${wanted[2]}")" ] || fail "the install files are for another ${wanted[2]} than the one here"
+			# (the sum alone: Git for Windows writes another mark behind it)
+			[ "$(value PACKAGE) $(value SHA256)" = "${wanted[2]} $(sha256sum < "$folder/${wanted[2]}" | cut -c 1-64)" ] || fail "the install files are for another ${wanted[2]} than the one here"
 			at=$(value ADDRESS); at_its_tag "$at"
 			if [ -z "$trial" ]; then
 				[[ $at != *.invalid/* ]] || fail "the install files look at $at"
