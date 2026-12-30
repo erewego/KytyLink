@@ -1056,6 +1056,7 @@ std::string ReportOf(MadeUpCoder& coder, const MadeUpHeadset::Wish& wish, int* c
 	}
 	std::ifstream     in(folder / "report.txt", std::ios::binary);
 	const std::string text((std::istreambuf_iterator<char>(in)), {});
+	in.close(); // Windows removes no file that is open
 	std::filesystem::remove_all(folder);
 	return text;
 }

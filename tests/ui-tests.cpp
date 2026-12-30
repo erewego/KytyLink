@@ -4978,17 +4978,17 @@ void ThePictureOfAStart() {
 			const auto& here = v.pages.Behind().Here();
 			CHECK(v.pages.Behind().Count() == 1 && here.start_whole && here.layer.rgba.empty() && here.start.rgba.size() <= size_t {1920} * 1080 * 4); // one picture, not in the graphics card
 			begin(v);
-			const bool small = width < 1000 && height < 1000; // (to draw a large page takes long)
-			uint32_t   last  = small ? looks(0.7f, 0.3f, v.Drawn()) : 0;
+			const bool quick = width < 1000 && height < 1000; // (to draw a large page takes long)
+			uint32_t   last  = quick ? looks(0.7f, 0.3f, v.Drawn()) : 0;
 			int        went  = 0; // over to the picture of the start: only towards it, a little at a time
-			for (int i = 0; small && i < 40; i++) {
+			for (int i = 0; quick && i < 40; i++) {
 				v.Frames(1);
 				const uint32_t now = looks(0.7f, 0.3f, v.Drawn());
 				went += now != last ? 1 : 0;
 				CHECK(static_cast<int>(now & 255) <= std::max(static_cast<int>(last & 255), static_cast<int>(BEHIND & 255)) + 16);
 				last = now;
 			}
-			CHECK(!small || went > 10);
+			CHECK(!quick || went > 10);
 			v.Frames(40);
 			const auto drawn = v.Drawn();
 			CHECK(is(looks(0.7f, 0.3f, drawn), FIGURE) && is(looks(0.52f, 0.12f, drawn), FIGURE) && is(looks(0.48f, 0.3f, drawn), GROUND) && is(looks(0.52f, 0.07f, drawn), GROUND));
@@ -5057,11 +5057,11 @@ void ThePictureOfAStart() {
 			CHECK(is(looks(0.3f, 0.3f, v.Drawn()), BEHIND) && v.pages.Behind().Count() == 1);
 			laid = true;
 		}
-		const auto far = [&](uint32_t c) { return std::abs(static_cast<int>(c >> 8 & 255) - static_cast<int>(GROUND >> 8 & 255)); };
-		int        last = far(BEHIND);
+		const auto gap = [&](uint32_t c) { return std::abs(static_cast<int>(c >> 8 & 255) - static_cast<int>(GROUND >> 8 & 255)); };
+		int        last = gap(BEHIND);
 		for (int i = 0; i < 40; i++) {
 			v.Frames(1);
-			const int now = far(looks(0.3f, 0.3f, v.Drawn()));
+			const int now = gap(looks(0.3f, 0.3f, v.Drawn()));
 			CHECK(now <= last + 1 && now >= last - 14);
 			last = now;
 		}

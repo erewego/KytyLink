@@ -725,7 +725,7 @@ void OnThePage() {
 		return rgba;
 	};
 	const auto   whole = PngOf(1920, 1080, two(1920, 1080, 0, INK));
-	const auto   small = PngOf(1280, 720, two(1280, 720, 0, INK)); // it was too large to be sent as it was asked for
+	const auto   lower = PngOf(1280, 720, two(1280, 720, 0, INK)); // it was too large to be sent as it was asked for
 	const auto   piece = PngOf(576, 216, std::vector<uint8_t>(size_t {576} * 216 * 4, 240)); // the logo alone, cut out, as an older service sends it
 	const auto   under = PngOf(1920, 1080, two(1920, 1080, GROUND, GROUND));
 	const Keys   keys;
@@ -752,7 +752,7 @@ void OnThePage() {
 			bytes = JPEG_HALF;
 			head  = {.number = ask.number, .coding = ArtCoding::Jpeg, .width = 32, .height = 24, .stamp = 100};
 		} else if (ask.kind == ArtKind::Logo) {
-			bytes       = title == "MADE10000" ? whole : title == "MADE10001" ? small : piece;
+			bytes       = title == "MADE10000" ? whole : title == "MADE10001" ? lower : piece;
 			head.width  = title == "MADE10000" ? 1920 : title == "MADE10001" ? 1280 : 576;
 			head.height = title == "MADE10000" ? 1080 : title == "MADE10001" ? 720 : 216;
 		}
