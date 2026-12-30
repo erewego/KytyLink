@@ -4,7 +4,9 @@
 #include "app/headset/xrCalls.h"
 #include "app/player/gpu.h"
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace KytyLink {
@@ -17,11 +19,18 @@ public:
 	HeadsetImage(const HeadsetImage&)            = delete;
 	HeadsetImage& operator=(const HeadsetImage&) = delete;
 
-	// The kind that all of them have. VK_FORMAT_UNDEFINED: the runtime has none that is of use.
-	static VkFormat FormatOf(const XrCalls& calls, XrSession session);
+	// All that the runtime has, its favourite first.
+	static std::vector<int64_t> Formats(const XrCalls& calls, XrSession session);
+	// The colour spaces that it takes images of this kind in (XR_SONY_swapchain_color_space).
+	static std::vector<XrColorSpaceSONY> Spaces(const XrCalls& calls, XrSession session, VkFormat format);
+	// The kind that all of them have. VK_FORMAT_UNDEFINED: there is none that is of use.
+	static VkFormat FormatOf(const std::vector<int64_t>& all);
 
 	// What was there goes first, unless it is just like that. No frame may be out.
-	XrResult Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers = 1);
+	// `space`: how the runtime is to read its numbers (XR_SONY_swapchain_color_space); without it, by the format, as OpenXR has it.
+	XrResult Fit(const XrCalls& calls, XrSession session, const Gpu& gpu, VkFormat format, uint32_t width, uint32_t height, uint32_t layers = 1, std::optional<XrColorSpaceSONY> space = {});
+	// How bright what is in it goes, in nits, for a runtime that wants to know (XR_SONY_hdr_metadata). 0: not known. Only for one with a `space`.
+	void     Tell(float peak, float frame, float least);
 	void     Release(); // before the session and the graphics card
 
 	// Only so much of the next image is drawn into, from its upper left corner, and shown. At most all of it, which it is without a word.
@@ -31,11 +40,14 @@ public:
 	XrResult Give(); // after the frame that draws into it went out
 
 	[[nodiscard]] bool                  Shown() const { return m_given; } // there is something in it
+	[[nodiscard]] bool                  IsHdr() const { return m_space == XR_COLOR_SPACE_BT2020_PQ_SONY; }
+	[[nodiscard]] bool                  IsFine() const { return m_format == VK_FORMAT_R16G16B16A16_SFLOAT; } // finer than any picture that comes: nothing has to be dithered for it
 	[[nodiscard]] uint32_t              Width() const { return m_width; }
 	[[nodiscard]] uint32_t              Height() const { return m_height; }
 	[[nodiscard]] uint32_t              UsedWidth() const { return m_used.width; }
 	[[nodiscard]] uint32_t              UsedHeight() const { return m_used.height; }
 	[[nodiscard]] uint32_t              Layers() const { return m_layers; }
+	[[nodiscard]] size_t                Count() const { return m_images.size(); } // that take turns
 	[[nodiscard]] VkImage               Image() const { return m_images[m_at].image; }
 	[[nodiscard]] VkImageView           View(uint32_t layer) const { return m_views[size_t {m_at} * m_layers + layer]; }
 	[[nodiscard]] XrSwapchainSubImage   What(uint32_t layer = 0) const; // is shown
@@ -48,6 +60,9 @@ private:
 	XrSwapchain                            m_chain  = XR_NULL_HANDLE;
 	std::vector<XrSwapchainImageVulkanKHR> m_images;
 	std::vector<VkImageView>               m_views; // for each image one of each layer
+	VkFormat                               m_format = VK_FORMAT_UNDEFINED;
+	std::optional<XrColorSpaceSONY>        m_space;
+	std::array<float, 3>                   m_told   = {};
 	uint32_t                               m_width  = 0;
 	uint32_t                               m_height = 0;
 	uint32_t                               m_layers = 0;

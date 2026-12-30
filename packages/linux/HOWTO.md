@@ -23,6 +23,31 @@ games out of a headset, `--help` says what else there is. To quit: Settings > Qu
 
 HDR needs a desktop or gamescope that offers it to the app. That has not been tried.
 
+## A Steam Controller, without Steam
+
+Close Steam and start KytyLink: the app talks to the controller itself, by its cable, its receiver (the Puck) or Bluetooth. Buttons, sticks, both trackpads as the two halves of a DualSense's
+touchpad, gyro and vibration are in. With the one of 2015 the right trackpad is the right stick, and it does not vibrate. This has not been tried with a real one yet.
+
+The one of 2026 can also play a title's fine haptics on its grips, by the cable and the Puck; by Bluetooth it vibrates simply. Nobody has tried that with a real one yet, so it is off: start KytyLink
+with `--grip-haptics` to try it, and please say how it was. Without that word it vibrates simply again.
+
+Settings > Controllers says what is in the way, if the app can see it:
+
+- **No access**: the controller or its receiver is there, and the system does not let you open it. Two rules for udev allow it, for Valve's devices alone and for whoever sits at the screen. Put them into a
+  file `/etc/udev/rules.d/60-steam-controller.rules`:
+
+  ```
+  KERNEL=="hidraw*", ATTRS{idVendor}=="28de", MODE="0660", TAG+="uaccess"
+  SUBSYSTEM=="hidraw", KERNELS=="000[356]:28DE:*", MODE="0660", TAG+="uaccess"
+  ```
+
+  The first one is for the cable and the receiver, the second one for Bluetooth as well. Then run `sudo udevadm control --reload`, and plug the controller or the receiver in again, or connect it anew.
+  Steam brings Valve's own [60-steam-input.rules](https://github.com/ValveSoftware/steam-devices/blob/master/60-steam-input.rules), which many distributions also have as a package,
+  `steam-devices`; with them it works as well. They open more than this controller: other makers' pads, and `/dev/uinput`, by which every program that you start can make up a keyboard and press its
+  keys. KytyLink needs none of that, and changes no rules by itself.
+- **Steam runs**: Steam may use the controller at the same time, and by its layout for the desktop press keys and move the mouse with it, so that a press counts twice on the app's pages. Close
+  Steam, or add KytyLink to Steam and start it from there.
+
 ## If something is wrong
 
 Press Settings > Report while the fault is there. Then send `~/.local/share/kytylink/report.txt`, and `report-before.txt` if it is there. There are no names, addresses or titles in it, and it can be read before it is sent. The files beside them are

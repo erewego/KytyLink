@@ -19,8 +19,9 @@ public:
 
 	// Where the next one is written, for PictureSender::Next and its like; empty when there are MOST.
 	std::span<uint8_t> Next() { return m_count < MOST ? Place(m_count) : std::span<uint8_t> {}; }
-	void               Add(size_t bytes, const Address& from = {}) {
+	void               Add(size_t bytes, const Address& from = {}, uint64_t came_us = 0) {
 		if (m_count < MOST) {
+			m_came[m_count]   = came_us;
 			m_sizes[m_count]  = static_cast<uint16_t>(std::min(bytes, MAX_DATAGRAM));
 			m_from[m_count++] = from;
 		}
@@ -33,6 +34,8 @@ public:
 	[[nodiscard]] std::span<const uint8_t> operator[](size_t i) const { return std::span(m_bytes).subspan(i * MAX_DATAGRAM, m_sizes[i]); }
 	// Whom a received one is from, when the socket is not connected.
 	[[nodiscard]] const Address& From(size_t i) const { return m_from[i]; }
+	// When the system had a received one, by NowUs: it may have waited since then for the thread that takes it. 0: it does not say.
+	[[nodiscard]] uint64_t Came(size_t i) const { return m_came[i]; }
 
 private:
 	friend class UdpSocket;
@@ -42,6 +45,7 @@ private:
 	std::array<uint8_t, MOST * MAX_DATAGRAM> m_bytes = {};
 	std::array<uint16_t, MOST>               m_sizes = {};
 	std::array<Address, MOST>                m_from  = {};
+	std::array<uint64_t, MOST>               m_came  = {};
 	size_t                                   m_count = 0;
 };
 

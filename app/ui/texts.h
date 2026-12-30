@@ -18,8 +18,8 @@ enum class Text : uint8_t {
 	// Library
 	NoTitles, WatchOnly, TvOnly, Vr, FilesAway, DesktopMode, Running, Starting, Loading, Closing, Continue, Close,
 	// Settings
-	Controllers, Direct, SteamInput, AsXboxPad, PictureSize, Automatic, Now, Hdr, Sdr, FullColour, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
-	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, NotWritten,
+	Controllers, Direct, SteamInput, AsXboxPad, NoAccess, SteamToo, PictureSize, Automatic, Now, Hdr, Sdr, SdrHeadset, HdrRefused, FullColour, FrameRate, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
+	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, OutsideSteam, NoControllers, NotWritten,
 	FullScreen, MuteBehind, ConnectionWarning,
 	// Questions
 	CloseGame, QuitThis, Switch, Closes, SaveFirst, UnpairThis, Play, InVr, OnScreen, NoAnswer, EndGame, Wait, Connecting, Cancel, Back, Unpair, PlayerOne, PlayerTwo, Watch, Taken, VrGame, Player, Watching, RunningInVr,
@@ -29,6 +29,8 @@ enum class Text : uint8_t {
 	Good, Weak, Lost, Picture, Asked, Frames, Delay, Network, LostData,
 	// Over the title
 	WeakNetwork,
+	// In the window meanwhile
+	InTheHeadset,
 	// Help
 	Select, Connect, Pair, Start, Change, Tabs,
 	// Keys

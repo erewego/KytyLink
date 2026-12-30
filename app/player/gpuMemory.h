@@ -8,7 +8,7 @@
 
 namespace KytyLink {
 
-// An image of one level, with memory of its own: there are few of them, and each is as large as a picture. Give it back only when no frame uses it.
+// An image, with memory of its own: there are few of them, and each is as large as a picture. Give it back only when no frame uses it.
 class GpuImage {
 public:
 	GpuImage() = default;
@@ -16,8 +16,8 @@ public:
 	GpuImage(const GpuImage&)            = delete;
 	GpuImage& operator=(const GpuImage&) = delete;
 
-	// What was there goes first. Anything but VK_SUCCESS: there is none now.
-	VkResult Make(const Gpu& gpu, uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage);
+	// What was there goes first. Anything but VK_SUCCESS: there is none now. With VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT it has no memory at all on a card that can do without.
+	VkResult Make(const Gpu& gpu, uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, uint32_t levels = 1, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
 	void     Release();
 
 	[[nodiscard]] bool        Is() const { return m_image != VK_NULL_HANDLE; }

@@ -24,11 +24,25 @@ private:
 	uint64_t m_latest = 0;
 };
 
+// What to say of when a datagram came (Opened::came_us). What waited for a thread that was late did not wait in the network, and that shall not make the pictures smaller. But once the system has had to throw
+// away what came, because so much of it waited, fewer bytes do help: then for a while it does not count when things came but when they were received, and to the host that looks like the slow way that it is.
+class Arrivals {
+public:
+	void                   RanOver(uint64_t now_us) { m_until = now_us + HOLD_US; }
+	[[nodiscard]] uint64_t Of(uint64_t now_us, uint64_t came_us) const { return now_us < m_until ? 0 : came_us; }
+
+private:
+	static constexpr uint64_t HOLD_US = 1000000;
+
+	uint64_t m_until = 0;
+};
+
 // How far apart pictures really are: the mean of the last ones, since titles do not draw evenly.
 class Interval {
 public:
 	void Note(uint64_t now_us) { m_at[m_count++ % m_at.size()] = now_us; }
-	// What was told, or less when they come faster. A title that is slower gains nothing by sending its pictures more slowly.
+	// What was told, or less when they come faster. Slower ones change nothing here: under a ceiling a slow title's larger pictures are told a longer time (HostPictures::Rate), else sending them more slowly
+	// gains nothing.
 	[[nodiscard]] uint32_t Shorter(uint32_t told_us) const {
 		if (m_count <= LEAST) {
 			return told_us;

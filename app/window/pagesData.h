@@ -60,10 +60,12 @@ public:
 	void HasReport(const std::string& at) { m_state.report = at; }
 	void Reporting(bool now) { m_state.reporting = now; }
 	void HasCrashed(const std::string& before) { m_trouble = {Problem::Crashed, before, {}}; }
+	void IsOutsideSteam() { m_trouble = {Problem::OutsideSteam, {}, {}}; }
 	void HasSteam(SteamEntry entry, SteamStep step) {
 		m_state.steam      = entry;
 		m_state.steam_step = step;
 	}
+	void HasPadTrouble(PadTrouble is) { m_state.pad_trouble = is; }
 	void HasWeakNetwork(bool is) { m_state.weak_network = is && m_state.settings.warns && !m_state.headset; }
 	bool TakeWantsSteam() { return std::exchange(m_wants_steam, false); }
 	bool TakeWantsReport() { return std::exchange(m_wants_report, false); }

@@ -20,6 +20,7 @@ struct ControllersNow {
 	struct Hand {
 		bool                there   = false; // it is switched on, and its buttons are for us
 		std::optional<Pose> grip    = {};    // where it is, from the seat; none: not seen
+		bool                sure    = false; // and that is measured now: not where it was last, nor where it can be guessed to be
 		std::optional<Pose> aim     = {};    // where it points, along -z; none also: the runtime does not tell
 		float               trigger = 0;     // 0 to 1
 		float               squeeze = 0;

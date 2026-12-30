@@ -227,6 +227,7 @@ PictureReceiver::Slot* PictureReceiver::Open(uint64_t now_us, const PieceHead& h
 	slot.mark_at          = now_us;
 	slot.started_us       = head.started_us;
 	slot.last_at          = now_us;
+	slot.last_came        = now_us;
 	slot.quiet_due        = NEVER;
 	slot.overtaken        = head.picture < m_newest ? now_us : NEVER;
 	slot.ask_due          = NEVER;
@@ -332,23 +333,25 @@ void PictureReceiver::Receive(uint64_t now_us, const Opened& message) {
 		m_counts.refused++;
 		return;
 	}
-	NoteClocks(now_us, head); // only now: what is refused or over says nothing about the way
-	Store(*slot, now_us, head, kind == static_cast<uint8_t>(PictureKind::First), data);
+	// What waited here for our thread did not wait in the network: whatever is told to the host of the way goes by when it came. What to ask for and when goes by now.
+	m_came_us = message.came_us == 0 ? now_us : std::clamp(message.came_us, m_came_us, now_us);
+	NoteClocks(m_came_us, head); // only now: what is refused or over says nothing about the way
+	Store(*slot, now_us, m_came_us, head, kind == static_cast<uint8_t>(PictureKind::First), data);
 }
 
-void PictureReceiver::NoteClocks(uint64_t now_us, const PieceHead& head) {
-	m_offset.Note(now_us, Low(now_us) - head.sent_us);
+void PictureReceiver::NoteClocks(uint64_t came_us, const PieceHead& head) {
+	m_offset.Note(came_us, Low(came_us) - head.sent_us);
 	// The newest stamp seen: it tells the host what we could know when we ask.
-	if (!m_host_any || static_cast<int32_t>(head.sent_us - m_host_stamp) >= 0 || now_us - m_host_at > WINDOW_US) {
+	if (!m_host_any || static_cast<int32_t>(head.sent_us - m_host_stamp) >= 0 || came_us - m_host_at > WINDOW_US) {
 		m_host_any   = true;
 		m_host_stamp = head.sent_us;
-		m_host_at    = now_us;
+		m_host_at    = came_us;
 	}
-	const auto trip = static_cast<int32_t>(Low(now_us) - head.echo_us);
+	const auto trip = static_cast<int32_t>(Low(came_us) - head.echo_us);
 	if (head.echo_us == 0 || trip <= 0 || trip > BELIEVABLE_US) {
 		return;
 	}
-	m_least_trip.Note(now_us, static_cast<uint32_t>(trip));
+	m_least_trip.Note(came_us, static_cast<uint32_t>(trip));
 	// Every piece brings one, so each counts little.
 	if (m_trip_us == 0) {
 		m_trip_us     = static_cast<uint32_t>(trip);
@@ -360,20 +363,21 @@ void PictureReceiver::NoteClocks(uint64_t now_us, const PieceHead& head) {
 	m_trip_dev_us     = static_cast<uint32_t>(static_cast<int32_t>(m_trip_dev_us) + ((off < 0 ? -off : off) - static_cast<int32_t>(m_trip_dev_us)) / 32);
 }
 
-void PictureReceiver::Store(Slot& slot, uint64_t now_us, const PieceHead& head, bool first, std::span<const uint8_t> data) {
+void PictureReceiver::Store(Slot& slot, uint64_t now_us, uint64_t came_us, const PieceHead& head, bool first, std::span<const uint8_t> data) {
 	const uint32_t piece  = head.piece;
 	const uint32_t pieces = slot.Pieces();
 	if (first && slot.here != 0 && piece == slot.sent_so_far) { // the very next one: nothing was lost, it only took longer
 		m_pause_us = std::max(m_pause_us, std::min(now_us - slot.last_at, MOST_PAUSE_US));
 	}
-	slot.last_at = now_us;
+	slot.last_at   = now_us;
+	slot.last_came = came_us;
 	if (first && slot.seen_first[piece] == 0) {
 		slot.seen_first[piece] = 1;
 		slot.firsts++;
 		if (slot.sent_so_far > piece + 1) { // it came behind later ones
 			m_disorder = std::clamp(slot.sent_so_far - piece, m_disorder, MOST_DISORDER);
 		}
-		const auto     longer = static_cast<int32_t>(Low(now_us) - head.sent_us - m_offset.Value());
+		const auto     longer = static_cast<int32_t>(Low(came_us) - head.sent_us - m_offset.Value());
 		const uint32_t wait   = static_cast<uint32_t>(std::clamp(longer, 0, BELIEVABLE_US));
 		slot.last_wait_us     = wait;
 		// The least of some tens of pieces: a queue holds up all of them, unrest in the network only some. Not the very first ones:
@@ -385,13 +389,13 @@ void PictureReceiver::Store(Slot& slot, uint64_t now_us, const PieceHead& head, 
 			slot.waited_us = std::min(slot.waited_us, wait);
 		}
 		if (slot.firsts == 1) {
-			slot.first_at = now_us;
+			slot.first_at = came_us;
 		}
-		slot.last_first_at = now_us;
+		slot.last_first_at = came_us;
 	}
 	// Answers in between took their share of the network too.
 	slot.bytes_since += slot.firsts != 0 ? static_cast<uint32_t>(data.size()) : 0;
-	if (slot.last_first_at == now_us) {
+	if (slot.last_first_at == came_us) {
 		slot.arrived_bytes = static_cast<uint32_t>(std::min<size_t>(slot.arrived_bytes + slot.bytes_since, pieces * PIECE_BYTES * 2));
 		slot.bytes_since   = 0;
 	}
@@ -604,7 +608,7 @@ void PictureReceiver::Report(Slot& slot, bool whole) {
 	one.arrived_bytes = slot.arrived_bytes;
 	if (whole) {
 		// The host's clock at the arrival, as if the quickest way took no time, and that way: half of the quickest there and back.
-		const auto took = static_cast<int32_t>(Low(slot.last_at) - m_offset.Value() - slot.started_us);
+		const auto took = static_cast<int32_t>(Low(slot.last_came) - m_offset.Value() - slot.started_us);
 		one.on_way_us   = static_cast<uint32_t>(std::clamp(took, 0, BELIEVABLE_US)) + m_least_trip.Value() / 2;
 	}
 	if (m_reports.count == Reports::MAX_COUNT) {

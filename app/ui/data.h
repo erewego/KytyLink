@@ -35,12 +35,12 @@ enum class PairingStep : uint8_t { None, Checking, WrongCode, Wait, TooManyTries
 
 // OtherKey: the system there is not the one that was paired, or was set up anew. Busy: another device is connected to it, or too many want to be.
 // Unpaired: it has just said `unpaired_there`, as the end of the connection, or did not let this device in. With both of them `unpaired_there` is set.
-// Crashed: this app, the last time.
+// Crashed: this app, the last time. OutsideSteam: Steam has not started this app, and only then do the headset's controllers reach it.
 // Ended (it is not known how, or memory ran out), TitleCrashed, TitleClosed (from another device), TitleStopped (somebody ended it from outside), NotStarted, NotClosed: about the title that
 // AppState::problem_title names. TvOnly: the same, of one that was started here and runs, but cannot be seen from here. One that the player has ended himself, with this app or in the title, is no problem.
 //
 // The others are about AppState::system. While that is connected, they are about the one that AskForCode has named, or that was sought.
-enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed, TvOnly };
+enum class Problem : uint8_t { None, NotFound, OtherKey, Busy, NoMemory, Lost, NotStarted, Ended, Unpaired, Crashed, TitleCrashed, TitleClosed, TitleStopped, NotClosed, TvOnly, OutsideSteam };
 
 struct TitleInfo {
 	std::string id;
@@ -83,7 +83,9 @@ struct Settings {
 	bool        full_colour = true; // 4:4:4 for a flat title, when the host can and the network carries it. False: 4:2:0
 	uint32_t    frame_rate = 0; // of the title at most, frames a second; 0: as many as the screen shows. In a headset only the headset's own counts
 	uint32_t    most_mbit  = KYTYLINK_USUAL_MBIT; // that the pictures may take of the network; 0: as much as they need. The package says what it is at first (CMakeLists.txt)
+	bool        mbit_chosen = false; // by the player, and is kept. Else a later package may begin with another one
 	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
+	int         vr_brightness = 0; // the same of a VR title in a headset. One row shows the one that counts now (AppState::Brightness)
 	ToneStyle   tone       = ToneStyle::Natural;
 };
 
@@ -91,7 +93,7 @@ enum class Quality : uint8_t { Good, Weak, Lost };
 
 // Why that is not Good, for the report: the first of these that is so, and `number` of `of`.
 struct Weakness {
-	// Silent: nothing came. Lost: of the data. Holes: pictures that had some to be seen. Coarse: the bytes that a picture had, of what its size asks for. LeftOut: pictures that the host did not send, because the
+	// Silent: nothing came. Lost: of the data. Holes: pictures that had some to be seen, or that had any when most did. Coarse: the bytes that a picture had, of what its size asks for. LeftOut: pictures that the host did not send, because the
 	// network was busy. Late: pictures that were, on the way (Evenness; not in Figures).
 	enum class Why : uint8_t { None, Silent, Lost, Holes, Coarse, LeftOut, Late, Count };
 	Why      why    = Why::None;
@@ -108,7 +110,8 @@ struct Figures {
 	uint32_t    mbit_per_second   = 0;
 	uint32_t    lost_per_mille    = 0;
 	uint32_t    second            = 0;     // of the connection that they are of; 0: there was none yet
-	bool        hdr               = false; // the title's picture is, and is shown so
+	bool        hdr               = false; // the title's picture is, and is shown so. In a headset: it is shown in HDR
+	bool        hdr_refused       = false; // the headset offered it, and then did not take it
 	bool        full_colour       = false; // it comes in 4:4:4
 	Weakness    weakness          = {};    // None: `quality` is Good
 };
@@ -123,6 +126,9 @@ enum class Show : uint8_t {
 enum class SteamEntry : uint8_t { NotHere /* no such library on this system: no row */, NoSteam, Missing, Moved, There };
 // After a press. CloseFirst: done by itself as soon as Steam has ended. Asked: Steam runs and was asked to do it.
 enum class SteamStep : uint8_t { None, CloseFirst, Asked, Failed };
+
+// What is in the way of a Steam Controller. NoRight: the system does not let this user open it. SteamToo: one is used directly while Steam runs, which has not started this app. Whether Steam does anything with it nobody can tell from here.
+enum class PadTrouble : uint8_t { None, NoRight, SteamToo };
 
 struct AppState {
 	Show                   show    = Show::Pages;
@@ -161,12 +167,16 @@ struct AppState {
 	bool                   screen_hdr    = false; // it can show HDR now; false: that setting is grey
 	uint32_t               screen_rate   = 60000; // refreshes in 1000 s
 	bool                   makes_sdr     = true;  // `brightness` and `tone` count for the title that runs, or none runs; false: it is SDR itself, or is seen in HDR
+	bool                   brightens_here = false; // but `brightness` counts all the same: this app does it, for a VR title in a headset,
+	bool                   whitens_here   = false; // or for an HDR title's picture that this app makes SDR itself, in a headset without HDR
+	[[nodiscard]] int      Brightness() const { return brightens_here ? settings.vr_brightness : settings.brightness; } // that counts now
 	bool                   sound_moves   = true;  // it can be heard elsewhere than here; false: that setting is grey
 	bool                   plays_on      = false; // the system plays what is heard here as well, whatever `sound` says: its own screen is seen. That setting is grey, and says what is so
 	std::string            report;                // where the file is that says how the app started and what went wrong; empty: there is none
 	bool                   reporting     = false; // it is being made anew
 	SteamEntry             steam         = SteamEntry::NotHere;
 	SteamStep              steam_step    = SteamStep::None;
+	PadTrouble             pad_trouble   = PadTrouble::None;
 	Figures                figures;
 	bool                   weak_network  = false; // for some seconds: the sign for it is shown while the title has the screen alone
 };

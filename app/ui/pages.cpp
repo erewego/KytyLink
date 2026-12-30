@@ -99,7 +99,7 @@ void Pages::Take(const PageEvent& event) {
 	m_events.push_back(event);
 }
 
-ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
+float Pages::NewFrame(int width, int height, uint64_t now_us) {
 	ImGui::SetCurrentContext(m_context.get());
 	const auto  w       = static_cast<float>(std::clamp(width, 64, 16384));
 	const auto  h       = static_cast<float>(std::clamp(height, 64, 16384));
@@ -113,6 +113,18 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 	m_width  = w / m_scale;
 	m_height = h / m_scale;
 	m_painter.Begin(ImGui::GetBackgroundDrawList(), m_font, m_scale);
+	return seconds;
+}
+
+ImDrawData* Pages::Only(Text text, int width, int height, uint64_t now_us) {
+	NewFrame(width, height, now_us);
+	m_painter.Write({0, 0, m_width, m_height}, Say(text), Style::TEXT_HEAD, Style::GREY, Align::Middle);
+	ImGui::Render();
+	return ImGui::GetDrawData();
+}
+
+ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
+	const float seconds = NewFrame(width, height, now_us);
 	m_pictures.BeginFrame();
 	m_backdrop.BeginFrame();
 
@@ -641,6 +653,11 @@ void Pages::PickTitle(const std::string& id) {
 	}
 }
 
+bool Pages::RunsScreen() const {
+	const auto* title = Runs() ? FindTitle(State().title) : nullptr;
+	return title != nullptr && title->screen;
+}
+
 Text Pages::WhyNot(int player) const {
 	const auto& s = State();
 	if (player == 1 || (player == 2 && s.second_is_ours)) {
@@ -676,11 +693,6 @@ void Pages::GoToTitle(Text way) {
 	} else {
 		m_data.Play(way == Text::PlayerTwo ? 2 : way == Text::Watch ? 0 : 1);
 	}
-}
-
-bool Pages::RunsScreen() const {
-	const auto* title = Runs() ? FindTitle(State().title) : nullptr;
-	return title != nullptr && title->screen;
 }
 
 // Whoever may not close it may have nothing to choose.
@@ -735,10 +747,13 @@ void Pages::Change(int setting, int by) {
 			const auto now     = std::ranges::find(BITRATES, settings.most_mbit);
 			const auto at      = now != BITRATES.end() ? static_cast<int>(now - BITRATES.begin()) : 0;
 			const auto count   = static_cast<int>(BITRATES.size());
-			settings.most_mbit = BITRATES[static_cast<size_t>((at + count + by) % count)];
+			settings.most_mbit   = BITRATES[static_cast<size_t>((at + count + by) % count)];
+			settings.mbit_chosen = true;
 			break;
 		}
-		case SETTING_BRIGHTNESS: settings.brightness = std::clamp(settings.brightness + by, -BRIGHTNESS_STEPS, BRIGHTNESS_STEPS); break; // it has two ends
+		case SETTING_BRIGHTNESS: // it has two ends
+			(State().brightens_here ? settings.vr_brightness : settings.brightness) = std::clamp(State().Brightness() + by, -BRIGHTNESS_STEPS, BRIGHTNESS_STEPS);
+			break;
 		case SETTING_TONE: {
 			constexpr int COUNT = static_cast<int>(ToneStyle::Count);
 			settings.tone       = static_cast<ToneStyle>((static_cast<int>(settings.tone) + COUNT + by) % COUNT);

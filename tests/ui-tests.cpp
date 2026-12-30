@@ -1,6 +1,7 @@
 // The app's pages without a window: everything is reached with a pad, with the keys and with a pointer, each alone; the focus is never lost;
 // nothing is cut off or lies over something else; and events in any order do no harm.
 #include "app/ui/focus.h"
+#include "app/ui/installPage.h"
 #include "app/ui/look.h"
 #include "app/ui/pages.h"
 #include "app/ui/ray.h"
@@ -446,6 +447,7 @@ const std::vector<std::pair<const char*, Before>> STARTS = {
 	{"lost", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::Lost; }},
 	{"not started", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::NotStarted; }},
 	{"crashed", [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::Crashed; d.state.problem_note = "Android/data/kytylink.app/files/report-before.txt"; }},
+	{"outside Steam", [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::OutsideSteam; }},
 	{"ended", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::Ended; d.state.problem_note = "Out of memory"; }},
 	{"ended, and which", [](MadeUpData& d) { d.Connected(9); d.state.problem = Problem::TitleCrashed; d.state.problem_title = "Harbour Lights"; d.state.problem_note = "Out of memory"; }},
 	{"files that are away", [](MadeUpData& d) { d.Connected(9); d.state.titles[0].away = d.state.titles[2].away = true; }},
@@ -1137,6 +1139,30 @@ void MoreFonts() {
 	ImGui::SetCurrentContext(pages.Context());
 }
 
+void OnlyAText() {
+	g_where = "only a text";
+	MadeUpData data;
+	Pages      pages(data);
+	ImGui::SetCurrentContext(pages.Context());
+	Raster raster;
+	for (uint64_t i = 1; i < 4; i++) { // between two frames as they always are
+		const auto* const whole    = pages.Frame(1280, 800, i * 32'000);
+		const int         vertices = whole->TotalVtxCount;
+		raster.Textures(pages.Frame(1280, 800, i * 32'000 + 1));
+		const auto* const only = pages.Only(Text::InTheHeadset, 1280, 800, i * 32'000 + 16'000);
+		CHECK(only->TotalVtxCount >= 4 * 12 && only->TotalVtxCount < vertices / 2);
+		ImVec2 low(1280, 800), high(0, 0);
+		for (const auto* const list: only->CmdLists) {
+			for (const auto& v: list->VtxBuffer) {
+				low  = ImVec2(std::min(low.x, v.pos.x), std::min(low.y, v.pos.y));
+				high = ImVec2(std::max(high.x, v.pos.x), std::max(high.y, v.pos.y));
+			}
+		}
+		CHECK(std::abs(low.x + high.x - 1280) < 12 && std::abs(low.y + high.y - 800) < 24); // in the middle
+	}
+	ImGui::SetCurrentContext(pages.Context());
+}
+
 void ShortTexts() {
 	g_where = "texts";
 	for (size_t i = 1; i < static_cast<size_t>(Text::Count); i++) {
@@ -1144,7 +1170,7 @@ void ShortTexts() {
 		g_where                = text;
 		CHECK(!text.empty() && text.size() <= 18);
 		const bool three = static_cast<Text>(i) == Text::WaitAMinute || static_cast<Text>(i) == Text::AddToSteam || static_cast<Text>(i) == Text::UpdateInSteam || static_cast<Text>(i) == Text::MuteBehind ||
-		                   static_cast<Text>(i) == Text::InVr || static_cast<Text>(i) == Text::OnScreen || static_cast<Text>(i) == Text::RunningInVr;
+		                   static_cast<Text>(i) == Text::InVr || static_cast<Text>(i) == Text::OnScreen || static_cast<Text>(i) == Text::RunningInVr || static_cast<Text>(i) == Text::InTheHeadset;
 		CHECK(std::count(text.begin(), text.end(), ' ') <= (three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
@@ -1310,7 +1336,7 @@ void PictureOverTitle() {
 				p.Press(e);
 			}
 			const auto& set = p.data.state.settings;
-			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && !set.hdr && !set.full_colour && set.brightness == 1 && set.tone == ToneStyle::Highlights);
+			CHECK(set.frame_rate == 30 && set.most_mbit == 50 && set.mbit_chosen && !set.hdr && !set.full_colour && set.brightness == 1 && set.tone == ToneStyle::Highlights);
 			p.Send(Kind::Back);
 			p.Settle();
 			CHECK(p.pages->Where() == Page::Panel && p.data.state.show == Show::Panel);
@@ -1508,12 +1534,39 @@ void SettingsValues() {
 			p.Press(p.Find(Act::Change, SETTING_TONE));
 			CHECK(p.Find(Act::Change, SETTING_TONE)->value == next);
 		}
+		// A headset without HDR: grey, and the row says why. One that has it says nothing.
+		p.data.state.headset    = true;
+		p.data.state.screen_hdr = false;
+		p.Settle();
+		CHECK(!p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note == "SDR headset");
+		p.data.state.figures.hdr_refused = true;
+		p.Settle();
+		CHECK(!p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note == "Headset refuses");
+		p.data.state.figures.hdr_refused = false;
+		p.data.state.screen_hdr = true;
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_HDR)->enabled && p.Find(Act::Change, SETTING_HDR)->note.empty());
+		p.data.state.headset = false;
+		p.Settle();
 		// Nothing is made SDR now: grey, and nothing changes. The bitrate stays.
 		p.data.state.makes_sdr = false;
 		p.Settle();
 		CHECK(!p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled && p.Find(Act::Change, SETTING_BITRATE)->enabled);
 		p.Press(p.Find(Act::Change, SETTING_TONE)->key);
 		CHECK(p.data.state.settings.tone == ToneStyle::Natural);
+		// But a VR title in a headset is made brighter there: that row counts, and tone mapping does not.
+		p.data.state.brightens_here = true;
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled);
+		// It has its own value: 0 at first, whatever the other is.
+		CHECK(p.data.state.settings.brightness == -BRIGHTNESS_STEPS && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "0" && p.Find(Act::Change, SETTING_BRIGHTNESS)->step == 0);
+		p.Press(bright);
+		CHECK(p.data.state.settings.vr_brightness == 1 && p.data.state.settings.brightness == -BRIGHTNESS_STEPS && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "+1");
+		p.data.state.brightens_here = false;
+		p.data.state.whitens_here   = true; // nor for what is made SDR here
+		p.Settle();
+		CHECK(p.Find(Act::Change, SETTING_BRIGHTNESS)->enabled && !p.Find(Act::Change, SETTING_TONE)->enabled && p.Find(Act::Change, SETTING_BRIGHTNESS)->value == "-5");
+		p.data.state.whitens_here = false;
 		p.data.state.makes_sdr = true;
 		p.Settle();
 		// Steam's library: no row where there is none, and grey where nothing is to be done.
@@ -2802,6 +2855,11 @@ void WhatCannotBeStartedNow() {
 
 // How a title ended, which one, and why if that is known.
 void HowATitleEnded() {
+	{
+		g_where = "outside Steam";
+		Player p(By::Pad, [](MadeUpData& d) { d.Boxes(); d.state.problem = Problem::OutsideSteam; });
+		CHECK(p.Says("Outside Steam", true) && p.Says("No controllers", true) && p.Find(Act::Answer, 1) == nullptr);
+	}
 	for (const auto& [problem, words]: {std::pair {Problem::Ended, "Game ended"}, {Problem::TitleCrashed, "Game crashed"}, {Problem::TitleClosed, "Game closed"}, {Problem::TitleStopped, "Game stopped"},
 	                                    {Problem::NotStarted, "Not started"}, {Problem::NotClosed, "Not closed"}, {Problem::TvOnly, "TV only"}}) {
 		g_where = words;
@@ -2884,7 +2942,7 @@ void FaultsAreAmber() {
 		}
 		return count;
 	};
-	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired, Problem::Crashed, Problem::TitleCrashed, Problem::TitleClosed, Problem::TitleStopped, Problem::NotClosed, Problem::TvOnly}) {
+	for (const auto problem: {Problem::NotFound, Problem::OtherKey, Problem::Busy, Problem::NoMemory, Problem::Lost, Problem::NotStarted, Problem::Ended, Problem::Unpaired, Problem::Crashed, Problem::TitleCrashed, Problem::TitleClosed, Problem::TitleStopped, Problem::NotClosed, Problem::TvOnly, Problem::OutsideSteam}) {
 		g_where = "problem " + std::to_string(static_cast<int>(problem));
 		Player p(By::Pad, [&](MadeUpData& d) { d.Boxes(); d.state.problem = problem; });
 		CHECK(amber(p) > 50);
@@ -3986,6 +4044,53 @@ void BrokenNames() {
 	CHECK(p.Says("Out of memory", true));
 }
 
+// The page of "--install": all of it is there at any shape of the window, and each button by a pointer, the keys and a pad.
+void ThePageThatInstalls() {
+	using Mark = InstallPage::Mark;
+	const InstallPage::Shown fault {"KytyLink 0.10.10",
+	                                {{Mark::Tick, "Installed"}, {Mark::Fault, "No menu entry"}, {Mark::Fault, "No answer"}},
+	                                "Start it from Steam. Keep the folder ~/kytylink-0.1.0-frame. Its pictures show after the headset restarts.",
+	                                {"Close"}};
+	const InstallPage::Shown remove {"Remove KytyLink?", {}, "Pairing and settings can stay for a later install.", {"Cancel", "Keep pairing", "Remove all"}};
+	const InstallPage::Shown turns {"KytyLink 0.1.0", {{Mark::Tick, "Installed"}, {Mark::Turns, "Asking Steam"}}, "", {}};
+	for (const auto [width, height]: {std::pair {880, 500}, {1920, 1080}, {640, 480}, {3840, 2160}}) {
+		g_where = "installing at " + std::to_string(width) + "x" + std::to_string(height);
+		InstallPage page;
+		ImGui::SetCurrentContext(page.Context());
+		Raster   raster;
+		uint64_t now   = 0;
+		auto     frame = [&](const InstallPage::Shown& shown, int times = 1) {
+			for (int i = 0; i < times; i++) {
+				raster.Textures(page.Frame(width, height, now += 100'000, shown));
+			}
+		};
+		const auto press = [&](Kind kind, float x = 0, float y = 0) {
+			PageEvent e;
+			e.kind = kind;
+			e.down = true;
+			e.x    = x;
+			e.y    = y;
+			e.direction = Direction::Right;
+			return page.Take(e);
+		};
+		CHECK(press(Kind::Press) == -1);
+		frame(turns);
+		CHECK(page.Cut().empty() && page.Buttons().empty() && press(Kind::Press) == -1 && press(Kind::Back) == -1);
+		frame(fault);
+		CHECK(page.Cut().empty() && page.Buttons().size() == 1 && press(Kind::Press) == -1); // too soon: it was for what was there before
+		frame(fault, 5);
+		CHECK(press(Kind::Press) == 0 && press(Kind::Back) == 0);
+		frame(remove, 6);
+		CHECK(page.Cut().empty() && page.Buttons().size() == 3 && press(Kind::Back) == 0 && press(Kind::Press) == 0);
+		for (int i = 0; i < 3; i++) {
+			const Rect r = page.Buttons()[static_cast<size_t>(i)];
+			CHECK(r.x >= 0 && r.Right() <= 1 && r.y >= 0 && r.Bottom() <= 1 && press(Kind::PointerPress, r.CentreX(), r.CentreY()) == i);
+			CHECK(press(Kind::Press) == i && press(Kind::Move) == -1);
+		}
+		CHECK(press(Kind::Press) == 2 && press(Kind::Back) == 0 && press(Kind::PointerPress, 0.5f, 0.1f) == -1);
+	}
+}
+
 void SteamInputSaysWhatItIs() {
 	g_where = "Steam Input";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(5); });
@@ -3994,6 +4099,21 @@ void SteamInputSaysWhatItIs() {
 	CHECK(note().empty());
 	p.Move(Direction::Right);
 	CHECK(p.Says("Steam Input") && note() == "Xbox pad");
+	// What is in the way of a Steam Controller: Steam beside the app matters only for one that is used directly, a right that is missing in both ways.
+	p.data.state.pad_trouble = PadTrouble::SteamToo;
+	p.Settle();
+	CHECK(note() == "Xbox pad");
+	p.data.state.pad_trouble = PadTrouble::NoRight;
+	p.Settle();
+	CHECK(note() == "No access");
+	p.Move(Direction::Right);
+	CHECK(p.Says("Direct") && note() == "No access");
+	p.data.state.pad_trouble = PadTrouble::SteamToo;
+	p.Settle();
+	CHECK(note() == "Steam runs");
+	p.data.state.pad_trouble = PadTrouble::None;
+	p.Settle();
+	CHECK(note().empty());
 }
 
 void HowToPlay() {
@@ -5207,7 +5327,7 @@ void AnythingGoes(uint32_t seed, int count) {
 			switch (upto(20)) {
 				case 0: s.link = static_cast<LinkStep>(upto(3)); break;
 				case 1: s.pairing = static_cast<PairingStep>(upto(5)); break;
-				case 2: s.problem = static_cast<Problem>(upto(static_cast<uint32_t>(Problem::TvOnly) + 1)); break;
+				case 2: s.problem = static_cast<Problem>(upto(static_cast<uint32_t>(Problem::OutsideSteam) + 1)); break;
 				case 3: s.step = static_cast<TitleStep>(upto(6)); break;
 				case 4: s.show = static_cast<Show>(upto(3)); break;
 				case 5: s.title = s.titles.empty() ? "gone" : s.titles[upto(static_cast<uint32_t>(s.titles.size()))].id; break;
@@ -5359,6 +5479,7 @@ int main(int argc, char** argv) {
 		{"how long", HowLong},
 		{"short texts", ShortTexts},
 		{"more fonts", MoreFonts},
+		{"only a text", OnlyAText},
 		{"settings' values", SettingsValues},
 		{"picture over the title", PictureOverTitle},
 		{"what the picture is", WhatThePictureIs},
@@ -5421,6 +5542,7 @@ int main(int argc, char** argv) {
 		{"an address without a box", AnAddressWithoutABox},
 		{"broken names", BrokenNames},
 		{"Steam Input says what it is", SteamInputSaysWhatItIs},
+		{"the page that installs", ThePageThatInstalls},
 		{"how to play", HowToPlay},
 		{"backgrounds follow the focus", BackgroundsFollowTheFocus},
 		{"backgrounds stand still", BackgroundsStandStill},

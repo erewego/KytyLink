@@ -34,8 +34,9 @@ void DecoderChoice::Begin(Gpu& gpu) {
 	if (m_file.empty()) {
 		return;
 	}
-	m_gpu  = &gpu;
-	m_card = std::string("2 ") + gpu.Name() + ", " + gpu.Driver(); // 2: of this check
+	m_gpu    = &gpu;
+	m_sample = gpu.IsProcessor() ? PROCESSOR : CARD;
+	m_card   = std::string("2 ") + gpu.Name() + ", " + gpu.Driver(); // 2: of this check
 	Load();
 	for (size_t i = 0; i < ALL && m_report != nullptr; i++) { // each report is to say it, not only that of the start that found it out
 		if (!m_found[i].text.empty()) {
@@ -209,7 +210,7 @@ VkResult DecoderChoice::Look() {
 				Choose();
 			}
 			m_decoder.Set(m_at == FULL ? m_way : static_cast<DecoderWay>(m_at));
-			m_times.reserve(PICTURES);
+			m_times.reserve(m_sample.pictures);
 			m_step = Step::Unpacks;
 			break;
 		}
@@ -218,11 +219,11 @@ VkResult DecoderChoice::Look() {
 			if (got != PictureDecoder::Got::Picture) {
 				return fails(r != VK_SUCCESS ? r : VK_ERROR_FORMAT_NOT_SUPPORTED);
 			}
-			const bool last = m_unpacked + 1 == WARM + PICTURES;
+			const bool last = m_unpacked + 1 == m_sample.warm + m_sample.pictures;
 			if ((r = Unpack(last)) != VK_SUCCESS) {
 				return fails(r);
 			}
-			if (m_unpacked++ >= WARM) {
+			if (m_unpacked++ >= m_sample.warm) {
 				m_times.push_back(m_gpu->TookUs(Gpu::Moment::Begin, Gpu::Moment::Decoded));
 			}
 			m_step = last ? Step::Compares : m_step;
@@ -233,11 +234,11 @@ VkResult DecoderChoice::Look() {
 			const auto                 close = KnownPicture::Compare(seen, KnownPicture::Planes(m_at == FULL), m_at == FULL);
 			std::ranges::sort(m_times);
 			const auto ms = [this](size_t at) { return static_cast<double>(m_times[at]) / 1000.0; };
-			m_found[m_at].us = m_times[PICTURES / 2];
+			m_found[m_at].us = m_times[m_times.size() / 2];
 			std::array<char, 200> text;
 			std::snprintf(text.data(), text.size(), "%s, %ux%u: %.1f %.1f %.1f dB, worst spot %.1f; %.2f ms, 95 of 100 within %.2f, most %.2f", close.Right() ? "right" : "WRONG",
 			              KnownPicture::WIDTH, KnownPicture::HEIGHT, static_cast<double>(close.planes[0]), static_cast<double>(close.planes[1]), static_cast<double>(close.planes[2]),
-			              static_cast<double>(close.spot), ms(PICTURES / 2), ms(PICTURES * 95 / 100), ms(PICTURES - 1));
+			              static_cast<double>(close.spot), ms(m_times.size() / 2), ms(m_times.size() * 95 / 100), ms(m_times.size() - 1));
 			Note(close.Right() ? State::Right : State::Wrong, text.data());
 			break;
 		}

@@ -1,12 +1,14 @@
 // The pads' parts one by one, with the time from the test and without SDL's pads or sound.
 #include "app/pads/dualSense.h"
 #include "app/pads/gamepad.h"
+#include "app/pads/gripStream.h"
 #include "app/pads/keyboardPad.h"
 #include "app/pads/motors.h"
 #include "app/pads/padForTitle.h"
 #include "app/pads/padNumbers.h"
 #include "app/pads/pieceBuffer.h"
 #include "app/pads/soundPlaces.h"
+#include "app/pads/steamPads.h"
 #include "app/pads/whichPads.h"
 #include "protocol/padSound.h"
 
@@ -17,10 +19,17 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <limits>
 #include <numbers>
 #include <set>
 #include <string>
 #include <vector>
+
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 using namespace KytyLink;
 
@@ -149,10 +158,10 @@ void Numbers() {
 void Which() {
 	const PadSeen dualsense {PadWay::Direct, 0x054c, 0x0ce6}, steams {PadWay::SteamInput, 0x054c, 0x0ce6};
 	const PadSeen xbox {PadWay::Direct, 0x045e, 0x0b12}, nameless {PadWay::SteamInput, VALVE, STEAM_VIRTUAL_PAD};
-	const auto    used = [](std::vector<PadSeen> all, PadWay chosen) {
+	const auto    used = [](std::vector<PadSeen> all, PadWay chosen, Nameless of_steam = Nameless::Full) {
         std::string s;
         for (size_t i = 0; i < all.size(); i++) {
-            s += IsUsed(i, all, chosen) ? '1' : '0';
+            s += IsUsed(i, all, chosen, of_steam) ? '1' : '0';
         }
         return s;
 	};
@@ -162,8 +171,13 @@ void Which() {
 	CHECK(used({dualsense, steams, xbox}, PadWay::SteamInput) == "011");
 	CHECK(used({dualsense, xbox, nameless, nameless}, PadWay::Direct) == "1100" && used({dualsense, xbox, nameless, nameless}, PadWay::SteamInput) == "0011");
 	CHECK(used({nameless}, PadWay::Direct) == "1");
+	// Steam runs and has not started the app: what it makes of the pads belongs to its own pages, and says nothing here. It is better than none, and no more.
+	CHECK(used({dualsense, nameless}, PadWay::SteamInput) == "01" && used({dualsense, nameless}, PadWay::SteamInput, Nameless::Alone) == "10");
+	CHECK(used({nameless, dualsense, xbox}, PadWay::SteamInput, Nameless::Alone) == "011" && used({nameless, xbox}, PadWay::Direct, Nameless::Alone) == "01");
+	CHECK(used({nameless, nameless}, PadWay::Direct, Nameless::Alone) == "11" && used({nameless}, PadWay::SteamInput, Nameless::Alone) == "1");
+	CHECK(used({dualsense, steams, nameless}, PadWay::SteamInput, Nameless::Alone) == "010" && used({dualsense, steams, nameless}, PadWay::Direct, Nameless::Alone) == "100");
 	// In a headset one without a name may be the headset's own controllers, which are read there already. It does not stand for a real pad either.
-	const auto in_headset = [](size_t which, std::vector<PadSeen> all, PadWay chosen) { return IsUsed(which, all, chosen, true); };
+	const auto in_headset = [](size_t which, std::vector<PadSeen> all, PadWay chosen) { return IsUsed(which, all, chosen, Nameless::Never); };
 	CHECK(!in_headset(0, {nameless}, PadWay::Direct) && !in_headset(0, {nameless}, PadWay::SteamInput));
 	CHECK(in_headset(0, {dualsense, nameless}, PadWay::SteamInput) && !in_headset(1, {dualsense, nameless}, PadWay::SteamInput));
 	CHECK(!in_headset(0, {dualsense, steams}, PadWay::SteamInput) && in_headset(1, {dualsense, steams}, PadWay::SteamInput));
@@ -469,6 +483,383 @@ void Pieces() {
 	CHECK(std::ranges::all_of(few, [](float x) { return x == 0; }));
 }
 
+// ---- The grips of Valve's controller of 2026: what is sent, with the time from the test
+
+float FromMuLaw(uint8_t code) {
+	const int turned = ~code & 0xff, octave = turned >> 4 & 7;
+	const int size   = ((((turned & 0x0f) << 3) + 132) << octave) - 132;
+	return static_cast<float>((turned & 0x80) != 0 ? -size : size) / 32768;
+}
+
+void MuLawCodes() {
+	CHECK(MuLaw(0) == 0xff && MuLaw(1) == 0x80 && MuLaw(-1) == 0x00 && MuLaw(7) == 0x80 && MuLaw(-7) == 0x00); // the ends, as G.711 has them
+	CHECK(MuLaw(std::numeric_limits<float>::quiet_NaN()) == 0xff && MuLaw(std::numeric_limits<float>::infinity()) == 0xff);
+	bool same = true, up = true;
+	float last = -2;
+	for (int i = -32000; i <= 32000; i++) {
+		const float x = static_cast<float>(i) / 32768, y = FromMuLaw(MuLaw(x));
+		same = same && std::abs(x - y) <= std::abs(x) / 30 + 0.0002f;
+		up   = up && y >= last;
+		last = y;
+	}
+	CHECK(same && up);
+}
+
+struct Sent {
+	uint64_t             at_us = 0;
+	std::vector<uint8_t> report;
+};
+
+// A title that sends a tone to one controller, and that controller.
+struct Grip {
+	GripStream        stream;
+	std::vector<Sent> sent;
+	uint64_t          now     = 1000000;
+	bool              takes   = true;
+	uint64_t          each_us = 0; // so long it takes with one
+	double            hz = 160, strength = 0.5;
+	double            offset = 0; // that stays as it is, also without a tone
+
+	explicit Grip(GripFormat format): stream(format) {}
+
+	// `plays`: whether pieces come, `loud`: whether there is something in them.
+	void Run(uint64_t for_us, bool loud, bool plays = true) {
+		const uint64_t end  = now + for_us;
+		uint64_t       next = m_piece_at > now ? m_piece_at : now, ask = now;
+		while (now < end) {
+			if (plays && now >= next) {
+				std::vector<uint8_t> piece;
+				for (int i = 0; i < PAD_WAVEFORM_FORMAT.frames; i++, m_at++) {
+					const auto x = static_cast<int16_t>(std::lround(((loud ? std::sin(2 * std::numbers::pi * hz * m_at / PAD_WAVEFORM_FORMAT.rate) * strength : 0) + offset) * 32767));
+					for (const int y: {int {x}, x / 2}) { // the right one half as strong
+						piece.push_back(static_cast<uint8_t>(y & 0xff));
+						piece.push_back(static_cast<uint8_t>(y >> 8 & 0xff));
+					}
+				}
+				next += 16000000 / 3000;
+				if (stream.Put(now, PAD_WAVEFORM_FORMAT, piece)) {
+					ask = std::min(ask, now);
+				}
+			}
+			if (now >= ask) {
+				Ask(ask);
+			}
+			now = std::max(now + 1, std::min({end, plays ? next : end, ask}));
+		}
+		m_piece_at = next;
+	}
+	void Ask(uint64_t& ask) {
+		std::array<uint8_t, GripStream::REPORT> report;
+		const size_t                            size = stream.Next(now, report, ask);
+		if (size != 0) {
+			sent.push_back({now, {report.begin(), report.begin() + static_cast<ptrdiff_t>(size)}});
+			now += each_us;
+			stream.Wrote(now, takes);
+			ask = now;
+		}
+	}
+	[[nodiscard]] bool Plays() const { return stream.Plays(now); }
+	[[nodiscard]] bool IsBroken() const { return stream.IsBroken(now); }
+	// Until there is nothing more.
+	void Empty() {
+		for (uint64_t ask = now; ask != GripStream::NEVER;) {
+			now = std::max(now, ask);
+			Ask(ask);
+		}
+	}
+	[[nodiscard]] size_t Count(uint8_t id, int second = -1) const {
+		return static_cast<size_t>(std::ranges::count_if(sent, [&](const Sent& s) { return s.report[0] == id && (second < 0 || s.report[1] == second); }));
+	}
+	// The greatest value of a grip, and how often the wave turned.
+	[[nodiscard]] std::pair<float, int> Felt(size_t side) const {
+		float most = 0, last = 0;
+		int   turns = 0;
+		for (const Sent& s: sent) {
+			for (size_t i = 0; s.report[0] == 0x88 && i < 31; i++) {
+				const float x = FromMuLaw(s.report[2 + side * 31 + i]);
+				most          = std::max(most, std::abs(x));
+				turns += last < 0 && x > 0 ? 1 : 0;
+				last = x != 0 ? x : last;
+			}
+		}
+		return {most, turns};
+	}
+
+private:
+	int      m_at       = 0;
+	uint64_t m_piece_at = 0;
+};
+
+const GripFormat BY_CABLE {8, 8000}, BY_RECEIVER {9, 4000};
+
+void WhoHasGrips() {
+	CHECK(GripFormatOf(VALVE, 0x1302, false) == BY_CABLE && GripFormatOf(VALVE, 0x1302, true) == BY_CABLE && GripFormatOf(VALVE, 0x1304, false) == BY_RECEIVER);
+	CHECK(GripFormatOf(VALVE, 0x1303, true) == BY_RECEIVER && !GripFormatOf(VALVE, 0x1303, false)); // Bluetooth was measured on Windows alone
+	for (const uint16_t other: {0x1102, 0x1142, 0x1205, 0x1305, 0x11ff}) {
+		CHECK(!GripFormatOf(VALVE, other, true));
+	}
+	CHECK(!GripFormatOf(0x054c, 0x1302, true) && IsGripReceiver(VALVE, 0x1304) && !IsGripReceiver(VALVE, 0x1302) && !IsGripReceiver(0x054c, 0x1304));
+}
+
+// What a device says of itself, cut down to what matters here: "report id" is 0x85 and the number.
+void WhoKnowsTheReports() {
+	using Bytes = std::vector<uint8_t>;
+	const Bytes both {0x06, 0x00, 0xff, 0x09, 0x01, 0xa1, 0x01, 0x85, 0x80, 0x95, 0x09, 0x91, 0x02, 0x85, 0x86, 0x95, 0x03, 0x91, 0x02, 0x85, 0x88, 0x95, 0x3f, 0x91, 0x02, 0xc0};
+	CHECK(KnowsGripReports(both));
+	for (const size_t at: {size_t {14}, size_t {20}}) { // without the one or the other
+		Bytes one = both;
+		one[at]   = 0x81;
+		CHECK(!KnowsGripReports(one));
+	}
+	// A keyboard; values that look like both; one that ends in the middle; nothing.
+	CHECK(!KnowsGripReports(Bytes {0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x95, 0x08, 0x81, 0x02, 0xc0}));
+	CHECK(!KnowsGripReports(Bytes {0x27, 0x85, 0x86, 0x85, 0x88, 0x26, 0x85, 0x86, 0x26, 0x85, 0x88, 0xfe, 0x04, 0x00, 0x85, 0x86, 0x85, 0x88}));
+	CHECK(!KnowsGripReports(std::span(both).first(20)) && !KnowsGripReports({}) && !KnowsGripReports(Bytes {0xfe}) && !KnowsGripReports(Bytes {0x85}));
+	// After an item of the long kind they count again.
+	CHECK(KnowsGripReports(Bytes {0xfe, 0x01, 0x00, 0x85, 0x85, 0x86, 0x85, 0x88}));
+}
+
+void GripsPlay() {
+	for (const GripFormat& format: {BY_CABLE, BY_RECEIVER}) {
+		Grip g(format);
+		g.Run(2000000, false);
+		CHECK(g.sent.empty() && !g.Plays()); // nothing to feel: the controller hears nothing of us
+		const uint64_t begun = g.now;
+		g.Run(1000000, true);
+		CHECK(g.Plays() && g.sent.size() > 10);
+		// Switched on first, both channels, in the coding of this way to it.
+		CHECK((g.sent[0].report == std::vector<uint8_t> {0x86, 2, 5, format.code}) && (g.sent[1].report == std::vector<uint8_t> {0x86, 2, 2, format.code}) && g.sent[2].report[0] == 0x88);
+		CHECK(g.sent[0].at_us - begun < 6000);
+		// A second of it, at its pace: 258 or 129 reports, never two at once.
+		const double due = format.rate / 31.0;
+		CHECK(std::abs(static_cast<double>(g.Count(0x88)) - due) < due * 0.03);
+		uint64_t closest = UINT64_MAX;
+		for (size_t i = 3; i < g.sent.size(); i++) {
+			CHECK(g.sent[i].report.size() == 64 && g.sent[i].report[1] == 31);
+			closest = std::min(closest, g.sent[i].at_us - g.sent[i - 1].at_us);
+		}
+		CHECK(closest + 2 >= 31000000 / format.rate);
+		// The tone that was sent, 5 dB weaker, and the right one half of the left.
+		const auto left = g.Felt(0), right = g.Felt(1);
+		CHECK(left.first > 0.25f && left.first < 0.31f && std::abs(right.first - left.first / 2) < 0.02f && std::abs(left.second - 160) <= 4 && std::abs(right.second - 160) <= 4);
+
+		// 100 ms after the end it is switched off, though pieces of silence still come, and then nothing more is sent.
+		g.sent.clear();
+		const uint64_t over = g.now;
+		g.Run(1000000, false);
+		CHECK(!g.Plays() && g.Count(0x86, 1) == 2 && g.Count(0x86, 2) == 0 && g.sent.back().report == (std::vector<uint8_t> {0x86, 1, 2, format.code}));
+		CHECK(g.sent.back().at_us > over + 90000 && g.sent.back().at_us < over + 140000);
+		// The next one begins at once: no silence from before stands in its way.
+		g.sent.clear();
+		const uint64_t again = g.now;
+		g.Run(100000, true);
+		uint64_t first = 0;
+		for (const Sent& s: g.sent) {
+			first = first == 0 && s.report[0] == 0x88 && std::ranges::any_of(std::span(s.report).subspan(2), [](uint8_t c) { return std::abs(FromMuLaw(c)) > 0.05f; }) ? s.at_us : first;
+		}
+		CHECK(first != 0 && first - again < 25000);
+	}
+	// As it was measured: 5 dB less than on a DualSense from 40 to 500 Hz, 20 dB less at 800.
+	for (const GripFormat& format: {BY_CABLE, BY_RECEIVER}) {
+		const auto decibels = [&](double hz) {
+			Grip g(format);
+			g.hz = hz;
+			g.Run(300000, true);
+			g.sent.clear(); // (how a tone begins is another matter)
+			g.Run(300000, true);
+			return 20 * std::log10(static_cast<double>(g.Felt(0).first) / 0.5);
+		};
+		const double lowest = decibels(40), low = decibels(150), middle = decibels(500), high = decibels(800), highest = decibels(1200);
+		std::printf("grips at %u: %.1f dB at 40 Hz, %.1f at 150, %.1f at 500, %.1f at 800, %.1f at 1200\n", format.rate, lowest, low, middle, high, highest);
+		CHECK(std::abs(lowest + 5) < 1 && std::abs(low + 5) < 0.5 && std::abs(middle + 5) < 1.5 && std::abs(high + 20) < 1.5 && std::abs(highest + 20) < 1.5);
+	}
+}
+
+void GripsHoldNothing() {
+	// An offset that stays as it is moves nothing: the sound is not switched on for it.
+	Grip g(BY_CABLE);
+	g.offset = 0.4;
+	g.Run(1000000, false);
+	CHECK(g.sent.empty() && !g.Plays());
+	// Under a tone it is taken out, and it does not keep the sound on when the tone is over.
+	g.Run(300000, true);
+	g.sent.clear();
+	g.Run(300000, true);
+	double sum = 0, count = 0;
+	for (const Sent& s: g.sent) {
+		for (size_t i = 0; s.report[0] == 0x88 && i < 31; i++, count++) {
+			sum += static_cast<double>(FromMuLaw(s.report[2 + i]));
+		}
+	}
+	CHECK(count > 1000 && std::abs(sum / count) < 0.01 && g.Felt(0).first < 0.35f);
+	g.Run(500000, false);
+	CHECK(!g.Plays() && g.Count(0x86, 1) == 2);
+}
+
+void GripsKeepOn() {
+	// "On" again every three seconds, between two of the others.
+	Grip g(BY_RECEIVER);
+	g.Run(10000000, true);
+	CHECK(g.Count(0x86, 2) == 8 && g.Count(0x86, 1) == 0);
+	// The title falls silent, or the pages come: at once nothing is felt, and it is switched off soon.
+	g.stream.Silent();
+	g.sent.clear();
+	g.Run(300000, false, false);
+	g.sent.erase(g.sent.begin(), g.sent.begin() + 1); // (the filter's last millisecond)
+	CHECK(g.Count(0x88) > 5 && g.Felt(0).first < 0.01f && g.Count(0x86, 1) == 2 && !g.Plays());
+	// Pieces that stop coming, as when the connection is lost.
+	g.Run(200000, true);
+	CHECK(g.Plays());
+	g.Run(300000, false, false);
+	CHECK(!g.Plays() && g.Count(0x86, 1) == 4);
+	// The end in the middle of a sound: off is the last that it hears, and nothing begins any more.
+	g.Run(200000, true);
+	g.stream.End();
+	g.sent.clear();
+	g.Empty();
+	CHECK(g.sent.size() == 2 && g.Count(0x86, 1) == 2 && !g.Plays());
+	g.Run(200000, true);
+	CHECK(g.sent.size() == 2);
+
+	// An engine that never stops: one report in 25000 is left out, so that the controller's slower clock gathers no delay. 200 s by the cable are 51600.
+	Grip engine(BY_CABLE);
+	engine.Run(200000000, true);
+	const auto due = static_cast<size_t>(200 * 8000 / 31);
+	CHECK(engine.Count(0x88) + 2 <= due + 2 && engine.Count(0x88) + 6 >= due);
+	size_t holes = 0;
+	uint64_t last = 0;
+	for (const Sent& s: engine.sent) {
+		holes += s.report[0] == 0x88 && last != 0 && s.at_us - last > 7000 ? 1 : 0;
+		last = s.report[0] == 0x88 ? s.at_us : last;
+	}
+	CHECK(holes == 2);
+}
+
+void GripsRefused() {
+	// A stall: tried again, switched on anew, and then it goes on.
+	Grip g(BY_CABLE);
+	g.Run(500000, true);
+	g.takes = false;
+	g.Run(200000, true);
+	const size_t tried = g.sent.size();
+	g.takes = true;
+	g.sent.clear();
+	g.Run(500000, true);
+	CHECK(!g.IsBroken() && g.Plays() && g.Count(0x86, 2) >= 2 && g.Count(0x88) > 100 && tried < 200);
+	// It never comes back: given up after a second, however long each of them takes, and then nothing more is tried.
+	for (const uint64_t each_us: {uint64_t {0}, uint64_t {200000}}) {
+		Grip gone(BY_CABLE);
+		gone.Run(200000, true);
+		gone.takes   = false;
+		gone.each_us = each_us;
+		gone.sent.clear();
+		gone.Run(3000000, true);
+		CHECK(gone.IsBroken() && !gone.stream.IsSlow(gone.now) && !gone.Plays() && gone.sent.size() >= 5 && gone.sent.size() < 130);
+		CHECK(gone.sent.back().at_us - gone.sent.front().at_us > 700000 && gone.sent.back().at_us - gone.sent.front().at_us < 1300000);
+		CHECK(gone.Count(0x86, 1) == 1 && gone.sent.back().report[1] == 1 && gone.stream.IsThereOn()); // the last try is to switch it off
+	}
+	// Off is refused once: said again.
+	Grip off(BY_CABLE);
+	off.Run(200000, true);
+	off.stream.End();
+	off.takes = false;
+	uint64_t ask = off.now;
+	off.sent.clear();
+	off.Ask(ask);
+	off.takes = true;
+	off.Empty();
+	CHECK(off.Count(0x86, 1) == 3 && !off.Plays());
+	// One that does not come back: after a quarter of a second it does not play any more, though nobody has said how that went. And it stays so when it comes back after all.
+	Grip stuck(BY_CABLE);
+	stuck.Run(200000, true);
+	std::array<uint8_t, GripStream::REPORT> report;
+	for (ask = stuck.now; stuck.stream.Next(stuck.now, report, ask) == 0;) {
+		stuck.now = ask;
+	}
+	const uint64_t given = stuck.now;
+	stuck.now            = given + GripStream::SLOW_US;
+	CHECK(stuck.Plays() && !stuck.IsBroken());
+	stuck.now++;
+	CHECK(!stuck.Plays() && stuck.IsBroken() && stuck.stream.IsSlow(stuck.now));
+	stuck.stream.Wrote(given + 900000, true);
+	stuck.now = given + 900001;
+	CHECK(!stuck.Plays() && stuck.stream.IsSlow(stuck.now) && stuck.stream.IsThereOn());
+	// It is only switched off, for it may take that all the same.
+	stuck.sent.clear();
+	stuck.Empty();
+	CHECK(stuck.sent.size() == 2 && stuck.Count(0x86, 1) == 2 && !stuck.stream.IsThereOn());
+	// One that takes longer than it may: it is behind, but never hurries after it.
+	Grip slow(BY_RECEIVER);
+	slow.each_us = 12000;
+	slow.Run(2000000, true);
+	slow.each_us = 0;
+	slow.sent.clear();
+	slow.Run(1000000, true);
+	CHECK(slow.Count(0x88) <= 134);
+	// What makes no sense changes nothing.
+	Grip odd(BY_CABLE);
+	CHECK(!odd.stream.Put(1, {.rate = 0, .frames = 4}, std::vector<uint8_t>(1, 1)) && !odd.stream.Put(1, PAD_WAVEFORM_FORMAT, {}));
+}
+
+// Controllers that the system lists and does not let this user open: made-up folders in place of /sys/class/hidraw and /dev.
+void Rights() {
+#if defined(__linux__) && !defined(__ANDROID__)
+	if (geteuid() == 0) {
+		std::printf("rights: not looked at, root may open everything\n");
+		return;
+	}
+	namespace fs     = std::filesystem;
+	const fs::path root = fs::temp_directory_path() / ("kytylink-rights-" + std::to_string(getpid()));
+	const fs::path listed = root / "listed", devices = root / "dev";
+	fs::remove_all(root);
+	fs::create_directories(devices);
+	CHECK(!MayNotOpenSteamPad(listed, devices)); // no such list
+	const auto add = [&](const std::string& name, const std::string& uevent, bool may, bool there = true) {
+		fs::create_directories(listed / name / "device");
+		std::ofstream(listed / name / "device" / "uevent") << uevent;
+		if (there) {
+			std::ofstream(devices / name) << "x";
+			fs::permissions(devices / name, may ? fs::perms::owner_read | fs::perms::owner_write : fs::perms::none);
+		}
+	};
+	const auto of = [](const char* id) { return std::string("DRIVER=hid-generic\nHID_ID=") + id + "\nHID_NAME=Made up\n"; };
+	add("hidraw0", of("0003:0000054C:00000CE6"), false);
+	add("hidraw1", of("0003:000028DE:00001100"), false); // Valve's too, and no controller
+	add("hidraw2", "nothing", false);
+	add("hidraw8", of("0003:000028DE"), false); // lines that are not as the kernel writes them
+	add("hidraw9", of("0003:000028DE:00001304:1"), false);
+	add("hidraw10", of("0003:000028DE:"), false);
+	add("hidraw11", of(":000028DE:00001304"), false);
+	add("hidraw12", "HID_ID=", false);
+	fs::create_directories(listed / "hidraw3");
+	add("hidraw4", of("0003:000028DE:00001304"), false, false); // it is listed, and has no device here: rights would not help
+	CHECK(!MayNotOpenSteamPad(listed, devices));
+	add("hidraw5", of("0003:000028DE:00001304"), false);
+	CHECK(MayNotOpenSteamPad(listed, devices));
+	add("hidraw6", of("0003:000028DE:00001304"), true); // one of its several can be opened
+	CHECK(!MayNotOpenSteamPad(listed, devices));
+	add("hidraw7", of("0005:000028DE:00001303"), false); // another controller, by Bluetooth
+	CHECK(MayNotOpenSteamPad(listed, devices));
+	add("hidraw7", of("0005:000028DE:00001303"), true);
+	CHECK(!MayNotOpenSteamPad(listed, devices));
+
+	// Two controllers on one receiver, and one on another: the system's own tree, with links from its list.
+	const auto on = [&](const std::string& name, const char* usb, const char* interface) {
+		const fs::path hid = root / "devices" / usb / (std::string(usb) + ":1." + interface) / ("0003:28DE:1304." + name);
+		fs::create_directories(hid / "hidraw" / name);
+		fs::create_directory_symlink("../..", hid / "hidraw" / name / "device");
+		fs::create_directory_symlink(hid / "hidraw" / name, listed / name);
+		return SteamReceiverOf("/dev/" + name, listed);
+	};
+	const std::string first = on("hidraw20", "3-2", "3"), second = on("hidraw21", "3-2", "5"), other = on("hidraw22", "3-4", "3");
+	CHECK(first.ends_with("3-2") && first == second && other.ends_with("3-4"));
+	CHECK(SteamReceiverOf("/dev/hidraw99", listed).empty() && SteamReceiverOf("", listed).empty());
+	fs::remove_all(root);
+#else
+	CHECK(!MayNotOpenSteamPad()); // no other system has such rights
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -482,6 +873,14 @@ int main() {
 	Devices();
 	Keyboard();
 	Batteries();
+	Rights();
 	Pieces();
+	MuLawCodes();
+	WhoHasGrips();
+	WhoKnowsTheReports();
+	GripsPlay();
+	GripsHoldNothing();
+	GripsKeepOn();
+	GripsRefused();
 	return Result();
 }

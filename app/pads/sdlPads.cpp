@@ -6,11 +6,15 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_thread.h>
+#include <SDL3/SDL_version.h>
 
 #include <algorithm>
 #include <utility>
 
 namespace KytyLink {
+
+// An older one, from a folder that was given for it (FETCHCONTENT_SOURCE_DIR_SDL3), builds just as well, and then a Steam Controller of 2026 has no gyro when Steam runs beside the app.
+static_assert(SDL_VERSION_ATLEAST(3, 4, 22), "SDL is older than cmake/sdl3.cmake says");
 
 void SdlPads::BeforeSdl() {
 	// (over what Steam has put into the environment)
@@ -75,6 +79,7 @@ void SdlPads::Work() {
 		}
 	}
 	LeaveKeyboard();
+	m_grips.End();
 	m_known      = {};
 	m_connection = 0;
 }
@@ -92,6 +97,10 @@ void SdlPads::Tick(uint64_t now_us) {
 	bool       lost   = false;
 	const auto events = m_events.Take(lost);
 	look              = look || lost || std::ranges::any_of(events, [](const PadEvent& e) { return e.kind == PadEvent::Kind::PadsChanged; });
+	if (!m_shows && !m_only_virtual && now_us >= m_rights_at) {
+		m_rights_at = now_us + RIGHTS_US;
+		m_no_right  = MayNotOpenSteamPad(m_listed, m_devices);
+	}
 	if (look) {
 		m_look_at = now_us + LOOK_US;
 		Look();
@@ -155,7 +164,7 @@ void SdlPads::Look() {
 		}
 	}
 	const PadWay chosen = m_settings.controllers == Controllers::Direct ? PadWay::Direct : PadWay::SteamInput;
-	const auto   used   = [&](size_t i) { return IsUsed(i, std::span(seen).first(count), chosen, m_settings.in_headset); };
+	const auto   used   = [&](size_t i) { return IsUsed(i, std::span(seen).first(count), chosen, m_settings.in_headset ? Nameless::Never : m_from_steam ? Nameless::Full : Nameless::Alone); };
 	for (size_t i = 0; i < count; i++) { // first those that go, so that their numbers are free
 		const Seat* seat = Find(m_known[which[i]].id);
 		if (seat != nullptr && !used(i)) {
@@ -179,10 +188,19 @@ void SdlPads::Look() {
 
 void SdlPads::Say(PadWay chosen) {
 	PadsNow now;
-	for (const Seat& seat: m_seats) {
+	now.no_right = m_no_right;
+	now.cured    = m_mark->HasCured();
+	for (uint8_t i = 0; i < MAX_PADS; i++) {
+		const Seat& seat = m_seats[i];
 		if (seat.pad != nullptr) {
+			now.grips += m_grips.Can(i) ? 1 : 0;
+			now.no_grips = now.no_grips != GripFault::None ? now.no_grips : m_grips.Failed(i);
 			now.pads++;
 			now.other_way   = now.other_way || seat.is.way != chosen;
+			if (const PadSeen what = seat.pad->Seen(); what.maker == VALVE) {
+				now.steam_pad = now.steam_pad || what.way == PadWay::Direct;
+				now.no_right  = false;
+			}
 			now.needs_cable = now.needs_cable || (seat.pad->IsDualSense() && seat.pad->IsWireless());
 		}
 	}
@@ -214,6 +232,7 @@ void SdlPads::Leave(uint8_t number) {
 		seat.pad->Do(NowUs(), {}, false, PadSoundTo::AsItIs);
 	}
 	m_sounds.Set(number, {});
+	m_grips.Set(number, {});
 	if (seat.told) {
 		m_link->Gone(number);
 	}
@@ -284,6 +303,7 @@ void SdlPads::FollowConnection() {
 	for (uint8_t i = 0; i < MAX_PADS; i++) {
 		m_sounds.Silent(i, PadSound::Waveform);
 		m_sounds.Silent(i, PadSound::Speaker);
+		m_grips.Silent(i);
 	}
 }
 
@@ -311,13 +331,21 @@ void SdlPads::Serve(uint8_t number, uint64_t now_us) {
 		m_chord = true;
 	}
 
-	const PadSounds::Has has = m_sounds.Of(number);
+	// The grips are there for as long as there is a connection; nothing is sent to them before the title has something for them, but for a controller that was left switched on (GripMark).
+	GripSounds::Wish wish;
+	if (const PadSeen what = seat.pad->Seen(); what.way == PadWay::Direct) {
+		wish = {.pad = seat.pad->Id(), .maker = what.maker, .product = what.product, .path = seat.pad->Path(), .plays = connected && m_settings.grips};
+	}
+	m_grips.Set(number, wish);
+	const bool           grips = m_grips.Can(number);
+	const PadSounds::Has has   = m_sounds.Of(number);
 	PadDescription       is  = seat.is;
 	const auto               can = [&](uint32_t what, bool it_can) { is.can = it_can ? is.can | what : is.can & ~what; };
-	can(PAD_WAVEFORM | PAD_SPEAKER, has.sound);
+	can(PAD_SPEAKER, has.sound);
+	can(PAD_WAVEFORM, has.sound || grips);
 	can(PAD_HEADPHONES, has.sound && has.headphones);
 	can(PAD_MICROPHONE, has.microphone && m_settings.microphone);
-	can(PAD_HAPTICS, (is.can & PAD_HAPTICS) != 0 && !has.sound); // it gets the waveform instead
+	can(PAD_HAPTICS, (is.can & PAD_HAPTICS) != 0 && !has.sound && !grips); // it gets the waveform instead
 	Tell(number, is, seat.title.State());
 
 	// The microphone: while the title listens, the player allows it, and the title is what the player sees.
@@ -340,14 +368,22 @@ void SdlPads::Serve(uint8_t number, uint64_t now_us) {
 	}
 	for (const PadSound what: {PadSound::Waveform, PadSound::Speaker}) {
 		for (PadSoundPiece piece; m_link->TakeSound(number, what, now_us, piece);) {
-			m_sounds.Play(number, what, now_us, piece.format, piece.bytes);
+			if (!grips) {
+				m_sounds.Play(number, what, now_us, piece.format, piece.bytes);
+			} else if (m_shows && what == PadSound::Waveform) {
+				m_grips.Play(number, now_us, piece.format, piece.bytes);
+			}
 		}
 	}
 	if (!m_shows) {
 		m_sounds.Silent(number, PadSound::Waveform);
+		m_grips.Silent(number);
+	}
+	if (m_grips.Plays(number)) { // one of the two ways at a time: the controller's own vibration comes when the sound is over
+		effects.low_motor = effects.high_motor = 0;
 	}
 	const bool plays = connected && has.sound;
-	seat.pad->Do(now_us, effects, has.sound, !plays ? PadSoundTo::AsItIs : has.headphones ? PadSoundTo::Headphones : PadSoundTo::Speaker);
+	seat.pad->Do(now_us, effects, has.sound || grips, !plays ? PadSoundTo::AsItIs : has.headphones ? PadSoundTo::Headphones : PadSoundTo::Speaker);
 }
 
 void SdlPads::ServeKeyboard(uint64_t now_us) {

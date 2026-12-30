@@ -168,7 +168,7 @@ bool Code(MadeUpCoder& coder, const std::vector<float>& ground, Head& head, std:
 		for (const float l: rgb) {
 			ten.push_back(static_cast<uint16_t>(std::lround(l * 1023)));
 		}
-		ok = coder.CodeHdr(ten, head.facts, bytes, picture);
+		ok = coder.CodeTen(ten, head.facts, bytes, picture);
 	} else {
 		std::vector<uint8_t> rgba;
 		rgba.reserve(rgb.size() / 3 * 4);

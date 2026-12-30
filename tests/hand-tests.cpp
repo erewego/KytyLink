@@ -1,0 +1,654 @@
+// The controllers beside the pages in a headset that is not there: where each eye sees them, by either way in which a headset gives their models, what is seen when there is none, and when nothing
+// of them may be seen or asked for. The models are made by the test (made-up-model.h).
+//
+// Without a graphics card that can show it is skipped (77).
+#include "app/headset/controllerPad.h"
+#include "app/headset/handModels.h"
+#include "app/headset/headsetScreen.h"
+#include "app/player/player.h"
+#include "app/report/reportFile.h"
+#include "transport/sleeper.h"
+
+#include "made-up-headset.h"
+#include "made-up-model.h"
+#include "made-up-parts.h"
+#include "made-up-video.h"
+#include "own-name.h"
+#include "pads-check.h"
+#include "some-of-them.h"
+
+#include <SDL3/SDL.h>
+#include <imgui.h>
+
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace KytyLink;
+
+extern const unsigned char ROBOTO[]; // the pages' letters (cmake/imgui.cmake)
+extern const size_t        ROBOTO_BYTES;
+
+namespace {
+
+using Models = MadeUpHeadset::Wish::Models;
+using Seen   = MadeUpHeadset::Seen;
+
+constexpr uint64_t             SECOND_US   = 1000000;
+constexpr uint32_t             SIDE        = 900; // pixels of what an eye sees
+constexpr XrSpaceLocationFlags TRACKED     = XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+constexpr XrSpaceLocationFlags PLACED_ONLY = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+constexpr ImU32                PAGE        = IM_COL32(24, 28, 44, 255);
+
+const Pose HEAD       = Upright(0, {0, 1.6f, 0});
+const Pose LEFT_HAND  = {{0, 0, 0, 1}, {-0.15f, 1.4f, -0.45f}};
+const Pose RIGHT_HAND = {{0, 0, 0, 1}, {0.15f, 1.4f, -0.45f}};
+
+MadeUpCoder g_coder;
+
+bool Near(const Vector3& a, const Vector3& b, float off = 1e-3f) {
+	return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= off;
+}
+
+Vector3 On(const Pose& pose, const Vector3& at) {
+	return Joined(pose, {{0, 0, 0, 1}, at}).position;
+}
+
+// The player before a page of one colour, or in a title.
+struct Room {
+	MadeUpHeadset                  headset;
+	MadeUpFeed                     feed;
+	std::filesystem::path          folder = OwnName("hand-tests-report");
+	ReportFile                     report;
+	ImGuiContext*                  context = ImGui::CreateContext();
+	std::unique_ptr<HeadsetScreen> screen  = MakeHeadsetScreen(MadeUpHeadset::Way());
+	ControllerPad                  pad {4};
+	HeadsetLook                    look;
+	Error                          error;
+	bool                           begun = false;
+
+	explicit Room(const MadeUpHeadset::Wish& wish): headset(wish) {
+		std::filesystem::create_directories(folder);
+		CHECK(report.Open(folder));
+		ImGui::SetCurrentContext(context);
+		ImGui::GetIO().IniFilename = nullptr;
+		ImFontConfig config;
+		config.FontDataOwnedByAtlas = false;
+		ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(ROBOTO), static_cast<int>(ROBOTO_BYTES), 20, &config);
+		ReadyForPages(*context);
+		headset.Head(HEAD);
+		headset.Hold(LEFT, LEFT_HAND);
+		headset.Hold(RIGHT, RIGHT_HAND);
+		screen->Use(&report, {});
+		begun = screen->Begin(nullptr, feed, error);
+		CHECK(begun);
+	}
+	~Room() {
+		Told();
+		ImGui::DestroyContext(context);
+		CHECK(headset.Broken().empty());
+	}
+	// It ends, and this is what the report has of the controllers.
+	std::string Told() {
+		if (!std::exchange(begun, false)) {
+			return {};
+		}
+		screen->End();
+		const auto file = report.File();
+		report.Close();
+		std::ifstream in(file);
+		std::string   said;
+		for (std::string line; std::getline(in, line);) {
+			if (const auto at = line.find("controllers: "); at != std::string::npos) {
+				said += line.substr(at) + "\n";
+			}
+		}
+		in.close();
+		std::filesystem::remove_all(folder);
+		std::printf("%s", said.c_str());
+		return said;
+	}
+
+	bool Step(bool pages = true, bool title = false, bool hands = true) {
+		if (!screen->Look(look, error)) {
+			return false;
+		}
+		std::vector<PageEvent> events;
+		pad.Take(look.controllers, look.focused, screen->PagesPlane(), NowUs(), events);
+		screen->Show(pages ? pad.Pointing() : std::nullopt, pages && hands);
+		ImGui::SetCurrentContext(context);
+		ImGui::GetIO().DisplaySize = {1280, 720};
+		ImGui::GetIO().DeltaTime   = 0.016f;
+		ImGui::NewFrame();
+		ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, {1280, 720}, PAGE);
+		ImGui::Render();
+		return screen->Draw(title, pages ? ImGui::GetDrawData() : nullptr, error);
+	}
+	void Steps(int count, bool pages = true, bool title = false) {
+		for (int i = 0; i < count; i++) {
+			CHECK(Step(pages, title));
+		}
+	}
+	bool Until(const std::function<bool()>& is_so, uint64_t most_us = 10 * SECOND_US) {
+		for (const uint64_t end = NowUs() + most_us; !is_so();) {
+			if (NowUs() > end || !Step()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Of the last picture: the controllers are the only layers of their kind that are no larger than this, and the beam's image is 16 wide.
+	[[nodiscard]] size_t Hands() const {
+		return static_cast<size_t>(std::ranges::count_if(headset.Layers(), [](const auto& l) { return l.around && l.width <= HandsLayer_MOST; }));
+	}
+	[[nodiscard]] std::optional<Vector3> Beam() const { // where it begins
+		for (const auto& layer: headset.Layers()) {
+			if (!layer.around && layer.width == 16) {
+				return On(layer.pose, {0, -layer.size[1] / 2, 0});
+			}
+		}
+		return std::nullopt;
+	}
+	bool UntilHands(size_t count) {
+		const bool is = Until([&] { return Hands() == count; }) && (Steps(6), Hands() == count);
+		is ? void() : static_cast<void>(std::printf("%zu controllers are seen, not %zu\n", Hands(), count));
+		return is;
+	}
+
+	static constexpr uint32_t HandsLayer_MOST = 640;
+};
+
+// What stands out at a place of the room, as an eye sees it: 'r', 'g', 'b', 'w' for bright without a colour, 'p' for the page or black.
+char At(const MadeUpHeadset& headset, const Seen& seen, size_t eye, const Vector3& place) {
+	const auto        where = headset.Find(eye, place);
+	const auto* const p     = seen.At(where[0], where[1]);
+	const int         r = p[0], g = p[1], b = p[2];
+	const auto        most = std::max({r, g, b});
+	const char        is   = most < 70 ? 'p' : r > g * 3 / 2 && r > b * 3 / 2 ? 'r' : g > r * 3 / 2 && g > b * 3 / 2 ? 'g' : b > r * 3 / 2 && b > g * 5 / 4 ? 'b' : 'w';
+	return is;
+}
+
+struct Mark {
+	Vector3 at;
+	char    colour;
+};
+constexpr std::array<Mark, 3> MARKS = {{{{0, 0, 0}, 'r'}, {{0.05f, 0, 0}, 'g'}, {{0, 0, -0.05f}, 'b'}}}; // MadeUpModel's
+
+// Both eyes see the marks of a model whose origin is there.
+bool SeesMarks(Room& room, const Pose& origin) {
+	bool all = true;
+	for (size_t eye = 0; eye < 2; eye++) {
+		const Seen seen = room.headset.See(eye, SIDE, SIDE);
+		for (const auto& mark: MARKS) {
+			const char is = At(room.headset, seen, eye, On(origin, mark.at));
+			if (is != mark.colour) {
+				std::printf("eye %zu: the mark %c is seen as %c\n", eye, mark.colour, is);
+				all = false;
+			}
+		}
+	}
+	return all;
+}
+
+const Pose                 TURNED = {{0.2391176f, 0.3696438f, 0.0990458f, 0.8923991f}, {-0.12f, 1.42f, -0.5f}}; // about all axes
+const std::vector<uint8_t> MARKED = MadeUpModel::Controller({.as_marks = true});
+
+void PlacedByEither(Models way) {
+	// Where the marks are is seen from the grip with XR_FB_render_model, and from the model's own place with the other one.
+	const Pose at = way == Models::Moving ? Pose {{0, 0.7071068f, 0, 0.7071068f}, {0.01f, 0.02f, 0.03f}} : Pose {};
+	for (const float turned_out: {0.0f, 0.12f}) {
+		Room room({.turned_out = turned_out, .models = way});
+		room.headset.Model(LEFT, MARKED, at);
+		CHECK(room.UntilHands(2) && room.look.controllers.hands[LEFT].sure);
+		room.headset.Head({{0.0995037f, 0.0995037f, 0, 0.9900495f}, {0.05f, 1.55f, 0.1f}});
+		room.headset.Hold(LEFT, TURNED);
+		room.Steps(4);
+		CHECK(room.UntilHands(2) && SeesMarks(room, Joined(TURNED, at)));
+		// The right one is still the right one: orange, and at its place.
+		const Seen seen = room.headset.See(0, SIDE, SIDE);
+		CHECK(At(room.headset, seen, 0, On(RIGHT_HAND, {-0.012f, 0.028f, -0.045f})) == 'r');
+	}
+}
+void Moving() {
+	PlacedByEither(Models::Moving);
+}
+void Whole() {
+	PlacedByEither(Models::Whole);
+}
+
+void Sides() {
+	for (const Models way: {Models::Moving, Models::Whole}) {
+		{
+			Room room({.models = way});
+			CHECK(room.UntilHands(2));
+			const auto sees = [&](const Pose& hand, char colour) {
+				const Seen seen = room.headset.See(1, SIDE, SIDE);
+				return At(room.headset, seen, 1, On(hand, {-0.012f, 0.026f, -0.045f})) == colour;
+			};
+			CHECK(sees(LEFT_HAND, 'b') && sees(RIGHT_HAND, 'r'));
+			room.headset.Hold(LEFT, RIGHT_HAND); // crossed arms
+			room.headset.Hold(RIGHT, LEFT_HAND);
+			room.Steps(3);
+			CHECK(sees(LEFT_HAND, 'r') && sees(RIGHT_HAND, 'b'));
+		}
+		Room other({.models = way}); // and it is known which hand each of them is
+		other.headset.Model(LEFT, MadeUpModel::Controller({.left = true, .picture = false}));
+		CHECK(other.UntilHands(2));
+		std::istringstream lines(other.Told());
+		bool               left = false, right = false;
+		for (std::string line; std::getline(lines, line);) {
+			left  = left || (line.find("left: ") != std::string::npos && line.find(" 0 pictures") != std::string::npos);
+			right = right || (line.find("right: ") != std::string::npos && line.find(" 1 pictures") != std::string::npos);
+		}
+		CHECK(left && right);
+	}
+}
+
+// The parts that the headset says are moved, and one that is not there.
+void Buttons() {
+	Room room({.models = Models::Moving});
+	room.headset.Head({{-0.4617486f, 0, 0, 0.8870108f}, {0, 1.75f, -0.2f}}); // from above
+	const Pose held = {{0.7071068f, 0, 0, 0.7071068f}, RIGHT_HAND.position}; // and its front looks up
+	room.headset.Hold(RIGHT, held);
+	CHECK(room.UntilHands(2));
+	const Vector3 rests = {MadeUpModel::BUTTON_AT[0], MadeUpModel::BUTTON_AT[1], MadeUpModel::BUTTON_AT[2]};
+	const Vector3 moved = {0.05f, 0.02f, -0.05f}; // beside the controller, where nothing else is
+	const auto    sees  = [&](const Vector3& at) { return At(room.headset, room.headset.See(0, SIDE, SIDE), 0, On(held, at)); };
+	CHECK(sees(moved) == 'p' && sees(rests) == 'w');
+	room.headset.MovePart(RIGHT, 0, {{0, 0, 0, 1}, moved});
+	room.Steps(3);
+	CHECK(sees(moved) == 'w');
+	room.headset.MovePart(RIGHT, 0, {{0, 0, 0, 1}, moved}, false);
+	room.Steps(3);
+	CHECK(sees(moved) == 'p');
+	room.headset.MovePart(RIGHT, 0, {{NAN, 0, 0, 1}, moved}); // that cannot be: it rests
+	room.Steps(3);
+	CHECK(sees(moved) == 'p' && sees(rests) == 'w' && room.Hands() == 2);
+	room.headset.MovePart(RIGHT, 0, {{0, 0, 0, 1}, {0, 0, -40}}); // nor that
+	room.Steps(3);
+	CHECK(sees(rests) == 'w' && room.Hands() == 2);
+	room.headset.MovePart(RIGHT, 0, {{0, 0, 0, 1}, rests});
+	room.Steps(3);
+	CHECK(sees(moved) == 'p');
+}
+
+// The beam begins at the aim, which is not the grip, and the controller reaches to there.
+void Beams() {
+	const Pose aim = {{0.0436194f, 0, 0, 0.9990482f}, {0, -0.01f, -0.06f}}; // a little upwards
+	for (const Models way: {Models::None, Models::Moving, Models::Whole}) {
+		Room room({.models = way, .aim = aim});
+		CHECK(room.UntilHands(2) && room.Until([&] { return room.Beam().has_value(); }));
+		CHECK(Near(room.Beam().value_or(Vector3 {}), Joined(RIGHT_HAND, aim).position));
+		// The controllers are nearer than the beam, and the beam than the page.
+		const auto layers = room.headset.Layers();
+		CHECK(layers.size() == 4 && layers[0].width == 1280 && layers[1].width == 16 && layers[2].around && layers[3].around);
+		if (way == Models::None) { // the plain one ends there: its tip is seen just behind that point
+			const auto tip = On(Joined(RIGHT_HAND, aim), {0, 0.002f, 0.012f});
+			CHECK(At(room.headset, room.headset.See(0, SIDE, SIDE), 0, tip) != 'p');
+		}
+		// The other hand takes the pointer over.
+		room.headset.Set("left/input/trigger/value", 1);
+		room.Steps(3);
+		room.headset.Set("left/input/trigger/value", 0);
+		room.Steps(3);
+		CHECK(Near(room.Beam().value_or(Vector3 {}), Joined(LEFT_HAND, aim).position) && room.Hands() == 2);
+	}
+}
+
+// No models, or none that can be read: the app's own shape at both grips, and one line for each hand.
+void Fallback() {
+	const auto shows_plain = [](Room& room) {
+		const bool is = room.UntilHands(2) && room.Beam().has_value();
+		const Seen seen = room.headset.See(0, SIDE, SIDE);
+		return is && At(room.headset, seen, 0, On(LEFT_HAND, {0, 0.012f, 0.01f})) != 'p' && At(room.headset, seen, 0, On(RIGHT_HAND, {0, 0.012f, 0.01f})) != 'p';
+	};
+	const auto count = [](const std::string& in, const std::string& what) {
+		size_t n = 0;
+		for (size_t at = 0; (at = in.find(what, at)) != std::string::npos; at++) {
+			n++;
+		}
+		return n;
+	};
+	const std::string PLAIN = ": the headset's own model was asked for, and the app's plain shape is shown: ";
+	{
+		Room room({});
+		CHECK(shows_plain(room));
+		room.Steps(20);
+		const auto told = room.Told();
+		CHECK(count(told, "left" + PLAIN + "the headset's software has no models of its controllers\n") == 1 && count(told, "right" + PLAIN) == 1 && room.headset.ModelCalls() == 0);
+	}
+	{ // It says that it has them, and does not start with them.
+		Room room({.models = Models::Moving, .starts_with_models = false});
+		CHECK(shows_plain(room) && count(room.Told(), PLAIN + "the headset's software has models of its controllers, and does not start for an app that asks for them\n") == 2);
+	}
+	{ // Or does not give them to every app, as a Quest where the package does not ask for the right.
+		Room room({.models = Models::Whole, .gives_models = false});
+		CHECK(shows_plain(room) && count(room.Told(), PLAIN + "the headset's software has models of its controllers, and does not give them to this app\n") == 2);
+	}
+	for (const Models way: {Models::Moving, Models::Whole}) {
+		{ // Files that are none; and none at all.
+			Room room({.models = way});
+			room.headset.Model(LEFT, {'g', 'l', 'T', 'F', 2, 0, 0, 0});
+			room.headset.Model(RIGHT, {});
+			CHECK(shows_plain(room));
+			const auto told = room.Told();
+			CHECK(count(told, "left" + PLAIN + "its model cannot be shown: ") == 1 && count(told, "right" + PLAIN) == 1);
+		}
+		{ // One of them alone.
+			Room room({.models = way});
+			auto cut = MARKED;
+			cut.resize(cut.size() - 40);
+			room.headset.Model(RIGHT, cut);
+			room.headset.Model(LEFT, MARKED);
+			CHECK(shows_plain(room) || room.Hands() == 2);
+			CHECK(SeesMarks(room, LEFT_HAND));
+			const auto told = room.Told();
+			CHECK(count(told, "left: the headset's own model was asked for, and it is shown: ") == 1 && count(told, "right" + PLAIN) == 1);
+		}
+		{ // Its picture is of a kind that is not read here.
+			Room room({.models = way});
+			room.headset.Model(LEFT, MadeUpModel::Controller({.left = true, .ktx2 = true}));
+			CHECK(room.UntilHands(2) && count(room.Told(), "Left out: ") == 1);
+		}
+	}
+	// The player's wish for that shape.
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_HANDS", "plain", true);
+	{
+		Room room({.models = Models::Moving});
+		CHECK(shows_plain(room) && room.headset.ModelCalls() == 0 && count(room.Told(), "the app's plain shape is shown: that is wanted\n") == 2);
+	}
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_HANDS", "off", true); // and for none at all
+	{
+		Room room({.models = Models::Moving});
+		room.Steps(10);
+		CHECK(room.Hands() == 0 && room.Beam().has_value() && room.headset.ModelCalls() == 0);
+	}
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_HANDS");
+}
+
+// A title has its own hands. Nothing of ours is seen, drawn or asked for over it, but with the panel.
+void OverATitle() {
+	for (const Models way: {Models::None, Models::Moving, Models::Whole}) {
+		for (const bool eyes: {true, false}) {
+			Room          room({.models = way});
+			const auto    video = eyes ? MadeUpVideo {.width = 512, .height = 448, .eyes = true, .columns = 700, .rows = 600, .marks = false} : MadeUpVideo {.width = 1280, .height = 720, .marks = false};
+			MadeUpPicture picture;
+			CHECK(g_coder.Make(video, 30, size_t {32} << 20u, picture));
+			room.Steps(3, false, true);
+			room.feed.Put(picture);
+			room.Steps(20, false, true);
+			CHECK(room.headset.Layers().size() == 1 && room.headset.Layers()[0].around == eyes && room.headset.ModelCalls() == 0);
+			const auto drawn = room.headset.Drawn();
+			room.Steps(20, false, true);
+			CHECK(room.headset.Drawn() == drawn && room.headset.ModelCalls() == 0);
+			for (int i = 0; i < 20; i++) { // nor when the app has something to say before the title, and the controllers are the title's
+				room.Step(true, true, false);
+			}
+			CHECK(room.Hands() == 0 && room.headset.Layers().size() >= 2 && room.headset.ModelCalls() == 0);
+			// The panel opens over it.
+			for (int i = 0; i < 2000 && room.Hands() < 2; i++) {
+				room.Step(true, true);
+			}
+			room.Steps(5, true, true);
+			CHECK(room.Hands() == 2 && room.headset.Layers().size() == 5 && room.Beam().has_value()); // the title, the page, the beam and both controllers
+			// And closes.
+			room.Steps(1, false, true);
+			const auto calls = room.headset.ModelCalls();
+			const auto then  = room.headset.Drawn();
+			room.Steps(20, false, true);
+			CHECK(room.headset.Layers().size() == 1 && room.headset.ModelCalls() == calls && room.headset.Drawn() == then);
+			// The second time they are there with the panel: nothing is read again.
+			const auto read = room.headset.ModelsRead();
+			room.Steps(2, true, true);
+			CHECK(room.Hands() == 2 && room.headset.ModelsRead() == read);
+		}
+	}
+}
+
+// The page hides what is behind it, and a hand the other one behind it.
+void Depth() {
+	Room       room({.models = Models::Moving});
+	const Pose through = {{0, 0, 0, 1}, {-0.1f, 1.6f, -2.375f}}; // the page is at 2.4 m: the blue mark is behind it
+	room.headset.Model(LEFT, MARKED);
+	room.headset.Model(RIGHT, MARKED);
+	room.headset.Hold(RIGHT, std::nullopt);
+	room.headset.Hold(LEFT, through);
+	CHECK(room.UntilHands(1));
+	// Seen from the side, so that the red mark is not before the blue one, and from near, so that they are large.
+	room.headset.Head(Upright(-0.5f, {-0.4f, 1.6f, -1.9f}));
+	room.Steps(3);
+	const auto sees = [&](const Vector3& at) { return At(room.headset, room.headset.See(0, SIDE, SIDE), 0, On(through, at)); };
+	CHECK(sees({0, 0, 0}) == 'r' && sees({0.05f, 0, 0}) == 'g' && sees({0, 0, -0.05f}) == 'p');
+	room.headset.Hold(LEFT, Joined(through, {{0, 0, 0, 1}, {0, 0, 0.1f}})); // all of it before the page
+	room.Steps(3);
+	CHECK(sees({0, 0, 0.05f}) == 'b');
+
+	// The green mark of the left one is just behind the red one of the right one, and then the other way round.
+	room.headset.Head(HEAD);
+	const Pose    nearer = {{0, 0, 0, 1}, {0.06f, 1.5f, -0.40f}};
+	const Vector3 eye    = {-0.032f, 1.6f, 0};
+	const auto    past   = [&](const Vector3& at, float by) { return Vector3 {eye[0] + (at[0] - eye[0]) * by, eye[1] + (at[1] - eye[1]) * by, eye[2] + (at[2] - eye[2]) * by}; };
+	const auto    behind = past(nearer.position, 1.4f);
+	room.headset.Hold(RIGHT, nearer);
+	room.headset.Hold(LEFT, Pose {{0, 0, 0, 1}, {behind[0] - 0.05f, behind[1], behind[2]}});
+	CHECK(room.UntilHands(2));
+	CHECK(At(room.headset, room.headset.See(0, SIDE, SIDE), 0, nearer.position) == 'r');
+	const auto close = past(nearer.position, 0.7f);
+	room.headset.Hold(LEFT, Pose {{0, 0, 0, 1}, {close[0] - 0.05f, close[1], close[2]}});
+	room.Steps(3);
+	CHECK(At(room.headset, room.headset.See(0, SIDE, SIDE), 0, nearer.position) == 'g');
+}
+
+// One look in every kind of image that a headset may have, and over a title that is shown in HDR.
+void Formats() {
+	const auto see = [](const MadeUpHeadset::Wish& wish, bool title) {
+		Room room(wish);
+		if (title) {
+			MadeUpPicture picture;
+			CHECK(g_coder.Make({.width = 1280, .height = 720, .marks = false}, 30, size_t {32} << 20u, picture));
+			room.screen->Set({.hdr = true});
+			room.feed.Put(picture);
+		}
+		for (int i = 0; i < 2000 && room.Hands() < 2; i++) {
+			room.Step(true, title);
+		}
+		room.Steps(6, true, title);
+		CHECK(room.Hands() == 2 && (!title || room.headset.Nits(0, 0.5f, 0.5f).has_value()));
+		return room.headset.See(0, SIDE, SIDE);
+	};
+	// Of the controllers, which are before the page: all that is not the page's own colour or black.
+	const auto alike = [](const Seen& a, const Seen& b, const char* what) {
+		int    most = 0;
+		size_t all  = 0;
+		for (size_t i = 0; i < a.rgba.size(); i += 4) {
+			const auto x = i / 4 % SIDE;
+			const auto y = i / 4 / SIDE;
+			if (y > SIDE * 5 / 8 && y < SIDE * 7 / 8 && x > SIDE / 8 && x < SIDE * 7 / 8 && a.rgba[i] + a.rgba[i + 1] + a.rgba[i + 2] > 240) {
+				all++;
+				for (size_t k = 0; k < 3; k++) {
+					most = std::max(most, std::abs(a.rgba[i + k] - b.rgba[i + k]));
+				}
+			}
+		}
+		std::printf("%s: %zu pixels, at most %d of 255 apart\n", what, all, most);
+		return all > 500 && most <= 6;
+	};
+	const auto usual = see({.models = Models::Moving}, false);
+	CHECK(alike(usual, see({.format = VK_FORMAT_B8G8R8A8_SRGB, .models = Models::Moving}, false), "blue first"));
+	CHECK(alike(usual, see({.format = VK_FORMAT_R16G16B16A16_SFLOAT, .models = Models::Moving}, false), "half floats"));
+	CHECK(alike(usual, see({.spaces = {XR_COLOR_SPACE_BT2020_PQ_SONY}, .models = Models::Moving}, true), "over a title in PQ, of ten bits"));
+}
+
+// A controller that nobody sees is not drawn, and one that comes back is there at once.
+void ComingAndGoing() {
+	for (const Models way: {Models::None, Models::Moving, Models::Whole}) {
+		Room room({.models = way});
+		CHECK(room.UntilHands(2));
+		const auto read = room.headset.ModelsRead();
+		room.headset.Flags(RIGHT, PLACED_ONLY); // it is guessed where it is
+		room.Steps(3);
+		CHECK(room.Hands() == 1 && !room.Beam());
+		room.headset.Flags(RIGHT, PLACED_ONLY | TRACKED);
+		room.Steps(3);
+		CHECK(room.Hands() == 2 && room.Beam());
+		room.headset.Hold(LEFT, std::nullopt); // it sleeps
+		room.Steps(3);
+		CHECK(room.Hands() == 1 && room.Beam());
+		room.headset.Hold(LEFT, LEFT_HAND);
+		CHECK(room.UntilHands(2) && room.headset.ModelsRead() == read);
+		room.headset.Hold(LEFT, std::nullopt); // both
+		room.headset.Hold(RIGHT, std::nullopt);
+		room.Steps(3);
+		CHECK(room.Hands() == 0 && !room.Beam() && room.headset.Layers().size() == 1);
+		room.headset.Hold(LEFT, LEFT_HAND);
+		room.headset.Hold(RIGHT, RIGHT_HAND);
+		CHECK(room.UntilHands(2) && room.headset.ModelsRead() == read);
+		room.headset.OwnMenu(true); // the headset's own menu has its own
+		room.Steps(3);
+		CHECK(room.Hands() == 0 && !room.Beam());
+		room.headset.OwnMenu(false);
+		CHECK(room.UntilHands(2));
+		room.headset.Head(Upright(3.1415927f, {0, 1.6f, 0})); // they are behind the player
+		room.Steps(3);
+		CHECK(room.Hands() == 0);
+	}
+}
+
+// The files are not there at the start; and then the headset has other controllers.
+void Late() {
+	for (const Models way: {Models::Moving, Models::Whole}) {
+		Room room({.models = way});
+		room.headset.ModelsLate(true);
+		room.Steps(5);
+		CHECK(room.Hands() == 0 && !room.Beam()); // no beam from nothing, and no shape that is another one in a moment
+		const uint64_t from = NowUs();
+		CHECK(room.UntilHands(2) && NowUs() - from < 3 * SECOND_US && NowUs() - from > SECOND_US / 2 && room.Beam());
+		room.headset.ModelsLate(false);
+		CHECK(room.Until([&] { return room.headset.ModelsRead() == 2; }, 8 * SECOND_US)); // it was asked for again
+		room.Steps(20);
+		CHECK(room.UntilHands(2));
+		room.headset.Model(LEFT, MARKED);
+		CHECK(room.Until([&] { return room.headset.ModelsRead() == 3; }, 3 * SECOND_US));
+		room.Steps(20);
+		CHECK(room.UntilHands(2) && SeesMarks(room, LEFT_HAND));
+		// Many of them: there is an end to what is kept.
+		for (uint32_t i = 0; i < 10; i++) {
+			room.headset.Model(RIGHT, MadeUpModel::Controller({.picture_size = 64 + i}));
+			CHECK(room.Until([&] { return room.headset.ModelsRead() == 4 + i; }, 3 * SECOND_US));
+			room.Steps(6);
+		}
+		CHECK(room.UntilHands(2) && room.screen->Figures().lost == 0);
+	}
+}
+
+// The headset's software ends without a word while a model is read, and at any other time.
+void Lost() {
+	for (const Models way: {Models::Moving, Models::Whole}) {
+		for (const int after: {2, 30}) {
+			Room room({.models = way});
+			room.Steps(after);
+			room.headset.Lose();
+			CHECK(room.Until([&] { return room.look.lost; }) && room.UntilHands(2));
+		}
+		for (const int after: {0, 1, 2, 3}) { // the app ends
+			Room room({.models = way});
+			room.Steps(after);
+		}
+	}
+}
+
+// Nothing is drawn while nothing moves.
+void Still() {
+	Room room({.models = Models::Moving});
+	CHECK(room.UntilHands(2));
+	auto       drawn = room.headset.Drawn();
+	const auto more  = [&](uint32_t count) { // images, and what is seen is as it was
+		room.Steps(1);
+		const auto now = room.headset.Drawn();
+		const bool is  = now == drawn + count && room.Hands() == 2;
+		is ? void() : static_cast<void>(std::printf("%u images were drawn, not %u\n", now - drawn, count));
+		drawn = now;
+		room.Steps(3);
+		return is && room.headset.Drawn() == drawn;
+	};
+	CHECK(more(0));
+	room.headset.Hold(LEFT, Joined(LEFT_HAND, {{0, 0, 0, 1}, {0.001f, 0, 0}}));
+	CHECK(more(1));
+	for (int i = 1; i <= 10; i++) { // slowly, and it does not stay behind
+		room.headset.Hold(RIGHT, Joined(RIGHT_HAND, {{0, 0, 0, 1}, {0.0001f * static_cast<float>(i), 0, 0}}));
+		room.Steps(1);
+	}
+	CHECK(room.headset.Drawn() - drawn == 3);
+	drawn = room.headset.Drawn();
+	room.headset.MovePart(RIGHT, 0, {{0, 0, 0, 1}, {0.02f, 0.02f, -0.05f}});
+	CHECK(more(1));
+	room.headset.MovePart(RIGHT, 0, {{0, 0, 0, 1}, {0.02f, 0.02f, -0.05f}}, false);
+	CHECK(more(1));
+	room.headset.Head(Upright(0.01f, {0, 1.6f, 0}));
+	CHECK(more(2));
+}
+
+// What it costs, to be read: with a model as large as those that are known.
+void Costs() {
+	for (const bool hands: {false, true}) {
+		SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_HANDS", hands ? "own" : "off", true);
+		Room room({.models = Models::Moving});
+		room.headset.Model(LEFT, MadeUpModel::Controller({.left = true, .picture_size = 2048}));
+		room.headset.Model(RIGHT, MadeUpModel::Controller({.picture_size = 2048}));
+		uint64_t longest = 0;
+		for (int i = 0; i < 2000 && (hands ? room.Hands() < 2 : i < 20); i++) {
+			const uint64_t from = NowUs();
+			room.Step();
+			longest = std::max(longest, NowUs() - from);
+		}
+		room.Steps(10);
+		const uint64_t from = NowUs();
+		for (int i = 0; i < 50; i++) {
+			room.headset.Head(Upright(static_cast<float>(i) * 0.001f, {0, 1.6f, 0}));
+			room.Step();
+		}
+		std::printf("%s the controllers: the longest step until they were there %.1f ms, and then %.2f ms each\n", hands ? "with" : "without", static_cast<double>(longest) / 1000,
+		            static_cast<double>(NowUs() - from) / 50000);
+		CHECK(!hands || room.Hands() == 2);
+	}
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_HANDS");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+	NoErrorWindows();
+	std::setvbuf(stdout, nullptr, _IONBF, 0);
+	{
+		MadeUpHeadset headset({});
+		MadeUpFeed    feed;
+		Error         error;
+		const auto    screen = MakeHeadsetScreen(MadeUpHeadset::Way());
+		if (!g_coder.Begin() || !screen->Begin(nullptr, feed, error)) {
+			std::printf("skipped: %s\n", error.Any() ? error.Text() : "no graphics card can code");
+			return 77;
+		}
+		std::printf("%s\n", screen->Figures().card);
+	}
+	SomeOfThem some(argc, argv);
+	const std::pair<const char*, void (*)()> ALL[] = {{"moving", Moving}, {"whole", Whole}, {"sides", Sides}, {"buttons", Buttons}, {"beams", Beams}, {"fallback", Fallback}, {"title", OverATitle},
+	                                                  {"depth", Depth}, {"formats", Formats}, {"coming", ComingAndGoing}, {"late", Late}, {"lost", Lost}, {"still", Still}, {"costs", Costs}};
+	for (const auto& [name, test]: ALL) {
+		if (some.Next(name)) {
+			const uint64_t from = NowUs();
+			const int      before = g_failed;
+			test();
+			std::printf("%s: %s, %.1f s\n", name, g_failed == before ? "fine" : "FAILED", static_cast<double>(NowUs() - from) / 1e6);
+		}
+	}
+	return Result();
+}

@@ -27,6 +27,7 @@ struct PlayerCan {
 	bool     hdr          = false;
 	bool     full_colour  = false; // it can unpack Codec::PyroWave1Full, and the player wants it: flat pictures come so when the host can make them
 	bool     two_eyes     = false;
+	bool     fine         = false; // SDR pictures with more than 8 bits a colour are unpacked and shown so
 	bool     sound        = true;
 	uint32_t ceiling_kbit = 0; // for the pictures; 0: none
 	SdrLook  look         = {};

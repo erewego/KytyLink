@@ -18,6 +18,7 @@
 #include "made-up-parts.h"
 #include "made-up-title.h"
 #include "made-up-video.h"
+#include "own-name.h"
 #include "pads-check.h"
 #include "relay.h"
 
@@ -32,12 +33,14 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef __linux__
 #include <csignal>
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -48,8 +51,8 @@ using namespace KytyLink;
 
 namespace {
 
-constexpr const char* SECRET_FILE = "window-tests.secret";
-constexpr uint64_t    SECOND_US   = 1000000;
+const std::string  SECRET_FILE = OwnName("window-tests.secret");
+constexpr uint64_t SECOND_US   = 1000000;
 
 void MakeSecret(SessionSecret& secret) {
 	std::string text;
@@ -59,7 +62,7 @@ void MakeSecret(SessionSecret& secret) {
 		text += two.data();
 	}
 	std::filesystem::remove(SECRET_FILE);
-	CHECK(SDL_SaveFile(SECRET_FILE, text.data(), text.size()));
+	CHECK(SDL_SaveFile(SECRET_FILE.c_str(), text.data(), text.size()));
 	std::filesystem::permissions(SECRET_FILE, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
 	Error                   error;
 	std::array<uint8_t, 32> bytes {};
@@ -79,8 +82,16 @@ void TheOptions() {
 	CHECK(o.secret == "a b" && o.connect == "192.0.2.7" && o.fullscreen == true && o.hidden && o.log == "l" && o.width == 1920 && o.height == 1080 && o.seconds == 5 && o.picture_width == 2560 && o.picture_height == 1440);
 	CHECK(o.face == Face::Automatic && Reads({}, o) && o.face == Face::Automatic && Reads({"--headset"}, o) && o.face == Face::Headset);
 	CHECK(Reads({"--window", "--fullscreen"}, o) && o.face == Face::Window && o.fullscreen == true && Reads({"--fullscreen", "--headset"}, o) && o.face == Face::Headset);
-	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && !Reads({"--steam"}, o));
-	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == false && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
+	CHECK(Reads({"--window"}, o) && o.face == Face::Window && o.fullscreen == false);
+	CHECK(Reads({"--steam", "a b"}, o) && o.steam == "a b" && o.task == Task::Play && !Reads({"--steam"}, o));
+	CHECK(Reads({"--install", "--hidden"}, o) && o.task == Task::Install && o.hidden && Reads({"--fullscreen", "--remove"}, o) && o.task == Task::Remove && Reads({}, o) && o.task == Task::Play);
+	CHECK(Reads({}, o) && o.plain && Reads({"--fullscreen"}, o) && o.plain); // what may be handed over to Steam: nothing that was said by hand
+	for (const auto& words: std::initializer_list<std::vector<const char*>> {{"--window"}, {"--headset"}, {"--hidden"}, {"--fullscreen", "--headset"}, {"--fullscreen", "--hidden"}, {"--connect", "192.0.2.7"}, {"--log", "l"}, {"--install"}, {"--fullscreen", "--remove"}, {"--seconds", "1"}}) {
+		CHECK(ReadOptions(static_cast<int>(words.size()), words.data(), o) && !o.plain);
+	}
+	CHECK(Reads({"--fullscreen", "--window", "--secret", "s"}, o) && o.face == Face::Window && o.fullscreen == true && !o.hidden && o.connect.empty() && o.width == 1280 && !o.full_colour.has_value());
+	CHECK(Reads({"--window"}, o) && !o.plain_vibration && !o.grip_haptics && Reads({"--plain-vibration"}, o) && o.plain_vibration && !o.grip_haptics);
+	CHECK(Reads({"--grip-haptics"}, o) && o.grip_haptics && !o.plain_vibration);
 	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
 	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
@@ -316,6 +327,23 @@ void TheData() {
 	CHECK(makes(true, Colour::Sdr709) && !makes(false, Colour::Sdr709) && !makes(true, Colour::Hdr10) && !makes({}, Colour::Sdr709) && makes(false, Colour::Sdr709, false));
 	session.status = {};
 	CHECK(look(can).makes_sdr);
+	// A VR title is SDR itself; in a headset the app makes it brighter, in a window nobody does.
+	const auto here = [&](bool eyes) {
+		session.status = {.connection = 7, .link = LinkStep::Connected, .picture = true, .agreed = {.eyes = eyes, .title_hdr = false}};
+		return look(can).brightens_here;
+	};
+	CHECK(!here(true));
+	data.InHeadset(false);
+	CHECK(here(true) && !here(false));
+	// A flat one in HDR that the headset does not show so is made SDR here, by the same steps.
+	for (const bool shown: {true, false}) {
+		session.status         = {.connection = 7, .link = LinkStep::Connected, .picture = true, .agreed = {.colour = Colour::Hdr10, .title_hdr = true}};
+		session.status.figures = {.hdr = shown};
+		const auto& state      = look(can);
+		CHECK(state.whitens_here == !shown && !state.brightens_here && !state.makes_sdr);
+	}
+	session.status = {};
+	look(can);
 	// In a headset its own rate counts, but for a hair; that it is another one after all is told.
 	data.InHeadset(false);
 	settings.frame_rate = 30;
@@ -1284,6 +1312,76 @@ void TheLibrary() {
 	}
 }
 
+// The PS VR2's panel, to be compared while a title plays: by a file that comes and goes, for whoever has asked for that.
+void ThePanel() {
+	constexpr bool USUAL  = true; // without a word
+	const auto     folder = std::filesystem::temp_directory_path() / ("kytylink-panel-" + std::to_string(NowUs()));
+	const auto     file   = folder / "panel";
+	std::filesystem::create_directories(folder);
+	const auto  put    = [&](const char* text) { std::ofstream(file, std::ios::binary) << text; };
+	const auto  sets   = [](const char* to) { SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL", to, true); };
+	PanelSwitch panel;
+	uint64_t    second = 0;
+	const auto  is     = [&] { return panel.Is(second += SECOND_US); };
+	for (const char* const text: {"0", "1", "5"}) { // nobody has asked for it
+		put(text);
+		panel.Begin(folder);
+		CHECK(!panel.ByFile() && is() == USUAL);
+	}
+	sets("1");
+	panel.Begin(folder);
+	CHECK(!panel.ByFile() && is());
+	sets("0");
+	panel.Begin(folder);
+	CHECK(!panel.ByFile() && !is());
+
+	sets("file");
+	panel.Begin({});
+	CHECK(!panel.ByFile() && is() == USUAL);
+	std::filesystem::remove(file);
+	panel.Begin(folder);
+	CHECK(panel.ByFile() && is() == USUAL);
+	put("1\n");
+	CHECK(panel.Is(second + SECOND_US - 1) == USUAL && is()); // (looked at once a second)
+	put("0");
+	CHECK(!is());
+	put("5\r\n");
+	CHECK(panel.Is(20 * SECOND_US) && panel.Is(24 * SECOND_US) && !panel.Is(25 * SECOND_US) && !panel.Is(29 * SECOND_US) && panel.Is(30 * SECOND_US));
+	second = 40 * SECOND_US;
+	// What says nothing, whatever was there before it.
+	for (const char* const odd: {"", "\n", "yes", "-1", "61", "1 2", "99999999999999999"}) {
+		CHECK(!PanelSwitch::Read(odd));
+		for (const char* const before: {"0", "1"}) {
+			put(before);
+			CHECK(is() == (*before == '1'));
+			put(odd);
+			CHECK(is() == USUAL);
+		}
+	}
+	const auto says_nothing = [&](const char* what) {
+		const uint64_t from  = NowUs();
+		const bool     usual = is() == USUAL;
+		usual ? void() : static_cast<void>(std::printf("%s says something\n", what));
+		return usual && NowUs() - from < SECOND_US / 2; // and nobody waits for it
+	};
+	std::filesystem::remove(file);
+	CHECK(says_nothing("no file"));
+	std::filesystem::create_directory(file);
+	CHECK(says_nothing("a folder"));
+	std::filesystem::remove(file);
+#ifndef _WIN32
+	for (const char* const other: {"0", "1"}) { // where it leads to there is a word
+		std::ofstream(folder / "other", std::ios::binary) << other;
+		std::filesystem::create_symlink(folder / "other", file);
+		CHECK(says_nothing("a link"));
+		std::filesystem::remove(file);
+	}
+	CHECK(mkfifo(file.c_str(), 0600) == 0 && says_nothing("a pipe that nobody writes into"));
+#endif
+	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_PANEL");
+	std::filesystem::remove_all(folder);
+}
+
 // What was set is there again at the next start.
 void TheSettings() {
 	const auto folder = std::filesystem::temp_directory_path() / ("kytylink-settings-" + std::to_string(NowUs()));
@@ -1294,12 +1392,12 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .tone = ToneStyle::Highlights};
+	const Settings all {.controllers = Controllers::SteamInput, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
+	CHECK(same(again, all) && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
 	again.brightness = 3;
 	CHECK(next.Keep(again, 5 * SECOND_US));
 	next.Close(); // before its time was up
@@ -1307,11 +1405,12 @@ void TheSettings() {
 	kept.Open(file, last);
 	CHECK(last.brightness == 3);
 	kept.Close();
+	CHECK(SettingsFile::Read("brightness 5\n").vr_brightness == 0); // (a file of before)
 	// What cannot be is as if it were not there.
-	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
+	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\nvr-brightness -6\ntone 9\nhdr 2\nfull-colour 7\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
-	// Automatic is kept like any other bitrate: who has chosen it has it also where the package begins with another.
+	// (Where the package begins with a bitrate of its own: bitrate-tests.cpp.)
 	CHECK(SettingsFile::Read(SettingsFile::Text({.most_mbit = 0})).most_mbit == 0 && SettingsFile::Read("hdr 1\n").most_mbit == KYTYLINK_USUAL_MBIT);
 	// What is not there in a headset: how the window opens, the sound behind others, and the sign.
 	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true, .mute_behind = true, .warns = false}));
@@ -1400,7 +1499,7 @@ private:
 	SDL_Joystick*  m_joy = nullptr;
 };
 
-Options Hidden(const std::string& address, const char* secret) {
+Options Hidden(const std::string& address, const std::string& secret) {
 	Options o;
 	o.connect = address;
 	o.secret  = secret;
@@ -1463,13 +1562,21 @@ public:
 			CHECK(between->Listen(error));
 			settings.datagram_port = between->DatagramPort();
 		}
-		settings.doors[0] = Address::Loopback(Family::V4, 0);
+		settings.doors[0] = between != nullptr ? Relay::Host() : Address::Loopback(Family::V4, 0);
 		settings.secret   = secret;
 		CHECK(host.Begin(settings, {.width = 1920, .height = 1080, .picture_bytes = BYTES, .sound = SoundFormat {.frames = 120}}, error));
 		if (between != nullptr) {
 			between->Begin(host.Door(0));
 		}
 	}
+	~Stage() {
+		m_ends = true;
+		if (m_plays.joinable()) {
+			m_plays.join();
+		}
+	}
+	Stage(const Stage&)            = delete;
+	Stage& operator=(const Stage&) = delete;
 	// False: there is no graphics card to test with.
 	bool Begin() {
 		if (!m_coder.Begin()) {
@@ -1485,6 +1592,15 @@ public:
 			std::printf("the window: %s\n", error.Text());
 			return false;
 		}
+		// A title's sound goes on evenly while the app here draws, which takes a tenth of a second when a processor does it.
+		m_plays = std::thread([this] {
+			static constexpr std::array<uint8_t, 480> PIECE = {};
+			Sleeper                                   sleeper;
+			for (uint64_t at = NowUs(); !m_ends; at += 2500) {
+				sleeper.Until(at);
+				host.SendSound(PIECE);
+			}
+		});
 		int             n    = 0;
 		SDL_JoystickID* pads = SDL_GetJoysticks(&n);
 		SDL_free(pads);
@@ -1506,10 +1622,6 @@ public:
 			auto facts  = made.facts;
 			facts.frame = ++m_frame;
 			sent += host.SendPicture(now, wanted, facts, {}, {bytes, places, made.coarse}) == PictureSent::Yes ? 1 : 0;
-		}
-		m_sound_at = m_sound_at != 0 ? m_sound_at : now;
-		for (static constexpr std::array<uint8_t, 480> PIECE = {}; m_sound_at <= now; m_sound_at += 2500) {
-			host.SendSound(PIECE);
 		}
 		pad = {};
 		for (uint8_t i = 0; i < MAX_PADS && pad.plugged == 0; i++) {
@@ -1544,7 +1656,8 @@ private:
 	MadeUpCoder                m_coder;
 	std::vector<MadeUpPicture> m_pictures;
 	uint32_t                   m_frame    = 0;
-	uint64_t                   m_sound_at = 0;
+	std::atomic<bool>          m_ends     = false;
+	std::thread                m_plays;
 };
 
 // What is said of full colour at the start counts for that start alone.
@@ -1564,6 +1677,25 @@ void SaidOfFullColour() {
 			file.Open(folder.path / "settings", kept);
 			CHECK(kept.full_colour == set);
 		}
+	}
+}
+
+// Steam was to start it, and has not (app/system/throughSteam.h): the report says why, and the page says it where the player has to know.
+void OutsideSteam() {
+	for (const bool matters: {false, true}) {
+		const OwnFolder folder({});
+		Error           error;
+		Options         o = Hidden("", "");
+		o.keys            = folder.path;
+		o.report          = folder.path;
+		o.not_by_steam    = "a reason";
+		o.no_controllers  = matters;
+		AppWindow window;
+		CHECK(window.Begin(o, error) && window.Step(error) && window.Data().State().problem == (matters ? Problem::OutsideSteam : Problem::None));
+		window.End();
+		std::ifstream     file(folder.path / "report.txt");
+		const std::string report {std::istreambuf_iterator<char>(file), {}};
+		CHECK(report.find("not started through Steam: a reason") != std::string::npos);
 	}
 }
 
@@ -1692,7 +1824,7 @@ bool Whole(const SessionSecret& secret) {
 		s.For(300000); // held for so long
 		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
 		s.For(100000);
-		CHECK(s.window.TitleHasPads() && s.Presses(PadButton::South) == 1 && s.window.Pictures().taken > shown + 10);
+		CHECK(s.window.TitleHasPads() && s.Presses(PadButton::South) == 1 && s.Until([&] { return s.window.Pictures().taken > shown + 10; })); // (as fast as it draws)
 		tap(SDL_GAMEPAD_BUTTON_SOUTH);
 		CHECK(s.Presses(PadButton::South) == 2);
 
@@ -1763,7 +1895,7 @@ bool Whole(const SessionSecret& secret) {
 		mutes(false);
 		CHECK(s.Until([&] { return loud() == 1; }, SECOND_US / 5));
 		s.window.PretendFront(true);
-		s.For(100000);
+		CHECK(s.Until([&] { return s.window.TitleHasPads(); }, SECOND_US)); // the second picture after it, at the soonest
 		const auto after = s.window.Sound();
 		CHECK(after.waiting_ms < 150 && s.host.Status().connection == status.connection && s.host.Status().app == status.app && s.window.TitleHasPads());
 	}
@@ -2573,6 +2705,7 @@ int main(int argc, char** argv) {
 	TheScreen();
 	TheHeadset();
 	TheSettings();
+	ThePanel();
 	TheFeed();
 	SessionSecret secret;
 	MakeSecret(secret);
@@ -2589,6 +2722,7 @@ int main(int argc, char** argv) {
 	InSteam();
 	FullScreen();
 	SaidOfFullColour();
+	OutsideSteam();
 	WeakNetwork(secret);
 	std::filesystem::remove(SECRET_FILE);
 	Paired();

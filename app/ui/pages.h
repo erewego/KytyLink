@@ -47,6 +47,8 @@ public:
 
 	// Width and height in pixels. What it returns is good until the next call; its background is clear while a title is shown.
 	ImDrawData* Frame(int width, int height, uint64_t now_us);
+	// In place of it: nothing but this, for a window that will show nothing new for a while.
+	ImDrawData* Only(Text text, int width, int height, uint64_t now_us);
 
 	// Only the title's picture is there, and the events are the title's. False while Show::Nothing is asked for, but no title runs or something must be
 	// said: a problem, a title that does not answer, a connection that is gone.
@@ -93,6 +95,8 @@ private:
 		float width   = 0;
 		float across  = 0; // from one to the next
 	};
+
+	float NewFrame(int width, int height, uint64_t now_us); // seconds since the last one
 
 	// Layout: what is where.
 	void     Build(); // and brings the page, the question and the focus up to what the data says

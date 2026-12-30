@@ -22,6 +22,7 @@ Each part sees of the others only the headers named here.
 | Pads, each 1 to 2 ms | `Pads` | all of `PadsLink`, nothing else |
 | Connection, datagrams | session | nobody outside |
 | Library's connection; its pictures: the disk, unpacking. Both only when there is something of it | `AppLibrary` | nobody outside |
+| Controllers' models (`HandModels`): reads the files that a headset gives. Only while there is one to read | headset | nobody outside |
 | Pairing, only meanwhile; finding, which sleeps between its questions | `SystemList` | nobody outside |
 
 No thread waits for another one but in `End`. The session locks for microseconds and copies nothing of a picture; the menu is unpacked by the connection's thread.
@@ -40,7 +41,12 @@ SteamVR. Pads: SDL's virtual ones, never a real one. Sound: SDL's dummy driver. 
 
 **In a headset** a refresh is `HeadsetScreen::Look` (waits for its turn; where the player is, the controllers), the pages, `Draw`. The headset's state goes to `AppSession` with each `Look`,
 also while nobody wears it. Its controllers are one pad with a number that `SdlPads::Reserve` keeps free, and the only one that the window's thread serves. Everything is placed
-from the seat: the room's forward at the head's height, or where the player recentred. `app/headset/` knows no SDL, no window and no maker's extension that it could not do without.
+from the seat: the room's forward at the head's height, or where the player recentred. `app/headset/` knows no window and no maker's extension that it could not do without, and of SDL only how a picture is unpacked.
+
+**The controllers beside the pages**: `HandModels` asks the headset's software for its models (`XR_EXT_interaction_render_model`, whose buttons move, or `XR_FB_render_model`) and says where each part is; `HandsLayer` draws them, one layer
+for each hand, into the part of the eyes' view that the hand covers. Nothing is drawn while nothing moves, and neither is called while a title is alone. The files are data from outside: `glbReader`, `json` and `modelPicture` have bounds for all of it, and what cannot be read is
+replaced by `PlainHand` with a line in the report. No model of any maker is in this repository or in a test (`tests/made-up-model.h` makes its own). Pictures in KTX2 are not read: such a model is grey. `KYTYLINK_HANDS=plain` shows the
+app's own shape, and `off` the beam alone.
 
 **A window that goes into the headset** (`Face::Automatic`): `PagesData::WantsHeadset` says when. With a service that is `SystemNow::headset` of the title that the player is on his way to, as soon as it takes apps and before
 the session is opened, so that there is one connection and the host hears of the headset at once; without one it is `Agreement::eyes`, and the session is opened anew, because what kind of app it is a host hears only
@@ -71,6 +77,9 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
   What a picture is, its facts say, each for itself. `Session::Wish` tells the host when the screen has become another; what comes in PQ all the same is turned into SDR here.
   How bright and dark the window's screen goes (`ThisSystem::LightOf`, on Windows) goes to the host, which gives it to the title in place of what was adjusted for the TV. What the title was told
   last comes back (`Agreement::title_light`) and is handed to the screen as HDR metadata; when it has not asked, nothing is.
+- HDR in a headset: `app/headset/hdrWay.h` says which way a runtime can offer it and what the registry has; only the title's picture goes that way, the menu and the pages stay SDR and the runtime mixes them. How bright
+  a picture becomes is in `app/headset/shownLight.h` alone. Offered and then refused, or gone after the headset's software came back: the same picture without it at once, PQ that still comes is made SDR, the row and
+  the report say so. **Not tried on a real HDR headset.**
 - What is pressed goes to one of two: to the title while `Pages::Alone()`, and then the pages do not even get the events; else to the pages. From them to the title it takes
   50 ms, because the pads' thread hears of a press later than the window.
 - PyroWave does not divide a block, and in nearly every picture a few packets of the coarse part are larger than a datagram. `HostPictures` cuts them, the facts say which
@@ -80,7 +89,9 @@ beside the settings, 256 MB at most over all systems; the number in the file's n
   ceiling is in `Agreement::picture_bytes` and `rate`: whoever says how good a picture is measures it against these, or a ceiling looks like a fault of the network. `UsualBytes` is what the size
   asks for. The ceiling is one for a second: a title that makes fewer pictures than were agreed on has more for each (`Settle`, by the pace that `HostPictures` has seen), and when it is suddenly quicker
   `HostPictures` gives no more than what came together since the last picture. Brightness and tone mapping count only where the host makes SDR of an HDR title
-  (`AppState::makes_sdr`), and not for what this app turns into SDR itself while its window moves.
+  (`AppState::makes_sdr`), and not for what this app turns into SDR itself while its window moves. For a VR title in a headset brightness is done here (`AppState::brightens_here`,
+  `app/headset/shownLight.h`), and tone mapping is grey; the row then shows and changes a value of its own, `Settings::vr_brightness`, which no flat picture goes by. So it is for the pictures in HDR that still come when a headset shows none any more: they are made SDR here, with the numbers that the host and the
+  window would give them (`shaders/shown.glsl`), read as such a screen reads them, by gamma 2.2 (`AppState::whitens_here`).
 - The frame rate is `PlayerCan::rate`, the lower of the screen's and the player's, and is said again when the window comes to another screen. The host sends no more than that, and Kyty has it as
   `HostStatus::app.rate` for the title's own limit. In a headset the row is not there.
 - Whether the network is the trouble is said in two places and reckoned in one: `Figures::quality`, once a second, for the panel. In it are what was lost and had holes, as the app sees it, and what the

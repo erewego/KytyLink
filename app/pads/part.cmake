@@ -7,6 +7,9 @@ target_link_libraries(kytylink_pad_for_title PUBLIC kytylink_protocol)
 add_library(kytylink_pads STATIC
 	app/pads/dualSense.cpp app/pads/dualSense.h
 	app/pads/gamepad.cpp app/pads/gamepad.h
+	app/pads/gripMark.cpp app/pads/gripMark.h
+	app/pads/gripSounds.cpp app/pads/gripSounds.h
+	app/pads/gripStream.cpp app/pads/gripStream.h
 	app/pads/keyboardPad.cpp app/pads/keyboardPad.h
 	app/pads/motors.cpp app/pads/motors.h
 	app/pads/padEvents.cpp app/pads/padEvents.h
@@ -14,6 +17,7 @@ add_library(kytylink_pads STATIC
 	app/pads/padSounds.cpp app/pads/padSounds.h
 	app/pads/pieceBuffer.cpp app/pads/pieceBuffer.h
 	app/pads/sdlPads.cpp app/pads/sdlPads.h
+	app/pads/steamPads.cpp app/pads/steamPads.h
 	app/pads/soundPlaces.cpp app/pads/soundPlaces.h $<IF:$<BOOL:${WIN32}>,app/pads/soundPlacesWindows.cpp,app/pads/soundPlacesLinux.cpp>
 	app/pads/whichPads.cpp app/pads/whichPads.h)
 target_link_libraries(kytylink_pads PUBLIC kytylink_pad_for_title kytylink_app_parts SDL3::SDL3-static Threads::Threads)
@@ -27,7 +31,7 @@ endforeach()
 if (PROJECT_IS_TOP_LEVEL)
 	add_executable(pads_tests tests/pads-tests.cpp tests/pads-check.h)
 	# With SDL's pads that are not there and its sound that goes into a file. It ends before it opens anything when there is a real pad to be seen.
-	add_executable(pads_sdl_tests tests/pads-sdl-tests.cpp tests/pads-check.h tests/made-up-parts.h)
+	add_executable(pads_sdl_tests tests/pads-sdl-tests.cpp tests/pads-check.h tests/made-up-parts.h tests/own-name.h)
 	foreach (program pads_tests pads_sdl_tests)
 		target_link_libraries(${program} PRIVATE kytylink_pads)
 		target_compile_options(${program} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>)

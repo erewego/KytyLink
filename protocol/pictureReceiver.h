@@ -102,7 +102,8 @@ private:
 		uint32_t mark        = 0; // the pieces before this one had been sent at mark_at
 		uint64_t mark_at     = 0;
 		uint32_t started_us  = 0; // the host's clock
-		uint64_t last_at     = 0; // the last arrival of anything
+		uint64_t last_at     = 0; // when anything was last received
+		uint64_t last_came   = 0; // and when that had come
 		uint64_t quiet_due   = NEVER; // when it has been quiet for too long
 		uint64_t overtaken   = NEVER; // when a newer picture began to arrive
 		uint64_t ask_due     = NEVER;
@@ -111,7 +112,7 @@ private:
 		uint32_t here_must = 0; // of the facts and coarse packets
 		uint32_t firsts    = 0;
 		uint32_t asked     = 0;
-		// Of first sendings, for the report.
+		// Of first sendings, for the report: when they came, which is earlier than when they were received if our thread was late.
 		uint64_t first_at      = 0;
 		uint64_t last_first_at = 0;
 		uint32_t arrived_bytes = 0; // of all sendings, up to last_first_at
@@ -155,9 +156,9 @@ private:
 	void                   Close(Slot& slot);
 	void                   BeginAnew();
 	void                   EndUpTo(uint32_t number, const Slot* keep);
-	void                   Store(Slot& slot, uint64_t now_us, const PieceHead& head, bool first, std::span<const uint8_t> data);
+	void                   Store(Slot& slot, uint64_t now_us, uint64_t came_us, const PieceHead& head, bool first, std::span<const uint8_t> data);
 	void                   Notice(Slot& slot, uint32_t up_to, uint64_t now_us);
-	void                   NoteClocks(uint64_t now_us, const PieceHead& head);
+	void                   NoteClocks(uint64_t came_us, const PieceHead& head);
 	void                   Report(Slot& slot, bool whole);
 	const ReceivedPicture* HandOut(Slot& slot);
 	size_t                 AskAgain(Slot& slot, uint64_t now_us, DatagramEnd& end, std::span<uint8_t> datagram);
@@ -182,6 +183,7 @@ private:
 	int32_t  m_mended   = 0; // the share of pictures lately that lost something: 256 is all
 	uint64_t m_pause_us = 0; // the longest one lately between pieces that ended by itself
 	uint32_t m_disorder = 4; // so many pieces later one may still come by itself
+	uint64_t m_came_us  = 0; // when the last one came
 	Smallest m_offset;       // our clock less the host's, plus the way here
 	Smallest m_least_trip;
 	uint32_t m_trip_us     = 0;

@@ -143,6 +143,7 @@ Text ProblemText(Problem problem) {
 		case Problem::TitleStopped: return Text::GameStopped;
 		case Problem::TvOnly: return Text::TvOnly;
 		case Problem::NotClosed: return Text::NotClosed;
+		case Problem::OutsideSteam: return Text::OutsideSteam;
 	}
 	return Text::None;
 }
@@ -668,14 +669,14 @@ void Pages::AddPictureSettings(float& y, const Rect& column) {
 		           less ? std::string(Say(Text::Now)) + " " + Number((s.screen_rate + 500) / 1000, "/s") : std::string(), true);
 	}
 	AddSetting(y, column, SETTING_BITRATE, Text::Bitrate, s.settings.most_mbit == 0 ? std::string(Say(Text::Automatic)) : Number(s.settings.most_mbit, " Mbit/s"), "", false);
-	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), "", false, s.screen_hdr);
+	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), s.headset && !s.screen_hdr ? Say(s.figures.hdr_refused ? Text::HdrRefused : Text::SdrHeadset) : "", false, s.screen_hdr);
 	if (!s.headset) {
 		const bool other = s.settings.full_colour && s.link == LinkStep::Connected && s.figures.shown.width != 0 && !s.figures.full_colour;
 		AddSetting(y, column, SETTING_FULL_COLOUR, Text::FullColour, Say(s.settings.full_colour ? Text::On : Text::Off), other ? std::string(Say(Text::Now)) + " 4:2:0" : std::string(), true);
 	}
-	auto& brightness = AddSetting(y, column, SETTING_BRIGHTNESS, Text::Brightness, (s.settings.brightness > 0 ? "+" : "") + std::to_string(s.settings.brightness), "", false, s.makes_sdr);
+	auto& brightness = AddSetting(y, column, SETTING_BRIGHTNESS, Text::Brightness, (s.Brightness() > 0 ? "+" : "") + std::to_string(s.Brightness()), "", false, s.makes_sdr || s.brightens_here || s.whitens_here);
 	brightness.steps = static_cast<int8_t>(BRIGHTNESS_STEPS);
-	brightness.step  = static_cast<int8_t>(s.settings.brightness);
+	brightness.step  = static_cast<int8_t>(s.Brightness());
 	const Text tone  = s.settings.tone == ToneStyle::Highlights ? Text::Highlights : s.settings.tone == ToneStyle::Contrast ? Text::Contrast : Text::Natural;
 	AddSetting(y, column, SETTING_TONE, Text::ToneMapping, Say(tone), "", false, s.makes_sdr);
 }
@@ -685,7 +686,8 @@ void Pages::BuildSettings() {
 	float       y = Style::TOP + VIEW_TOP;
 	const Rect  column = Column(Style::COLUMN);
 	const bool  steam = s.settings.controllers == Controllers::SteamInput;
-	AddSetting(y, column, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), steam ? Say(Text::AsXboxPad) : "", true);
+	const Text  note  = s.pad_trouble == PadTrouble::NoRight ? Text::NoAccess : steam ? Text::AsXboxPad : s.pad_trouble == PadTrouble::SteamToo ? Text::SteamToo : Text::None;
+	AddSetting(y, column, SETTING_CONTROLLERS, Text::Controllers, Say(steam ? Text::SteamInput : Text::Direct), Say(note), true);
 	const bool other = s.link == LinkStep::Connected && s.figures.shown.width != 0 && s.figures.shown != s.settings.picture;
 	AddSetting(y, column, SETTING_PICTURE, Text::PictureSize, SizeText(s.settings.picture), other ? std::string(Say(Text::Now)) + " " + SizeText(s.figures.shown) : std::string(), s.settings.picture.width != 0);
 	if (!s.headset) {
@@ -949,6 +951,10 @@ void Pages::BuildQuestion() {
 			const bool        both  = !which.empty() && !s.problem_note.empty();
 			if (s.problem == Problem::NotFound && box != nullptr && box->paired) {
 				Ask(Text::NotFound, BoxName(about), std::move(choices), Tone::Fault, s.problem_note.empty() ? std::string_view(Say(Text::OffPerhaps)) : std::string_view(s.problem_note));
+				break;
+			}
+			if (s.problem == Problem::OutsideSteam) {
+				Ask(Text::OutsideSteam, Say(Text::NoControllers), std::move(choices), Tone::Fault);
 				break;
 			}
 			Ask(paired ? ProblemText(s.problem) : Text::NotPaired, both || (of_title && s.problem_note.empty()) ? which : !s.problem_note.empty() ? s.problem_note : BoxName(about), std::move(choices), Tone::Fault,

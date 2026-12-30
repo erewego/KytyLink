@@ -1626,6 +1626,9 @@ void Messages() {
 	std::span<const uint8_t> places;
 	const auto               read_facts = [&](std::span<const uint8_t> in, PictureFacts& f) { return ReadPictureFacts(in, f, places); };
 	Message("facts, two eyes", eyes, 0, write_facts, read_facts);
+	auto fine = eyes; // with ten bits a colour
+	fine.bits = 10;
+	Message("facts, ten bits", fine, 0, write_facts, read_facts);
 	Message("facts, flat", PictureFacts {.frame = 1, .coded_width = 1280, .coded_height = 800, .flat_width = 1280, .flat_height = 800}, 0, write_facts, read_facts);
 	Message("facts, black", PictureFacts {.frame = 1}, 0, write_facts, read_facts);
 	{
@@ -1645,10 +1648,17 @@ void Messages() {
 		refused([](PictureFacts& f) { f.rows = 0; });
 		refused([](PictureFacts& f) { f.columns = MAX_TABLE + 1; });
 		refused([](PictureFacts& f) { f.codec = Codec {}; });
+		refused([](PictureFacts& f) { f.bits = 7; });
+		refused([](PictureFacts& f) { f.bits = MOST_BITS + 1; });
 		refused([](PictureFacts& f) { f.head->orientation = {}; });                        // turned nowhere
 		refused([](PictureFacts& f) { f.head->position[1] = NOT_A_NUMBER; });
 		refused([](PictureFacts& f) { f.lenses->top = ENDLESS; });
 		CHECK(WritePictureFacts(eyes, std::span<const uint16_t>(tables).first(100), out) == 0);
+
+		// The usual bits are not said, so such a picture has the bytes that it always had; others are one entry more, which one who does not know it skips.
+		const size_t longer = write_facts(fine, out);
+		CHECK(longer == size + 4 + 1 && read_facts(std::span<const uint8_t>(out).first(longer), back) && back.bits == 10);
+		CHECK(write_facts(eyes, out) == size && read_facts(std::span<const uint8_t>(out).first(size), back) && back.bits == USUAL_BITS);
 
 		// Packets that were cut.
 		const std::array<uint16_t, 3> pieces {1, 2, 700};
@@ -1697,6 +1707,14 @@ void Messages() {
 		rests.felt     = hands.felt;
 		rests.nearness = hands.nearness;
 		CHECK(!IsMoved(state, rests) && IsMoved(rests, hands));
+		// Pressed further than there is: not written, and thrown away where it comes all the same. They are the last of the message.
+		const size_t size = WritePadState(hands, buffer);
+		PadState     back;
+		CHECK(size != 0 && ReadPadState(std::span<const uint8_t>(buffer).first(size), back) && back.second_stages[0] == 32767);
+		for (uint8_t& byte: std::span<uint8_t>(buffer).subspan(size - 4, 2)) { // 32767 becomes 32768
+			byte = static_cast<uint8_t>(byte + 1);
+		}
+		CHECK(!ReadPadState(std::span<const uint8_t>(buffer).first(size), back) && back == PadState {});
 		hands.second_stages[0] = 32768;
 		CHECK(WritePadState(hands, buffer) == 0);
 	}
@@ -1745,6 +1763,17 @@ void Messages() {
 		points.aims = {SomePose(0.5f), SomePose(1)};
 		Message("headset state, aims", points, 0, WriteHeadsetState, ReadHeadsetState);
 		OldAndNew("headset state", points, headset, 0, {9, 10}, WriteHeadsetState, ReadHeadsetState);
+		// One that is no direction, of the length 2: not written, and thrown away where it comes all the same.
+		points.aims[1]    = Pose {};
+		const size_t size = WriteHeadsetState(points, buffer);
+		HeadsetState back;
+		CHECK(size != 0 && ReadHeadsetState(std::span<const uint8_t>(buffer).first(size), back) && back.aims[1] == Pose {});
+		int changed = 0;
+		for (uint8_t& byte: std::span<uint8_t>(buffer).subspan(size - 28, 28)) { // the last of the message: seven numbers, and 1 is the only one that is not 0
+			changed += byte != 0 ? 1 : 0;
+			byte = byte == 0x3f ? 0x40 : 0; // 1 becomes 2
+		}
+		CHECK(changed == 2 && !ReadHeadsetState(std::span<const uint8_t>(buffer).first(size), back) && back == HeadsetState {});
 		points.aims[0]->orientation = {0, 0, 0, 2};
 		CHECK(WriteHeadsetState(points, buffer) == 0);
 	}
@@ -2978,6 +3007,91 @@ void SmallRooms() {
 	CHECK(agreed.RoomNow().bytes < room.bytes / 2 + 2000 && agreed.RoomNow().bytes > room.bytes / 3);
 }
 
+// Two apps get the same datagrams. The thread of one takes them as they come, that of the other is away for half of the time, up to 9 ms at once. When its system says when each one came, both say the same
+// of the network to the last number, whatever that is like. When it does not, the late one takes itself for the network.
+void LateReceivers() {
+	constexpr uint32_t PERIOD = 11111, PICTURES = 120;
+	struct Kept {
+		uint64_t             came;
+		Header               header;
+		std::vector<uint8_t> body;
+	};
+	struct Way {
+		const char*     name;
+		NetworkSettings down;
+	};
+	const auto say = [&](const Way& way, bool stamps) {
+		Joined                                           j;
+		PictureReceiver                                  late({});
+		MadeUpNetwork                                    down(way.down, 5);
+		Dice                                             dice(7);
+		std::array<std::map<uint32_t, PictureReport>, 2> said;
+		std::vector<Kept>                                waiting;
+		Buffer                                           buffer;
+		uint64_t                                         away_from = 0, away_to = 0;
+		const auto                                       says = [&](size_t who, PictureReceiver& receiver, uint64_t now) {
+			while (const size_t size = receiver.Next(now, j.app_end, buffer)) {
+				Opened  opened;
+				Reports reports;
+				CHECK(j.host_end.Open(std::span<uint8_t>(buffer).first(size), opened));
+				if (opened.header.kind == static_cast<uint8_t>(PictureKind::Report)) {
+					CHECK(ReadReports(opened.body, reports));
+					for (size_t i = 0; i < reports.count; i++) {
+						said[who].emplace(reports.list[i].picture, reports.list[i]);
+					}
+				}
+				if (who == 0) {
+					j.sender.Receive(now, opened);
+				}
+			}
+		};
+		for (uint64_t now = 1; now < uint64_t {PERIOD} * PICTURES; now += 50) {
+			if (now / PERIOD >= j.sender.Number()) {
+				CHECK(Begins(j.sender, Pictures().Make(j.sender.Number() + 1, 250000, 5000), now, PERIOD));
+			}
+			while (const size_t size = j.sender.Next(now, j.host_end, buffer)) {
+				down.Send(now, std::span<const uint8_t>(buffer).first(size));
+			}
+			for (uint64_t came = down.NextAt(); came <= now; came = down.NextAt()) {
+				Opened opened;
+				CHECK(j.app_end.Open(down.Arrive(now, buffer), opened));
+				opened.came_us = came;
+				j.receiver.Receive(now, opened);
+				waiting.push_back({came, opened.header, {opened.body.begin(), opened.body.end()}});
+			}
+			says(0, j.receiver, now);
+			if (now >= away_to) {
+				away_from = now + 1000 + dice.Below(8000);
+				away_to   = away_from + 1000 + dice.Below(8000);
+			}
+			if (now < away_from) {
+				for (const auto& one: waiting) {
+					late.Receive(now, {one.header, one.body, stamps ? one.came : 0});
+				}
+				waiting.clear();
+				says(1, late, now);
+			}
+		}
+		uint32_t both = 0, same = 0, waited = 0;
+		for (const auto& [number, a]: said[0]) {
+			const auto found = said[1].find(number);
+			if (found == said[1].end()) { // the last ones
+				continue;
+			}
+			const auto& b = found->second;
+			both++;
+			same += a.whole == b.whole && a.lost == b.lost && a.waited_us == b.waited_us && a.behind_us == b.behind_us && a.arrived_us == b.arrived_us && a.arrived_bytes == b.arrived_bytes && a.on_way_us == b.on_way_us ? 1 : 0;
+			waited += b.waited_us > b.behind_us + 800 ? 1 : 0;
+		}
+		std::printf("  %-12s %s: %u of %u pictures the same, %u waited as the late one says\n", way.name, stamps ? "with times   " : "without times", same, both, waited);
+		CHECK(both > PICTURES - 5 && (stamps ? same == both : same < both / 2));
+	};
+	for (const Way& way: {Way {"1000 Mbit/s", {.mbit = 1000, .unrest_us = 300}}, {"300 Mbit/s", {.mbit = 300, .unrest_us = 300}}, {"in clumps", {.mbit = 1000, .unrest_us = 300, .clump_us = 4000}}}) {
+		say(way, true);
+		say(way, false);
+	}
+}
+
 // Whatever is due at the same moment, what goes out at once is little enough for a small queue on the way.
 void AtOnce() {
 	struct One {
@@ -3230,6 +3344,7 @@ int main(int argc, char** argv) {
 		{"spells", Spells},
 		{"small rooms", SmallRooms},
 		{"at once", AtOnce},
+		{"late receivers", LateReceivers},
 		{"late callers", LateCallers},
 		{"busy host", BusyHost},
 		{"how long it took", HowLongItTook},

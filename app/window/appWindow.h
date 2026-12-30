@@ -10,6 +10,7 @@
 #include "app/window/log.h"
 #include "app/window/options.h"
 #include "app/window/pagesData.h"
+#include "app/window/panelSwitch.h"
 #include "app/window/settingsFile.h"
 #include "app/window/windowFeed.h"
 #include "session/appLibrary.h"
@@ -71,8 +72,10 @@ public:
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
 	static constexpr uint64_t HANDS_US  = 50000; // from the pages to the title
+	static constexpr uint64_t ASK_WORN_US = 200000; // (more than SpeedCheck takes for one movement: from so few looks it would say wrong things of the headset)
 
 	static constexpr uint64_t MINUTE_US = 60 * SECOND_US;
+	static constexpr uint64_t STEAM_US  = 5 * SECOND_US; // it is looked for so often, while that is said on a page
 
 	bool      BeginFace(const Options& options, Error& error);
 	void      Leave(); // End without the report's
@@ -81,6 +84,7 @@ private:
 	void      ReportPlaying(uint64_t now_us);
 	void      Follow(uint64_t now_us);
 	void      FollowSteam(uint64_t now_us);
+	void      FollowPadTrouble(uint64_t now_us);
 	void      FollowFullscreen();
 	template <typename... T>
 	void Say(const char* format, T... values); // into the log and the report
@@ -90,6 +94,8 @@ private:
 	bool      FollowTitle(Error& error);
 	void      GoIntoHeadset(Error& error);
 	void      ComeOutOfHeadset(const char* why, Error& error);
+	[[nodiscard]] bool WantsWindow(const SDL_Event& e) const;
+	void      FollowTakenOff(const SessionStatus& status, uint64_t now_us);
 	void      ShowOn(PlayerScreen& screen);
 	void      TellNotWorn(const SessionStatus& status, uint64_t now_us);
 	[[nodiscard]] ScreenFigures AllFigures() const;
@@ -134,6 +140,10 @@ private:
 	bool                           m_goes_there         = false; // into the headset, for a title
 	uint64_t                       m_headset_state      = 0;     // HeadsetState::number, of the last one
 	uint64_t                       m_not_worn_at        = 0;     // when the host is to hear that once more
+	uint64_t                       m_entered_ns         = 0;     // SDL's time: what was pressed before was not meant for a window that is dark
+	bool                           m_taken_off          = false; // the player has come to the window without it: it is asked whether it is worn again,
+	uint32_t                       m_taken_off_in       = 0;     // as long as this connection is there,
+	uint64_t                       m_ask_worn_at        = 0;     // the next time then
 	std::unique_ptr<PlayerSound>  m_sound;
 	std::unique_ptr<SdlPads>      m_pads;
 	FullscreenKeys                m_fullscreen;
@@ -187,11 +197,15 @@ private:
 	uint32_t    m_light_of          = 0; // display; 0: none
 	float       m_light_room        = 0;
 	ScreenWish  m_screen_wish;
+	PanelSwitch m_panel;
 	uint32_t    m_lost              = 0;
 	uint32_t    m_made              = 0;
 	uint64_t    m_frames            = 0;
 	uint64_t    m_report_at         = 0;
 	uint64_t    m_minute_at         = 0;
+	bool (*m_steam_runs)()          = nullptr; // null: it does not matter, for it has started this app, or there is none that may be asked about
+	uint64_t    m_steam_look_at     = 0;
+	bool        m_steam_too         = false;
 	FewLines    m_uneven_lines;
 	NetworkSign m_network;
 	FewLines    m_network_lines;

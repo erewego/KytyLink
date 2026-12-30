@@ -42,9 +42,10 @@ XrPosef ToXr(const Pose& p) {
 	return {{p.orientation[0], p.orientation[1], p.orientation[2], p.orientation[3]}, {p.position[0], p.position[1], p.position[2]}};
 }
 
-std::optional<Pose> Locate(const XrCalls& calls, XrSpace what, XrSpace base, XrTime time, XrSpaceLocationFlags need) {
-	XrSpaceLocation at {XR_TYPE_SPACE_LOCATION};
-	if (what == XR_NULL_HANDLE || base == XR_NULL_HANDLE || XR_FAILED(calls.LocateSpace(what, base, time, &at)) || (at.locationFlags & need) != need) {
+namespace {
+
+std::optional<Pose> PoseOf(const XrSpaceLocation& at, XrSpaceLocationFlags need) {
+	if ((at.locationFlags & need) != need) {
 		return std::nullopt;
 	}
 	Pose pose = FromXr(at.pose);
@@ -52,6 +53,39 @@ std::optional<Pose> Locate(const XrCalls& calls, XrSpace what, XrSpace base, XrT
 		pose.position = {};
 	}
 	return IsRight(pose) ? std::optional(pose) : std::nullopt;
+}
+
+} // namespace
+
+std::optional<Pose> Locate(const XrCalls& calls, XrSpace what, XrSpace base, XrTime time, XrSpaceLocationFlags need) {
+	XrSpaceLocation at {XR_TYPE_SPACE_LOCATION};
+	return what == XR_NULL_HANDLE || base == XR_NULL_HANDLE || XR_FAILED(calls.LocateSpace(what, base, time, &at)) ? std::nullopt : PoseOf(at, need);
+}
+
+std::optional<Pose> Locate(const XrCalls& calls, XrSpace what, XrSpace base, XrTime time, XrSpaceLocationFlags need, HeadsetFacts& facts, Sight& sight) {
+	sight = {};
+	if (what == XR_NULL_HANDLE || base == XR_NULL_HANDLE) {
+		return std::nullopt;
+	}
+	XrSpaceVelocity speeds {XR_TYPE_SPACE_VELOCITY};
+	XrSpaceLocation at {XR_TYPE_SPACE_LOCATION, facts.AsksSpeeds() ? &speeds : nullptr};
+	sight.result = calls.LocateSpace(what, base, time, &at);
+	if (XR_FAILED(sight.result) && at.next != nullptr) { // the place is needed, and they are not
+		const XrResult with = sight.result;
+		at                  = {XR_TYPE_SPACE_LOCATION};
+		speeds              = {XR_TYPE_SPACE_VELOCITY};
+		sight.result        = calls.LocateSpace(what, base, time, &at);
+		XR_SUCCEEDED(sight.result) ? facts.NoSpeeds(with) : void();
+	}
+	if (XR_FAILED(sight.result)) {
+		return std::nullopt;
+	}
+	sight.flags   = at.locationFlags;
+	sight.speeds  = speeds.velocityFlags;
+	sight.pose    = FromXr(at.pose);
+	sight.speed   = {speeds.linearVelocity.x, speeds.linearVelocity.y, speeds.linearVelocity.z};
+	sight.turning = {speeds.angularVelocity.x, speeds.angularVelocity.y, speeds.angularVelocity.z};
+	return PoseOf(at, need);
 }
 
 bool HandControls::Make(XrAction& action, const char* name, XrActionType type, bool hands, Error& error) {
@@ -233,13 +267,19 @@ void HandControls::NoteGrip(size_t hand, const ControllersNow::Hand& now) {
 	}
 }
 
-ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTime time) {
+ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTime time, HeadsetFacts& facts) {
 	const auto&    xr = m_runtime->Calls();
 	ControllersNow now;
 	now.profile = m_profile;
 	const XrActiveActionSet active {m_set, XR_NULL_PATH};
 	const XrActionsSyncInfo sync {XR_TYPE_ACTIONS_SYNC_INFO, nullptr, 1, &active};
+	Sight                   sight;
+	const auto              note = [&](size_t hand, HeadsetFacts::Grip grip) { facts.See(hand == LEFT ? HeadsetFacts::Device::Left : HeadsetFacts::Device::Right, grip, sight, seat, time); };
 	if (!focused || xr.SyncActions(m_session, &sync) != XR_SUCCESS) {
+		for (size_t i = 0; i < 2; i++) {
+			Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
+			note(i, HeadsetFacts::Grip::Unasked);
+		}
 		return now;
 	}
 	uint32_t seen = 0;
@@ -248,6 +288,8 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 		XrActionStateGetInfo which {XR_TYPE_ACTION_STATE_GET_INFO, nullptr, ActionOf(HandAct::Grip), m_hands[i]};
 		XrActionStatePose    there {XR_TYPE_ACTION_STATE_POSE};
 		if (XR_FAILED(xr.GetActionStatePose(m_session, &which, &there)) || there.isActive != XR_TRUE) {
+			Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
+			note(i, HeadsetFacts::Grip::Missing);
 			continue;
 		}
 		seen |= 1u << i;
@@ -267,12 +309,14 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 			hand.stick_y = std::clamp(stick.currentState.y, -1.0f, 1.0f);
 		}
 		ReadParts(i, now);
-		hand.grip = Locate(xr, m_grips[i], seat, time, PLACED);
+		hand.grip = Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
+		hand.sure = hand.grip && (sight.flags & TRACKED) == TRACKED;
 		hand.aim  = Locate(xr, m_aims[i], seat, time, PLACED);
+		note(i, HeadsetFacts::Grip::There);
 	}
 	if (seen != m_seen || m_ask) {
 		m_seen = seen;
-		AskProfile();
+		AskProfile(facts);
 		now.profile = m_profile;
 	}
 	for (size_t i = 0; i < 2; i++) {
@@ -284,21 +328,26 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 	return now;
 }
 
-void HandControls::AskProfile() {
-	const auto& xr = m_runtime->Calls();
-	m_ask          = false;
-	for (const size_t hand: {RIGHT, LEFT}) {
-		XrInteractionProfileState             state {XR_TYPE_INTERACTION_PROFILE_STATE};
-		std::array<char, XR_MAX_PATH_LENGTH>  name = {};
-		uint32_t                              size = 0;
-		if (XR_SUCCEEDED(xr.GetCurrentInteractionProfile(m_session, m_hands[hand], &state)) && state.interactionProfile != XR_NULL_PATH &&
-		    XR_SUCCEEDED(xr.PathToString(m_runtime->Instance(), state.interactionProfile, static_cast<uint32_t>(name.size()), &size, name.data()))) {
-			if (m_profile != name.data()) {
-				m_profile = name.data();
-				m_notes   = {};
-			}
-			return;
-		}
+std::string HandControls::ProfileOf(size_t hand) const {
+	const auto&                          xr = m_runtime->Calls();
+	XrInteractionProfileState            state {XR_TYPE_INTERACTION_PROFILE_STATE};
+	std::array<char, XR_MAX_PATH_LENGTH> name = {};
+	uint32_t                             size = 0;
+	const bool                           is   = XR_SUCCEEDED(xr.GetCurrentInteractionProfile(m_session, m_hands[hand], &state)) && state.interactionProfile != XR_NULL_PATH &&
+	                XR_SUCCEEDED(xr.PathToString(m_runtime->Instance(), state.interactionProfile, static_cast<uint32_t>(name.size()), &size, name.data()));
+	return is ? name.data() : "";
+}
+
+void HandControls::AskProfile(HeadsetFacts& facts) {
+	m_ask            = false;
+	const auto left  = ProfileOf(LEFT);
+	const auto right = ProfileOf(RIGHT);
+	facts.Profile(HeadsetFacts::Device::Left, left);
+	facts.Profile(HeadsetFacts::Device::Right, right);
+	const auto& name = right.empty() ? left : right;
+	if (!name.empty() && m_profile != name) {
+		m_profile = name;
+		m_notes   = {};
 	}
 }
 

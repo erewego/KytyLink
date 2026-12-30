@@ -97,6 +97,12 @@ HostSettings At(Family family, uint16_t datagram_port = 0) {
 	return s;
 }
 
+HostSettings Behind(const Relay& relay) { // that network between it and its app
+	HostSettings s = At(Family::V4, relay.DatagramPort());
+	s.doors[0]     = Relay::Host();
+	return s;
+}
+
 HostOffer Offer(uint32_t width = 1280, uint32_t height = 720) {
 	return {.width = width, .height = height, .sound = SOUND};
 }
@@ -527,6 +533,15 @@ void Settling() {
 		return back.player;
 	};
 	CHECK(player(1) == 1 && player(2) == 2 && player(0) == 0 && player(3) == 1);
+	const auto fine = [&](bool is) { // and one that has nothing to say about it greets as before there was such an entry
+		AppCan         c = deck, back;
+		GreetingReader r;
+		c.fine             = is;
+		const auto message = std::span<const uint8_t>(out).first(WriteAppGreeting(c, out));
+		CHECK(ReadAppGreeting(message, ANY, back) && r.Read(message) && r.Has(Capability::Fine) == is);
+		return back.fine;
+	};
+	CHECK(fine(true) && !fine(false));
 	const std::array<char, 64> host_name = {"TV"};
 	for (const HostPlayers& players: {HostPlayers {}, HostPlayers {.last = 2}, HostPlayers {.last = 2, .watch = true}}) {
 		CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, players, out))) == players);
@@ -552,7 +567,7 @@ void Settling() {
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
-	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = true;
+	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = full.fine = true;
 	full.pads                                        = 16;
 	full.player                                      = 2;
 	full.ceiling_kbit                                = 200000;
@@ -908,7 +923,7 @@ struct Rig { // host, relay, app
 
 	explicit Rig(const HostOffer& offer = Offer()) {
 		Error error;
-		CHECK(relay.Listen(error) && host.Begin(At(Family::V4, relay.DatagramPort()), offer, error));
+		CHECK(relay.Listen(error) && host.Begin(Behind(relay), offer, error));
 		if (error.Any()) {
 			std::printf("  %s\n", error.Text());
 		}
@@ -916,6 +931,34 @@ struct Rig { // host, relay, app
 	}
 	void Connect() { app.Connect(relay.Door(), Secret(), {}); }
 };
+
+// Another program's app has the number that the network found free, at the address where every app is that says none. A host there cannot open it: the app is told, and does not try again, because it is
+// the host that was told to take this one and no other (HostSettings::datagram_port; without that the system chooses one that is free). At an address of its own the host has it all the same.
+void PortTaken() {
+	Relay       relay;
+	HostSession host;
+	UdpSocket   other;
+	UdpSettings taken;
+	Error       error;
+	CHECK(relay.Listen(error));
+	taken.local = Address::Loopback(Family::V4, relay.DatagramPort());
+	if (!other.Open(taken, error)) { // then another program has it already, which is as good
+		std::printf("  %s\n", error.Text());
+		error = {};
+	}
+	CHECK(host.Begin(At(Family::V4, relay.DatagramPort()), Offer(), error));
+	{
+		AppSession app("App");
+		app.Connect(host.Door(0), Secret(), {});
+		CHECK(Until(2 * SECOND, [&] { return app.Status().problem != Problem::None; }) && app.Status().problem == Problem::NotStarted && std::strcmp(app.Status().note.data(), "No port") == 0);
+	}
+	host.End();
+	CHECK(host.Begin(Behind(relay), Offer(), error));
+	relay.Begin(host.Door(0));
+	AppSession app("App");
+	app.Connect(relay.Door(), Secret(), {});
+	CHECK(Connected(app) && Until(SECOND, [&] { return host.Status().connection != 0; }));
+}
 
 void Losses() {
 	struct How {
@@ -1480,6 +1523,16 @@ void UnderTheCeiling() {
 	CHECK(run(p, {1000, 15666}, 100) > 340000 && all.back().bytes > 325000 && (all.end() - 2)->bytes > 325000);
 	p.Change(agreed(120000), 0); // none any more
 	CHECK(run(p, {8333, 100}, 2) == 347222);
+	// A low one, and a title that has loaded with 20 a second for a while: also the least size of a picture is under what it leaves each of 120.
+	constexpr uint64_t LOW = 5208333; // 50 Mbit/s
+	HostPictures       low;
+	low.Begin(1, media, {.session = 1, .width = 1920, .height = 1080, .rate = 120000, .picture_bytes = 259200, .picture_pieces = 4000}, LOW, {});
+	run(low, {50000}, 40);
+	now += 3 * SECOND;
+	all.clear();
+	run(low, {8333}, 240);
+	std::printf("50 Mbit/s are 5.2 MB: %.1f at most, in the second in which 20 pictures a second became 120\n", static_cast<double>(most()) / 1e6);
+	CHECK(most() <= LOW + 259200 + LOW / 120); // and what was kept for a title that hands over two at once
 }
 
 // Who is to blame for a picture that was not sent, by a clock that is made up.
@@ -1521,6 +1574,18 @@ void WhoseFault() {
 		(void)p.TakeFigures();
 		CHECK(send(p, T + 300000) == PictureSent::Yes && send(p, T + 301000) == PictureSent::Yes && send(p, T + 309000) == PictureSent::Yes);
 		CHECK((figures(p) == std::array {2u, 1u, 0u, 1u}));
+	}
+	{ // Nothing is heard of them for a while. A wish that leaves size and ceiling as they are, as another brightness does, takes nothing from what is known of the network.
+		HostPictures p;
+		begin(p);
+		for (uint64_t at = 0; at < 200000; at += 16667) {
+			(void)send(p, T + at);
+		}
+		CHECK(p.TakeFigures().why == RateControl::Reason::Silence);
+		p.Change(agreed, 0);
+		CHECK(p.TakeFigures().why == RateControl::Reason::Silence);
+		p.Change(agreed, 4000000);
+		CHECK(p.TakeFigures().why != RateControl::Reason::Silence);
 	}
 	{ // One that there is no room for: not sent, and not the network's.
 		HostPictures p;
@@ -1856,8 +1921,8 @@ void ColourInClumps() {
 	rig.relay.mbit     = 200; // now it is the network
 	const uint64_t slower = NowUs();
 	CHECK(Until(12 * SECOND, [&] { return colour() == HalfColour::Network; }));
-	std::printf("clumps for a minute: not in full colour %u times of 600, %u %% of the bytes in the worst second, %llu crowded; at 200 Mbit/s 4:2:0 after %.1f s\n", half, least,
-	            static_cast<unsigned long long>(crowded), static_cast<double>(NowUs() - slower) / 1e6);
+	std::printf("clumps for a minute: not in full colour %u times of 600, %u %% of the bytes in the worst second, %llu crowded; at 200 Mbit/s 4:2:0 after %.1f s; the network's own thread up to %.1f ms late\n", half, least,
+	            static_cast<unsigned long long>(crowded), static_cast<double>(NowUs() - slower) / 1e6, static_cast<double>(rig.relay.LateUs()) / 1000);
 	CHECK(!slow && half <= 100 && crowded > 200); // (on a machine that is busy a try takes some seconds)
 	title.join();
 	CHECK(over && !IsFullColour(rig.app.Status().agreed.codec) && watcher.wrong == 0);
@@ -2011,7 +2076,7 @@ void WhichPlayer() {
 	} emulator;
 	Error error;
 	CHECK(emulator.relay.Listen(error));
-	HostSettings settings = At(Family::V4, emulator.relay.DatagramPort());
+	HostSettings settings = Behind(emulator.relay);
 	settings.players      = {.last = 2, .watch = true};
 	settings.tell         = [](void* self, HostNews what) { static_cast<Emulator*>(self)->told += what == HostNews::App ? 1 : 0; };
 	settings.tell_context = &emulator;
@@ -2054,12 +2119,14 @@ void WhichPlayer() {
 		CHECK(Until(SECOND, [&] { return app.Status().player == player; }));
 	}
 	// It stays while a lost connection is looked for. The next one is told anew, also when it is the same as before.
+	const uint32_t seen = emulator.host.Status().connection;
 	emulator.relay.Vanish();
 	CHECK(Until(5 * SECOND, [&] {
 		CHECK(app.Status().player == uint8_t {2});
 		return app.Status().link == LinkStep::Connecting;
 	}));
 	CHECK(Connected(app, 10 * SECOND) && app.Status().player == uint8_t {2});
+	CHECK(Until(SECOND, [&] { return emulator.host.Status().connection > seen; })); // (the app knows of it before the host does, and what the host is told until then is of the one before)
 	emulator.host.AppIs(0);
 	CHECK(Until(SECOND, [&] { return app.Status().player == uint8_t {0}; }));
 	app.Disconnect();
@@ -2180,6 +2247,39 @@ void FrameRates() {
 		line.Finish(Closing(CloseReason::Left));
 		CHECK(Until(3 * SECOND, [&] { return host.Status().connection == 0; }));
 	}
+}
+
+// More than 8 bits a colour: only an app that has said that it can hears of them, and it may say so later.
+void FineColours() {
+	HostOffer offer   = Offer();
+	offer.eyes_width  = 1600;
+	offer.eyes_height = 800;
+	Rig rig(offer);
+	rig.app.Connect(rig.relay.Door(), Secret(), {.two_eyes = true});
+	CHECK(Connected(rig.app) && Until(SECOND, [&] { return rig.host.Status().connection != 0; }));
+	MadeUpPictures pictures;
+	const auto     came = [&](bool fine) { // so many bits has the next picture there, which the host has made with 10
+		uint32_t   bits = 0;
+		const bool is   = Until(5 * SECOND, [&] {
+            const auto wanted = rig.host.NextPicture(NowUs());
+            if (wanted.connection != 0) {
+                const auto coded    = pictures.Next(wanted);
+                pictures.facts.bits = 10;
+                CHECK(rig.host.SendPicture(NowUs(), wanted, pictures.facts, {}, coded) == PictureSent::Yes);
+            }
+            const auto* p = rig.app.Player().TakePicture(NowUs(), NowUs());
+            bits          = p != nullptr ? p->facts.bits : bits;
+            return bits != 0 && wanted.connection != 0 && wanted.fine == fine && (bits == 10) == fine;
+        });
+		CHECK(is && rig.host.Status().app.fine == fine);
+		return bits;
+	};
+	const uint32_t connection = rig.host.Status().connection;
+	CHECK(came(false) == USUAL_BITS);
+	rig.app.Wish({.two_eyes = true, .fine = true});
+	CHECK(came(true) == 10);
+	rig.app.Wish({.two_eyes = true});
+	CHECK(came(false) == USUAL_BITS && rig.host.Status().connection == connection);
 }
 
 // Both eyes with the tables that spread them out, and a way that is narrower than a home network's.
@@ -2629,15 +2729,20 @@ public:
 	};
 	Late          host, app;
 	MadeUpNetwork down, up;
+	size_t        app_holds = 4u << 20u; // so many bytes may wait for the app's thread; what comes then is lost
+	uint32_t      dropped   = 0;
+	bool          app_told  = true; // its system says when a datagram came, and that some were lost for that
 
 	uint32_t                pictures = 0, in_full = 0, shown = 0, whole = 0; // since Forget
 	HostPictures::Figures   figures; // of the last second
 	std::vector<HalfColour> seconds; // of each since Forget
+	uint32_t                crowded = 0, left_out = 0; // since Forget, HostPictures::Figures'
+	uint64_t                bytes   = 0;               // of the pictures
 
 	// As the package for a Steam Frame starts: Bitrate is 400 Mbit/s, and full colour is on.
-	ByTheClock(uint32_t rate, double mbit)
+	ByTheClock(uint32_t rate, double mbit, uint32_t ceiling_kbit = 400000)
 	    : down({.mbit = mbit, .delay_us = 1500, .unrest_us = 300}, 1), up({.delay_us = 1500, .unrest_us = 300}, 2),
-	      m_can({.rate = rate * 1000, .pieces = 2048, .pyrowave = true, .full_colour = true, .sdr = true, .ceiling_kbit = 400000}), m_offer(Offer(1920, 1080)), m_receiver({}) {
+	      m_can({.rate = rate * 1000, .pieces = 2048, .pyrowave = true, .full_colour = true, .sdr = true, .ceiling_kbit = ceiling_kbit}), m_offer(Offer(1920, 1080)), m_receiver({}) {
 		m_offer.full_colour = true;
 		m_offer.rate        = rate * 1000;
 		const auto    secret = Secret();
@@ -2689,9 +2794,42 @@ public:
 			m_now                  = std::max(m_now + 1, std::min({m_title_at, m_refresh_at, host_at, app_at, end}));
 		}
 	}
+	// By the real clock and a real socket: how long ago a datagram came that a MediaEnd receives 20 ms after it was sent. 0: that is not known.
+	uint64_t Waited() {
+		const Address to = [&] {
+			Address a = Address::Loopback(Family::V4, 0);
+			a.port    = m_media->Port();
+			return a;
+		}();
+		Sleeper  sleeper;
+		uint64_t waited = 0;
+		for (int round = 0; round < 5 && waited == 0; round++) { // the first has no times
+			Error error;
+			m_batch.Clear();
+			m_batch.Add(m_app_way->End().Seal(Channel::Picture, static_cast<uint8_t>(PictureKind::Report), m_batch.Next(), 1));
+			CHECK(m_out.SendTo(&to, m_batch, error) == 1);
+			const uint64_t now = sleeper.Until(NowUs() + 20000);
+			CHECK(m_media->Receive(now, [&](const Opened& opened) { waited = opened.came_us != 0 ? now - opened.came_us : 0; }));
+		}
+		return waited;
+	}
 	void Forget() {
-		pictures = in_full = shown = whole = 0;
+		pictures = in_full = shown = whole = crowded = left_out = 0;
+		bytes                              = 0;
 		seconds.clear();
+	}
+	// Both eyes of a VR title, for a headset.
+	void BothEyes() {
+		m_offer.eyes_width  = 4000;
+		m_offer.eyes_height = 2040;
+		m_can.two_eyes      = true;
+		SettleAnew();
+	}
+	// The title makes so many a second from now on, and nobody says so.
+	void Makes(uint32_t rate) {
+		m_title_from = m_title_at;
+		m_made       = 0;
+		m_makes      = rate;
 	}
 	[[nodiscard]] HalfColour Half() const { return m_half; }
 	[[nodiscard]] uint32_t   Seconds(HalfColour half) const { return static_cast<uint32_t>(std::count(seconds.begin(), seconds.end(), half)); }
@@ -2718,6 +2856,15 @@ private:
 		m_half = half;
 		return true;
 	}
+	void SettleAnew() {
+		Agreement next;
+		CHECK(SettleNow(next));
+		if (next != m_agreed) {
+			m_agreed = next;
+			m_pictures->Change(m_agreed, CeilingBytes(m_can));
+		}
+		TryFullColour();
+	}
 	void TryFullColour() { m_pictures->TryFullColour(m_may_be_full && !m_colour.Rests()); }
 	void Look() {
 		const auto f    = m_pictures->TakeFigures();
@@ -2728,20 +2875,16 @@ private:
 		const uint32_t pace = f.begun + f.left_out != 0 ? NextPace(m_pace, (f.begun + f.left_out + f.crowded) * 1000) : m_pace;
 		if (m_colour.May() != ran || m_colour.TooSlow() != slow || std::exchange(m_pace, pace) != pace) {
 			m_pace = pace;
-			Agreement next;
-			CHECK(SettleNow(next));
-			if (next != m_agreed) {
-				m_agreed = next;
-				m_pictures->Change(m_agreed, CeilingBytes(m_can));
-			}
-			TryFullColour();
+			SettleAnew();
 		}
 		figures = f;
+		crowded += f.crowded;
+		left_out += f.left_out;
 		seconds.push_back(m_half);
 	}
 
 	void Title() {
-		m_title_at        = BEGIN + ++m_made * 1000000000 / m_offer.rate;
+		m_title_at        = m_title_from + ++m_made * 1000000000 / (m_makes != 0 ? m_makes * 1000 : m_offer.rate);
 		const auto wanted = m_pictures->Next(m_now, false);
 		if (wanted.connection == 0) {
 			return;
@@ -2749,6 +2892,7 @@ private:
 		const auto coded = m_made_up.Next(wanted);
 		if (m_pictures->Send(m_now, wanted, m_made_up.facts, {}, coded) == PictureSent::Yes) {
 			pictures++;
+			bytes += wanted.bytes;
 			in_full += IsFullColour(wanted.codec) ? 1 : 0;
 		}
 	}
@@ -2814,9 +2958,21 @@ private:
 		}
 		m_app_awake = m_now + GATHERS_US;
 		std::array<uint8_t, MAX_DATAGRAM> room;
-		for (auto datagram = down.Arrive(m_now, room); !datagram.empty(); datagram = down.Arrive(m_now, room)) {
-			Opened opened;
+		size_t                            waited = 0; // it left nothing there the last time
+		if (m_told != dropped) { // the system says so with the first one that it had room for again
+			m_told = dropped;
+			m_arrivals.RanOver(m_now);
+		}
+		for (uint64_t came = down.NextAt(); came <= m_now; came = down.NextAt()) {
+			Opened     opened;
+			const auto datagram = down.Arrive(m_now, room);
+			waited += datagram.size();
+			if (waited > app_holds) {
+				dropped++;
+				continue;
+			}
 			if (m_app_way->End().Open(datagram, opened) && opened.header.channel == Channel::Picture) {
+				opened.came_us = app_told ? m_arrivals.Of(m_now, came) : 0;
 				m_receiver.Receive(m_now, opened);
 			}
 		}
@@ -2850,11 +3006,15 @@ private:
 	DatagramBatch                 m_batch;
 	std::optional<DatagramWay>    m_app_way;
 	PictureReceiver               m_receiver;
+	Arrivals                      m_arrivals; // MediaEnd's
+	uint32_t                      m_told = 0;
 	Dice                          m_dice {3};
 
 	uint64_t m_now          = BEGIN;
 	uint64_t m_made         = 0;
 	uint64_t m_title_at     = BEGIN;
+	uint64_t m_title_from   = BEGIN;
+	uint32_t m_makes        = 0; // Makes; 0: as was agreed on
 	uint64_t m_refresh_at   = BEGIN + 3137;
 	uint64_t m_look_at      = BEGIN + SECOND;
 	uint64_t m_host_due     = BEGIN;
@@ -2906,6 +3066,110 @@ void FullColourUnderTheCeiling(uint32_t rate) {
 	b.Run(5 * SECOND);
 	say("300 Mbit/s from the start", b);
 	CHECK(b.Half() == HalfColour::Network && b.in_full == 0);
+}
+
+// How the pictures go out when a ceiling gives those of a slow title more bytes: slowly enough for a network that carries the ceiling and not much more, and none waits behind the last large one
+// when the title is quick again from one picture to the next. 400 Mbit/s, both eyes, 120 a second agreed on.
+void SlowAndQuickAgain() {
+	ByTheClock b(120, 900);
+	b.BothEyes();
+	b.Run(2 * SECOND + 1);
+	for (const uint32_t slow: {30u, 40u, 60u}) {
+		b.Makes(slow);
+		b.Run(3 * SECOND);
+		b.Forget();
+		b.Run(2 * SECOND);
+		const auto large = static_cast<uint32_t>(b.bytes / b.pictures);
+		CHECK(b.pictures == slow * 2 && large > std::min(41666666 / slow / 100 * 97, 1000000u) && b.crowded + b.left_out == 0);
+		b.Makes(120);
+		b.Forget();
+		b.Run(2 * SECOND);
+		std::printf("  %u a second with %u KB each, then 120 with %llu KB: %u of 240 sent, %u crowded, %u left out\n", slow, large / 1000, static_cast<unsigned long long>(b.bytes / b.pictures / 1000), b.pictures, b.crowded, b.left_out);
+		CHECK(b.pictures == 240 && b.crowded + b.left_out == 0 && b.whole + 1 >= b.shown);
+	}
+	// A network that carries 650 Mbit/s: a picture of 1 MB in the 5 ms in which one of 120 goes out would wait in it.
+	ByTheClock narrow(120, 650);
+	narrow.BothEyes();
+	narrow.Makes(30);
+	narrow.Run(4 * SECOND + 1);
+	narrow.Forget();
+	narrow.Run(4 * SECOND);
+	std::printf("  30 a second over 650 Mbit/s: %llu KB each, %s\n", static_cast<unsigned long long>(narrow.bytes / narrow.pictures / 1000), narrow.figures.rate.data());
+	CHECK(narrow.bytes / narrow.pictures > 1000000 && narrow.left_out == 0);
+}
+
+// The headset's own thread is late for half of the time, or for more. That is not the network's fault, and full colour stays, as long as its system says when each datagram came. The other way round: a network that
+// is slow, or gives what it has in clumps, is found as soon as without that, and when the thread is late as well.
+void LateHeadset(uint32_t rate) {
+	constexpr ByTheClock::Late HALF {6000, 6000}; // 3 to 9 ms of 6 to 18
+	const auto run = [&](const char* what, ByTheClock& b, uint32_t seconds) {
+		b.Run(seconds * SECOND + 1);
+		std::printf("  %u a second, %-46s %3u of %3u pictures in full colour, %3u shown, %3u whole, %u thrown away; %s\n", rate, what, b.in_full, b.pictures, b.shown, b.whole, b.dropped, b.figures.rate.data());
+	};
+	{
+		ByTheClock b(rate, 900);
+		b.app = HALF;
+		run("late half of the time:", b, 4);
+		CHECK(b.Half() == HalfColour::No && b.in_full + rate * 11 / 10 >= b.pictures && b.figures.NetworksShare() == 100); // it is tried for a second
+	}
+	{
+		ByTheClock b(rate, 900); // as with every app until now
+		b.app      = HALF;
+		b.app_told = false;
+		run("and its system does not say when they came:", b, 3);
+		CHECK(b.figures.NetworksShare() < 80 && (rate != 90 || b.in_full == 0));
+	}
+}
+void WhenItCame() {
+	ByTheClock     b(90, 900);
+	const uint64_t waited = b.Waited();
+	std::printf("  received 20 ms after it was sent: it had waited for %.1f ms\n", static_cast<double>(waited) / 1000);
+#ifdef __linux__
+	CHECK(waited >= 15000 && waited < 1000000);
+#else
+	CHECK(waited == 0);
+#endif
+}
+void LateHeadsetAndNetwork(uint32_t rate, double mbit, uint32_t clump_us) {
+	for (const bool late: {false, true}) {
+		ByTheClock b(rate, mbit);
+		b.down.settings.clump_us = clump_us;
+		b.app                    = late ? ByTheClock::Late {6000, 6000} : ByTheClock::Late {};
+		b.Run(5 * SECOND + 1);
+		const auto found = std::find(b.seconds.begin(), b.seconds.end(), HalfColour::Network) - b.seconds.begin() + 1;
+		std::printf("  %u a second, %3.0f Mbit/s, clumps of %u us, the headset %s: found after %d s, %u in full colour, %u of %u whole; %s\n", rate, mbit, clump_us, late ? "late" : "not late", static_cast<int>(found), b.in_full,
+		            b.whole, b.pictures, b.figures.rate.data());
+		CHECK(found <= 4 && b.in_full == 0);
+	}
+}
+// Full colour runs in a headset that is late, and then the network becomes slow. (Without the times that the system says it was not found within 8 s.)
+void LateHeadsetAndNetworkSlows() {
+	ByTheClock b(120, 900);
+	b.app = {6000, 6000};
+	b.Run(2 * SECOND + 1);
+	CHECK(b.Half() == HalfColour::No);
+	b.down.settings.mbit = 300;
+	uint32_t seconds     = 0;
+	for (; seconds < 8 && b.Half() != HalfColour::Network; seconds++) {
+		b.Run(SECOND);
+	}
+	std::printf("  120 a second, 300 Mbit/s from now on, the headset late: found after %u s; %s\n", seconds, b.figures.rate.data());
+	CHECK(seconds <= 5); // 4 with one that is not late
+}
+// The system keeps only so much for a thread that is late, on many machines 200 KB. What it throws away is lost, and smaller pictures lose less: there it stays as it was.
+void LateHeadsetWithLittleRoom() {
+	uint32_t whole[2], dropped[2];
+	for (const bool told: {false, true}) {
+		ByTheClock b(90, 900);
+		b.app       = {6000, 6000};
+		b.app_holds = 268000;
+		b.app_told  = told;
+		b.Run(5 * SECOND + 1);
+		std::printf("  %s: %u of %u whole, %u thrown away; %s\n", told ? "told when they came" : "not told", b.whole, b.pictures, b.dropped, b.figures.rate.data());
+		whole[told]   = b.whole;
+		dropped[told] = b.dropped;
+	}
+	CHECK(whole[1] * 100 >= whole[0] * 97 && dropped[1] < 1000 && dropped[1] != 0);
 }
 
 // ---- Often
@@ -3060,6 +3324,7 @@ int main(int argc, char** argv) {
 	run("v4", [] { Everything(Family::V4); });
 	run("v6", [] { Everything(Family::V6); });
 	run("news", News);
+	run("port taken", PortTaken);
 	run("losses", Losses);
 	run("slow network", SlowNetwork);
 	run("drawn ahead", DrawnAhead);
@@ -3075,10 +3340,19 @@ int main(int argc, char** argv) {
 	run("colour in clumps", ColourInClumps);
 	run("full colour under the ceiling, 90", [] { FullColourUnderTheCeiling(90); });
 	run("full colour under the ceiling, 120", [] { FullColourUnderTheCeiling(120); });
+	run("slow and quick again", SlowAndQuickAgain);
+	run("when it came", WhenItCame);
+	run("late headset, 90", [] { LateHeadset(90); });
+	run("late headset, 120", [] { LateHeadset(120); });
+	run("late headset, slow network", [] { LateHeadsetAndNetwork(90, 300, 0); });
+	run("late headset, network slows", LateHeadsetAndNetworkSlows);
+	run("late headset, clumps", [] { LateHeadsetAndNetwork(120, 900, 8000); });
+	run("late headset, little room", LateHeadsetWithLittleRoom);
 	run("wishes", Wishes);
 	run("which player", WhichPlayer);
 	run("frame rate", FrameRates);
 	run("eyes", Eyes);
+	run("fine-colours", FineColours);
 	run("room", LittleRoom);
 	run("vanishing", Vanishing);
 	run("firewall", Firewall);

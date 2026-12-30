@@ -131,6 +131,14 @@ void TheList() {
 	CHECK(number >= 0x80000000u && list.Bytes().starts_with("\0shortcuts\0"s + FIRST) && list.Bytes().ends_with(FIFTH + "\x08\x08"));
 	uint32_t found = 0;
 	CHECK(SteamShortcuts().Read(list.Bytes()) && list.Look("", PROGRAM, found) == SteamShortcuts::Has::Program && found == number);
+	// The player's own name for it, and it has moved: it is not doubled.
+	CHECK(list.Read(List(FIRST + Entry(1, Four("appid", "\5\0\0\x90"s) + Word("AppName", "PS5") + Word("Exe", "\"/old/kytylink.sh\"")) + FIFTH)) && list.Put(Ours()) == 0x90000005u);
+	CHECK(list.Look("KytyLink", PROGRAM, number) == SteamShortcuts::Has::Program && number == 0x90000005u && list.Bytes().find("PS5") != std::string::npos && list.Bytes().find(Word("AppName", "KytyLink")) == std::string::npos);
+	// Made of our menu's entry, or something in our folder.
+	std::string starts;
+	CHECK(list.Read(List(Entry(0, Word("AppName", "PS5") + Word("Exe", "\"/old/x.sh\"") + Word("ShortcutPath", "/own/KytyLink.desktop")))) && list.Look("KytyLink", PROGRAM, number, &starts) == SteamShortcuts::Has::Name && starts == "/old/x.sh");
+	CHECK(list.Read(List(Entry(0, Word("AppName", "PS5") + Word("Exe", "/own/app/x")))) && list.Look("KytyLink", PROGRAM, number, nullptr, "/own") == SteamShortcuts::Has::Name);
+	CHECK(list.Look("KytyLink", PROGRAM, number, nullptr, "/ow") == SteamShortcuts::Has::Nothing && list.Look("KytyLink", PROGRAM, number) == SteamShortcuts::Has::Nothing);
 	// The player's own name for it, and options behind the program.
 	CHECK(list.Read(List(Entry(0, Word("AppName", "PS5") + Word("exe", '"' + PROGRAM + "\" --window")))) && list.Look("KytyLink", PROGRAM, number) == SteamShortcuts::Has::Program);
 	CHECK(list.Read(List(Entry(0, Word("AppName", "PS5") + Word("exe", PROGRAM)))) && list.Look("KytyLink", PROGRAM, number) == SteamShortcuts::Has::Program);
@@ -554,6 +562,29 @@ void TheAsking() {
 	CHECK(entry.find("\nName=KytyLink\nExec=\"" + PROGRAM + "\"\nIcon=" + (own / "kytylink.png").string() + "\n") != std::string::npos && fs::exists(own / "kytylink.png"));
 	steam.here.program = "/home/$(me)/kytylink.sh";
 	CHECK(!AskSteam(steam.here, error));
+	// Without "steam" the desktop's own way to such an address.
+	steam.here.program = "/home/me/kytylink/app/kytylink.sh";
+	fs::rename(steam.folder / "bin" / "steam", steam.folder / "bin" / "xdg-open");
+	fs::remove(steam.folder / "bin" / "said");
+	fs::remove(steam.folder / "bin" / "done");
+	setenv("PATH", ((steam.folder / "bin").string()).c_str(), 1);
+	CHECK(AskSteam(steam.here, error));
+	for (int i = 0; i < 500 && !fs::exists(steam.folder / "bin" / "done"); i++) {
+		usleep(10000);
+	}
+	setenv("PATH", path.c_str(), 1);
+	CHECK(Read(steam.folder / "bin" / "said") == "1|steam://addnonsteamgame/" + address);
+	// A headset's own list of programs takes no quotes, so there are some only where they are needed.
+	CHECK(Read(own / "KytyLink.desktop").find("\nExec=/home/me/kytylink/app/kytylink.sh\n") != std::string::npos);
+	CHECK(MenuEntry("A\\B", "/a\"b$c%d\\e`f", "", "/i\\j%k") == R"([Desktop Entry]
+Type=Application
+Name=A\\B
+Exec="/a\\"b\\$c%%d\\\\e\\`f"
+Icon=/i\\j%k
+Terminal=false
+Categories=Game;
+)");
+	CHECK(MenuEntry("A", "/a b/c", " --x", "/i") == "[Desktop Entry]\nType=Application\nName=A\nExec=\"/a b/c\" --x\nIcon=/i\nTerminal=false\nCategories=Game;\n");
 }
 #endif
 

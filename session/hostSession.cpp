@@ -368,7 +368,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 		return false;
 	}
 	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)
-	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.choice != app.choice;
+	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.fine != app.fine || now.choice != app.choice;
 	if (now.full_colour != app.full_colour || now.ceiling_kbit != app.ceiling_kbit) {
 		const std::lock_guard lock(mutex);
 		full_colour.Begin();
@@ -380,6 +380,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	app.look         = now.look;
 	app.light        = now.light;
 	app.player       = now.player;
+	app.fine         = now.fine;
 	app.choice       = now.choice;
 	return other;
 }
@@ -430,10 +431,11 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			status.app.look         = app.look;
 			status.app.light        = app.light;
 			status.app.player       = app.player;
+			status.app.fine         = app.fine;
 			status.app.choice       = app.choice;
 		}
 		if (wants_other) {
-			pictures.Change(app.look);
+			pictures.Change(app.look, app.fine);
 		}
 		Agreement next;
 		if (SettleNow(another, agreed.session, next)) {
@@ -513,7 +515,7 @@ void HostSession::Inside::Connection() {
 		overlay.Begin();
 		pads.Begin(*media);
 		sound.Begin(*media, agreed.sound);
-		pictures.Begin(number, *media, agreed, CeilingBytes(app), app.look);
+		pictures.Begin(number, *media, agreed, CeilingBytes(app), app.look, app.fine);
 		TryFullColour();
 		media_over = false;
 		last       = {}; // lost, unless it ends otherwise

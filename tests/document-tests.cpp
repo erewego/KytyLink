@@ -112,9 +112,6 @@ std::vector<Entry> Entries(std::span<const uint8_t> bytes) {
 		all.push_back(e);
 	}
 	Check(r.Ok() && !all.empty(), "the entries are whole");
-	for (size_t i = 0; i < all.size(); i++) {
-		Check(std::ranges::find(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(i), all[i].id, &Entry::id) == all.begin() + static_cast<std::ptrdiff_t>(i), "entry " + std::to_string(all[i].id) + " is written once");
-	}
 	return all;
 }
 
@@ -335,7 +332,7 @@ void Blocks(const Document& d) {
 	const auto                all = [&](size_t size) { return std::span<const uint8_t>(out).first(size); };
 
 	const PictureFacts facts {.frame = 1, .coded_width = 1600, .coded_height = 800, .eye_width = 800, .eye_height = 800, .headset_state = 1, .head = POSE, .lenses = LENSES,
-	                          .columns = 2, .rows = 3, .code_us = 1};
+	                          .columns = 2, .rows = 3, .code_us = 1, .bits = 10};
 	const std::array<uint16_t, 10> tables = {};
 	const std::array<uint16_t, 2>  joined = {3, 4};
 	const auto                     reads  = [](std::span<const uint8_t> in) {
@@ -411,6 +408,24 @@ void Blocks(const Document& d) {
 	});
 }
 
+// No number twice among the messages, or among the entries of one of them, whoever says it: in the greeting the app's and the host's are one list. Two branches that each took the next free one are
+// found here when they are joined, where git may see no conflict and the wire would still tell them apart. (That the code has the same numbers as the document, and no other, Numbers says.)
+void OnceEach(const Document& d, const char* which) {
+	const auto once = [&](const std::string& what, const std::vector<Row>& rows) {
+		std::map<int, std::string> has;
+		for (const Row& row: rows) {
+			const auto [one, is_new] = has.emplace(std::stoi(row[0]), row[1]);
+			Check(is_new, std::string(which) + ", " + what + ": " + row[0] + " is " + one->second + " and " + row[1]);
+		}
+	};
+	once("messages", d.messages);
+	for (const auto& [heading, rows]: d.tables) {
+		if (heading != "?") {
+			once(heading, rows);
+		}
+	}
+}
+
 // All that has a name and a number in the code and is spoken.
 void Numbers(const Document& d) {
 	const auto same = [](const char* what, const std::vector<Row>& rows, size_t name, size_t number, const std::map<std::string, int>& code) {
@@ -437,7 +452,7 @@ void Numbers(const Document& d) {
 		     {IS(Capability, Padding), IS(Capability, Name), IS(Capability, Codecs), IS(Capability, Colours), IS(Capability, PictureWidth), IS(Capability, PictureHeight),
 		      IS(Capability, PictureRate), IS(Capability, PicturePieces), IS(Capability, PictureBytes), IS(Capability, SoundFormats), IS(Capability, Pads), IS(Capability, Head),
 		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone), IS(Capability, Light),
-		      IS(Capability, Player), IS(Capability, Watch), IS(Capability, Choice)});
+		      IS(Capability, Player), IS(Capability, Fine), IS(Capability, Choice), IS(Capability, Watch)});
 	}
 	same("numbers", d.numbers, 0, 1,
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
@@ -470,7 +485,7 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 // Both greetings, and without which entries of the app's there is no picture.
 void Greetings(const Document& d) {
 	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .head = true,
-	            .eyes = true, .pads = 16, .player = 2, .choice = 1, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
+	            .eyes = true, .fine = true, .pads = 16, .player = 2, .choice = 1, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
 	can.instance.fill(1);
 	SetText(can.name, "App");
 	Buffer       buffer = {};
@@ -494,7 +509,7 @@ void Greetings(const Document& d) {
 			written.push_back(one);
 		}
 	}
-	Check(has == "1, 9, 10, 21, 22", "the host's greeting has the entries that the document names, not " + has);
+	Check(has == "1, 9, 10, 21, 24", "the host's greeting has the entries that the document names, not " + has);
 	for (const Row& row: table->second) {
 		const auto one = std::ranges::find(written, std::stoul(row[0]), &Entry::id);
 		Check(one != written.end() && (row[1] != "Instance" || one->size == 16), "Greeting: entry " + row[0] + " is written");
@@ -660,11 +675,13 @@ int main(int argc, char** argv) {
 	Messages(d);
 	Pairing(d);
 	Blocks(d);
+	OnceEach(d, "PROTOCOL.md");
 	Numbers(d);
 	Greetings(d);
 	Sentences(text);
 	Steps(text);
 	Security(Text(Read(argv[2]).text));
+	OnceEach(Read(argv[3]), "SERVICE.md");
 	OnOneMachine(Read(argv[3]));
 	std::printf(g_failed == 0 ? "all checks passed\n" : "%d checks FAILED\n", g_failed);
 	return g_failed == 0 ? 0 : 1;

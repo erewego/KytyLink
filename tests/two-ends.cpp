@@ -425,6 +425,7 @@ public:
 					refused++;
 				} else {
 					heard = true;
+					opened.came_us = m_in.Came(i);
 					size.Receive(NowUs(), opened);
 					take(opened);
 				}
