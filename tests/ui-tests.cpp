@@ -4325,7 +4325,7 @@ void TheTrackpads() {
 	p.data.state.trackpads = true;                                                                               // a Steam Deck's: it clicks without us
 	p.Settle();
 	CHECK(p.Find(Act::Change, SETTING_CLICK) == nullptr && p.Find(Act::Change, SETTING_TRACKPADS)->value == "Split" && !p.data.state.settings.one_trackpad);
-	p.Move(Direction::Down);
+	CHECK(p.Reach(p.Find(Act::Change, SETTING_TRACKPADS)->key));
 	p.Move(Direction::Right);
 	CHECK(p.Find(Act::Change, SETTING_TRACKPADS)->value == "Single" && p.data.state.settings.one_trackpad);
 	p.Move(Direction::Left);
