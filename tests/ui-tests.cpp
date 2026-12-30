@@ -4135,8 +4135,9 @@ struct OwnArt: MadeUpData {
 	int                                height = 1080;
 	std::function<bool(TitlePicture&)> logo;
 	std::function<bool(TitlePicture&)> start; // false: it may still come
+	bool                               known = true; // which of them there are
 
-	bool Lacks(const std::string&, Art kind, int, int) override { return kind == Art::Icon || (kind == Art::Logo ? !logo : kind == Art::Start ? !start : width == 0); }
+	bool Lacks(const std::string&, Art kind, int, int) override { return known && (kind == Art::Icon || (kind == Art::Logo ? !logo : kind == Art::Start ? !start : width == 0)); }
 	bool Picture(const std::string& title, Art kind, int w, int h, TitlePicture& picture) override {
 		asked_for.push_back(title + (kind == Art::Icon ? " icon " : kind == Art::Logo ? " logo " : kind == Art::Start ? " start " : " background ") + std::to_string(w) + "x" + std::to_string(h));
 		if (kind == Art::Logo) {
@@ -5065,6 +5066,60 @@ void ThePictureOfAStart() {
 		begin(v);
 		v.Frames(60);
 		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), BEHIND) && v.pages.Behind().Count() == 1);
+	}
+	g_where = "the list says only later that there is a pic1";
+	{
+		OwnArt data;
+		ready(data);
+		const auto start = data.start;
+		data.start       = {};
+		Viewer v(data, 640, 400);
+		Looks  looks {v};
+		v.Frames(60);
+		CHECK(v.pages.Behind().Here().layer.rgba.empty());
+		data.start = start;
+		v.Frames(10);
+		CHECK(v.pages.Behind().Here().start_whole && data.Asked(" logo ") == 2);
+		begin(v);
+		v.Frames(60);
+		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), GROUND) && is(looks(0.7f, 0.3f, v.Drawn()), FIGURE));
+	}
+	g_where = "which there are is not known yet";
+	{
+		OwnArt data;
+		ready(data);
+		const auto layer = data.logo;
+		data.known       = false;
+		data.logo        = [](TitlePicture&) { return false; };
+		Viewer v(data, 640, 400);
+		Looks  looks {v};
+		v.Frames(60);
+		CHECK(!v.pages.Behind().Here().start_whole); // without its layer it is not taken for whole
+		data.known = true;
+		data.logo  = layer;
+		v.Frames(10);
+		begin(v);
+		v.Frames(60);
+		CHECK(is(looks(0.3f, 0.3f, v.Drawn()), GROUND) && is(looks(0.7f, 0.3f, v.Drawn()), FIGURE));
+	}
+	g_where = "a window that becomes larger, and the layer for it is late";
+	{
+		OwnArt data;
+		ready(data);
+		bool       there = true;
+		const auto layer = data.logo;
+		data.logo        = [&](TitlePicture& p) { return there && layer(p); };
+		Viewer v(data, 1280, 800);
+		Looks  looks {v};
+		v.Frames(60);
+		there    = false;
+		v.width  = 1920;
+		v.height = 1080;
+		v.Frames(40);
+		CHECK(v.pages.Behind().Here().start_whole && data.Asked("start 1920x1080") == 0); // the smaller one serves
+		begin(v);
+		v.Frames(40);
+		CHECK(is(looks(0.7f, 0.3f, v.Drawn()), FIGURE) && is(looks(0.3f, 0.3f, v.Drawn()), GROUND));
 	}
 	g_where = "a window that becomes larger";
 	{

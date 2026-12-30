@@ -582,7 +582,10 @@ bool PagesData::Picture(const std::string& title, Art kind, int width, int heigh
 }
 
 bool PagesData::Lacks(const std::string& title, Art kind, int width, int height) {
-	const TitleId id = m_way == Way::Served ? IdOf(title) : TitleId {};
+	if (m_way != Way::Served) {
+		return m_way == Way::Alone; // (until then it is not known whether there is a library)
+	}
+	const TitleId id = IdOf(title);
 	return id == TitleId {} || m_library.Lacks(id, KindOf(kind), width, height);
 }
 

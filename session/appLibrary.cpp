@@ -174,7 +174,7 @@ std::optional<ArtName> AppLibrary::NameOfArt(const TitleId& title, ArtKind kind,
 bool AppLibrary::Lacks(const TitleId& title, ArtKind kind, int width, int height) {
 	const auto name = NameOfArt(title, kind, width, height);
 	if (!name) {
-		return true;
+		return !m_shown_titles.empty(); // (before the list is there nothing is certain)
 	}
 	const std::lock_guard lock(m_mutex);
 	const Wish* const     wish = Find(*name);

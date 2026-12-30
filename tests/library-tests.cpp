@@ -677,7 +677,9 @@ void PicturesThatDoNotCome() {
 	};
 	AppLibrary library;
 	library.Connect(host.At(), keys.OfApp(), folder.path);
+	CHECK(!library.Lacks(Id("MADE10002"), ArtKind::Start, 100, 100)); // there is no list yet, and nothing is certain
 	CHECK(Until([&] { return HasList(library, 6); }));
+	CHECK(library.Lacks(Id("MADE99999"), ArtKind::Start, 100, 100));
 	const auto ask_all = [&](uint64_t us) {
 		TitlePicture picture;
 		bool         any = false;

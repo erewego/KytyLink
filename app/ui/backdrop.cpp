@@ -252,10 +252,11 @@ void Backdrop::Ask(AppData& data, For use, PictureSize size) {
 	if (wants(m_here.layer_asked)) {
 		AskForLayer(data, size);
 	}
-	if (wants(m_here.start_asked)) {
+	const auto layer_settled = [&](int wide) { return m_here.layer_asked >= wide || data.Lacks(m_here.title, Art::Logo, width, height); };
+	if (wants(m_here.start_asked) && (m_here.start_asked == 0 || layer_settled(width))) { // (a larger one takes the place of one that is whole, so not before its layer is there)
 		AskForStart(data, size);
 	}
-	if (!m_here.start_whole && !m_here.start.rgba.empty() && (m_here.layer_asked >= m_here.start_asked || data.Lacks(m_here.title, Art::Logo, width, height))) {
+	if (!m_here.start_whole && !m_here.start.rgba.empty() && layer_settled(m_here.start_asked)) {
 		if (!m_here.layer.rgba.empty()) {
 			Lay(m_here.start, m_here.layer);
 			m_here.layer = {};
@@ -295,6 +296,9 @@ void Backdrop::AskForStart(AppData& data, PictureSize size) {
 			Fit(p, size, false);
 			m_here.start       = std::move(p);
 			m_here.start_whole = false;
+			if (m_here.layer.rgba.empty() && m_here.layer_shape > 0) { // it had one, which was let go while there was nothing to lay it on
+				m_here.layer_asked = 0;
+			}
 			return;
 		}
 	} else if (!data.Lacks(m_here.title, Art::Start, width, height)) {
