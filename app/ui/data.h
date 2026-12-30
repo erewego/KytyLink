@@ -180,6 +180,7 @@ struct AppState {
 	SteamStep              steam_step    = SteamStep::None;
 	PadTrouble             pad_trouble   = PadTrouble::None;
 	Figures                figures;
+	bool                   no_picture    = false; // pictures come and none can be shown: a sign for it, in a headset too
 	bool                   weak_network  = false; // for some seconds: the sign for it is shown while the title has the screen alone
 };
 

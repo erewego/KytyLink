@@ -28,7 +28,7 @@ enum class Text : uint8_t {
 	// Panel
 	Good, Weak, Lost, Picture, Asked, Frames, Delay, Network, LostData,
 	// Over the title
-	WeakNetwork,
+	WeakNetwork, NoPicture,
 	// In the window meanwhile
 	InTheHeadset,
 	// Help

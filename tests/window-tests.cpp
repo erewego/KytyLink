@@ -1628,6 +1628,9 @@ public:
 				places.push_back({static_cast<uint32_t>(bytes.size()), static_cast<uint32_t>(p.size())});
 				bytes.insert(bytes.end(), p.begin(), p.end());
 			}
+			if (spoils) {
+				std::ranges::fill(bytes, uint8_t {0xff});
+			}
 			auto facts  = made.facts;
 			facts.frame = ++m_frame;
 			sent += host.SendPicture(now, wanted, facts, {}, {bytes, places, made.coarse}) == PictureSent::Yes ? 1 : 0;
@@ -1658,6 +1661,7 @@ public:
 	[[nodiscard]] bool    IsAt(Page page) const { return !window.ThePages().Alone() && window.ThePages().Where() == page; }
 
 	bool     sends = true;
+	bool     spoils = false; // pictures of which nothing can be made
 	uint32_t sent  = 0;
 
 private:
@@ -2023,7 +2027,7 @@ bool Whole(const SessionSecret& secret) {
 		CHECK(s.Until([&] { return has(true, false); }, SECOND_US));
 		s.window.Data().OpenPanel();
 		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US) && has(false, false));
-		s.window.Data().ClosePanel();
+		s.window.Data().Continue();
 		CHECK(s.Until([&] { return has(true, false); }, SECOND_US));
 		s.window.PretendFront(true);
 		CHECK(s.Until([&] { return has(true, true); }, SECOND_US));
@@ -2111,6 +2115,62 @@ void WeakNetwork(const SessionSecret& secret) {
 	CHECK(begins != std::string::npos && over != std::string::npos && begins < over && report.find("% of the data lost)", begins) < over);
 	CHECK(report.find("weak network: ", over + 1) == std::string::npos);
 	std::printf("%s", begins < over && over != std::string::npos ? report.substr(begins, report.find('\n', over) + 1 - begins).c_str() : report.c_str());
+}
+
+// When the player is told that pictures come and none can be shown.
+void WhenNoPicture() {
+	constexpr uint64_t PICTURE = SECOND_US / 60;
+	PictureSign        sign;
+	uint64_t           now     = SECOND_US;
+	uint32_t           refused = 0;
+	const auto         come    = [&](uint32_t count) { // that cannot be shown
+		for (uint32_t i = 0; i < count; i++) {
+			sign.Look(now += PICTURE, ++refused);
+		}
+		return sign.Is();
+	};
+	CHECK(!come(59) && come(3));
+	sign.Look(now += PICTURE, refused = 0); // one is shown
+	CHECK(!sign.Is() && !come(50));
+	refused = 0; // one was, between two looks
+	CHECK(!come(49) && come(20));
+	sign.Begin(); // another connection, and the screen counts on
+	sign.Look(now += PICTURE, refused);
+	CHECK(!sign.Is() && !come(50) && come(20));
+	sign.Look(now += PICTURE, refused = 0);
+	come(1);
+	for (int i = 0; i < 300; i++) { // a title that stands still: no more of them come
+		sign.Look(now += PICTURE, refused);
+	}
+	CHECK(!sign.Is() && come(1));
+}
+
+// The same from the host to the screen, and with the reason in the report. The connection stays, and the title keeps its pads.
+void NoPicture(const SessionSecret& secret) {
+	const OwnFolder folder({});
+	Stage           s(secret);
+	s.report = folder.path;
+	if (!s.Begin()) {
+		return;
+	}
+	const auto sign = [&] { return s.window.ThePages().Sign().w > 0; };
+	CHECK(s.Until([&] { return s.window.TitleHasPads() && s.window.TheScreen().Figures().pictures > 5; }));
+	auto settings  = s.window.Data().State().settings;
+	settings.warns = false; // that is for the network
+	s.window.Data().Set(settings);
+	const uint32_t connection = s.window.Status().connection;
+	const uint64_t began      = NowUs();
+	s.spoils                  = true;
+	CHECK(s.Until([&] { return sign(); }, 4 * SECOND_US) && NowUs() - began > SECOND_US);
+	s.For(SECOND_US / 2);
+	CHECK(sign() && s.window.TitleHasPads() && s.window.Status().connection == connection && s.window.TheScreen().Figures().lost == 0);
+	s.spoils = false;
+	CHECK(s.Until([&] { return !sign(); }, SECOND_US) && s.window.Status().connection == connection);
+	std::ifstream     file(folder.path / "report.txt");
+	const std::string report {std::istreambuf_iterator<char>(file), {}};
+	const auto        at = report.find("pictures come and none can be shown: its pieces cannot be read. ");
+	CHECK(at != std::string::npos && report.find("none can be shown", at + 40) == std::string::npos);
+	std::printf("%s", at != std::string::npos ? report.substr(at, report.find('\n', at) + 1 - at).c_str() : report.c_str());
 }
 
 // Where an emulator would show the code.
@@ -2866,6 +2926,8 @@ int main(int argc, char** argv) {
 	PointerInTheApp();
 	OutsideSteam();
 	WeakNetwork(secret);
+	WhenNoPicture();
+	NoPicture(secret);
 	std::filesystem::remove(SECRET_FILE);
 	Paired();
 	return Result();

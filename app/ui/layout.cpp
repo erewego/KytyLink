@@ -746,8 +746,8 @@ void Pages::BuildPanel() {
 	const float w     = WIDTH - 2 * PAD;
 	m_view            = r;
 	Add(Look::Panel, r).marked = true;
-	const Text quality = f.quality == Quality::Good ? Text::Good : f.quality == Quality::Weak ? Text::Weak : Text::Lost;
-	Add(Look::Dot, {x, r.y + PAD, 14, 34}).warns = f.quality != Quality::Good;
+	const Text quality = s.no_picture ? Text::NoPicture : f.quality == Quality::Good ? Text::Good : f.quality == Quality::Weak ? Text::Weak : Text::Lost;
+	Add(Look::Dot, {x, r.y + PAD, 14, 34}).warns = quality != Text::Good;
 	Add(Look::Name, {x + 26, r.y + PAD, w - 26, 34}, quality);
 	Add(Look::Note, {x, r.y + PAD + 36, w, 26}, BoxName(s.system));
 

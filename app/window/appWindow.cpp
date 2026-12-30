@@ -703,6 +703,7 @@ bool AppWindow::Step(Error& error) {
 		m_headset->Set(m_screen_wish);
 	}
 	FollowNetwork(status, now);
+	FollowPictures(status, now);
 	int width  = static_cast<int>(m_options.width);
 	int height = static_cast<int>(m_options.height);
 	if (m_headset != nullptr) {
@@ -868,6 +869,28 @@ void AppWindow::FollowNetwork(const SessionStatus& status, uint64_t now_us) {
 		SayNetwork(now_us, false);
 	}
 	m_data->HasWeakNetwork(m_network.Is());
+}
+
+// Whether pictures come and none can be shown. The player is told, and the report why; nothing is started anew, for that would hide what is wrong.
+void AppWindow::FollowPictures(const SessionStatus& status, uint64_t now_us) {
+	const auto screen = m_screen->Figures();
+	const bool was    = m_no_picture.Is();
+	if (status.connection != m_no_picture_of) {
+		m_no_picture_of = status.connection;
+		m_no_picture.Begin();
+	}
+	m_no_picture.Look(now_us, screen.refused_now);
+	if (!was && m_no_picture.Is()) {
+		const auto&           f = screen.refused_one;
+		std::array<char, 300> text;
+		SDL_snprintf(text.data(), text.size(), "pictures come and none can be shown: %s. %u so far; the last one: %ux%u, coding %u, colours %u, %u bits", screen.refused_why, screen.refused_now, f.coded_width,
+		             f.coded_height, static_cast<unsigned>(f.codec), static_cast<unsigned>(f.colour), f.bits);
+		m_log.Line("%s", text.data());
+		if (m_no_picture_lines.May(now_us, 0)) {
+			m_report.Line("%s", text.data());
+		}
+	}
+	m_data->HasNoPicture(m_no_picture.Is());
 }
 
 // When the sign comes, and when it goes. The report gets both lines or none, and the log all.

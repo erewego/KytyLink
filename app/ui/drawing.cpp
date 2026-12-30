@@ -456,7 +456,7 @@ void Pages::DrawSign() {
 	constexpr float DOT    = 10;
 	constexpr float EDGE   = 16;
 
-	const char* const text    = Say(Text::WeakNetwork);
+	const char* const text    = Say(State().no_picture ? Text::NoPicture : Text::WeakNetwork);
 	const auto&       shown   = State().figures.shown;
 	const float       shape   = shown.width != 0 && shown.height != 0 ? static_cast<float>(shown.width) / static_cast<float>(shown.height) : m_width / m_height;
 	const Rect        picture = {(m_width - std::min(m_width, m_height * shape)) / 2, (m_height - std::min(m_height, m_width / shape)) / 2, 0, 0};

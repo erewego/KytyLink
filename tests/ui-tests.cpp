@@ -1390,7 +1390,19 @@ void SignOverTitle() {
 			p.data.state.show = Show::Nothing;
 			p.Settle();
 			CHECK(p.pages->Sign().w > 0);
+			// Worse: pictures come and none can be shown. That goes before it, in a headset too, and the panel does not say "Good".
+			p.data.state.no_picture = p.data.state.headset = true;
+			p.Settle();
+			const float none = p.pages->Sign().w;
+			CHECK(p.pages->Alone() && none > 0 && none < sign.w && p.pages->Cut().empty());
 			p.data.state.weak_network = false;
+			p.Settle();
+			CHECK(p.pages->Sign().w == none);
+			p.data.state.show = Show::Panel;
+			p.Settle();
+			CHECK(p.Says("No picture") && !p.Says("Good") && p.pages->Sign().w == 0);
+			p.data.state.show       = Show::Nothing;
+			p.data.state.no_picture = p.data.state.headset = false;
 			p.Settle();
 			CHECK(p.pages->Alone() && p.pages->Sign().w == 0 && drawn() == 0);
 		}

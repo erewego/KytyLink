@@ -144,6 +144,7 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::Network, "Network"},
 	{Text::LostData, "Lost"},
 	{Text::WeakNetwork, "Weak network"},
+	{Text::NoPicture, "No picture"},
 	{Text::InTheHeadset, "In the headset"},
 	{Text::Select, "Select"},
 	{Text::Connect, "Connect"},

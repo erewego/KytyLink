@@ -280,6 +280,7 @@ const std::vector<Scene> SCENES = {
 	{"panel-picture-hdr", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.screen_hdr = true; d.state.makes_sdr = false; d.state.figures.hdr = true; }, [](Player& p) { p.Move(Direction::Down); p.Press(); p.Move(Direction::Down, 3); }, By::Keys},
 	{"panel-full-colour", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.figures.hdr = d.state.figures.full_colour = true; }, {}, By::Pad, PadLook::PlayStation},
 	{"title-weak-network", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Nothing; d.state.weak_network = true; }, {}},
+	{"title-no-picture", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Nothing; d.state.no_picture = true; }, {}},
 	{"panel-weak", [](MadeUpData& d) { d.Connected(15); d.Run(TitleStep::Running); d.state.show = Show::Panel; d.state.figures = {Quality::Weak, {3840, 2160}, {1920, 1080}, 47, 61, 85, 23}; }, {}, By::Keys},
 	{"error-not-found", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::NotFound; }, {}},
 	{"error-other-key", [](MadeUpData& d) { d.Boxes(); d.state.system = "living"; d.state.problem = Problem::OtherKey; }, {}},

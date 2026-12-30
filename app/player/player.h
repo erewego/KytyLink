@@ -50,6 +50,9 @@ struct ScreenFigures {
 	uint64_t    pictures  = 0; // of the title, shown
 	uint64_t    holes     = 0; // of these, with pieces missing
 	uint64_t    refused   = 0; // could not be shown
+	uint32_t    refused_now = 0;  // of them, those since the last one that was shown,
+	const char* refused_why = ""; // and why the last one could not be
+	PictureFacts refused_one = {};
 	uint32_t    lost      = 0; // how often the graphics card was
 	uint64_t    missed    = 0; // refreshes for which nothing was ready in time. Only a headset tells
 	uint32_t    rate      = 0; // that the headset really has, in 1000 s, and what its runtime says; 0: not known
@@ -67,6 +70,13 @@ struct ScreenFigures {
 	uint32_t    height    = 0;
 	const char* showing   = "";    // how they get to the screen
 	bool        looks     = false; // it is still being found out how this card unpacks best
+
+	void Refuse(const PictureFacts& picture, const char* why) {
+		refused++;
+		refused_now++;
+		refused_why = why;
+		refused_one = picture;
+	}
 };
 
 class PlayerScreen: public Screen {

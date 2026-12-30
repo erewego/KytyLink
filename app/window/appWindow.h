@@ -11,6 +11,7 @@
 #include "app/window/options.h"
 #include "app/window/pagesData.h"
 #include "app/window/panelSwitch.h"
+#include "app/window/pictureSign.h"
 #include "app/window/settingsFile.h"
 #include "app/window/windowFeed.h"
 #include "app/window/windowPointer.h"
@@ -118,6 +119,7 @@ private:
 	void      Sum();
 	void      SayUneven(uint64_t now_us, bool over);
 	void      FollowNetwork(const SessionStatus& status, uint64_t now_us);
+	void      FollowPictures(const SessionStatus& status, uint64_t now_us);
 	void      SayNetwork(uint64_t now_us, bool over);
 
 	const PFN_xrGetInstanceProcAddr m_way;
@@ -220,6 +222,9 @@ private:
 	bool        m_network_told      = false; // the report has the line that says that it came
 	uint32_t    m_network_of        = 0; // connection,
 	uint32_t    m_network_second    = 0; // and Figures::second
+	PictureSign m_no_picture;
+	uint32_t    m_no_picture_of     = 0; // connection
+	FewLines    m_no_picture_lines;
 	uint64_t    m_unpacked          = 0; // pictures that were counted,
 	uint64_t    m_unpack_us         = 0; // and since the last line of the report: all of the time,
 	uint32_t    m_unpack_count      = 0;

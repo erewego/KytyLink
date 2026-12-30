@@ -1102,7 +1102,18 @@ void BothEyes(MadeUpCoder& coder) {
 	const auto good = s.headset.See(0, 200, 200);
 	s.feed.Put(broken);
 	s.Step();
-	CHECK(s.screen->Figures().refused == 1 && s.headset.See(0, 200, 200).rgba == good.rgba);
+	CHECK(s.screen->Figures().refused == 1 && s.screen->Figures().refused_now == 1 && std::string(s.screen->Figures().refused_why) == "its pieces cannot be read" && s.headset.See(0, 200, 200).rgba == good.rgba);
+	s.feed.Put(broken);
+	s.Step();
+	CHECK(s.screen->Figures().refused_now == 2);
+	s.feed.Put(s.Coded(video, 33));
+	s.Step();
+	CHECK(s.screen->Figures().refused == 2 && s.screen->Figures().refused_now == 0);
+	s.feed.Put(broken);
+	s.Step();
+	s.feed.Put(MadeUpPicture {}); // black is what there is
+	s.Step();
+	CHECK(s.screen->Figures().refused == 3 && s.screen->Figures().refused_now == 0);
 }
 
 // ---- What the report says of colours

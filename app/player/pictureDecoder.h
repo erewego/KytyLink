@@ -39,12 +39,18 @@ public:
 	void PretendNoRoom() { m_pretend_no_room = true; } // for a test: for the next new planes
 	// The one that was prepared, into the frame. After it the planes are for all shaders to read. Pieces that are missing make it soft in their places.
 	Got Record();
+	// Why the last one that was Refused was.
+	[[nodiscard]] const char* Why() const { return m_why; }
 
 	[[nodiscard]] bool                           Filled() const { return m_filled; } // the planes hold a picture
 	[[nodiscard]] const std::array<GpuImage, 3>& Planes() const { return m_planes; }
 
 private:
 	Got Fit(const PictureFacts& facts, VkResult& result);
+	Got Refuse(const char* why) {
+		m_why = why;
+		return Got::Refused;
+	}
 
 	Gpu*                    m_gpu     = nullptr;
 	DecoderWay              m_way     = DecoderWay::Compute;
@@ -53,6 +59,7 @@ private:
 	uint32_t                m_height  = 0;
 	std::array<GpuImage, 3> m_planes;
 	uint64_t                m_no_room_full = 0; // pixels of the one in full colour that there was no room for
+	const char*             m_why    = "";
 	bool                    m_full   = false;
 	bool                    m_fine   = false;
 	bool                    m_filled = false;

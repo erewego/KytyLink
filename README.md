@@ -402,6 +402,9 @@ cut off. Settings, Report shows where they are:
 | Linux, Steam Frame | `~/.local/share/kytylink` |
 | Quest | `Android/data/kytylink.app/files` |
 
+**"No picture"** over the game, and first in the panel: pictures come, and for a second or longer none of them can be shown. What you see is the last one that could, or black; the game goes on, and
+nothing is started anew by itself. `report.txt` has the reason and what the pictures were like ("none can be shown"). A smaller picture size, or Full colour or HDR off, may help.
+
 The file is written at each start. Pressing Report adds how it runs now: do that while the fault is there. Copy the file before you start KytyLink again.
 
 In it are: the steps of the start, the device's model, its system, graphics card and driver, the screen's HDR, the headset's software, how fast and how right pictures are unpacked, and what went

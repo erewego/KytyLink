@@ -45,9 +45,14 @@ void PictureDecoder::Set(DecoderWay way) {
 PictureDecoder::Got PictureDecoder::Fit(const PictureFacts& f, VkResult& result) {
 	const uint32_t shown = f.flat_width != 0 ? f.flat_width : f.eye_width;
 	const bool     full  = IsFullColour(f.codec);
-	if ((f.codec != Codec::PyroWave1 && !full) || (f.colour != Colour::Sdr709 && f.colour != Colour::Hdr10) || shown == 0 || f.coded_width % 2 != 0 || f.coded_height % 2 != 0 ||
-	    f.coded_width > m_gpu->MostSize() || f.coded_height > m_gpu->MostSize() || uint64_t {f.coded_width} * f.coded_height > (full ? MOST_FULL_COLOUR_PIXELS : MOST_CODED_PIXELS)) {
-		return Got::Refused;
+	if ((f.codec != Codec::PyroWave1 && !full) || (f.colour != Colour::Sdr709 && f.colour != Colour::Hdr10)) {
+		return Refuse("this version does not know its coding or its colours");
+	}
+	if (shown == 0 || f.coded_width % 2 != 0 || f.coded_height % 2 != 0) {
+		return Refuse("no such size can be");
+	}
+	if (f.coded_width > m_gpu->MostSize() || f.coded_height > m_gpu->MostSize() || uint64_t {f.coded_width} * f.coded_height > (full ? MOST_FULL_COLOUR_PIXELS : MOST_CODED_PIXELS)) {
+		return Refuse("it is too large");
 	}
 	const uint64_t pixels = uint64_t {f.coded_width} * f.coded_height;
 	const VkFormat format = PlaneFormat(f.colour == Colour::Hdr10 || (m_fine && f.bits > USUAL_BITS));
@@ -61,7 +66,7 @@ PictureDecoder::Got PictureDecoder::Fit(const PictureFacts& f, VkResult& result)
 	if (pyrowave_decoder_create(&info, &m_decoder) != PYROWAVE_SUCCESS) {
 		m_decoder      = nullptr;
 		m_no_room_full = full ? pixels : m_no_room_full; // (it has one word for all that fails)
-		return Got::Refused;
+		return Refuse("no decoder can be made for it");
 	}
 	for (size_t i = 0; i < m_planes.size(); i++) {
 		const uint32_t          half = i == 0 || full ? 1 : 2;
@@ -71,7 +76,7 @@ PictureDecoder::Got PictureDecoder::Fit(const PictureFacts& f, VkResult& result)
 		if (result != VK_SUCCESS) {
 			End();
 			m_no_room_full = full ? pixels : m_no_room_full;
-			return result == VK_ERROR_DEVICE_LOST ? Got::Failed : Got::Refused; // no room for one of this size: the next may be smaller
+			return result == VK_ERROR_DEVICE_LOST ? Got::Failed : Refuse("the graphics card has no room for it"); // the next may be smaller
 		}
 	}
 	m_width  = f.coded_width;
@@ -90,12 +95,12 @@ PictureDecoder::Got PictureDecoder::Prepare(const PictureToShow& picture, VkResu
 	for (const auto packet: picture.packets) {
 		if (!packet.empty()) {
 			if (pyrowave_decoder_push_packet(m_decoder, packet.data(), packet.size()) != PYROWAVE_SUCCESS) {
-				return Got::Refused;
+				return Refuse("its pieces cannot be read");
 			}
 			any = true;
 		}
 	}
-	return any ? Got::Picture : Got::Refused;
+	return any ? Got::Picture : Refuse("none of its pieces came");
 }
 
 PictureDecoder::Got PictureDecoder::Record() {
@@ -113,7 +118,7 @@ PictureDecoder::Got PictureDecoder::Record() {
 		Barrier(m_gpu->Commands(), plane.Image(), VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	}
 	m_filled = done == PYROWAVE_SUCCESS;
-	return m_filled ? Got::Picture : Got::Refused;
+	return m_filled ? Got::Picture : Refuse("it cannot be unpacked");
 }
 
 } // namespace KytyLink

@@ -146,7 +146,7 @@ ImDrawData* Pages::Frame(int width, int height, uint64_t now_us) {
 		m_pictures.LetAllGo(); // their memory belongs to the title now
 		m_backdrop.LetAllGo();
 		m_whole = 0;
-		if (State().weak_network) {
+		if (State().no_picture || State().weak_network) {
 			DrawSign();
 		}
 	} else {

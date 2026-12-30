@@ -395,8 +395,9 @@ VkResult ScreenVulkan::TakeAll(bool title, bool& changed) {
 		}
 	}
 	if (m_undecoded && m_picture->facts.flat_width == 0 && m_picture->facts.eye_width == 0) { // there is nothing to show: black
-		m_undecoded = false;
-		m_holds     = false;
+		m_undecoded           = false;
+		m_holds               = false;
+		m_figures.refused_now = 0;
 		m_title_layer.Hide();
 		changed = true;
 	}
@@ -412,7 +413,7 @@ VkResult ScreenVulkan::TakeAll(bool title, bool& changed) {
 			}
 			m_undecoded = m_prepared = true;
 		} else {
-			m_figures.refused++;
+			m_figures.Refuse(m_picture->facts, m_decoder.Why());
 			m_unshown = false;
 			if ((r = PlaceHeld()) != VK_SUCCESS) { // (one before it may have been placed and not drawn)
 				return r;
@@ -543,11 +544,12 @@ VkResult ScreenVulkan::Record(bool title, ImDrawData* pages) {
 			m_held_tables.assign(m_picture->tables.begin(), m_picture->tables.end());
 			m_holds = true;
 			m_figures.pictures++;
+			m_figures.refused_now = 0;
 			m_figures.holes += m_picture->missing != 0 ? 1 : 0;
 			m_title_layer.Changed();
 			RecordFkat();
 		} else {
-			m_figures.refused++;
+			m_figures.Refuse(m_picture->facts, m_decoder.Why());
 			m_unshown = false;
 			m_title_layer.Hide(); // the planes were written to
 		}
