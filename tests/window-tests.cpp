@@ -478,7 +478,7 @@ void TheHeadset() {
 		s.Follow();
 		CHECK(s.data.WantsHeadset() && !s.Goes());
 		s.Now(Served::Over(6, RunEnd::Quit, "MADE3"));
-		CHECK(!s.data.WantsHeadset() && s.Says(Problem::Ended, "Name MADE3"));
+		CHECK(!s.data.WantsHeadset() && s.Says(Problem::None) && s.data.State().show == Show::Pages);
 	}
 	{ // there is none: the window shows it, and it is looked for again when the player comes from the pages, not from the panel
 		Served s;
@@ -617,7 +617,6 @@ void TheLibrary() {
 		CHECK(s.Follow().title_seen);
 		// The same title once more is another run.
 		s.Now(over(5, RunEnd::Quit, "MADE1"));
-		s.data.DismissProblem();
 		CHECK(!s.Now(runs(Runs::Running, 6, "MADE1", true)).title_seen && !s.Goes());
 	}
 	{ // disconnected: at once, and it stays so
@@ -767,8 +766,8 @@ void TheLibrary() {
 			CHECK(arrived ? t.Goes() && t.Says(Problem::None) : t.Says(Problem::NotStarted, "Name MADE2", "Connection lost"));
 		}
 	}
-	// How a title ends that was seen, and what is said. When this player has closed it he knows.
-	for (const auto& [why, problem, note]: {std::tuple {RunEnd::Unknown, Problem::Ended, ""}, {RunEnd::Quit, Problem::Ended, ""}, {RunEnd::Asked, Problem::TitleClosed, ""}, {RunEnd::Crashed, Problem::TitleCrashed, ""},
+	// How a title ends that was seen, and what is said. When the player has ended it, here or there, he knows.
+	for (const auto& [why, problem, note]: {std::tuple {RunEnd::Unknown, Problem::Ended, ""}, {RunEnd::Quit, Problem::None, ""}, {RunEnd::Asked, Problem::TitleClosed, ""}, {RunEnd::Crashed, Problem::TitleCrashed, ""},
 	                                        {RunEnd::OutOfMemory, Problem::Ended, "Out of memory"}, {RunEnd::NotStarted, Problem::NotStarted, ""}, {RunEnd::Stopped, Problem::TitleStopped, ""}}) {
 		for (const bool session_first: {false, true}) {
 			Served s(runs(Runs::Running, 5, "OTHER", true));
@@ -778,7 +777,7 @@ void TheLibrary() {
 				CHECK(s.Follow().problem == Problem::None);
 			}
 			s.Now(over(5, why, "OTHER"));
-			CHECK(s.Says(problem, "There", note) && s.session.status.link == LinkStep::None && s.data.State().link == LinkStep::Connected && s.data.State().step == TitleStep::None);
+			CHECK(s.Says(problem, problem != Problem::None ? "There" : "", note) && s.data.State().show == Show::Pages && !s.data.ShowsTitle() && s.session.status.link == LinkStep::None && s.data.State().link == LinkStep::Connected && s.data.State().step == TitleStep::None);
 			s.data.DismissProblem();
 			CHECK(s.Follow(5 * SECOND_US).problem == Problem::None && s.data.State().link == LinkStep::Connected);
 			CHECK(s.Now(over(5, why, "OTHER", "x")).problem == Problem::None); // once
@@ -796,6 +795,22 @@ void TheLibrary() {
 		Served stranger; // one that was neither started nor seen here
 		stranger.Now(runs(Runs::Running, 5, "MADE1", true));
 		CHECK(stranger.Now(over(5, why, "MADE1")).problem == Problem::None);
+	}
+	{ // the player quits it, and the host takes its time to say so: what was said meanwhile was wrong
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.See();
+		s.session.status = {.problem = Problem::Ended};
+		s.Follow();
+		CHECK(s.Follow(4 * SECOND_US).problem == Problem::Lost);
+		CHECK(s.Now(over(5, RunEnd::Quit, "MADE1")).problem == Problem::None && s.data.State().show == Show::Pages && s.data.State().link == LinkStep::Connected);
+	}
+	{ // it is never said, for the next one runs already: that is not known to be the player's
+		Served s(runs(Runs::Running, 5, "MADE1", true));
+		s.See();
+		s.session.status = {.problem = Problem::Ended};
+		s.Now(runs(Runs::Running, 6, "MADE2", true));
+		s.Follow(4 * SECOND_US);
+		CHECK(s.Says(Problem::Ended, "Name MADE1"));
 	}
 	{ // this app was sent away, and the title goes on
 		Served s(runs(Runs::Running, 5, "MADE1", true));
@@ -2013,6 +2028,16 @@ void WhatCanHappen(AppWindow& window, std::unique_ptr<TheirService>& service, co
 	ended(Problem::TitleCrashed, "Made-up: crash");
 	data.Start("MADE00003", false, "");
 	ended(Problem::Ended, "Made-up: memory", "Out of memory");
+	data.Start("MADE00011", false, "");
+	CHECK(seen());
+	service->Tell("stop"); // by somebody at the system
+	ended(Problem::TitleStopped, std::string(state.titles[10].name).c_str());
+	data.Start("MADE00011", false, "");
+	CHECK(seen());
+	service->Tell("quit"); // by its player: the library, and not a word
+	CHECK(hand.Until([&] { return state.step == TitleStep::None; }));
+	CHECK(!hand.Until([&] { return state.problem != Problem::None || window.ThePages().Asked() != Question::None; }, 5 * SECOND_US));
+	CHECK(state.link == LinkStep::Connected && window.Status().link == LinkStep::None && window.ThePages().Where() == Page::Library && !window.ThePages().Alone());
 	data.Start("MADE00007", false, "");
 	CHECK(hand.Until([&] { return state.problem == Problem::NotStarted; }) && state.problem_title == "Made-up: other" && state.title == "OTHER00001" && window.Status().link == LinkStep::None);
 	data.DismissProblem();

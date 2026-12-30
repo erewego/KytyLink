@@ -328,13 +328,13 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 	if (m_run == 0 || library.link != LinkStep::Connected) {
 		return;
 	}
-	const bool here = m_closed == m_run; // the player has done it himself, and knows
+	const bool here = m_closed == m_run; // asked for with this app
 	if (now.last && now.last->run == m_run && now.run != m_run) {
 		Problem     problem = Problem::Ended;
 		std::string note    = now.last->text.data();
 		switch (now.last->why) {
-			case RunEnd::Unknown:
-			case RunEnd::Quit: break;
+			case RunEnd::Unknown: break;
+			case RunEnd::Quit: problem = Problem::None; break; // who has ended it himself knows
 			case RunEnd::Asked: problem = here ? Problem::None : Problem::TitleClosed; break;
 			case RunEnd::Crashed: problem = Problem::TitleCrashed; break;
 			case RunEnd::OutOfMemory: note = note.empty() ? "Out of memory" : note; break;
@@ -343,6 +343,8 @@ void PagesData::FollowEnd(const LibraryStatus& library, SessionStatus& status, u
 		}
 		if (problem != Problem::None) {
 			m_trouble = {problem, std::move(note), m_run_name};
+		} else if (m_trouble.problem == Problem::Lost) { // said below, before the host knew that the title has ended
+			m_trouble = {};
 		}
 		SendOff(status);
 		m_watched.reset();

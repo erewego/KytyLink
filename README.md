@@ -20,7 +20,7 @@ The names and numbers in the pictures are made up.
 | Library | the games of that machine with their own pictures, the last played first |
 | Start, switch | pick a game. It starts on the TV as if you had picked it there, and the app goes to it as soon as it can be seen. One that can be played in VR asks how. If another one runs, that one is closed first, and the app asks before it does so |
 | Close | the game that runs, as from Kyty's menu. If it does not answer within ten seconds you can wait or end it. The TV shows which device has closed it; nobody there has to agree |
-| How it ended | the app says whether a game ended, crashed, ran out of memory, or was closed from another device |
+| How it ended | the app says whether a game crashed, ran out of memory, or was closed from another device. When you quit it yourself you are just back in the library |
 
 Each device can be kept from starting and closing, on the machine with Kyty: in the app its library then says "Watch only". Such a device can still play.
 
