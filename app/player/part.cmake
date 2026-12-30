@@ -48,9 +48,9 @@ if (PROJECT_IS_TOP_LEVEL)
 	# With one, into memory and into a window that is not shown. Nothing to test with: skipped.
 	add_executable(screen_tests tests/screen-tests.cpp tests/by-fragment.h tests/own-name.h)
 	target_link_libraries(screen_tests PRIVATE kytylink_player pyrowave_c made_up_video imgui roboto SDL3::SDL3-static)
-	# How long it takes: screen_bench [pictures]
-	add_executable(screen_bench tests/screen-bench.cpp)
-	target_link_libraries(screen_bench PRIVATE kytylink_player made_up_video SDL3::SDL3-static)
+	# How long it takes: screen_bench [pictures [fragment]]
+	add_executable(screen_bench tests/screen-bench.cpp tests/by-fragment.h tests/own-name.h)
+	target_link_libraries(screen_bench PRIVATE kytylink_player pyrowave_c made_up_video SDL3::SDL3-static)
 	# What full colour needs beside half colour: full_colour [folder for pictures]
 	add_executable(full_colour tests/full-colour.cpp)
 	target_link_libraries(full_colour PRIVATE ui_test_parts made_up_video pyrowave_c roboto SDL3::SDL3-static)
