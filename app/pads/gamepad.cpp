@@ -6,6 +6,7 @@
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <new>
 
 namespace KytyLink {
@@ -20,6 +21,8 @@ static_assert(static_cast<int>(PadButton::South) == SDL_GAMEPAD_BUTTON_SOUTH && 
 
 constexpr uint16_t NEW_MOTORS_FIRMWARE = 0x0224;
 constexpr uint16_t EDGE                = 0x0df2;
+constexpr int      PULLED              = 20000; // (well over the middle, which SDL says of a trigger that has not said anything yet)
+constexpr int      STEERS              = 11000; // (the pages take a stick for held until it is just above this)
 
 uint16_t Place(float x) {
 	return static_cast<uint16_t>(std::clamp(x, 0.0f, 1.0f) * 65535.0f + 0.5f);
@@ -27,8 +30,17 @@ uint16_t Place(float x) {
 
 } // namespace
 
+// What a pad holds already when it is opened, and what it has said before that, is no press now. So it is read here, before SDL makes a gamepad's events of it: reports wait in the
+// system while nobody reads them, and those of a Steam Deck's own pad SDL would take for new ones.
 std::unique_ptr<Gamepad> Gamepad::Open(SDL_JoystickID id) {
-	SDL_Gamepad*             pad = SDL_OpenGamepad(id);
+	SDL_Joystick* before = SDL_OpenJoystick(id);
+	if (before != nullptr) {
+		SDL_UpdateJoysticks();
+	}
+	SDL_Gamepad* pad = SDL_OpenGamepad(id);
+	if (before != nullptr) {
+		SDL_CloseJoystick(before); // (the gamepad has it open too)
+	}
 	std::unique_ptr<Gamepad> made(pad != nullptr ? new (std::nothrow) Gamepad(pad, id) : nullptr);
 	if (made == nullptr && pad != nullptr) {
 		SDL_CloseGamepad(pad);
@@ -36,7 +48,7 @@ std::unique_ptr<Gamepad> Gamepad::Open(SDL_JoystickID id) {
 	return made;
 }
 
-Gamepad::Gamepad(SDL_Gamepad* pad, SDL_JoystickID id): m_pad(pad), m_id(id) {
+Gamepad::Gamepad(SDL_Gamepad* pad, SDL_JoystickID id): m_pad(pad), m_id(id), m_surfaces(SDL_GetNumGamepadTouchpads(pad)) {
 	const PadSeen what = Seen();
 	// A report that changes nothing shows whether SDL can send it one: another driver than its own cannot.
 	static constexpr std::array<uint8_t, DUALSENSE_EFFECT> NOTHING = {};
@@ -183,10 +195,25 @@ void Gamepad::Moved(const std::array<float, 3>& values, PadForTitle& to) {
 	}
 }
 
-void Gamepad::LookAtAll(PadForTitle& to) {
+void Gamepad::LookAtButtons(PadForTitle& to) {
 	for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
 		Take({.kind = PadEvent::Kind::Button, .down = SDL_GetGamepadButton(m_pad, static_cast<SDL_GamepadButton>(b)), .code = static_cast<uint16_t>(b)}, to);
 	}
+}
+
+bool Gamepad::IsPressed(bool steers) const {
+	const auto axis = [&](SDL_GamepadAxis a) { return std::abs(int {SDL_GetGamepadAxis(m_pad, a)}); };
+	for (int b = 0; b < SDL_GAMEPAD_BUTTON_MISC3; b++) { // (from there on Valve's pads have a finger on a stick or on a grip)
+		if (SDL_GetGamepadButton(m_pad, static_cast<SDL_GamepadButton>(b))) {
+			return true;
+		}
+	}
+	return axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > PULLED || axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > PULLED ||
+	       (steers && std::max(axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY)) > STEERS);
+}
+
+void Gamepad::LookAtAll(PadForTitle& to) {
+	LookAtButtons(to);
 	for (int surface = 0; surface < m_surfaces; surface++) {
 		for (int finger = 0; finger < SDL_GetNumGamepadTouchpadFingers(m_pad, surface); finger++) {
 			PadEvent e {.kind = PadEvent::Kind::Touch, .finger = static_cast<uint8_t>(finger), .code = static_cast<uint16_t>(surface)};

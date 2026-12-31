@@ -4363,6 +4363,22 @@ void SteamInputSaysWhatItIs() {
 	CHECK(note().empty());
 	p.Move(Direction::Right);
 	CHECK(p.Says("Steam Input") && note() == "Xbox pad");
+	// Held for three seconds it is still one change.
+	const auto so_far = p.data.wishes.size();
+	PageEvent  held;
+	held.kind      = Kind::Move;
+	held.by        = By::Pad;
+	held.direction = Direction::Right;
+	held.down      = true;
+	p.pages->Take(held);
+	for (int i = 0; i < 180; i++) {
+		p.Frame();
+	}
+	CHECK(p.data.wishes.size() == so_far + 1 && note().empty());
+	held.down = false;
+	p.Send(held);
+	p.Move(Direction::Right);
+	CHECK(note() == "Xbox pad");
 	// What is in the way of a Steam Controller: Steam beside the app matters only for one that is used directly, a right that is missing in both ways.
 	p.data.state.pad_trouble = PadTrouble::SteamToo;
 	p.Settle();

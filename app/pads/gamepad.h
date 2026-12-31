@@ -62,8 +62,11 @@ public:
 	[[nodiscard]] std::optional<Click> ClickOf(const PadEvent& event) const; // of a trackpad, when it is one for the title
 	// Where sticks and triggers are now.
 	void Look(PadForTitle& to);
+	// A button is down or a trigger pulled, and with `steers` also: the left stick points somewhere. What only feels a finger is no button.
+	[[nodiscard]] bool IsPressed(bool steers) const;
 	// Buttons and fingers as they are now: only when events were lost, because this can be ahead of those that are still to be taken.
 	void                                           LookAtAll(PadForTitle& to);
+	void                                           LookAtButtons(PadForTitle& to);
 	[[nodiscard]] std::optional<PadState::Battery> Battery() const;
 
 	// To be called often, also with nothing new. `waveform`: it plays that itself, so strength and frequency are not made into motors.

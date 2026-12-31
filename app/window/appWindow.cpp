@@ -1076,6 +1076,11 @@ void AppWindow::TakeEvents() {
 			m_pages->Take(to);
 		}
 	}
+	m_page_events.clear();
+	m_events->Closed(m_page_events);
+	for (const auto& to: m_page_events) {
+		m_pages->Take(to);
+	}
 }
 
 // The one in the window. A title has the whole screen, and none.

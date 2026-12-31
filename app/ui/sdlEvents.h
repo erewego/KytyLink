@@ -17,6 +17,7 @@ public:
 	void Swap(bool is) { m_swaps = is; } // Settings::swaps_buttons
 	void Take(const SDL_Event& e, int width, int height, std::vector<PageEvent>& out);
 	void LetGo(std::vector<PageEvent>& out); // what is held is not for the pages any more
+	void Closed(std::vector<PageEvent>& out); // after each round of Take: what a pad held that the app has closed since then is let go of, for SDL says nothing of that
 	void NoFinger() { m_finger = 0; }         // the one that is down is not, and is none for them until it comes down again
 	[[nodiscard]] PadLook Look() const { return m_look; } // of the pad that was pressed last, or came
 	void FingersAsMouse(bool may) { m_finger_mouse.Begin(may); } // the system makes a mouse of them
@@ -31,6 +32,7 @@ private:
 		bool            held      = false; // it points somewhere:
 		Direction       direction = Direction::Down;
 		float           scroll    = 0; // the right one
+		uint32_t        moves     = 0; // which of the four are down
 	};
 
 	Pad& Find(SDL_JoystickID id);
