@@ -710,6 +710,11 @@ void Pages::BuildSettings() {
 	if (s.trackpads) {
 		AddSetting(y, column, SETTING_TRACKPADS, Text::Trackpads, Say(s.settings.one_trackpad ? Text::Single : Text::Split), "", false);
 	}
+	if (s.deck) {
+		const GyroAim is = s.settings.gyro;
+		AddSetting(y, column, SETTING_GYRO, Text::GyroAim, Say(is == GyroAim::Yaw ? Text::Yaw : is == GyroAim::Player ? Text::PlayerSpace : Text::Roll),
+		           Say(is == GyroAim::Yaw ? Text::GyroUpright : is == GyroAim::Player ? Text::GyroGravity : Text::GyroWheel), false);
+	}
 	if (s.clicks) {
 		AddSetting(y, column, SETTING_CLICK, Text::ClickFeedback, s.settings.click == 0 ? std::string(Say(Text::Off)) : Number(s.settings.click, "%"), "", false);
 	}

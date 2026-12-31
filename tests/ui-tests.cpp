@@ -3817,11 +3817,11 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_SWAP, SETTING_PADS_BEHIND, SETTING_TRACKPADS, SETTING_CLICK, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_SWAP, SETTING_PADS_BEHIND, SETTING_TRACKPADS, SETTING_GYRO, SETTING_CLICK, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";
-				Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); d.state.screen_hdr = d.state.trackpads = d.state.clicks = true; });
+				Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); d.state.screen_hdr = d.state.trackpads = d.state.deck = d.state.clicks = true; });
 				p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
 				const auto place = [&]() {
 					for (const auto& e: p.pages->Elements()) {
@@ -4378,6 +4378,29 @@ void SteamInputSaysWhatItIs() {
 	p.data.state.pad_trouble = PadTrouble::None;
 	p.Settle();
 	CHECK(note().empty());
+}
+
+void GyroOfADeck() {
+	g_where = "gyro aim";
+	Player p(By::Pad, [](MadeUpData& d) { d.Connected(5); d.state.trackpads = true; });
+	p.Send(Kind::Tab);
+	CHECK(p.Find(Act::Change, SETTING_GYRO) == nullptr); // a Steam Controller: it is held as others are
+	p.data.state.deck = true;
+	p.Settle();
+	const auto is = [&](GyroAim aim, std::string_view value, std::string_view note) { return p.data.state.settings.gyro == aim && p.Find(Act::Change, SETTING_GYRO)->value == value && p.Find(Act::Change, SETTING_GYRO)->note == note; };
+	CHECK(p.Says("Gyro aim") && is(GyroAim::Yaw, "Yaw", "Turn a Deck held upright"));
+	CHECK(p.Reach(p.Find(Act::Change, SETTING_GYRO)->key));
+	p.Move(Direction::Right);
+	CHECK(is(GyroAim::Player, "Player space", "Turn in the room, by gravity"));
+	p.Move(Direction::Right);
+	CHECK(is(GyroAim::Roll, "Roll", "Tilt like a steering wheel"));
+	p.Move(Direction::Up);
+	CHECK(p.Focused()->which == SETTING_TRACKPADS);
+	p.Move(Direction::Down);
+	p.Move(Direction::Right);
+	CHECK(is(GyroAim::Yaw, "Yaw", "Turn a Deck held upright"));
+	p.Move(Direction::Left);
+	CHECK(is(GyroAim::Roll, "Roll", "Tilt like a steering wheel"));
 }
 
 void TheTrackpads() {
@@ -6070,6 +6093,7 @@ int main(int argc, char** argv) {
 		{"broken names", BrokenNames},
 		{"Steam Input says what it is", SteamInputSaysWhatItIs},
 		{"the trackpads", TheTrackpads},
+		{"gyro aim", GyroOfADeck},
 		{"the page that installs", ThePageThatInstalls},
 		{"how to play", HowToPlay},
 		{"backgrounds follow the focus", BackgroundsFollowTheFocus},

@@ -747,6 +747,7 @@ void Pages::Change(int setting, int by) {
 		case SETTING_SWAP: settings.swaps_buttons = !settings.swaps_buttons; break;
 		case SETTING_PADS_BEHIND: settings.pads_behind = !settings.pads_behind; break;
 		case SETTING_TRACKPADS: settings.one_trackpad = !settings.one_trackpad; break;
+		case SETTING_GYRO: settings.gyro = static_cast<GyroAim>((static_cast<int>(settings.gyro) + static_cast<int>(GyroAim::Count) + by) % static_cast<int>(GyroAim::Count)); break;
 		case SETTING_CLICK: {
 			const auto now   = std::ranges::find(CLICKS, settings.click);
 			const auto count = static_cast<int>(CLICKS.size());

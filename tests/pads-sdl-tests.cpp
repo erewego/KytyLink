@@ -502,6 +502,42 @@ void Clicks() {
 	CHECK(Until([&] { return desk.Last(0).IsHeld(PadButton::Misc2); }) && !desk.Last(0).IsHeld(PadButton::Touchpad));
 }
 
+// A Steam Deck held at 60 degrees that is turned to the left in the room by 2 rad/s, with each of the settings. Another pad says what its sensor says.
+void DeckInTheHands() {
+	for (const bool deck: {true, false}) {
+		Desk             desk;
+		const VirtualPad pad({.maker = VALVE, .product = deck ? uint16_t {0x1205} : uint16_t {0x1302}, .name = "With motion", .motion = true, .surfaces = 2, .fingers = 1});
+		CHECK(Until([&] { return desk.Is(0) && desk.pads.Now().deck == deck; }));
+		CHECK(!desk.pads.HeldAt());
+		Rest();
+		constexpr std::array<float, 3> gyro {0.1f, 1, -1.7320508f}, gravity {0, 4.903325f, -8.4928079f};
+		uint64_t                       at   = 0;
+		const auto                     says = [&](const std::array<float, 3>& turns, const std::array<float, 3>& up) {
+			const auto is_at = [](const std::array<float, 3>& a, const std::array<float, 3>& b) { return std::abs(a[0] - b[0]) < 0.01f && std::abs(a[1] - b[1]) < 0.01f && std::abs(a[2] - b[2]) < 0.01f; };
+			for (int i = 0; i < 100; i++) {
+				at += 4000000;
+				SDL_SendJoystickVirtualSensorData(pad.joy, SDL_SENSOR_GYRO, at, gyro.data(), 3);
+				SDL_SendJoystickVirtualSensorData(pad.joy, SDL_SENSOR_ACCEL, at, gravity.data(), 3);
+				SDL_Delay(1);
+			}
+			return Until([&] {
+				const auto m = desk.Last(0).motion;
+				return m && is_at(m->gyro, turns) && is_at(m->acceleration, up);
+			});
+		};
+		constexpr std::array<float, 3> quarter {0.1f, 1.7320508f, 1}, up {0, 8.4928079f, 4.903325f};
+		CHECK(deck ? says(quarter, up) : says(gyro, gravity)); // Yaw is the first
+		const auto held = desk.pads.HeldAt();
+		CHECK(deck ? held && std::abs(*held - 60) <= 8 : !held);
+		desk.pads.Set({.gyro = GyroAim::Player});
+		Rest();
+		CHECK(deck ? says({0.1f, 2, 1}, up) : says(gyro, gravity));
+		desk.pads.Set({.gyro = GyroAim::Roll});
+		Rest();
+		CHECK(says(gyro, gravity));
+	}
+}
+
 // Single: the left one is all of a title's touchpad, and the right one nothing.
 void OneTrackpad() {
 	for (const uint16_t product: {0x1205, 0x1302}) {
@@ -1441,7 +1477,7 @@ void MotionThatIsOff() {
 		CHECK(told() && !motion());
 		pads.ToTitle(true);
 		CHECK(run(deck, motion, 3000) && by->Written() == std::vector<bool> {true} && told());
-		CHECK(link.Of(0).states.back().motion->gyro == gyro);
+		CHECK((link.Of(0).states.back().motion->gyro == std::array<float, 3> {1, -3, -2})); // GyroAim::Yaw: the quarter turn
 		CHECK(run(deck, [&] { return pads.Now().moves; }, 1000) && !pads.Now().no_motion);
 		by->on = false; // Steam closes its menu
 		CHECK(run(deck, [&] { return !motion(); }, 1000));
@@ -1667,6 +1703,7 @@ int main(int argc, char** argv) {
 	TwoSurfaces();
 	Clicks();
 	OneTrackpad();
+	DeckInTheHands();
 	ClicksAreFelt();
 	ChordAndKeys();
 	SteamInput();

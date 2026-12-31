@@ -2,11 +2,13 @@
 #define KYTYLINK_APP_PADS_GAMEPAD_H_
 
 #include "app/pads/dualSense.h"
+#include "app/pads/gyroAim.h"
 #include "app/pads/motionWatch.h"
 #include "app/pads/motors.h"
 #include "app/pads/padForTitle.h"
 #include "app/pads/padNumbers.h"
 #include "app/pads/whichPads.h"
+#include "app/ui/data.h"
 #include "protocol/pads.h"
 #include "protocol/meanTurning.h"
 
@@ -53,6 +55,11 @@ public:
 	void Take(const PadEvent& event, PadForTitle& to);
 	// Two trackpads, one for each thumb: a Steam Deck's, and those of Valve's own controllers.
 	[[nodiscard]] bool HasTrackpads() const { return m_surfaces == 2 && Seen().maker == VALVE; }
+	// The controller that is part of a Steam Deck, without Steam between: it is held as a screen is.
+	[[nodiscard]] bool IsDeck() const { return m_deck; }
+	[[nodiscard]] std::optional<int> HeldAt() const { return HeldDegrees(m_up.Up()); } // of a Deck
+	// PadSettings::gyro. Nothing for other pads.
+	void GyroIs(GyroAim is) { m_gyro = is; }
 	// PadSettings::one_trackpad. What is held on them is let go of when that changes.
 	void OneTrackpad(bool is, PadForTitle& to);
 	struct Click {
@@ -76,6 +83,7 @@ private:
 	static constexpr uint64_t AGAIN_US = 400000;
 
 	Gamepad(SDL_Gamepad* pad, SDL_JoystickID id);
+	[[nodiscard]] SensorValues AsAimed(const SensorValues& gyro) const; // a Deck's, by m_gyro
 	void Moved(const std::array<float, 3>& values, PadForTitle& to);
 
 	SDL_Gamepad*                          m_pad;
@@ -86,6 +94,9 @@ private:
 	bool                                  m_tells_motion = true;
 	int                                   m_surfaces = 0; // touchpads
 	bool                                  m_one_trackpad = false;
+	bool                                  m_deck         = false; // IsDeck
+	GyroAim                               m_gyro         = GyroAim::Yaw;
+	WhereUpIs                             m_up; // of a Deck, whatever is set: so it is known at once, and for the report
 	std::array<bool, 2>                   m_clicked  = {}; // of two of them
 	PadState::Motion                      m_motion;
 	MeanTurning                           m_turned; // since the last Look: when that was late there are several samples

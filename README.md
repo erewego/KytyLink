@@ -151,6 +151,17 @@ and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Se
 the same time and press keys with it. Close Steam, or start KytyLink from Steam.
 Steam leaves the motion sensor of a Steam Deck off when nothing of its own wants it. With **Controllers** on Direct, KytyLink switches it on for as long as a game is on the screen, and off again when you disconnect.
 
+<a name="gyro-on-a-steam-deck"></a>**Gyro on a Steam Deck.** Games are made for a controller that is held about level, and turn when it is turned around the axis that points up out of it. A Deck is held upright, and there the same axis points at you: unchanged, a game turns when you
+tilt the Deck like a steering wheel. **Gyro aim** says what turns the game to the left and right; up and down is always tilting the Deck up and down.
+
+- **Yaw**, as it is by itself: a Deck that stands upright counts as a controller that lies flat. Turn it to its own left and right, around the line from its lower to its upper edge. For sitting with the Deck upright, and for lying on your back with the Deck above
+  you. The more it lies flat in your lap, the less a turn in the room does: seven tenths at 45 degrees, nothing when it is quite flat.
+- **Player space**: gravity says what left and right in the room is, and all of the turning counts. For whoever holds the Deck now upright, now flat in the lap. Not for lying on your back: there only tilting it like a steering wheel is a turn in the room. While it is shaken, and in the first tenth
+  of a second, it is as Yaw.
+- **Roll**: tilt it like a steering wheel. The game gets what the sensor says.
+
+Games that turn a pointer by the controller's place in space, and not by its turning, are better off with Yaw or Roll. **Tried with made-up motion only**, not yet on a Deck. It is for "Controllers" on Direct: with Steam Input the gyro is Steam's to set.
+
 **Steam's menus** over the app, on a Steam Deck and wherever else Steam's Gaming Mode shows it: as long as one is open, nothing of controllers, keys, pointer, touch or gyro reaches the game or the app's pages;
 only Steam's own keyboard types into the pages. What was held is let go, and a button that is still down when the menu closes counts from its next press on. Picture and sound go on. The Steam button itself is PS for the game, as long as controllers are on "Direct",
 and is there before the menu is. The game is told of the menu as of Kyty's own, so that many pause by themselves; this needs the Kyty after the one that came with KytyLink 0.1.0. On a desktop, in Windows or Linux, Steam draws its overlay into the app's own
@@ -264,6 +275,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Swap A/B, X/Y | Off or On: the lower and the right button change places, and so do the left and the upper one, for whoever is used to a Nintendo pad. In games and on these pages alike, on every controller, a headset's too; the signs at the bottom of a page follow. Not on the keyboard. Kyty's own settings for buttons come after it |
 | Pads in background | Off or On: controllers go on playing the game while another window is in front, and can open and close the panel. Not the keyboard and the mouse, and not on the other pages. A program in front may get the same presses. On Windows the system allows it; what Steam Input gives an app that is not in front is Steam's to decide, and "Direct" does not depend on that. Not in a headset |
 | Trackpads | with a Steam Deck or a Steam Controller: Split, each is half of the touchpad, or Single, the left one is all of it and the right one nothing |
+| Gyro aim | with a Steam Deck's own controls: what turns the game to the left and right. Yaw, turning a Deck that is held upright; Player space, turning it in the room, by gravity; or Roll, tilting it like a steering wheel. [Which one suits how you hold it](#gyro-on-a-steam-deck) |
 | Click feedback | with a Steam Controller (2026) by cable or by its receiver: how strongly its trackpads click in a title, 100% by itself. Not on a Steam Deck, where Steam makes the click |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. In Steam's Gaming Mode, as on a Steam Deck, it opens On as long as you have not changed this row; elsewhere Off. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
@@ -501,6 +513,7 @@ MIT ([LICENSE](LICENSE)). It stands on the work of others:
 - [PyroWave](https://github.com/Themaister/pyrowave) by Hans-Kristian Arntzen (Themaister), which codes and unpacks the pictures. Without it there would be no KytyLink.
 - **iafx**, who measured how the grips of the Steam Controller (2026) play a sound, **trzz1214** with [RenHDrum](https://github.com/trzz1214/RenHDrum), where that is written down, and **FamBoy32-dev** with
   [LiveHaptics](https://github.com/FamBoy32-dev/steam-controller-live-haptics), who found the way to them. Their facts, our code
+- **Jibb Smart**, whose [article on the ways to read a gyro](http://gyrowiki.jibbsmart.com/blog:player-space-gyro-and-alternatives-explained) describes the player space that **Gyro aim** offers, with its numbers, and why a device with a screen needs a choice. His way, our code
 - [SDL](https://libsdl.org) for window, controllers and sound, [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut for the pages, [libsodium](https://libsodium.org) by Frank Denis for the
   encryption, [OpenXR](https://www.khronos.org/openxr/) by the Khronos Group for headsets.
 - [Noise](https://noiseprotocol.org) by Trevor Perrin and [CPace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/) by Michel Abdalla, Björn Haase and Julia Hesse, by which the two ends know each
