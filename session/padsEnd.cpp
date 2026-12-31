@@ -21,7 +21,7 @@ void PadsEnd::Begin(MediaEnd& media, uint32_t connection) {
 	const std::lock_guard lock(m_mutex);
 	m_media      = &media;
 	m_connection = connection;
-	m_recentre   = false;
+	m_recentre   = m_wants_recentre = false;
 	m_best.reset();
 }
 
@@ -205,6 +205,10 @@ void PadsEnd::Headset(const HeadsetState& state) {
 // ---- The session's threads
 
 bool PadsEnd::Message(uint64_t now_us, std::span<const uint8_t> message) {
+	if (ReadRecentre(message)) {
+		m_wants_recentre = true;
+		return true;
+	}
 	MicrophoneAsk ask;
 	if (!ReadMicrophoneAsk(message, ask)) {
 		return false;

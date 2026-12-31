@@ -1457,6 +1457,16 @@ void MadeUpHeadset::Recentre() {
 	m->Tell(event);
 }
 
+void MadeUpHeadset::RecentreRoom() {
+	const Pose back = Inverse(Upright(Heading(m->head.orientation), {m->head.position[0], 0, m->head.position[2]}));
+	m->head         = Joined(back, m->head);
+	m->local        = Joined(back, m->local);
+	for (auto& hand: m->hands) {
+		hand = hand ? std::optional(Joined(back, *hand)) : std::nullopt;
+	}
+	SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, {}, 0);
+}
+
 void MadeUpHeadset::Hold(size_t hand, const std::optional<Pose>& pose) {
 	const std::scoped_lock lock(m->models_lock);
 	const bool             other = pose.has_value() != m->hands[hand].has_value();

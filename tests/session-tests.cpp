@@ -563,7 +563,7 @@ void Settling() {
 		CHECK(size == GREETING_BYTES && sum(size) == 0xc96ac29a204ed2a3 && ReadAppGreeting(std::span(out).first(size), ANY, back) && !back.due_times);
 		can.due_times = true;
 		size          = WriteAppGreeting(can, out);
-		CHECK(size == GREETING_BYTES && ReadAppGreeting(std::span(out).first(size), ANY, back) && back == can && r.Read(std::span(out).first(size)) && r.Has(Capability::DueTimes));
+		CHECK(size == GREETING_BYTES && ReadAppGreeting(std::span(out).first(size), ANY, back) && back == can && r.Read(std::span(out).first(size)) && r.Has(Capability::DueTimes) && !r.Has(Capability::Recentres));
 	}
 	const std::array<char, 64> host_name = {"TV"};
 	for (const HostPlayers& players: {HostPlayers {}, HostPlayers {.last = 2}, HostPlayers {.last = 2, .watch = true}}) {
@@ -590,7 +590,7 @@ void Settling() {
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
-	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = full.fine = full.due_times = true;
+	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = full.fine = full.due_times = full.recentres = true;
 	full.pads                                        = 16;
 	full.player                                      = 2;
 	full.ceiling_kbit                                = 200000;
@@ -765,6 +765,9 @@ void Pads(HostSession& host, AppSession& app) {
 	CHECK( headset.state.worn && headset.state.head && headset.age_us < SECOND);
 	app.Recentre();
 	CHECK(Until(SECOND, [&] { return host.Pads().Look(NowUs(), headset) && headset.recentred == 1; }));
+	CHECK(!app.TakeWantsRecentre());
+	const bool can = host.Status().app.head; // (an app without a headset is not asked)
+	CHECK(host.Status().app.recentres == can && host.Pads().Recentre() == can && Until(SECOND / 4, [&] { return app.TakeWantsRecentre(); }) == can && !app.TakeWantsRecentre());
 	link.Gone(3);
 }
 

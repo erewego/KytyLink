@@ -68,6 +68,8 @@ public:
 	HeadsetState Read(ControllersNow& controllers);
 	// The buttons are for this app: false while the headset's own menu is open.
 	[[nodiscard]] bool Focused() const { return m_focused; }
+	// The player wants to look straight ahead from where the head is now, and has said so to the title. It counts with the next Read, or not at all: when that does not know where the head is.
+	void Recentre() { m_to_head = true; }
 	// The player has looked straight ahead anew. Once each time.
 	bool          TakeRecentred() { return std::exchange(m_recentred, false); }
 	// Other controllers may be there, or look otherwise. Once each time.
@@ -89,6 +91,7 @@ public:
 private:
 	bool MakeSpace(XrReferenceSpaceType type, XrSpace& space) const;
 	bool Eyes(std::array<XrView, 2>& eyes, XrSpace from) const;
+	void SpaceChanges(const XrEventDataReferenceSpaceChangePending& change);
 	void Sit(uint64_t now_us);
 	bool HasMoved(const Pose& head, const Pose& seat, uint64_t now_us);
 	void Changed(XrSessionState state);
@@ -103,6 +106,7 @@ private:
 
 	static constexpr uint64_t LINGERS_US   = 1000000; // a short moment without pictures is not taking it off
 	static constexpr uint64_t SETTLES_US   = 2000000; // some runtimes say at the start that the player has recentred
+	static constexpr uint64_t AGAIN_US     = 500000;  // and may say each time more than once that he has
 	static constexpr uint64_t STILL_US     = 1500000; // whoever has kept still for so long has arrived
 	static constexpr uint64_t AWAY_US      = 3000000; // and whoever has not seen the pages for so long does not know where they are
 	static constexpr uint32_t MOST_REFUSED = 20;      // pictures in a row, and then it is taken for lost
@@ -116,8 +120,18 @@ private:
 	XrSpace        m_seat_before = XR_NULL_HANDLE; // for the pictures that were drawn before
 	uint64_t       m_seat_from   = 0;              // the first state that counts from m_seat
 	uint64_t       m_sat_at      = 0;
-	bool           m_move        = false; // to where the player wants it, from
-	XrTime         m_move_from   = 0;     // this time on
+	// The player has recentred in the headset's own software, which moves one of its two spaces: SteamVR the room, whose middle is then where the player was, a Quest the other one. Or in the title.
+	enum class Move : uint8_t { No, ToLocal, ToRoom, ToHead };
+	Move           m_move        = Move::No; // from
+	XrTime         m_move_from   = 0;        // this time on
+	uint32_t       m_looks       = 0;        // whether the player is at the room's middle, since a runtime said that it moves
+	bool           m_jumped      = false;    // and it has
+	bool           m_repeats     = false;    // or a runtime said so just before, too
+	uint64_t       m_moved_at    = 0;        // by the headset's own software, the last time
+	uint64_t       m_seen_at     = 0;        // since then it is worn and knows where the head is; 0: not now
+	std::optional<Pose> m_in_room_before;    // where the head was in the room at the last Read
+	bool           m_in_room     = false;    // m_seat is a place in the room, and goes with it
+	bool           m_to_head     = false;    // Recentre
 	bool           m_recentred   = false;
 	bool           m_other_hands = false;
 	bool           m_may_follow  = false;

@@ -42,6 +42,8 @@ public:
 	void HasNoHeadset(); // any more. What a connection was told it was told: this is for the next one
 	void Headset(const HeadsetState& state);
 	void Recentre() { m_pads.Recentre(); }
+	// The player has asked for that in the title: the seat is to go to where the head is now, and then Recentre says so. Once each time.
+	bool TakeWantsRecentre() { return m_pads.TakeWantsRecentre(); }
 	// What this end sends is marked as moving pictures from the next connection on: HostSettings::marked for the other one.
 	void MarksVideo(bool on) { m_marks = on; }
 	// Something of this system lies over the title, a menu of Steam's for one. The host hears of it as long as this app is a player, each connection anew. Any thread, as often as one likes.

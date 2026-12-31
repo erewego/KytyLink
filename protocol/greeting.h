@@ -41,7 +41,8 @@ enum class Capability : uint16_t {
 	Choice         = 23, // the app: another number each time that its player has chosen Player, so that the same one chosen again counts as well; not there: only another one does
 	Watch          = 24, // the host, not 0: an app can say 0 there. One without it would take that for 1
 	SoundChannels  = 25, // the app: its sound device has so many loudspeakers, 6 or 8, and the title's sound may come for them (SoundKind::Surround). Not there: two
-	DueTimes       = 26  // not 0: the app can use the time at which a picture is due (Fact::Due); not there: it gets none
+	DueTimes       = 26, // not 0: the app can use the time at which a picture is due (Fact::Due); not there: it gets none
+	Recentres      = 27  // not 0: the app has a headset and moves the seat to the head when the host says Recentre
 };
 
 // Every greeting is as long as this, or twice or three times that: whoever listens would else see by its size how long the device's name is.

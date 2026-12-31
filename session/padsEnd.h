@@ -35,6 +35,7 @@ public:
 	// Of a headset, for each picture it shows. Any thread.
 	void Headset(const HeadsetState& state);
 	void Recentre() { m_recentre = true; }
+	bool TakeWantsRecentre() { return m_wants_recentre.exchange(false); }
 
 	// The connection's thread.
 	void Begin(MediaEnd& media, uint32_t connection);
@@ -80,6 +81,7 @@ private:
 
 	std::atomic<uint32_t>                      m_connection {0};
 	std::atomic<bool>                          m_recentre {false};
+	std::atomic<bool>                          m_wants_recentre {false}; // the host's
 	std::mutex                                 m_mutex;
 	MediaEnd*                                  m_media = nullptr;
 	std::optional<int64_t>                     m_best;

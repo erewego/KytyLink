@@ -60,6 +60,7 @@ public:
 	virtual void Show(const std::optional<Ray>& ray, bool hands) = 0;
 	virtual void Pace(uint32_t title)                         = 0; // Headset::Pace
 	virtual void MayFollow(bool may)                          = 0; // Headset::MayFollow
+	virtual void Recentre()                                   = 0; // Headset::Recentre
 	// Another screen shows the app while nobody wears the headset. All that this one has for drawing is let go, and only the session stays, to hear when somebody puts it on (`worn`). To be called every now
 	// and then. Begin goes on from there, and End ends it as always. False: there is no session any more, and End is due.
 	virtual bool Rest(bool& worn) = 0;

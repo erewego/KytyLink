@@ -45,6 +45,9 @@ public:
 	// False: there is none with this number.
 	bool Look(uint64_t now_us, uint8_t pad, HostPad& out);
 	bool Look(uint64_t now_us, HostHeadset& out);
+	// The player wants to look straight ahead from where the head is now, and has said so in the title. The app moves its seat there and says it: HostHeadset::recentred goes up, if it knows
+	// where the head is. False: there is no app, or it has no headset, or cannot do that (an older one).
+	bool Recentre();
 	// The title has read the state that Look gave with this `heard_us`, or a newer one: for HostStatus::input. More often than once for each is of no use.
 	void WasRead(uint64_t now_us, uint8_t pad, uint32_t heard_us);
 	// The newest counts, and is held until the next. False: no such pad, or something in it that cannot be.
@@ -55,7 +58,7 @@ public:
 	void Listen(uint8_t pad, bool listen);
 	bool TakeMicrophone(uint64_t now_us, uint8_t pad, PadSoundPiece& piece, std::span<uint8_t> room);
 
-	void Begin(MediaEnd& media);
+	void Begin(MediaEnd& media, bool recentres = false); // AppCan::recentres
 	void End();
 	// The connection's thread.
 	void ClocksAre(int64_t apart_us) { m_apart_us = apart_us; } // our clock less the app's
@@ -99,6 +102,8 @@ private:
 	std::optional<StateReceiver>               m_headset_states;
 	HeadsetState                               m_headset;
 	uint32_t                                   m_recentred = 0;
+	bool                                       m_recentres = false; // the app does it when it is asked, and
+	bool                                       m_recentre  = false; // it is to be asked
 	uint32_t                                   m_plugged   = 0; // over all connections
 	uint32_t                                   m_described = 0;
 	std::atomic<int64_t>                       m_apart_us {NOT_KNOWN};

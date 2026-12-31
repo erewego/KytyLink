@@ -1005,6 +1005,142 @@ void Seats(MadeUpCoder& coder) {
 	CHECK(s.look.recentred && Aside(s) < 0.01f);
 }
 
+// The player recentres while a title counts on the seat: in the headset's software, by either of its spaces, or in the title.
+void Recentres(MadeUpCoder& coder) {
+	const MadeUpVideo video {.width = 640, .height = 360, .marks = false};
+	const auto        head_is = [](const Stage& s, const Vector3& where) { return s.look.state.head && Near(s.look.state.head->position, where) && Near(Heading(s.look.state.head->orientation), 0); };
+	{
+		Stage s(coder);
+		s.headset.Head(Upright(0, {0, 1.6f, 0}));
+		s.feed.Put(s.Coded(video, 1));
+		s.Steps(4);
+		// At the beginning a runtime may say so by itself.
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, {}, 0);
+		s.Steps(2);
+		CHECK(!s.look.recentred && head_is(s, {0, 0, 0}));
+		s.Until([] { return false; }, 2100000);
+
+		// By the room's middle.
+		s.headset.Head(Upright(1.2f, {0.6f, 1.3f, -0.3f}));
+		s.Step();
+		CHECK(!s.look.recentred && Aside(s) > 0.5f);
+		s.headset.RecentreRoom();
+		s.Step();
+		CHECK(s.look.recentred && Aside(s) < 0.01f && head_is(s, {0, 0, 0}) && s.look.state.seat_in_room && Near(s.look.state.seat_in_room->position, {0, 1.3f, 0}));
+		s.Step();
+		CHECK(!s.look.recentred);
+
+		// In the title, soon after it, and in the headset again: each counts, and once.
+		s.headset.Head(Upright(-0.8f, {0.2f, 1.25f, 0.4f}));
+		s.Step();
+		CHECK(!s.look.recentred && Aside(s) > 0.5f);
+		s.screen->Recentre();
+		s.Step();
+		CHECK(s.look.recentred && Aside(s) < 0.01f && head_is(s, {0, 0, 0}) && s.look.state.seat_in_room && Near(s.look.state.seat_in_room->position, {0.2f, 1.25f, 0.4f}));
+		s.Step();
+		CHECK(!s.look.recentred);
+		s.headset.Head(Upright(0.7f, {0.3f, 1.3f, 0.1f}));
+		s.headset.RecentreRoom();
+		s.Step();
+		CHECK(s.look.recentred && Aside(s) < 0.01f && head_is(s, {0, 0, 0}));
+
+		// Both spaces at once: where the player looks counts, and not the room's middle.
+		s.headset.Head(Upright(0.9f, {0.5f, 1.3f, 0.5f}));
+		s.headset.Recentre();
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, {}, 0);
+		s.Step();
+		CHECK(s.look.recentred && Aside(s) < 0.01f && head_is(s, {0, 0, 0}));
+
+		// The room follows a little later: the seat hangs from it, and goes back to the player.
+		s.headset.Head(Upright(-0.6f, {0.4f, 1.3f, -0.2f}));
+		s.headset.RecentreRoom();
+		s.Step();
+		CHECK(s.look.recentred && Aside(s) < 0.01f && head_is(s, {0, 0, 0}));
+		// It is said once more, and nothing has moved.
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, {}, 0);
+		for (int i = 0; i < 40; i++) {
+			s.Step();
+			CHECK(!s.look.recentred);
+		}
+
+		// The room's middle has moved, and not to the player: a runtime has found the room again, or this is another one. The seat stays.
+		const auto seat = s.look.state.seat_in_room;
+		for (const Pose& at: {Upright(0, {3, 1.3f, 2}), Upright(2.5f, {0, 1.3f, 0})}) {
+			s.headset.Head(at);
+			s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, {}, 0);
+			bool recentred = false;
+			for (int i = 0; i < 40; i++) {
+				s.Step();
+				recentred = recentred || s.look.recentred;
+			}
+			CHECK(!recentred && seat && s.look.state.seat_in_room && Near(s.look.state.seat_in_room->position, seat->position));
+		}
+		s.headset.Head(Upright(0, {0, 1.3f, 0})); // (who comes there later has not recentred)
+		s.Steps(3);
+		CHECK(!s.look.recentred);
+		s.headset.Head(Upright(2.5f, {3, 1.3f, 2}));
+		s.headset.Recentre();
+		s.Step();
+		CHECK(s.look.recentred);
+
+		// Who recentres where he is already.
+		s.Until([] { return false; }, 600000);
+		s.headset.RecentreRoom();
+		s.Step();
+		s.Until([] { return false; }, 1000000);
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, {}, 0);
+		CHECK(s.Until([&] { return s.look.recentred; }, SECOND_US) && head_is(s, {0, 0, 0}));
+
+		// A runtime that says it some pictures before it is so.
+		s.Until([] { return false; }, 600000);
+		s.headset.Head(Upright(0.1f, {0.1f, 1.3f, 0.1f}));
+		s.Steps(2);
+		s.headset.Head(Upright(0.9f, {0.12f, 1.3f, 0.1f}));
+		s.Steps(2);
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, {}, 0);
+		s.Steps(3);
+		CHECK(!s.look.recentred);
+		s.headset.RecentreRoom();
+		s.Step();
+		CHECK(s.look.recentred && head_is(s, {0, 0, 0}));
+
+		// Nobody wears it: what was asked meanwhile is not done later.
+		s.Until([] { return false; }, 600000);
+		s.headset.TakeOff();
+		CHECK(s.Until([&] { return !s.look.state.worn; }, 3 * SECOND_US));
+		s.screen->Recentre();
+		s.Steps(2);
+		s.headset.Head(Upright(1.5f, {3, 1.3f, 2}));
+		s.headset.PutOn();
+		CHECK(s.Until([&] { return s.look.state.worn; }, 3 * SECOND_US));
+		s.Steps(3);
+		CHECK(!s.look.recentred && Aside(s) > 0.5f);
+
+		// Put on again, near the middle, and the runtime finds the room: nobody has recentred. Nor while it is off.
+		const auto never = [&](uint64_t us) { return !s.Until([&] { return s.look.recentred; }, us); };
+		s.headset.TakeOff();
+		CHECK(s.Until([&] { return !s.look.state.worn; }, 3 * SECOND_US));
+		s.headset.Head(Upright(0.05f, {0.05f, 1.3f, 0}));
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, {}, 0);
+		s.Steps(2);
+		s.headset.PutOn();
+		CHECK(s.Until([&] { return s.look.state.worn; }, 3 * SECOND_US) && never(200000));
+		s.headset.RecentreRoom();
+		CHECK(never(SECOND_US));
+	}
+	{ // The seat is no place in the room, because that was not found: it stays when the room is.
+		Stage s(coder, {.finds_room = false});
+		s.headset.Head(Upright(1, {2, 1.6f, 1}));
+		s.feed.Put(s.Coded(video, 1));
+		s.Steps(4);
+		s.Until([] { return false; }, 2100000);
+		s.headset.FindRoom(true);
+		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_STAGE, {}, 0);
+		s.Steps(3);
+		CHECK(!s.look.recentred && Aside(s) < 0.01f && head_is(s, {0, 0, 0}));
+	}
+}
+
 // Displays that are turned to their sides: a title draws straight ahead with both eyes, and there it is to be seen.
 void TurnedOut(MadeUpCoder& coder) {
 	constexpr float TURNED = 0.0873f; // 5 degrees
@@ -3276,6 +3412,13 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	w.For(2 * SECOND_US);
 	w.headset.Recentre();
 	CHECK(w.Until([&] { return w.told.recentred == recentred + 1 && w.told.state.head && Near(Heading(w.told.state.head->orientation), 0); }, 2 * SECOND_US));
+	// And in the title.
+	w.headset.Head(Upright(0.6f, {0.3f, 1.5f, 0.2f}));
+	CHECK(w.Until([&] { return w.told.state.head && !Near(Heading(w.told.state.head->orientation), 0); }, 2 * SECOND_US) && w.told.recentred == recentred + 1);
+	CHECK(w.host.Pads().Recentre());
+	CHECK(w.Until([&] { return w.told.recentred == recentred + 2 && w.told.state.head && Near(Heading(w.told.state.head->orientation), 0); }, 2 * SECOND_US));
+	w.For(300000);
+	CHECK(w.told.recentred == recentred + 2);
 
 	// The title leaves VR: its picture hangs in the room, no larger than it is of use there.
 	w.flat = true;
@@ -4134,6 +4277,9 @@ int main(int argc, char** argv) {
 	} else if (argc == 2 && std::strcmp(argv[1], "runtime") == 0) {
 		Refusals(coder);
 		RuntimeTold(coder);
+	} else if (argc == 2 && std::strcmp(argv[1], "seats") == 0) {
+		Seats(coder);
+		Recentres(coder);
 	} else if (argc == 2 && std::strcmp(argv[1], "hands") == 0) {
 		Hands(coder);
 		EachPlace(coder);
@@ -4178,6 +4324,7 @@ int main(int argc, char** argv) {
 		std::filesystem::remove_all(g_folder);
 		g_folder.clear();
 		Seats(coder);
+		Recentres(coder);
 		TurnedOut(coder);
 		Troubles(coder);
 		Lacks(coder);

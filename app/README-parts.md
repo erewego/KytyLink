@@ -41,7 +41,7 @@ SteamVR. Pads: SDL's virtual ones, never a real one. Sound: SDL's dummy driver. 
 
 **In a headset** a refresh is `HeadsetScreen::Look` (waits for its turn; where the player is, the controllers), the pages, `Draw`. The headset's state goes to `AppSession` with each `Look`,
 also while nobody wears it. Its controllers are one pad with a number that `SdlPads::Reserve` keeps free, and the only one that the window's thread serves. Everything is placed
-from the seat: the room's forward at the head's height, or where the player recentred. `app/headset/` knows no window and no maker's extension that it could not do without, and of SDL only how a picture is unpacked.
+from the seat: the room's forward at the head's height, or where the player recentred, in the headset's own software or in the title (`Headset::Recentre`). `app/headset/` knows no window and no maker's extension that it could not do without, and of SDL only how a picture is unpacked.
 
 **The controllers beside the pages**: `HandModels` asks the headset's software for its models (`XR_EXT_interaction_render_model`, whose buttons move, or `XR_FB_render_model`) and says where each part is; `HandsLayer` draws them, one layer
 for each hand, into the part of the eyes' view that the hand covers. Nothing is drawn while nothing moves, and neither is called while a title is alone. The files are data from outside: `glbReader`, `json` and `modelPicture` have bounds for all of it, and what cannot be read is

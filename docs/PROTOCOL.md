@@ -141,7 +141,7 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 2 | Agreement | host; again when the title's size, colour or speed changes, or the app has greeted again |
 | 3 | Pad | app: one is there, or something about it changed |
 | 4 | PadGone | app |
-| 5 | Recentre | app: where the head is now is straight ahead. No entries |
+| 5 | Recentre | app: where the head is now is straight ahead. Host, to an app that has said Recentres: the player asks for that in the title. The app moves the seat to where the head is and says Recentre itself, or does nothing while it does not know where the head is. No entries |
 | 6 | Close | both, last |
 | 7 | Ping | both |
 | 8 | Pong | both, the answer |
@@ -206,6 +206,7 @@ then are still as before, and the app takes them.
 | 24 | Watch | from the host, not 0: it knows 0 in Player. One without it may take that for 1, so an app says 0 to no such host |
 | 25 | SoundChannels | from the app: its sound device has so many loudspeakers, 6 or 8, and the title's sound may come for them (Sound, kind 2). More than 8 is 8, 7 is 6, fewer than 6 are 2. Not there, in a later greeting too: 2 |
 | 26 | DueTimes | not 0: the app can use the time at which a picture is due. Not there: the host does not write entry 13 of the facts |
+| 27 | Recentres | not 0: the app has a headset and moves the seat when the host says Recentre. Not there: the host does not say it |
 
 **The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
 is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here, and 0 only to one with Watch, in a later greeting too; when its player wants that of another host, it closes with NoneShared.

@@ -122,6 +122,7 @@ public:
 	}
 	void                        Pace(uint32_t title) override { m_headset.Pace(title, m_choice.Looks()); } // (what is measured at rest would say too much)
 	void                        MayFollow(bool may) override { m_headset.MayFollow(may); }
+	void                        Recentre() override { m_headset.Recentre(); }
 	bool                        Rest(bool& worn) override;
 	void                        Shake(const std::array<float, 2>& strengths) override;
 	void                        Show(const std::optional<Ray>& ray, bool hands) override {

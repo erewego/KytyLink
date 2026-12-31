@@ -982,6 +982,9 @@ void AppWindow::FollowHeadset() {
 
 // Waits for the headset's next picture. Where the player is goes to the title, and what the controllers do to it or to the pages.
 bool AppWindow::LookAround(Error& error) {
+	if (m_session->TakeWantsRecentre()) {
+		m_headset->Recentre();
+	}
 	HeadsetLook look;
 	if (!m_headset->Look(look, error)) {
 		return false;

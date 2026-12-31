@@ -83,6 +83,8 @@ public:
 	void               NoSpeeds(XrResult result);
 	[[nodiscard]] bool AsksSpeeds() const { return m_speeds; }
 	void Room(const std::string& result, const std::optional<XrExtent2Df>& size);
+	// Whether that was the player, who has recentred, and where the head is in the room since.
+	void RoomMoved(bool by_player, const std::optional<Pose>& head);
 	void Moves(const XrEventDataReferenceSpaceChangePending& change, XrTime now); // a space
 
 	static constexpr size_t MOST_BYTES = size_t {40} << 10u; // of 96 KB that the report has

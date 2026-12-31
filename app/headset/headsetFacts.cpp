@@ -251,6 +251,15 @@ void HeadsetFacts::Room(const std::string& result, const std::optional<XrExtent2
 	}
 }
 
+void HeadsetFacts::RoomMoved(bool by_player, const std::optional<Pose>& head) {
+	std::string line = by_player ? "the player has recentred" : "the room's middle has moved, and not to the player";
+	if (head) {
+		line += Put(": the head is at %.2f %.2f %.2f m in the room, turned by %.0f degrees", static_cast<double>(head->position[0]), static_cast<double>(head->position[1]),
+		            static_cast<double>(head->position[2]), static_cast<double>(Heading(head->orientation) * 57.29578f));
+	}
+	Say(Topic::Moves, 0, std::move(line));
+}
+
 void HeadsetFacts::Moves(const XrEventDataReferenceSpaceChangePending& change, XrTime now) {
 	SayStates(); // they came before it
 	for (auto& one: m_checked) {

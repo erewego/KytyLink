@@ -24,7 +24,7 @@ enum class ControlKind : uint16_t {
 	Agreement = 2, // host: what will come (agreement.h)
 	Pad       = 3, // app: a pad is there, or something about it changed (pads.h)
 	PadGone   = 4, // app
-	Recentre  = 5, // either: where the player's head is now is straight ahead of the seat
+	Recentre  = 5, // app: where the player's head is now is straight ahead of the seat. Host: the player wants that, in the title; the app moves the seat and then says it itself
 	Close     = 6, // either: the last message
 	Ping      = 7, // either: is the other one still there; it answers with a Pong of the same number
 	Pong      = 8,

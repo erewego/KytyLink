@@ -81,6 +81,7 @@ public:
 	void Head(const KytyLink::Pose& pose);
 	void FindRoom(bool finds);
 	void Recentre(); // straight ahead is now where the head looks
+	void RecentreRoom(); // the same, by the room's middle, as SteamVR does it: all other places in it are others then
 	void Hold(size_t hand, const std::optional<KytyLink::Pose>& pose); // none: that controller is off
 	void Set(const std::string& input, float value);                   // as in "right/input/a/click"
 	void Stick(size_t hand, float x, float y);

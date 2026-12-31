@@ -25,6 +25,12 @@ constexpr float HIGHER_M    = 0.25f; // somebody who sits down comes down by twi
 constexpr float ASIDE       = RIGHT_ANGLE / 2;                // the pages' middle is so far from where the head looks: half of them is still to be seen
 constexpr float OUT_OF_SIGHT = RIGHT_ANGLE * 80 / 90;         // and here nothing
 constexpr float STILL_M     = 0.1f;
+constexpr float    AT_MIDDLE_M  = 0.25f;           // so near to the room's middle, along the floor,
+constexpr float    AHEAD        = RIGHT_ANGLE / 6; // and looking so nearly forward, is who has just recentred by it
+constexpr uint32_t MOVING_LOOKS = 30;              // a runtime may say it some pictures before it is so
+constexpr float    JUMP_M       = 0.1f;            // no head moves so far from one picture to the next,
+constexpr float    JUMP         = RIGHT_ANGLE / 9; // or turns so: the room has moved
+constexpr XrSpaceLocationFlags SEEN = PLACED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
 
 float Between(float a, float b) {
 	return std::abs(std::remainder(a - b, 4 * RIGHT_ANGLE));
@@ -214,7 +220,10 @@ void Headset::End() {
 	m_seat        = XR_NULL_HANDLE;
 	m_seat_before = XR_NULL_HANDLE;
 	m_state       = State::Rests;
-	m_move = m_recentred = m_focused = m_begun = m_shows = m_other_hands = false;
+	m_move    = Move::No;
+	m_seen_at = m_moved_at = 0;
+	m_in_room_before.reset();
+	m_in_room = m_to_head = m_recentred = m_focused = m_begun = m_shows = m_other_hands = false;
 	m_present                                            = true;
 	m_asked = m_may_follow                               = false;
 	m_still_at = m_unseen_at                             = 0;
@@ -298,10 +307,7 @@ Headset::State Headset::Listen() {
 				const auto& change = reinterpret_cast<const XrEventDataReferenceSpaceChangePending&>(event);
 				m_facts.Moves(change, m_time);
 				m_ask_room_from = std::max({m_ask_room_from, change.changeTime, XrTime {1}});
-				if (change.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL && m_seat != XR_NULL_HANDLE && NowUs() - m_sat_at > SETTLES_US) {
-					m_move      = true;
-					m_move_from = change.changeTime;
-				}
+				SpaceChanges(change);
 				break;
 			}
 			default: break;
@@ -418,11 +424,26 @@ bool Headset::HasMoved(const Pose& head, const Pose& seat, uint64_t now_us) {
 	return still > STILL_US && (gone || (m_unseen_at != 0 && now_us - m_unseen_at > AWAY_US));
 }
 
+// Both may change at once: then the one that says where straight ahead is counts.
+void Headset::SpaceChanges(const XrEventDataReferenceSpaceChangePending& change) {
+	const bool local = change.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL;
+	const auto now   = NowUs();
+	// Who has just put it on, or was just found again, has not recentred by the room: that is the runtime, which knows the room again.
+	const bool room = change.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_STAGE && m_in_room && m_move != Move::ToLocal && m_seen_at != 0 && now - m_seen_at > SETTLES_US;
+	if ((local || room) && m_seat != XR_NULL_HANDLE && now - m_sat_at > SETTLES_US) {
+		m_move      = local ? Move::ToLocal : Move::ToRoom;
+		m_move_from = change.changeTime;
+		m_looks     = 0;
+		m_jumped    = false;
+		m_repeats   = now - m_moved_at <= AGAIN_US;
+	}
+}
+
 // When it is first worn, when the player recentres, and when he has moved and may be followed. The place and the direction count, never a tilt.
 void Headset::Sit(uint64_t now_us) {
 	const auto& xr     = m_runtime->Calls();
 	const bool  first  = m_seat == XR_NULL_HANDLE;
-	const bool  wanted = !first && m_move && m_time >= m_move_from;
+	bool        wanted = !first && m_move != Move::No && m_time >= m_move_from;
 	if (!first && !wanted && !m_may_follow) {
 		m_still_at = m_unseen_at = 0;
 		return;
@@ -434,8 +455,24 @@ void Headset::Sit(uint64_t now_us) {
 		type = XR_REFERENCE_SPACE_TYPE_LOCAL;
 		head = Locate(xr, m_head, m_local, m_time, PLACED);
 	}
+	// The room's middle also moves when a runtime finds the room again or the player walks into another one: then the seat stays the place in it that it was.
+	if (wanted && m_move == Move::ToRoom) {
+		// Who was there before and is there still has recentred, too, unless that is what was just said; but first it could be that the room is yet to move.
+		const bool last  = ++m_looks == MOVING_LOOKS;
+		const bool jumps = head && m_in_room_before &&
+		                   (AlongFloor(head->position, m_in_room_before->position) > JUMP_M || std::abs(Between(Heading(head->orientation), Heading(m_in_room_before->orientation))) > JUMP);
+		m_jumped = m_jumped || jumps;
+		wanted = (m_jumped || (last && !m_repeats)) && head && type == XR_REFERENCE_SPACE_TYPE_STAGE && AlongFloor(head->position, {}) < AT_MIDDLE_M && std::abs(Heading(head->orientation)) < AHEAD;
+		if (wanted || last) {
+			m_facts.RoomMoved(wanted, head);
+			m_move = wanted ? m_move : Move::No;
+		}
+		if (!wanted && !m_may_follow) {
+			return;
+		}
+	}
 	const XrSpace room = type == XR_REFERENCE_SPACE_TYPE_STAGE ? m_stage : m_local;
-	const auto    here = wanted ? Locate(xr, m_local, room, m_time, PLACED) : first ? Pose {} : Locate(xr, m_seat, room, m_time, PLACED);
+	const auto    here = first || (wanted && m_move == Move::ToRoom) ? Pose {} : !wanted ? Locate(xr, m_seat, room, m_time, PLACED) : m_move == Move::ToHead ? head : Locate(xr, m_local, room, m_time, PLACED);
 	if (!head || !here || (!first && !wanted && !HasMoved(*head, *here, now_us))) {
 		return;
 	}
@@ -458,9 +495,11 @@ void Headset::Sit(uint64_t now_us) {
 	}
 	m_seat_before = std::exchange(m_seat, made);
 	m_seat_from   = m_number;
-	m_sat_at      = first || wanted ? now_us : m_sat_at;
+	m_sat_at      = first ? now_us : m_sat_at;
+	m_moved_at    = wanted && m_move != Move::ToHead ? now_us : m_moved_at;
+	m_in_room     = type == XR_REFERENCE_SPACE_TYPE_STAGE;
 	m_recentred   = !first;
-	m_move        = m_move && !wanted;
+	m_move        = wanted ? Move::No : m_move;
 	m_still_at = m_unseen_at = 0;
 }
 
@@ -486,7 +525,8 @@ HeadsetState Headset::Read(ControllersNow& controllers) {
 	HeadsetState state;
 	state.number = ++m_number;
 	controllers  = {};
-	const uint64_t now = NowUs();
+	const uint64_t now   = NowUs();
+	const bool     asked = std::exchange(m_to_head, false);
 	m_facts.At(now);
 	if (m_session != XR_NULL_HANDLE) {
 		AskRoom();
@@ -500,8 +540,15 @@ HeadsetState Headset::Read(ControllersNow& controllers) {
 	state.worn         = m_worn_at != 0 && now - m_worn_at < LINGERS_US;
 	m_facts.Worn(m_shows, state.worn);
 	if (state.worn) {
+		if (asked && m_move != Move::ToLocal) { // (that is about to come)
+			m_move      = Move::ToHead;
+			m_move_from = 0;
+		}
 		Sit(now);
+		m_move = m_move == Move::ToHead ? Move::No : m_move;
 	}
+	m_seen_at        = !state.worn || !Locate(m_runtime->Calls(), m_head, m_local, m_time, SEEN) ? 0 : m_seen_at != 0 ? m_seen_at : now;
+	m_in_room_before = m_stage != XR_NULL_HANDLE ? Locate(m_runtime->Calls(), m_head, m_stage, m_time, PLACED) : std::nullopt;
 	MeasureLenses();
 	Sight sight;
 	state.head         = Locate(xr, m_head, m_seat, m_time, TURNED, m_facts, sight);

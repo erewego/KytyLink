@@ -527,7 +527,7 @@ void HostSession::Inside::Connection() {
 			status.agreed = agreed;
 		}
 		overlay.Begin();
-		pads.Begin(*media);
+		pads.Begin(*media, app.recentres);
 		sound.Begin(*media, agreed.sound, app.sound_channels);
 		pictures.Begin(number, *media, agreed, CeilingBytes(app), app.look, app.fine, app.due_times);
 		TryFullColour();

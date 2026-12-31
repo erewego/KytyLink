@@ -12,9 +12,11 @@ constexpr uint32_t MOST_NOTHING = 12; // that there are no effects is said so of
 
 } // namespace
 
-void HostPads::Begin(MediaEnd& media) {
+void HostPads::Begin(MediaEnd& media, bool recentres) {
 	const std::lock_guard lock(m_mutex);
-	m_media    = &media;
+	m_media     = &media;
+	m_recentres = recentres;
+	m_recentre  = false;
 	m_apart_us = NOT_KNOWN;
 	(void)m_input.Take();
 	m_headset_states.emplace(Channel::Input, HEADSET_KIND);
@@ -23,7 +25,8 @@ void HostPads::Begin(MediaEnd& media) {
 
 void HostPads::End() {
 	const std::lock_guard lock(m_mutex);
-	m_media = nullptr;
+	m_media     = nullptr;
+	m_recentres = false;
 	m_headset_states.reset();
 	m_headset = {};
 	for (auto& pad: m_pads) {
@@ -62,6 +65,12 @@ bool HostPads::Look(uint64_t now_us, HostHeadset& out) {
 	const std::lock_guard lock(m_mutex);
 	out = {.state = m_headset, .age_us = m_headset_states ? m_headset_states->Age(now_us) : NEVER, .recentred = m_recentred};
 	return m_headset.number != 0;
+}
+
+bool HostPads::Recentre() {
+	const std::lock_guard lock(m_mutex);
+	m_recentre = m_recentres;
+	return m_recentres;
 }
 
 void HostPads::WasRead(uint64_t now_us, uint8_t number, uint32_t heard_us) {
@@ -193,6 +202,14 @@ void HostPads::Send(uint64_t now_us, Line& line) {
 				line.Say(std::span<const uint8_t>(message).first(size));
 			}
 		} while (size != 0);
+	}
+	bool recentre = false;
+	{
+		const std::lock_guard lock(m_mutex);
+		recentre = std::exchange(m_recentre, false);
+	}
+	if (recentre) {
+		line.Say(std::span<const uint8_t>(message).first(WriteRecentre(message)));
 	}
 }
 
