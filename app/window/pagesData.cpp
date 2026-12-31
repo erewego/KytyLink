@@ -125,7 +125,7 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	const auto other_rate = [this](uint32_t rate) { return m_state.headset ? std::max(rate, m_said.rate) - std::min(rate, m_said.rate) > m_said.rate / 50 : rate != m_said.rate; };
 	// (While the window has the pages, what the host was told of the headset stays: the title goes on in there.)
 	const bool other_screen = m_may_headset && status.link == LinkStep::Connected && status.headset != m_state.headset;
-	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && !other_screen && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player || wish.fine != m_said.fine || wish.choice != m_said.choice)) {
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && !other_screen && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player || wish.fine != m_said.fine || wish.due_times != m_said.due_times || wish.choice != m_said.choice)) {
 		m_said = wish; // another screen, or another wish of the player's
 		m_session.Wish(wish);
 	}
@@ -147,6 +147,8 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	// A host that does not say what the title's picture is does not know these wishes either.
 	const auto& agreed = status.agreed;
 	const bool  seen   = status.link == LinkStep::Connected;
+	m_state.pacing_compares = m_pacing == Pacing::Compare;
+	m_state.pacing_said     = !m_pacing || m_state.pacing_compares ? std::nullopt : std::optional(*m_pacing == Pacing::Off ? FramePacing::Off : *m_pacing == Pacing::Even ? FramePacing::Even : FramePacing::Automatic);
 	m_state.makes_sdr  = !seen || !status.picture || (agreed.title_hdr.value_or(false) && agreed.colour == Colour::Sdr709);
 	m_state.brightens_here = seen && status.picture && m_state.headset && agreed.eyes;
 	m_state.whitens_here   = seen && status.picture && m_state.headset && !agreed.eyes && agreed.colour == Colour::Hdr10 && !status.figures.hdr;
@@ -622,6 +624,11 @@ void PagesData::StopPairing() {
 	}
 }
 
+Pacing PagesData::Paces() const {
+	const FramePacing set = m_state.settings.pacing;
+	return m_state.headset ? Pacing::Off : m_pacing.value_or(set == FramePacing::Off ? Pacing::Off : set == FramePacing::Even ? Pacing::Even : Pacing::Automatic);
+}
+
 // What this screen can, less what the player does not want.
 PlayerCan PagesData::Wish() const {
 	const auto& s       = m_state.settings;
@@ -635,6 +642,7 @@ PlayerCan PagesData::Wish() const {
 	can.look.white_nits = WhiteOf(s.brightness);
 	can.player          = m_player;
 	can.choice          = m_choice;
+	can.due_times       = !m_state.headset; // (also with Off: so the row says beforehand when a host does not say them, and the report how even the pictures come)
 	return can;
 }
 

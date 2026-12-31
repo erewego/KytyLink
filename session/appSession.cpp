@@ -93,6 +93,7 @@ void AppSession::TakeWish(AppCan& can) {
 	can.look         = Checked(m_wish.look);
 	can.player       = m_wish.player;
 	can.fine         = m_wish.fine;
+	can.due_times    = m_wish.due_times;
 	can.choice       = m_wish.choice;
 	can.sound_channels = CheckedSoundChannels(m_wish.sound_channels);
 	can.light        = m_wish.hdr && m_wish.light && IsRight(*m_wish.light) ? m_wish.light : std::nullopt;
@@ -500,7 +501,9 @@ void AppSession::Look(uint64_t now_us) {
 		             .mbit_per_second   = static_cast<uint32_t>(t.came_bytes * 8 / SECOND_US),
 		             .lost_per_mille    = lost,
 		             .second            = s.figures.second + 1,
-		             .weakness          = why};
+		             .weakness          = why,
+		             .says_due          = f.says_due,
+		             .even_fits         = f.even};
 	});
 }
 

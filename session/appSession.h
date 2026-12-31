@@ -51,6 +51,9 @@ public:
 	void          Watched(bool is) { m_feed.Watched(is); }
 	bool          TakeUneven(uint64_t now_us, bool over, Evenness::Second& second) { return m_feed.TakeUneven(now_us, over, second); }
 	Evenness::Sum AllEvenness() { return m_feed.AllEvenness(); }
+	// Whether pictures wait for their time, as Feed::Paces; what the host has to say for that is PlayerCan::due_times. And what it made of them, for a log.
+	void     Paces(Pacing pacing) { m_feed.Paces(pacing); }
+	PacedSum TakePaced() { return m_feed.TakePaced(); }
 
 	// The last thing that went wrong, for a log: more than the player is told. The window's thread.
 	Error LastError();

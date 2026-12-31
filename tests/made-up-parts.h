@@ -299,6 +299,7 @@ public:
 		can.light        = wish.light;
 		can.player       = wish.player;
 		can.choice       = wish.choice;
+		can.due_times    = wish.due_times;
 		wishes++;
 	}
 	KytyLink::SessionStatus Status() override { return status; }

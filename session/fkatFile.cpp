@@ -31,9 +31,13 @@ void FkatFile::Picture(const PictureToShow& p, uint64_t taken_us, uint64_t shown
 	for (const auto& packet: p.packets) {
 		bytes += packet.size();
 	}
-	const auto& f = p.facts;
-	std::fprintf(m_file, "picture %u %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %u %" PRId64 " %u %u %u %s %s %zu\n", p.number, f.frame, p.times.sent_us, p.times.whole_us, taken_us, shown_us,
-	             p.missing, p.times.apart_us, p.times.trip_us, f.flat_width, f.flat_height, IsFullColour(f.codec) ? "444" : "420", f.colour == Colour::Hdr10 ? "hdr" : "sdr", bytes);
+	const auto&          f   = p.facts;
+	std::array<char, 16> due = {'-'};
+	if (f.due_us) {
+		std::snprintf(due.data(), due.size(), "%u", *f.due_us);
+	}
+	std::fprintf(m_file, "picture %u %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %u %" PRId64 " %u %u %u %s %s %zu %s %d\n", p.number, f.frame, p.times.sent_us, p.times.whole_us, taken_us, shown_us,
+	             p.missing, p.times.apart_us, p.times.trip_us, f.flat_width, f.flat_height, IsFullColour(f.codec) ? "444" : "420", f.colour == Colour::Hdr10 ? "hdr" : "sdr", bytes, due.data(), p.times.paced ? 1 : 0);
 }
 
 void FkatFile::Seen(uint32_t number, uint64_t at_us) {

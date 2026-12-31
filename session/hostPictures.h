@@ -38,6 +38,7 @@ struct PictureWanted {
 	Colour   colour      = Colour::Sdr709;
 	SdrLook  look        = {}; // where it is SDR and the title's picture is not
 	bool     fine        = false; // an SDR picture may have more than USUAL_BITS a colour: the app can show them. Else it gets it with these whatever Send is told
+	bool     due_times   = false; // the app can use PictureFacts::due_us. Else it is not told, whatever Send is
 	uint32_t bytes       = 0; // at most
 	// Bytes of one packet of the coder's: what gets through as one datagram. At first and in a VPN it is less than PIECE_BYTES. PyroWave makes a few larger ones
 	// in nearly every picture: these are cut here and joined by the app.
@@ -69,10 +70,10 @@ struct Replaced {
 class HostPictures {
 public:
 	// `a_second`: CeilingBytes. When a title is suddenly quicker, its pictures are smaller from the next one on, and not only when another size was agreed on.
-	void Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, uint64_t a_second, const SdrLook& look, bool fine = false);
+	void Begin(uint32_t connection, MediaEnd& media, const Agreement& agreed, uint64_t a_second, const SdrLook& look, bool fine = false, bool due_times = false);
 	// Another size or speed for the same app. When it is none, nothing that is known of the network is forgotten.
 	void Change(const Agreement& agreed, uint64_t a_second);
-	void Change(const SdrLook& look, bool fine);
+	void Change(const SdrLook& look, bool fine, bool due_times);
 	// Whether the network carries them in full colour, before it runs and while it has too few bytes (RateControl::Try).
 	void TryFullColour(bool on);
 	void End();
@@ -136,6 +137,7 @@ private:
 	uint32_t                     m_may_us     = 0; // in so much time comes together what it leaves the last picture; 0: there is none
 	SdrLook                      m_look;
 	bool                         m_fine  = false; // PictureWanted::fine
+	bool                         m_due_times = false; // PictureWanted::due_times
 	bool                         m_tries = false; // TryFullColour
 	std::optional<PictureSender> m_sender;
 	std::optional<RateControl>   m_rate;

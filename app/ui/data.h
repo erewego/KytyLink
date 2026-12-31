@@ -72,6 +72,9 @@ struct PictureSize {
 // How an HDR title becomes SDR for this screen.
 enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
 
+// When the title's pictures go to the screen. Off: as they come. Automatic: those that are here early wait for their time, as far as that costs next to no delay. Even: it may cost some.
+enum class FramePacing : uint8_t { Off, Automatic, Even };
+
 struct Settings {
 	Controllers controllers = Controllers::Direct;
 	bool        swaps_buttons = false; // A and B, and X and Y, have each other's place: for the title, and on the pages, which press by what is Cross for the title
@@ -94,6 +97,8 @@ struct Settings {
 	int         brightness = 0; // of SDR that is made of an HDR title: steps from -BRIGHTNESS_STEPS to BRIGHTNESS_STEPS (sizes.h), more is brighter
 	int         vr_brightness = 0; // the same of a VR title in a headset. One row shows the one that counts now (AppState::Brightness)
 	ToneStyle   tone       = ToneStyle::Natural;
+	FramePacing pacing     = FramePacing::Even; // of a flat title in a window
+	bool        pacing_chosen = false; // as mbit_chosen
 };
 
 enum class Quality : uint8_t { Good, Weak, Lost };
@@ -121,6 +126,8 @@ struct Figures {
 	bool        hdr_refused       = false; // the headset offered it, and then did not take it
 	bool        full_colour       = false; // it comes in 4:4:4
 	Weakness    weakness          = {};    // None: `quality` is Good
+	bool        says_due          = true;  // false: the host does not say when its pictures are due, though it was asked
+	bool        even_fits         = true;  // false: this screen has too few refreshes for each of its pictures, and Even is not to be had
 };
 
 enum class Show : uint8_t {
@@ -139,6 +146,8 @@ enum class PadTrouble : uint8_t { None, NoRight, SteamToo };
 
 struct AppState {
 	Show                   show    = Show::Pages;
+	std::optional<FramePacing> pacing_said     = {};    // at the start, and it counts in place of the setting
+	bool                       pacing_compares = false; // or both ways in turn, to compare them
 	bool                   headset      = false; // the pages are a plane in one
 	bool                   follows_eyes = false; // and it can tell where the player looks
 

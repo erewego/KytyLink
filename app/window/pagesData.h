@@ -5,6 +5,7 @@
 #include "app/playerFeed.h"
 #include "app/session.h"
 #include "app/ui/data.h"
+#include "session/pacer.h"
 #include "session/systemList.h"
 #include "transport/address.h"
 #include "transport/keys.h"
@@ -77,6 +78,9 @@ public:
 	void WakeUp();
 	// What was said at the start: it goes before the setting until that is changed, and is not kept.
 	void FullColour(std::optional<bool> on) { m_full_colour = on; }
+	void Paces(std::optional<Pacing> as) { m_pacing = as; }
+	// How the title's pictures go to the screen: what counts of the two. In a headset its runtime says when, and it is always Off.
+	[[nodiscard]] Pacing Paces() const;
 	void IsFullscreen(bool now) { m_state.fullscreen = now; }
 	// Whether the title's picture is under the pages, or nothing.
 	[[nodiscard]] bool ShowsTitle() const { return m_here && m_show != Show::Pages; }
@@ -110,6 +114,7 @@ public:
 	void WaitLonger() override;
 	void Set(const Settings& settings) override {
 		m_full_colour    = settings.full_colour != m_state.settings.full_colour ? std::nullopt : m_full_colour;
+		m_pacing         = settings.pacing != m_state.settings.pacing ? std::nullopt : m_pacing;
 		m_state.settings = settings;
 	}
 	void MakeReport() override { m_wants_report = true; }
@@ -233,6 +238,7 @@ private:
 	bool                 m_no_headset    = false;
 	uint32_t             m_headset_run   = 0;    // the last run that was for one; without a service ANY_RUN
 	std::optional<bool>  m_full_colour;          // FullColour
+	std::optional<Pacing> m_pacing;              // Paces
 	bool                 m_wants_report = false;
 	bool                 m_wants_steam  = false;
 	bool                 m_over      = false;

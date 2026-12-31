@@ -23,6 +23,7 @@ inline constexpr int SETTING_BRIGHTNESS  = 6;
 inline constexpr int SETTING_TONE        = 7;
 inline constexpr int SETTING_FRAME_RATE  = 8; // not in a headset
 inline constexpr int SETTING_FULL_COLOUR = 9; // the same
+inline constexpr int SETTING_PACING      = 15; // the same
 
 inline constexpr int SETTING_TRACKPADS   = 16; // only with a pad that has two
 inline constexpr int SETTING_CLICK       = 17; // only with one that this app makes click
@@ -52,6 +53,12 @@ inline uint32_t NextFrameRate(uint32_t now, int by, uint32_t screen) {
 		at = (at + count + by) % count;
 	} while (!CanShow(FRAME_RATES[static_cast<size_t>(at)], screen)); // (automatic can always be)
 	return FRAME_RATES[static_cast<size_t>(at)];
+}
+
+// Even is left out where this screen has too few refreshes for it (Figures::even_fits).
+constexpr FramePacing NextPacing(FramePacing now, int by, bool even_fits) {
+	const auto next = [by](FramePacing p) { return static_cast<FramePacing>((static_cast<int>(p) + 3 + by) % 3); };
+	return next(now) == FramePacing::Even && !even_fits ? next(FramePacing::Even) : next(now);
 }
 
 // What the settings offer; the first is automatic.

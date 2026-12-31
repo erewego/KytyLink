@@ -173,7 +173,7 @@ counts. In the tables below a star means that it has to be there, and "each" so 
 A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
 so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9, 10, 21 and 24, and nothing in it has to be there.
 
-Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine, Choice, SoundChannels and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
+Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine, Choice, SoundChannels, DueTimes and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
 screen or its sound to another output, or what the player has just set. It is whole all the same. A host that does not know this skips it, and an older one keeps to the first PictureRate. Pictures that were on their way
 then are still as before, and the app takes them.
 
@@ -205,6 +205,7 @@ then are still as before, and the app takes them.
 | 23 | Choice | from the app: another number, up to 4 bytes, each time that its player has chosen Player. So one that is chosen again counts as well: he may have become another since. The same number is the same choice, also after a lost connection. Not there: only another Player is a new choice |
 | 24 | Watch | from the host, not 0: it knows 0 in Player. One without it may take that for 1, so an app says 0 to no such host |
 | 25 | SoundChannels | from the app: its sound device has so many loudspeakers, 6 or 8, and the title's sound may come for them (Sound, kind 2). More than 8 is 8, 7 is 6, fewer than 6 are 2. Not there, in a later greeting too: 2 |
+| 26 | DueTimes | not 0: the app can use the time at which a picture is due. Not there: the host does not write entry 13 of the facts |
 
 **The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
 is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here, and 0 only to one with Watch, in a later greeting too; when its player wants that of another host, it closes with NoneShared.
@@ -338,10 +339,10 @@ A pair of times is the one in the middle and the worst, in microseconds; without
 |---|---|---|
 | 1* | 4 | over how many microseconds, 60 seconds at most |
 | 2 | 8 | pictures shown, how many of them with holes |
-| 3 | 8 | from a picture being whole to its being shown |
+| 3 | 8 | from a picture being whole to its being shown, also while it waited for its time (DueTimes) |
 | 4 | 8 | from the title's picture being ready at the host to its being shown: entry 10 of its facts, and what followed by the host's clock |
 | 5 | 4 | the longest time between two that were shown, or since the last one |
-| 6 | 12 | not shown: lost on the way or not whole in time; whole, but another took its place; the same without a refresh to spare for it |
+| 6 | 12 | not shown: lost on the way or not whole in time; whole, but another took its place, also while it waited for its time; the same without a refresh to spare for it |
 | 7 | 4 | how often a piece of the title's sound was missing |
 | 8 | 4 | of a headset that is worn: pictures it showed, whether the title had new ones or not |
 | 9 | 8 | from asking it where the head is to showing the picture that was drawn for that |
@@ -611,6 +612,7 @@ HDR, the first picture that says so is the first in HDR, whether the Agreement h
 | 10 | 4 | microseconds from the title's picture being ready to the coded one |
 | 11 | 2 each | packets (from 0, as pieces without the facts') that belong to the one before them |
 | 12 | 1 | bits a colour, 9 to 16, that an SDR picture had before it was coded, for an app that has said Fine; not there: 8. The bitstream is the same: planes of 16 bits show what is in it, planes of 8 a picture as before |
+| 13 | 4 | when the picture is due: when the host gave it to its own screen, in microseconds of its clock, the lowest 32 bits as in a piece's head. For an app that has said DueTimes. Not there: the host had not yet given it there, or does not know. Then the app shows the picture when it comes |
 
 A **pose**: a quaternion x, y, z, w and a place x, y, z in metres, right-handed, y up, -z forward. **Lenses**: tangents of the left eye's view outwards,
 inwards, up, down, and the distance from the middle to an eye in metres.

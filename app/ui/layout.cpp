@@ -668,6 +668,18 @@ void Pages::AddPictureSettings(float& y, const Rect& column) {
 		const bool     less = !CanShow(rate, s.screen_rate); // it was set at another screen
 		AddSetting(y, column, SETTING_FRAME_RATE, Text::FrameRate, rate == 0 ? std::string(Say(Text::Automatic)) : Number(rate, "/s"),
 		           less ? std::string(Say(Text::Now)) + " " + Number((s.screen_rate + 500) / 1000, "/s") : std::string(), true);
+		// What it cannot do is said before it is chosen, and what runs when it is not what was set. A system that does not say when its pictures are due leaves nothing to choose.
+		const FramePacing set     = s.settings.pacing;
+		const FramePacing wanted  = s.pacing_said.value_or(set);
+		const FramePacing runs    = wanted == FramePacing::Even && !s.figures.even_fits ? FramePacing::Automatic : wanted;
+		const bool        no_time = s.link == LinkStep::Connected && !s.figures.says_due;
+		const auto        name    = [](FramePacing p) { return std::string(Say(p == FramePacing::Even ? Text::Even : p == FramePacing::Off ? Text::Off : Text::Automatic)); };
+		const std::string note    = no_time            ? Say(Text::NoTimes)
+		                            : s.pacing_compares ? Say(Text::Comparing)
+		                            : runs != set       ? std::string(Say(Text::Now)) + " " + name(runs)
+		                            : s.figures.even_fits ? ""
+		                                                  : name(FramePacing::Even) + ": " + Say(Text::SlowScreen);
+		AddSetting(y, column, SETTING_PACING, Text::FramePacing, name(set), note, !no_time && (s.pacing_compares || runs != set), !no_time);
 	}
 	AddSetting(y, column, SETTING_BITRATE, Text::Bitrate, s.settings.most_mbit == 0 ? std::string(Say(Text::Automatic)) : Number(s.settings.most_mbit, " Mbit/s"), "", false);
 	AddSetting(y, column, SETTING_HDR, Text::Hdr, Say(s.settings.hdr ? Text::Automatic : Text::Off), s.headset && !s.screen_hdr ? Say(s.figures.hdr_refused ? Text::HdrRefused : Text::SdrHeadset) : "", false, s.screen_hdr);
@@ -795,15 +807,28 @@ void Pages::BuildPanel() {
 void Pages::BuildPicturePanel() {
 	constexpr float WIDTH = 620;
 	constexpr float PAD   = 24;
-	const float     rows  = State().headset ? 4 : 6; // of AddPictureSettings
-	const Rect      r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + 50 + rows * (ROW_HEIGHT + GAP) + PAD + 40};
+	constexpr float HEAD  = 46;
+	const float     rows  = State().headset ? 4 : 7; // of AddPictureSettings
+	const float     high  = State().headset ? ROW_HEIGHT : 68; // seven of the usual ones are more than the lowest page has room for
+	const float     each  = State().headset ? ROW_HEIGHT + GAP : high + 8;
+	const Rect      r     = {m_width - Style::MARGIN - WIDTH, Style::MARGIN, WIDTH, PAD + HEAD + rows * each + PAD + 40};
 	m_view                = r;
 	Add(Look::Panel, r).marked = true;
 	Add(Look::Name, {r.x + PAD, r.y + PAD, WIDTH - 2 * PAD, 34}, Text::Picture);
-	float y = r.y + PAD + 50;
+	const float  top   = r.y + PAD + HEAD;
+	const size_t first = m_elements.size();
+	float        y     = top;
 	AddPictureSettings(y, {r.x + PAD, y, WIDTH - 2 * PAD, 0});
-	for (auto& e: m_elements) {
-		e.scrolls = false; // all of it is there
+	for (size_t i = first; i < m_elements.size(); i++) {
+		auto&       e   = m_elements[i];
+		const float row = std::floor((e.rect.y - top) / (ROW_HEIGHT + GAP));
+		e.scrolls       = false; // all of it is there
+		if (e.look == Look::Row) {
+			e.rect.y = top + row * each;
+			e.rect.h = high;
+		} else {
+			e.rect.y += row * (each - ROW_HEIGHT - GAP) - (ROW_HEIGHT - high) / 2;
+		}
 	}
 }
 

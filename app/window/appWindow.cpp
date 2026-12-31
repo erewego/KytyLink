@@ -573,6 +573,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	}
 	m_data->Set(settings);
 	m_data->FullColour(options.full_colour);
+	m_data->Paces(options.pacing);
 	if (!options.connect.empty()) {
 		const std::string system = m_data->AddSystem(options.connect);
 		if (system.empty()) {
@@ -776,6 +777,7 @@ void AppWindow::Follow(uint64_t now_us) {
 		m_wants_full = wants;
 		m_screen->TryFullColourAgain();
 	}
+	m_session->Paces(m_headset != nullptr ? Pacing::Off : m_data->Paces()); // (also while the window has the pages and the title is in there)
 	const auto screen = m_screen->Figures();
 	if (m_reports && !screen.looks) {
 		m_reports = false;
@@ -872,6 +874,16 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 		m_report.Line("%llu refreshes of the headset missed, at %.1f Hz, said to be %.1f", n(screen.missed), screen.rate / 1000.0, screen.said_rate / 1000.0);
 		if (screen.eyes_width != 0) {
 			m_report.Line("each eye drawn at %ux%u", screen.eyes_width, screen.eyes_height);
+		}
+	}
+	if (const auto paced = m_session->TakePaced(); paced.Any()) {
+		std::array<char, 300> text;
+		paced.Say(text);
+		m_report.Line("%s", text.data());
+		for (const bool waiting: {true, false}) {
+			if (paced.Say(waiting, text)) {
+				m_report.Line("%s", text.data());
+			}
 		}
 	}
 	if (const auto more = m_uneven_lines.TakeLeftOut(); more.lines != 0) {

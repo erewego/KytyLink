@@ -368,7 +368,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 		return false;
 	}
 	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)
-	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.fine != app.fine || now.choice != app.choice || now.sound_channels != app.sound_channels;
+	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.fine != app.fine || now.due_times != app.due_times || now.choice != app.choice || now.sound_channels != app.sound_channels;
 	if (now.full_colour != app.full_colour || now.ceiling_kbit != app.ceiling_kbit) {
 		const std::lock_guard lock(mutex);
 		full_colour.Begin();
@@ -381,6 +381,7 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	app.light        = now.light;
 	app.player       = now.player;
 	app.fine         = now.fine;
+	app.due_times    = now.due_times;
 	app.choice       = now.choice;
 	app.sound_channels = now.sound_channels;
 	return other;
@@ -436,12 +437,13 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			status.app.light        = app.light;
 			status.app.player       = app.player;
 			status.app.fine         = app.fine;
+			status.app.due_times    = app.due_times;
 			status.app.choice       = app.choice;
 			status.app.sound_channels = app.sound_channels;
 		}
 		if (wants_other) {
 			sound.Takes(app.sound_channels);
-			pictures.Change(app.look, app.fine);
+			pictures.Change(app.look, app.fine, app.due_times);
 		}
 		Agreement next;
 		if (SettleNow(another, agreed.session, next)) {
@@ -527,7 +529,7 @@ void HostSession::Inside::Connection() {
 		overlay.Begin();
 		pads.Begin(*media);
 		sound.Begin(*media, agreed.sound, app.sound_channels);
-		pictures.Begin(number, *media, agreed, CeilingBytes(app), app.look, app.fine);
+		pictures.Begin(number, *media, agreed, CeilingBytes(app), app.look, app.fine, app.due_times);
 		TryFullColour();
 		media_over = false;
 		last       = {}; // lost, unless it ends otherwise

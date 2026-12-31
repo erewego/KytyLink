@@ -117,6 +117,8 @@ void TheOptions() {
 	CHECK(Reads({"--window"}, o) && !o.plain_vibration && !o.grip_haptics && Reads({"--plain-vibration"}, o) && o.plain_vibration && !o.grip_haptics);
 	CHECK(Reads({"--grip-haptics"}, o) && o.grip_haptics && !o.plain_vibration);
 	CHECK(Reads({"--full-colour", "on"}, o) && o.full_colour == true && Reads({"--full-colour", "off"}, o) && o.full_colour == false && !Reads({"--full-colour"}, o) && !Reads({"--full-colour", "yes"}, o));
+	CHECK(!o.pacing && Reads({"--due-times", "off"}, o) && o.pacing == Pacing::Off && Reads({"--due-times", "on"}, o) && o.pacing == Pacing::Automatic && Reads({"--due-times", "even"}, o) && o.pacing == Pacing::Even);
+	CHECK(Reads({"--due-times", "compare"}, o) && o.pacing == Pacing::Compare && !Reads({"--due-times", "yes"}, o) && !Reads({"--due-times"}, o));
 	CHECK(Reads({}, o) && !o.fullscreen.has_value() && o.secret.empty() && o.keys.empty() && Reads({"--connect", "192.0.2.7", "--keys", "k"}, o) && o.keys == "k");
 	CHECK(Reads({"--asks-at", "127.0.0.1:5"}, o) && o.asks_at == "127.0.0.1:5" && !Reads({"--asks-at", "nowhere"}, o));
 	CHECK(!Reads({"--secret"}, o) && !Reads({"--secret", ""}, o) && !Reads({"--secret", "s", "--keys", "k"}, o));
@@ -291,6 +293,32 @@ void TheData() {
 	data.Set(settings);
 	look(full);
 	CHECK(!session.can.full_colour);
+	look(can);
+
+	// Frame pacing: a host is asked for the times when pictures are due whatever is set, and never for a headset (below). Even at first. What was said at the start goes before the setting until that is changed.
+	CHECK(session.can.due_times && data.Paces() == Pacing::Even);
+	const int before_pacing = session.wishes;
+	for (const auto& [set, runs]: {std::pair {FramePacing::Automatic, Pacing::Automatic}, {FramePacing::Even, Pacing::Even}, {FramePacing::Off, Pacing::Off}, {FramePacing::Automatic, Pacing::Automatic}}) {
+		settings.pacing = set;
+		data.Set(settings);
+		look(can);
+		CHECK(data.Paces() == runs && session.can.due_times);
+	}
+	CHECK(session.wishes == before_pacing);
+	data.Paces(Pacing::Compare);
+	settings.most_mbit = 200;
+	data.Set(settings);
+	CHECK(data.Paces() == Pacing::Compare && look(can).settings.pacing == FramePacing::Automatic && session.can.due_times && look(can).pacing_compares);
+	data.Paces(Pacing::Off);
+	CHECK(look(can).pacing_said == FramePacing::Off && !look(can).pacing_compares);
+	data.Paces(Pacing::Compare);
+	settings.most_mbit = 0;
+	settings.pacing    = FramePacing::Off;
+	data.Set(settings);
+	look(can);
+	CHECK(data.Paces() == Pacing::Off && !look(can).pacing_compares && !look(can).pacing_said);
+	settings.pacing = FramePacing::Automatic;
+	data.Set(settings);
 	look(can);
 
 	// Bitrate, brightness and tone mapping go to the host at once, once each time.
@@ -610,14 +638,14 @@ void TheScreen() {
 		CHECK(s.data.WantsHeadset() && !s.Goes());
 		s.data.InHeadset(true);
 		s.Follow();
-		CHECK(s.Goes() && s.data.State().headset);
+		CHECK(s.Goes() && s.data.State().headset && !s.session.can.due_times && s.data.Paces() == Pacing::Off);
 		s.Picture(true);
 		s.Now(over(6, RunEnd::Quit, "MADE3"));
 		CHECK(!s.data.WantsHeadset() && s.Says(Problem::None) && s.library.asks.back() == back);
 		s.data.OutOfHeadset();
 		s.Answer(RunAnswer::Accepted);
 		s.Now(runs(RunStep::Running, 7, "SCREEN", true));
-		CHECK(s.Goes() && !s.data.WantsHeadset() && !s.data.State().headset);
+		CHECK(s.Goes() && !s.data.WantsHeadset() && !s.data.State().headset && s.session.can.due_times);
 	}
 	{ // a title in place of another one, without the screen: nobody goes over by himself, as before
 		Served s;
@@ -1423,12 +1451,15 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .swaps_buttons = true, .pads_behind = true, .one_trackpad = true, .click = 25, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights};
+	const Settings all {.controllers = Controllers::SteamInput, .swaps_buttons = true, .pads_behind = true, .one_trackpad = true, .click = 25, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights, .pacing = FramePacing::Off};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.swaps_buttons && again.pads_behind && again.one_trackpad && again.click == 25 && !Settings().swaps_buttons && !Settings().pads_behind && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
+	CHECK(same(again, all) && again.swaps_buttons && again.pads_behind && again.one_trackpad && again.click == 25 && !Settings().swaps_buttons && !Settings().pads_behind && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.pacing == FramePacing::Off && again.pacing_chosen && Settings().pacing == FramePacing::Even && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
+	// What nobody chose is not in the file: a later version may begin with another one. What somebody chose is, and stays.
+	CHECK(SettingsFile::Text({.hdr = false}).find("frame-pacing") == std::string::npos && !SettingsFile::Read(SettingsFile::Text({.hdr = false})).pacing_chosen);
+	CHECK(SettingsFile::Text({.pacing_chosen = true}).find("frame-pacing 2\n") != std::string::npos && SettingsFile::Read("frame-pacing 0\n").pacing_chosen && SettingsFile::Read("frame-pacing 0\n").pacing == FramePacing::Off && SettingsFile::Text(SettingsFile::Read("frame-pacing 0\n")).find("frame-pacing 0\n") != std::string::npos);
 	again.brightness = 3;
 	CHECK(next.Keep(again, 5 * SECOND_US));
 	next.Close(); // before its time was up
@@ -1438,7 +1469,7 @@ void TheSettings() {
 	kept.Close();
 	CHECK(SettingsFile::Read("brightness 5\n").vr_brightness == 0); // (a file of before)
 	// What cannot be is as if it were not there.
-	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\nvr-brightness -6\ntone 9\nhdr 2\nfull-colour 7\nswap-buttons 2\ncontrollers-in-background 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\none-trackpad 2\ntrackpad-click 60\ntrackpad-click -25\neyes 0");
+	const Settings odd = SettingsFile::Read("frame-rate 50\nframe-rate -30\nmbit 77\nbrightness 6\nvr-brightness -6\ntone 9\nhdr 2\nfull-colour 7\nframe-pacing 3\nswap-buttons 2\ncontrollers-in-background 2\nwidth 1280\nsteam-input yes\n\nwhat 5\nbrightness\nmbit -50\none-trackpad 2\ntrackpad-click 60\ntrackpad-click -25\neyes 0");
 	CHECK(same(odd, {.eyes = false}) && odd.picture.width == 0);
 	CHECK(same(SettingsFile::Read(std::string("tone 1\r\nmbit 50\r\n\0\xff", 20)), {.most_mbit = 50, .tone = ToneStyle::Highlights}));
 	// (Where the package begins with a bitrate of its own: bitrate-tests.cpp.)
@@ -1462,13 +1493,18 @@ void TheSettings() {
 class HoleFeed final: public PlayerFeed {
 public:
 	uint64_t      mended_at = 0;
+	bool          holds     = false; // it is whole and waits for its time
 	PictureToShow picture   = {.number = 1};
 
 	bool Wait(uint64_t until_us) override {
 		Sleeper sleeper;
 		return sleeper.Until(std::min(until_us, mended_at)) >= mended_at;
 	}
+	[[nodiscard]] bool Holds() const override { return holds; }
 	const PictureToShow* TakePicture(uint64_t now_us, uint64_t next_us) override {
+		if (holds) {
+			return nullptr;
+		}
 		picture.missing = now_us >= mended_at ? 0 : 1;
 		return picture.missing == 0 || next_us >= now_us + 10000 ? &picture : nullptr; // when it is asked for again soon, there is time
 	}
@@ -1490,6 +1526,9 @@ void TheFeed() {
 	got            = feed.TakePicture(now, now + 16667);
 	CHECK(got != nullptr && got->missing == 1 && NowUs() >= now + 4000);
 	CHECK(feed.All().taken == 2 && feed.All().holes == 1);
+	from.holds = true; // for that one the window does not wait here
+	now        = NowUs();
+	CHECK(feed.TakePicture(now, now + 16667) == nullptr && feed.Holds() && NowUs() < now + 3000);
 }
 
 // A pad that is not there.

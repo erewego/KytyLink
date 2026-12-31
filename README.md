@@ -268,6 +268,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. In Steam's Gaming Mode, as on a Steam Deck, it opens On as long as you have not changed this row; elsewhere Off. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |
 | Frame rate * | the most frames that the game is to give: Automatic is the screen's rate, else 30, 40, 60, 90 or 120 a second, as far as the screen goes. Not in a headset: its own rate counts |
+| Frame pacing * | when a flat game's pictures go to the screen, [evenly or as they come](#frame-pacing): Off, Automatic or Even. "Even: slow screen" beside it: that one is not to be had here. Grey, "No times": Kyty does not say when its pictures are due, because it is too old for that. Not in a headset |
 | Bitrate * | the most that pictures may take: Automatic, 50, 100, 200, 300, 400, 600 or 800 Mbit/s. At first 400 on a Steam Frame and a Quest, [for their Wi-Fi](#network), and Automatic on a PC |
 | HDR * | Automatic or Off. Grey when the screen has no HDR; in a headset it says why: "SDR headset", or "Headset refuses" |
 | Full colour * | On or Off: colour at every pixel (4:4:4) and not at every second one each way (4:2:0), so that coloured letters and thin lines are sharp. It takes half as much again of the network, and more of both graphics cards. "Now 4:2:0" beside it: [it does not run now](#full-colour). Not in a headset |
@@ -283,6 +284,30 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 
 **In a headset** a game's picture has the light and the colours of the screen that it was made for: gamma 2.2, as on a TV, and for a VR game the colours of the PS VR2's display. No headset has shown it to us yet. If a
 game looks too dark in shadows or its colours too strong, tell us, with the headset's name; `KYTYLINK_PANEL=0` in the app's environment shows it as before.
+
+### Frame pacing
+
+Kyty is not ready with each picture equally soon, above all when it makes some of them itself (frame generation), and Wi-Fi brings some later than others. The app
+can let those that are early wait, so that they follow each other here as they do there:
+- **Even**, as it is at first, lets those that are early wait until three of four would have come: the smoothest, and some 3 ms later. It needs a screen with at least 1.4 refreshes for each of the game's pictures: 120 Hz for a
+  game with 60, 60 Hz for a game with 30. On others pictures that wait would never be seen. There Automatic counts, and "Now Automatic" stands beside the row.
+- **Automatic** lets only the earliest wait, for about half a millisecond on average over all pictures.
+- **Off** shows each picture when it comes: the least delay.
+
+While pictures come evenly by themselves none waits, and nothing is added to the delay. None waits longer than 12 ms or half of the time from one to the next, and a late one goes to the screen at once. Kyty has to say when its pictures are due; with one that does not, nothing changes.
+
+**Measured once**, with a game whose every second picture Kyty made itself, and an app without a window on the same machine, so neither with a real screen nor with Wi-Fi: 2400 pictures each way, from the TV's picture to the moment at which the app gave ours away.
+
+| | within 2 ms of their time | delay, half of them and all but one of 20 | on average |
+|---|---|---|---|
+| Off | 27 % | 12.7 and 17.5 ms | 13.4 ms |
+| Automatic | 54 % | 12.3 and 17.4 ms | 13.6 ms |
+| Even | 98 % | 16.3 and 17.4 ms | 16.5 ms |
+
+Calculated from recordings of 28 more sessions with pictures that Kyty made: 17 were as uneven as this one (in the middle 21, 32 and 87 % for 15.4, 15.8 and 18.9 ms). In the other 11, and in 5 without such pictures, 82 to 99 % came at their time by themselves, and there is nothing to gain. On a screen with a fixed
+refresh less is gained. Pictures that Wi-Fi holds up for longer than most stay late each way.
+
+`--due-times compare` changes between Off and Even every ten seconds, and `report.txt` then has once a minute what came of either.
 
 ### HDR
 

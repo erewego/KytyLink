@@ -766,6 +766,10 @@ void Pages::Change(int setting, int by) {
 		case SETTING_HDR: settings.hdr = !settings.hdr; break;
 		case SETTING_FULL_COLOUR: settings.full_colour = !settings.full_colour; break;
 		case SETTING_FRAME_RATE: settings.frame_rate = NextFrameRate(settings.frame_rate, by, State().screen_rate); break;
+		case SETTING_PACING:
+			settings.pacing        = NextPacing(settings.pacing, by, State().figures.even_fits);
+			settings.pacing_chosen = true;
+			break;
 		case SETTING_BITRATE: {
 			const auto now     = std::ranges::find(BITRATES, settings.most_mbit);
 			const auto at      = now != BITRATES.end() ? static_cast<int>(now - BITRATES.begin()) : 0;

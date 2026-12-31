@@ -46,7 +46,7 @@ const PictureToShow* WindowFeed::TakePicture(uint64_t now_us, uint64_t next_us) 
 	const uint64_t mended  = now_us + std::min(MEND_US, (next_us - std::min(now_us, next_us)) / 2);
 	m_feed.Refreshes(next_us - std::min(now_us, next_us)); // (what it is told below is not that)
 	const auto*    picture = m_feed.TakePicture(now_us, mended);
-	if (picture == nullptr) {
+	if (picture == nullptr && !m_feed.Holds()) { // (one that waits for its time lacks nothing)
 		Wait(mended);
 		now_us  = NowUs();
 		picture = m_feed.TakePicture(now_us, std::max(next_us, now_us));

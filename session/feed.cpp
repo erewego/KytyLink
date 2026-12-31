@@ -15,6 +15,8 @@ constexpr uint64_t AWAY_US           = 1000000; // so long nobody asked for a pi
 // A picture that lacks one piece in so many, or fewer, looks whole: a piece has the fine detail of a few places, and all that is coarse has to be there for it to be shown at all. (Of 220 pieces the eye
 // finds nothing with 10 missing, though it may look as long as it likes, and first marks with 20.)
 constexpr uint32_t SEEN_OF = 20;
+constexpr uint32_t SAYS_NONE  = 120;      // so many pictures without: this host does not say when they are due. Single ones go out before it knows
+constexpr uint64_t COMPARE_US = 10000000; // so long each way of Pacing::Compare
 
 } // namespace
 
@@ -46,6 +48,9 @@ void Feed::Begin(const Agreement& agreed, bool hdr, bool full_colour) {
 		(void)m_total.Take();
 		(void)m_pose.Take();
 		m_evenness.Begin();
+		m_pacer.Begin();
+		m_without = 0;
+		Drop();
 	}
 	m_broken      = false;
 	m_has_picture = false;
@@ -78,6 +83,7 @@ void Feed::End() {
 		const std::lock_guard lock(m_picture_mutex);
 		m_running = false;
 		m_evenness.End();
+		Drop();
 		if (std::exchange(m_handed, false)) {
 			m_kept = std::move(m_receiver); // and the one before that goes: its picture is not the last one any more
 		}
@@ -116,13 +122,68 @@ void Feed::Receive(uint64_t now_us, const Opened& message) {
 		if (head.picture > mark.number) {
 			mark = {.number = head.picture, .started_us = head.started_us};
 			m_evenness.Began(head.picture, head.started_us, now_us);
+			m_pacer.Began(head.picture, head.started_us);
 		}
 		if (mark.number == head.picture && m_receiver->Counts().whole != whole) {
 			mark.whole_at = now_us;
 			m_evenness.Whole(head.picture, now_us);
 			m_came_whole++;
+			Hold(mark);
 		}
 	}
+}
+
+// A picture has just become whole, and the ones before it are over: does it wait for its time? If one waited in its place, there has to be a picture at that one's time at the latest.
+void Feed::Hold(Mark& mark) {
+	const uint32_t before = std::exchange(m_held, 0);
+	const uint64_t until  = m_held_until.exchange(0);
+	PictureFacts             facts;
+	std::span<const uint8_t> tables;
+	if (!ReadPictureFacts(m_receiver->FactsOf(mark.number), facts, tables)) {
+		return; // who takes it says so
+	}
+	if (facts.flat_width == 0) { // the headset's, though a window may show it
+		return;
+	}
+	m_without = facts.due_us ? 0 : m_without + 1;
+	m_paced.Came(facts.due_us.has_value());
+	mark.due_us = facts.due_us;
+	if (!facts.due_us || m_pacing == Pacing::Off) {
+		return;
+	}
+	const uint64_t whole = mark.whole_at;
+	const bool     even  = m_pacer.EvenFits(m_refresh_us) && m_pacing != Pacing::Automatic;
+	uint64_t       at    = m_pacer.Whole(*facts.due_us, whole, even ? Pacing::Even : Pacing::Automatic);
+	mark.paced           = m_pacing != Pacing::Compare || whole / COMPARE_US % 2 != 0;
+	at                   = before != 0 && until > whole ? std::min(at, until) : at;
+	if (mark.paced && at > whole) {
+		m_held       = mark.number;
+		m_held_until = at;
+		m_paced.Waited(at - whole);
+	}
+}
+
+void Feed::Paces(Pacing pacing) {
+	const std::lock_guard lock(m_picture_mutex);
+	if (pacing != m_pacing) {
+		m_pacing = pacing;
+		Drop();
+	}
+}
+
+PacedSum Feed::TakePaced() {
+	const std::lock_guard lock(m_picture_mutex);
+	return std::exchange(m_paced, {});
+}
+
+// A picture that waits is news when its time has come.
+bool Feed::Wait(uint64_t until_us) {
+	const uint64_t held = m_held_until;
+	if (held == 0 || held >= until_us) {
+		return m_news.Wait(until_us);
+	}
+	(void)m_news.Wait(held);
+	return true;
 }
 
 uint64_t Feed::NextDue() {
@@ -189,6 +250,7 @@ PictureTimes Feed::TimesOf(uint32_t number, uint64_t now_us) const {
 	PictureTimes  times;
 	if (mark.number == number) {
 		times.whole_us = mark.whole_at;
+		times.paced    = mark.paced;
 	}
 	if (apart != NOT_KNOWN) {
 		times.apart_us = apart;
@@ -207,6 +269,10 @@ const PictureToShow* Feed::TakePicture(uint64_t now_us, uint64_t next_us) {
 		m_shown_number = m_doubtful = 0;
 	}
 	m_looked_at                    = std::max(m_looked_at, now_us);
+	if (m_held_until > now_us) {
+		return nullptr;
+	}
+	Drop();
 	const ReceivedPicture* picture = m_running && !m_broken ? m_receiver->TakeAtDeadline(now_us, next_us) : nullptr;
 	if (picture == nullptr) {
 		return nullptr;
@@ -289,6 +355,10 @@ void Feed::Shown(uint32_t number, uint64_t at_us) {
 	if (apart == NOT_KNOWN || mark.number != number) {
 		return;
 	}
+	if (mark.due_us && whole) {
+		const auto after = [&](uint64_t at) { return int64_t {static_cast<int32_t>(static_cast<uint32_t>(at - static_cast<uint64_t>(apart)) - *mark.due_us)}; };
+		m_paced.Shown(mark.paced, after(mark.whole_at), after(at_us));
+	}
 	const auto since = static_cast<int32_t>(static_cast<uint32_t>(at_us - static_cast<uint64_t>(apart)) - mark.started_us);
 	if (since >= 0 && since < MOST_DELAY_US) {
 		m_total.Note(static_cast<uint32_t>(since) + std::min<uint32_t>(m_out.facts.code_us, MOST_DELAY_US));
@@ -343,6 +413,8 @@ Feed::Figures Feed::TakeFigures(uint64_t now_us) {
 	if (m_shown_number != 0 && now_us <= m_looked_at + AWAY_US) { // one that is not over is felt as well
 		f.says.longest_gap_us = std::max(f.says.longest_gap_us, static_cast<uint32_t>(std::min<uint64_t>(LatestTime::Since(m_shown_at, now_us), AWAY_US * 10)));
 	}
+	f.even = m_pacer.EvenFits(m_refresh_us);
+	f.says_due = m_without < SAYS_NONE;
 	m_figures        = {};
 	m_figures.width  = f.width;
 	m_figures.height = f.height;

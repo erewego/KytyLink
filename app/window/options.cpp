@@ -36,6 +36,7 @@ const char USAGE[] = "kytylink [...]\n"
                      "  --size WxH         of the window, 1280x720 if not said\n"
                      "  --picture WxH      of the title at most; if not said, what the screen has. Also on the settings page\n"
                      "  --full-colour W    on or off, whatever the settings page says, until it is changed there\n"
+                     "  --due-times W      off, on or even: Frame pacing in the same way. Or compare: off and even in turn, ten seconds each, and report.txt says each minute what came of either\n"
                      "  --grip-haptics     a title's fine haptics on the grips of a Steam Controller (2026). For trying: nobody has done it with a real one yet\n"
                      "  --plain-vibration  a Steam Controller vibrates simply, without the fine haptics on its grips, whatever else is said\n"
                      "  --stereo           sound in two channels, also with a 5.1 or 7.1 output\n"
@@ -133,6 +134,12 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 		} else if (word == "--full-colour") {
 			options.full_colour = std::string_view(value) == "on";
 			if (!*options.full_colour && std::string_view(value) != "off") {
+				return false;
+			}
+		} else if (word == "--due-times") {
+			const std::string_view is = value;
+			options.pacing            = is == "off" ? Pacing::Off : is == "on" ? Pacing::Automatic : is == "even" ? Pacing::Even : Pacing::Compare;
+			if (*options.pacing == Pacing::Compare && is != "compare") {
 				return false;
 			}
 		} else if (word == "--trace") {
