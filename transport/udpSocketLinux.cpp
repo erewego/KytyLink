@@ -17,6 +17,8 @@ constexpr int SEGMENT = 103; // UDP_SEGMENT, which older headers do not have
 
 // "Multimedia conferencing" (AF41, RFC 4594). Wi-Fi puts it in its class for video. The class for voice would be quicker for a few small
 // packets, but sends them one by one, which a picture is too big for.
+// It is no gain everywhere. With a Steam Deck on 5 GHz, 60 Mbit/s to it and 250 small packets a second from it, two tries of three seconds lost 0.04 and 2.81 % with the mark at both ends, and 0.00 and
+// 0.09 % without. That is one network and few tries, so it is a switch, and off.
 constexpr int VIDEO = 34 << 2;
 
 constexpr uint64_t AT_ONCE_US = 50;   // so far apart may two looks at two clocks be to count as one

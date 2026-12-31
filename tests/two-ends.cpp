@@ -78,6 +78,7 @@ constexpr char USAGE[] =
     "\n"
     "To try something, for either:\n"
     "  --chacha            not AES\n"
+    "  --mark-video        this end's datagrams are marked as moving pictures (DSCP AF41)\n"
     "  --one-by-one        a call of the system for each datagram\n"
     "  --gather N          looks for datagrams each N us at most, 200 if not said; the app\n"
     "  --lose N            so many of 1000 that come are thrown away\n"
@@ -112,6 +113,7 @@ struct Options {
 	uint32_t    gather   = 200;
 	bool        even     = false;
 	bool        one_by_one = false;
+	bool        mark       = false;
 	CipherSet   ciphers  = CiphersHere();
 };
 
@@ -348,6 +350,7 @@ public:
 		settings.local                 = m_way.Local();
 		settings.local.port            = static_cast<uint16_t>(m_options.udp_port);
 		settings.in_groups             = !m_options.one_by_one;
+		settings.marked                = m_options.mark;
 		const uint64_t           until = NowUs() + PATIENCE_US;
 		std::array<uint8_t, 2>   port  = {};
 		std::array<uint8_t, 100> out   = {};
@@ -1086,6 +1089,8 @@ int main(int argc, char** argv) {
 			number(options.gather, 0, 5000);
 		} else if (word == "--even") {
 			options.even = true;
+		} else if (word == "--mark-video") {
+			options.mark = true;
 		} else if (word == "--one-by-one") {
 			options.one_by_one = true;
 		} else if (word == "--chacha") {

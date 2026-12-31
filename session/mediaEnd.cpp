@@ -2,10 +2,11 @@
 
 namespace KytyLink {
 
-bool MediaEnd::Open(const Address& local, uint16_t port, Error& error) {
+bool MediaEnd::Open(const Address& local, uint16_t port, Error& error, bool marked) {
 	UdpSettings settings;
 	settings.local      = local;
 	settings.local.port = port;
+	settings.marked     = marked;
 	return m_socket.Open(settings, error);
 }
 

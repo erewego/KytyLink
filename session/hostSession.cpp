@@ -328,7 +328,7 @@ bool HostSession::Inside::Agree(Agreement& agreed, Close& last) {
 		last = Closing(CloseReason::NoRoom);
 		return false;
 	}
-	if (!media->Open(local, settings.datagram_port, error)) {
+	if (!media->Open(local, settings.datagram_port, error, settings.marked)) {
 		last = Closing(CloseReason::Other, "No port");
 		return false;
 	}

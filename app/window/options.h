@@ -48,6 +48,7 @@ struct Options {
 	std::optional<Pacing> pacing; // the same
 	bool                  grip_haptics    = false; // PadSettings::grips
 	bool                  plain_vibration = false; // not that, whatever grip_haptics says
+	bool                  mark_video      = false; // AppSession::MarksVideo
 	bool                  stereo          = false; // the title's sound comes in two channels, however many loudspeakers there are
 	uint32_t              seconds        = 0; // 0: until it is closed
 	bool                  plain          = false; // as the menu's entry starts it: nothing, or only --fullscreen

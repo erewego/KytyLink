@@ -49,6 +49,7 @@ constexpr char USAGE[] =
     "  --tells-at ADDRESS:PORT   only there it says where it is, UDP: for a test on one machine, and \"kytylink --asks-at\" with the same\n"
     "  --at ADDRESS:PORT   where it listens, 127.0.0.1:47800 if not said; [ADDRESS]:PORT when it is IPv6. Twice for one of each\n"
     "  --datagram-port N   UDP; if not said, the system chooses one for each app\n"
+    "  --mark-video        its datagrams are marked as moving pictures (DSCP AF41)\n"
     "  --size WxH          of the title's picture, 1920x1080 if not said\n"
     "  --eyes WxH          and both eyes, for an app that shows two\n"
     "  --hdr               the picture is HDR, for an app whose screen shows that; with --hdr-turns N another way every N seconds\n"
@@ -407,6 +408,10 @@ int main(int argc, char** argv) {
 		if (word == "--headset") {
 			at_service.headset = true;
 			i--;
+			continue;
+		}
+		if (word == "--mark-video") {
+			settings.marked = true;
 			continue;
 		}
 		if (word == "--half-colour") {

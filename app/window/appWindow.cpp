@@ -483,6 +483,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		return false;
 	}
 	m_session = std::make_unique<AppSession>(ThisSystem::DeviceName().c_str());
+	m_session->MarksVideo(options.mark_video);
 	m_library = std::make_unique<AppLibrary>();
 	m_feed    = std::make_unique<WindowFeed>(m_session->Player());
 	if (!options.trace.empty() && !m_feed->Trace(options.trace)) {
@@ -868,7 +869,7 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 		              ms(m_unpack_count != 0 ? m_unpack_us / m_unpack_count : 0), ms(m_unpack_most), n(sound.missing), sound.dry, sound.channels == 8 ? ", in 7.1" : sound.channels == 6 ? ", in 5.1" : "");
 	}
 	if (const auto sent = m_session->TakeSent(); sent.seconds != 0) {
-		m_report.Line("sent to the host: %u packets/s, %u at most", sent.all / sent.seconds, sent.most);
+		m_report.Line("sent to the host: %u packets/s, %u at most%s", sent.all / sent.seconds, sent.most, sent.marked ? ", marked as video" : m_options.mark_video ? ", not marked: the system refused" : "");
 	}
 	const std::string heat = ThisSystem::Heat();
 	m_report.Line("in all %llu pictures shown, %llu with holes, %llu refused; %llu frames drawn in %.2f ms%s%s", n(screen.pictures), n(screen.holes), n(screen.refused), n(screen.frames),

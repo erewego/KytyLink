@@ -16,7 +16,7 @@ struct UdpSettings {
 	Address local;                     // port 0: the system chooses one
 	size_t  receive_bytes = 4u << 20u; // three pictures of the largest kind: a thread may oversleep by some milliseconds
 	size_t  send_bytes    = 1u << 20u; // less than one: what waits in it is late already
-	bool    marked        = true;      // as moving pictures, for the queues of the network
+	bool    marked        = false;     // as moving pictures, for the queues of the network. Not by itself: where it was measured more was lost with it (udpSocketLinux.cpp)
 	bool    in_groups     = true;      // else a call for each datagram; to measure what the groups bring
 };
 

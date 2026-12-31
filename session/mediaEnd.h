@@ -24,8 +24,9 @@ namespace KytyLink {
 // what they have to send, which takes the sealing of it and never a call of the system.
 class MediaEnd {
 public:
-	// Opens the port. `port` 0: the system chooses one.
-	bool                   Open(const Address& local, uint16_t port, Error& error);
+	// Opens the port. `port` 0: the system chooses one. `marked`: UdpSettings::marked.
+	bool                   Open(const Address& local, uint16_t port, Error& error, bool marked = false);
+	[[nodiscard]] bool     Marked() const { return m_socket.Got().marked; } // the system may have refused it
 	[[nodiscard]] uint16_t Port() const { return m_socket.Local().port; }
 	// From here on it can be used, until it goes.
 	bool Begin(SessionKeys keys, const Address& to, Error& error);

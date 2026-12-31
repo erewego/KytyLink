@@ -590,7 +590,10 @@ void Datagrams(Family family) {
 	Sleeper sleeper;
 	Check(sleeper.Until(In(1000), host) && host.Receive(*batch, error) == 1 && batch->From(0) == foreign.Local(), "from whom it came");
 	Check(host.Connect(app.Local(), error) && app.Connect(host.Local(), error), error.Text());
-	std::printf("  marked as video: %s\n", host.Got().marked ? "yes" : "no");
+	Check(!host.Got().marked && !app.Got().marked, "nothing is marked that was not asked for");
+	UdpSocket marked;
+	Check(marked.Open({.local = Address::Loopback(family, 0), .marked = true}, error) && marked.Connect(host.Local(), error), error.Text());
+	std::printf("  marked as video when it is asked for: %s\n", marked.Got().marked ? "yes" : "no");
 
 	for (const auto& sizes:
 	     {std::vector<size_t>(32, MAX_DATAGRAM), std::vector<size_t> {1400, 1400, 1400, 700, 1400, 60, 61, 61, 1, 1452, 1452}, std::vector<size_t> {33}}) {

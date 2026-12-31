@@ -34,6 +34,8 @@ struct HostSettings {
 	// Where apps knock: one for each family, or only one. Port 0: the system chooses.
 	std::array<Address, 2> doors         = {};
 	uint16_t               datagram_port = 0;  // UDP; 0: the system chooses another one for each app
+	bool                   marked        = false; // the datagrams as moving pictures (DSCP AF41), for networks that have a queue of their own for those. On some Wi-Fi more is lost with it: a player who
+	                                              // wants to try it has to say so. It is only for what this end sends; the app has its own (AppSession::MarksVideo)
 	SessionSecret          secret        = {};
 	HostPairing*           pairing       = nullptr; // its devices may come in and new ones ask for a code (hostPairing.h). It stays longer than the session. Without
 	                                                // this and a secret nobody gets in

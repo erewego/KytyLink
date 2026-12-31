@@ -326,7 +326,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 				m_line->Finish(Closing(CloseReason::Broken, "No UDP"));
 				return {.problem = Problem::NotStarted};
 			}
-			if (!m_media->Open(local, 0, error) || !m_media->Begin(std::move(keys), to, error)) {
+			if (!m_media->Open(local, 0, error, m_marks) || !m_media->Begin(std::move(keys), to, error)) {
 				Note(error);
 				m_line->Finish(Closing(CloseReason::Other, "No port"));
 				return {.final = true, .problem = Problem::NotStarted, .note = "No port"};
@@ -475,7 +475,7 @@ void AppSession::Look(uint64_t now_us) {
 		const std::lock_guard lock(m_mutex);
 		m_says  = f.says;
 		network = std::exchange(m_network, std::nullopt);
-		m_sent  = {m_sent.seconds + 1, m_sent.all + static_cast<uint32_t>(t.sent), std::max(m_sent.most, static_cast<uint32_t>(t.sent))};
+		m_sent  = {m_sent.seconds + 1, m_sent.all + static_cast<uint32_t>(t.sent), std::max(m_sent.most, static_cast<uint32_t>(t.sent)), m_media->Marked()};
 		m_coarse.Second(m_status.agreed, network ? &*network : nullptr);
 	}
 	// (While a title stands still a few datagrams come in a second, and a single one of them that is lost says nothing.)

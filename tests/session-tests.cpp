@@ -45,7 +45,10 @@
 #include <vector>
 
 #ifdef __linux__
+#include <netinet/in.h>
+#include <netinet/ip.h>
 #include <sched.h>
+#include <sys/socket.h>
 #endif
 
 using namespace KytyLink;
@@ -1525,6 +1528,39 @@ void WhatGoesUp(bool headset) {
 		}
 	}
 }
+
+#ifdef __linux__
+// How many of this program's sockets for datagrams have a mark for the network, by what the system says of each.
+uint32_t MarkedSockets() {
+	uint32_t n = 0;
+	for (int fd = 0; fd < 1024; fd++) {
+		int       type = 0, mark = 0;
+		socklen_t size = sizeof(type);
+		if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_DGRAM) {
+			size = sizeof(mark);
+			n += getsockopt(fd, IPPROTO_IP, IP_TOS, &mark, &size) == 0 && mark == 0x88 ? 1 : 0;
+		}
+	}
+	return n;
+}
+
+// Marked as moving pictures is only what somebody wanted marked, each end for itself.
+void Marks() {
+	for (const uint32_t which: {0u, 1u, 2u, 3u}) {
+		HostSession  host;
+		AppSession   app("App");
+		Error        error;
+		HostSettings settings = At(Family::V4, 0);
+		settings.marked       = (which & 2u) != 0;
+		app.MarksVideo((which & 1u) != 0);
+		CHECK(host.Begin(settings, Offer(), error));
+		app.Connect(host.Door(0), Secret(), {});
+		CHECK(Connected(app) && MarkedSockets() == (which & 1u) + (which >> 1u));
+		AppSession::Sent sent;
+		CHECK(Until(5 * SECOND, [&] { return (sent = app.TakeSent()).seconds != 0; }) && sent.marked == ((which & 1u) != 0));
+	}
+}
+#endif
 
 // All of it over a network that takes its time: the host has each figure within two seconds, they are about what was arranged, and they are gone with the app.
 void ToldTheHost() {
@@ -3768,6 +3804,9 @@ int main(int argc, char** argv) {
 	run("pads keep pace", PadsKeepPace);
 	run("what goes up", [] { WhatGoesUp(false); });
 	run("what goes up, headset", [] { WhatGoesUp(true); });
+#ifdef __linux__
+	run("marks", Marks);
+#endif
 	run("secret", SecretFiles);
 	run("often", Often); // first, while nothing else takes memory
 	if (some.Next("lost")) {
