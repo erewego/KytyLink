@@ -292,6 +292,22 @@ def nobody_to_ask():
         if not words:
             check(said == "Not installed.\nNobody can be asked here. With --yes it installs without asking.\n", said)
     check(home.windows("questions") == "", "no window has asked")
+    # So the programs for windows end there: kdialog breaks off, and zenity says 1, which is its "no" elsewhere.
+    os.rename(tools + "/kdialog", tools + "/kdialog-away")
+    for name, text in (("zenity", "exit 1\n"), ("kdialog", "exit 134\n")):
+        tool(name, text)
+        home = with_an_older_one()
+        del home.env["DISPLAY"]
+        running = home.start(["sh", two + SCRIPT, "--yes"], stdout=subprocess.PIPE, text=True)
+        said = running.communicate(timeout=60)[0]
+        check(running.returncode == 0 and home.version() == "0.2.0" and said.startswith("Downloading 0.2.0\nInstalled.\n"), "with %s: %d %s" % (name, running.returncode, said))
+        Server.mode = "stands"
+        running = home.start(["sh", two + SCRIPT, "--yes"], stdout=subprocess.PIPE, text=True)
+        said = running.communicate(timeout=60)[0]
+        check(running.returncode != 0 and "Not downloaded" in said, "and what goes wrong is no success: %d %s" % (running.returncode, said))
+        Server.mode = "whole"
+    os.remove(tools + "/zenity")
+    os.rename(tools + "/kdialog-away", tools + "/kdialog")
 
 
 def cancelled():
