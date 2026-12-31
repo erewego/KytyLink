@@ -4,6 +4,7 @@
 // "pads_sdl_tests places" only prints how many sound devices the system has and of how many it says which box they belong to. It opens none.
 // "pads_sdl_tests box <path>" says the same of the interface of any device, without touching it.
 #include "app/pads/sdlPads.h"
+#include "app/ui/sdlEvents.h"
 
 #include "transport/sleeper.h"
 
@@ -747,6 +748,419 @@ void SteamInput() {
 	SDL_DetachVirtualJoystick(steams.id);
 	desk.pads.Set({.controllers = Controllers::SteamInput});
 	CHECK(Until([&] { return desk.pads.Now().other_way; }) && desk.Count() == 1 && desk.link.Of(0).description->way == PadWay::Direct);
+}
+
+// One pad twice, as a Steam Deck has it: its own and the one that Steam makes of it. Both are there all the time and say the same, Steam's a little later. Neither is held open here,
+// so that what is held is said to whoever opens one of them, as a real one does it. (VirtualPad has its own open all the time, and SDL says each press once.)
+//
+// How they say it is the worst that SDL's code lets them do: SDL reads the Deck's own only after it has opened it, so what is held comes as a press; Steam's it reads while it opens it, and no
+// press comes of that, but Steam may let go of all and press it again when somebody else has the Deck.
+class TwoOfOne {
+public:
+	static constexpr int LATER_MS = 6;
+
+	TwoOfOne() {
+		Attach(m_direct, {VALVE, 0x1205, "Made-up Deck", false, false, true, 2, 1});
+		Attach(m_steams, {VALVE, STEAM_VIRTUAL_PAD, "Steam's"});
+		m_direct.remembers = true;
+	}
+	~TwoOfOne() {
+		SDL_DetachVirtualJoystick(m_direct.id);
+		SDL_DetachVirtualJoystick(m_steams.id);
+	}
+	TwoOfOne(const TwoOfOne&)            = delete;
+	TwoOfOne& operator=(const TwoOfOne&) = delete;
+
+	void Button(SDL_GamepadButton b, bool down) {
+		Both([&](Side& s) { s.buttons = down ? s.buttons | 1u << b : s.buttons & ~(1u << b); });
+	}
+	void ButtonOn(bool steams, SDL_GamepadButton b, bool down) { // one of the two alone
+		Side&                 s = steams ? m_steams : m_direct;
+		const std::lock_guard lock(s.mutex);
+		s.buttons = down ? s.buttons | 1u << b : s.buttons & ~(1u << b);
+	}
+	void UnplugDirect() { SDL_DetachVirtualJoystick(m_direct.id); }
+	void Axis(SDL_GamepadAxis a, int value) {
+		Both([&](Side& s) { s.axes[a] = static_cast<Sint16>(value); });
+	}
+	void Touch(int surface, bool down, float x, float y) {
+		const std::lock_guard lock(m_direct.mutex);
+		m_direct.touches[surface] = {down, x, y};
+	}
+	void Turn(float by) {
+		const std::lock_guard lock(m_direct.mutex);
+		m_direct.turns = by;
+	}
+
+private:
+	struct Finger {
+		bool  down = false;
+		float x = 0, y = 0;
+	};
+	struct Side {
+		SDL_JoystickID                              id = 0;
+		std::mutex                                  mutex;
+		uint32_t                                    buttons   = 0;
+		uint32_t                                    said      = 0;
+		uint32_t                                    at_first  = 0; // held when it was opened,
+		uint64_t                                    opened_at = 0; // and when that was
+		bool                                        remembers = false; // SDL's driver for a Deck: buttons are only said when one of them changes, also over closing and opening it
+		std::array<Sint16, SDL_GAMEPAD_AXIS_COUNT>  axes      = {0, 0, 0, 0, SDL_MIN_SINT16, SDL_MIN_SINT16};
+		std::array<Finger, 2>                       touches   = {};
+		float                                       turns     = 0;
+	};
+
+	static void Attach(Side& side, const Kind& kind) {
+		SDL_VirtualJoystickDesc desc;
+		SDL_INIT_INTERFACE(&desc);
+		const std::array<SDL_VirtualJoystickTouchpadDesc, 2> surfaces {{{1, {}}, {1, {}}}};
+		const std::array<SDL_VirtualJoystickSensorDesc, 2>   sensors {{{SDL_SENSOR_GYRO, 250}, {SDL_SENSOR_ACCEL, 250}}};
+		desc.type              = SDL_JOYSTICK_TYPE_GAMEPAD;
+		desc.vendor_id         = kind.maker;
+		desc.product_id        = kind.product;
+		desc.naxes             = SDL_GAMEPAD_AXIS_COUNT;
+		desc.nbuttons          = SDL_GAMEPAD_BUTTON_COUNT;
+		desc.name              = kind.name;
+		desc.ntouchpads        = static_cast<Uint16>(kind.surfaces);
+		desc.touchpads         = surfaces.data();
+		desc.nsensors          = kind.motion ? 2 : 0;
+		desc.sensors           = sensors.data();
+		desc.userdata          = &side;
+		desc.SetSensorsEnabled = [](void*, bool) { return true; };
+		desc.Rumble            = [](void*, Uint16, Uint16) { return true; };
+		desc.Update            = [](void* self) { Say(*static_cast<Side*>(self)); }; // (SDL asks for it only while somebody has it open)
+		side.id                = SDL_AttachVirtualJoystick(&desc);
+		CHECK(side.id != 0);
+	}
+	static void Say(Side& side) {
+		SDL_Joystick*          joy = SDL_GetJoystickFromID(side.id);
+		const SDL_PropertiesID of  = SDL_GetJoystickProperties(joy); // (new ones each time that it is opened)
+		const std::lock_guard  lock(side.mutex);
+		if (!SDL_GetBooleanProperty(of, "opened", false)) {
+			SDL_SetBooleanProperty(of, "opened", true);
+			side.at_first  = side.buttons;
+			side.opened_at = NowUs();
+			if (side.remembers) {
+				for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
+					SDL_SetJoystickVirtualButton(joy, b, false);
+				}
+				return;
+			}
+		}
+		const uint64_t open = NowUs() - side.opened_at;
+		const bool     anew = !side.remembers && (side.at_first & side.buttons) != 0 && open > 100000 && open < 120000;
+		if (!side.remembers || side.buttons != side.said) {
+			for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
+				SDL_SetJoystickVirtualButton(joy, b, !anew && (side.buttons >> b & 1u) != 0);
+			}
+			side.said = side.buttons;
+		}
+		for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; a++) {
+			SDL_SetJoystickVirtualAxis(joy, a, side.axes[static_cast<size_t>(a)]);
+		}
+		if (side.remembers) {
+			for (int i = 0; i < 2; i++) {
+				const Finger& f = side.touches[static_cast<size_t>(i)];
+				SDL_SetJoystickVirtualTouchpad(joy, i, 0, f.down, f.x, f.y, f.down ? 1.0f : 0.0f);
+			}
+			const std::array<float, 3> turning {side.turns, 0, 0};
+			const std::array<float, 3> still {0, 9.8f, side.turns};
+			SDL_SendJoystickVirtualSensorData(joy, SDL_SENSOR_GYRO, SDL_GetTicksNS(), turning.data(), 3);
+			SDL_SendJoystickVirtualSensorData(joy, SDL_SENSOR_ACCEL, SDL_GetTicksNS(), still.data(), 3);
+		}
+	}
+	template <typename F>
+	void Both(F&& what) {
+		for (Side* s: {&m_direct, &m_steams}) {
+			{
+				const std::lock_guard lock(s->mutex);
+				what(*s);
+			}
+			if (s == &m_direct) {
+				SDL_Delay(LATER_MS);
+			}
+		}
+	}
+
+	Side m_direct;
+	Side m_steams;
+};
+
+// The window with the row "Controllers" in focus: left and right turn it over, and nothing else on the page is looked at but counted.
+struct Row {
+	Desk&                  desk;
+	SdlEvents              events;
+	std::vector<PageEvent> out;
+	Controllers            is      = Controllers::Direct;
+	int                    changes = 0;
+	int                    presses = 0, backs = 0, tabs = 0, ups = 0; // counted when they begin
+	bool                   held    = false; // as the pages have it, for their repeating
+	float                  speed   = 0;
+
+	void Choose(Controllers what) {
+		is = what;
+		desk.pads.Set({.controllers = is});
+	}
+	void For(uint32_t ms) {
+		const uint64_t end = NowUs() + uint64_t {ms} * 1000;
+		do {
+			out.clear();
+			for (SDL_Event e; SDL_PollEvent(&e);) {
+				events.Take(e, 800, 500, out);
+			}
+			events.Closed(out);
+			for (const PageEvent& e: out) {
+				using Kind = PageEvent::Kind;
+				held       = e.kind == Kind::Move ? e.down : e.kind != Kind::LetGo && held;
+				speed      = e.kind == Kind::ScrollSpeed ? e.y : e.kind == Kind::LetGo ? 0 : speed;
+				presses += e.kind == Kind::Press ? 1 : 0;
+				backs += e.kind == Kind::Back ? 1 : 0;
+				tabs += e.kind == Kind::Tab ? 1 : 0;
+				if (e.kind == Kind::Move && e.down) {
+					if (e.direction == Direction::Left || e.direction == Direction::Right) {
+						changes++;
+						Choose(is == Controllers::Direct ? Controllers::SteamInput : Controllers::Direct);
+					} else {
+						ups++;
+					}
+				}
+			}
+			SDL_Delay(8);
+		} while (NowUs() < end);
+	}
+};
+
+bool HasOnly(Desk& desk, PadWay way) {
+	for (uint8_t i = 0; i < MAX_PADS; i++) {
+		if (const auto is = desk.link.Of(i).description; is && desk.Count() == 1) {
+			return is->way == way;
+		}
+	}
+	return false;
+}
+
+uint8_t TheOne(Desk& desk) {
+	uint8_t i = 0;
+	while (i + 1 < MAX_PADS && !desk.Is(i)) {
+		i++;
+	}
+	return i;
+}
+
+// The row that swaps the one for the other, and everything on the pad after that, there and back.
+void OnePress() {
+	Desk desk;
+	desk.pads.End();
+	desk.pads.FromSteam(true);
+	desk.pads.ToTitle(false);
+	TwoOfOne pad;
+	CHECK(desk.pads.Begin(desk.link, desk.error) && Until([&] { return HasOnly(desk, PadWay::Direct); }));
+	SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST); // (nobody has taken those of the tests before)
+	Row        row {.desk = desk, .events = {}, .out = {}};
+	const auto way    = [&] { return row.is == Controllers::Direct ? PadWay::Direct : PadWay::SteamInput; };
+	const auto button = [&](SDL_GamepadButton b, int& count) { // once, and at once
+		const int before = count;
+		pad.Button(b, true);
+		row.For(60);
+		CHECK(count == before + 1);
+		pad.Button(b, false);
+		row.For(60);
+		CHECK(count == before + 1);
+	};
+	const auto all = [&] {
+		button(SDL_GAMEPAD_BUTTON_DPAD_UP, row.ups);
+		CHECK(!row.held);
+		button(SDL_GAMEPAD_BUTTON_SOUTH, row.presses);
+		button(SDL_GAMEPAD_BUTTON_EAST, row.backs);
+		button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, row.tabs);
+		button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, row.tabs);
+		const int before = row.ups;
+		pad.Axis(SDL_GAMEPAD_AXIS_LEFTY, -30000);
+		row.For(60);
+		CHECK(row.ups == before + 1 && row.held);
+		pad.Axis(SDL_GAMEPAD_AXIS_LEFTY, 0);
+		pad.Axis(SDL_GAMEPAD_AXIS_RIGHTY, 30000);
+		row.For(60);
+		CHECK(row.ups == before + 1 && !row.held && row.speed > 0);
+		pad.Axis(SDL_GAMEPAD_AXIS_RIGHTY, 0);
+		row.For(60);
+		CHECK(row.speed == 0);
+	};
+	for (int turn = 0; turn < 4; turn++) { // there and back, and once more
+		const int before = row.changes;
+		pad.Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true);
+		for (int i = 0; i < 16; i++) { // a thumb that lies on a stick, or not
+			pad.Button(SDL_GAMEPAD_BUTTON_MISC3, i % 2 == 0);
+			row.For(50);
+		}
+		const int first = row.changes - before;
+		pad.Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false);
+		row.For(200);
+		std::printf("one press %d: %d changes while it was held, %d after it\n", turn, first, row.changes - before - first);
+		CHECK(row.changes == before + 1 && !row.held && HasOnly(desk, way()));
+		all();
+	}
+	for (int turn = 0; turn < 6; turn++) { // short ones, one soon after the other
+		const int before = row.changes;
+		pad.Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT, true);
+		row.For(40);
+		pad.Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT, false);
+		row.For(70);
+		CHECK(row.changes == before + 1 && !row.held);
+	}
+	row.For(150);
+	CHECK(HasOnly(desk, way()));
+	for (int turn = 0; turn < 4; turn++) { // so short that it is over before Steam's says anything of it
+		const int before = row.changes;
+		for (const bool steams: {false, true}) {
+			pad.ButtonOn(steams, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true);
+			row.For(20);
+			pad.ButtonOn(steams, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false);
+			row.For(20);
+		}
+		row.For(200);
+		if (row.changes != before + 1) {
+			std::printf("a short press %d: %d changes\n", turn, row.changes - before);
+		}
+		CHECK(row.changes == before + 1 && !row.held && HasOnly(desk, way()));
+	}
+	for (int turn = 0; turn < 2; turn++) { // with the stick
+		const int before = row.changes;
+		pad.Axis(SDL_GAMEPAD_AXIS_LEFTX, 30000);
+		row.For(300);
+		pad.Axis(SDL_GAMEPAD_AXIS_LEFTX, 0);
+		row.For(200);
+		CHECK(row.changes == before + 1 && !row.held && HasOnly(desk, way()));
+		all();
+	}
+	for (int turn = 0; turn < 2; turn++) { // with a finger on the row, while others are held on the pad
+		const int presses = row.presses, backs = row.backs, tabs = row.tabs, ups = row.ups;
+		pad.Button(SDL_GAMEPAD_BUTTON_SOUTH, true);
+		pad.Button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+		row.For(60);
+		row.Choose(row.is == Controllers::Direct ? Controllers::SteamInput : Controllers::Direct);
+		row.For(200);
+		button(SDL_GAMEPAD_BUTTON_DPAD_UP, row.ups); // and nothing has to be let go of for the rest to work
+		pad.Button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false);
+		row.For(60);
+		pad.Button(SDL_GAMEPAD_BUTTON_SOUTH, false);
+		row.For(200);
+		CHECK(row.presses == presses + 1 && row.tabs == tabs + 1 && row.backs == backs && row.ups == ups + 1 && HasOnly(desk, way()));
+		row.Choose(row.is == Controllers::Direct ? Controllers::SteamInput : Controllers::Direct); // nothing is held: at once
+		row.For(60);
+		CHECK(HasOnly(desk, way()));
+		all();
+		row.Choose(row.is == Controllers::Direct ? Controllers::SteamInput : Controllers::Direct);
+		row.For(60);
+	}
+	// The pad is pulled out while the swap waits for its button: the other one is there at once, and nothing is held.
+	row.Choose(Controllers::Direct);
+	row.For(200);
+	pad.Button(SDL_GAMEPAD_BUTTON_DPAD_UP, true);
+	row.For(60);
+	row.Choose(Controllers::SteamInput);
+	row.For(60);
+	CHECK(row.held && HasOnly(desk, PadWay::Direct));
+	pad.UnplugDirect();
+	row.For(60);
+	CHECK(!row.held && HasOnly(desk, PadWay::SteamInput));
+	pad.Button(SDL_GAMEPAD_BUTTON_DPAD_UP, false);
+	row.For(60);
+	// It goes without another one that comes for it: the pages let go of what it held.
+	pad.Button(SDL_GAMEPAD_BUTTON_DPAD_UP, true);
+	pad.Axis(SDL_GAMEPAD_AXIS_RIGHTY, 30000);
+	row.For(60);
+	CHECK(row.held && row.speed > 0);
+	desk.pads.End();
+	row.For(30);
+	CHECK(!row.held && row.speed == 0);
+}
+
+// The same while a title has the pad: nothing is pressed that the player has not pressed, nothing stays held, and all is there at once.
+void SwapInTitle() {
+	Desk desk;
+	desk.pads.End();
+	desk.pads.FromSteam(true);
+	TwoOfOne pad;
+	CHECK(desk.pads.Begin(desk.link, desk.error) && Until([&] { return HasOnly(desk, PadWay::Direct); }));
+	Rest();
+	const auto now     = [&] { return desk.Last(TheOne(desk)); };
+	const auto pressed = [&](PadButton b) { // by any pad so far that is still there
+		return now().presses[static_cast<size_t>(b)];
+	};
+	const auto all = [&](bool direct) {
+		for (const auto b: {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+		                    SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_LEFT_STICK}) {
+			const auto is     = static_cast<PadButton>(b);
+			const int  before = pressed(is);
+			pad.Button(b, true);
+			CHECK(Until([&] { return now().IsHeld(is); }, 200) && pressed(is) == before + 1);
+			pad.Button(b, false);
+			CHECK(Until([&] { return !now().IsHeld(is); }, 200) && pressed(is) == before + 1);
+		}
+		pad.Axis(SDL_GAMEPAD_AXIS_RIGHTX, 20000);
+		pad.Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+		CHECK(Until([&] { return now().sticks[2] == 20000 && now().triggers[1] == 32767; }, 200));
+		pad.Axis(SDL_GAMEPAD_AXIS_RIGHTX, 0);
+		pad.Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_MIN_SINT16);
+		CHECK(Until([&] { return now().sticks[2] == 0 && now().triggers[1] == 0; }, 200));
+		if (direct) {
+			pad.Touch(1, true, 0.5f, 0.5f);
+			CHECK(Until([&] { return now().touches[1].down; }, 200));
+			pad.Touch(1, false, 0.5f, 0.5f);
+			CHECK(Until([&] { return !now().touches[1].down; }, 200));
+			for (const float by: {0.5f, 1.5f}) {
+				pad.Turn(by);
+				CHECK(Until([&] { return now().motion && std::abs(now().motion->gyro[0] - by) < 0.1f; }, 300));
+			}
+		}
+		CHECK(now().held == 0);
+	};
+	all(true);
+	for (int turn = 0; turn < 4; turn++) {
+		const bool to_direct = turn % 2 != 0;
+		const auto way       = to_direct ? PadWay::Direct : PadWay::SteamInput;
+		const bool held      = turn >= 2; // and without anything held
+		if (held) {
+			pad.Button(SDL_GAMEPAD_BUTTON_EAST, true);
+			pad.Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+		}
+		pad.Axis(SDL_GAMEPAD_AXIS_LEFTY, -30000); // whoever runs goes on running
+		CHECK(Until([&] { return now().sticks[1] == -30000 && now().IsHeld(PadButton::East) == held; }));
+		desk.pads.Set({.controllers = to_direct ? Controllers::Direct : Controllers::SteamInput});
+		if (held) {
+			for (int i = 0; i < 10; i++) {
+				SDL_Delay(20);
+				CHECK(now().IsHeld(PadButton::East) && now().triggers[1] == 32767 && now().sticks[1] == -30000); // the title sees one long press
+			}
+			pad.Button(SDL_GAMEPAD_BUTTON_EAST, false);
+			pad.Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_MIN_SINT16);
+		}
+		CHECK(Until([&] { return HasOnly(desk, way); }, 400));
+		CHECK(Until([&] { return now().sticks[1] == -30000; }, 200));
+		Rest();
+		CHECK(HasOnly(desk, way) && now().held == 0 && now().triggers[1] == 0);
+		all(to_direct);
+		pad.Axis(SDL_GAMEPAD_AXIS_LEFTY, 0);
+		CHECK(Until([&] { return now().sticks[1] == 0; }));
+	}
+	// The row in the panel over the title, a button held until the title is back: it is not the title's.
+	desk.pads.ToTitle(false);
+	Rest();
+	pad.Button(SDL_GAMEPAD_BUTTON_EAST, true);
+	Rest();
+	desk.pads.Set({.controllers = Controllers::SteamInput});
+	Rest();
+	desk.pads.ToTitle(true);
+	Rest();
+	const uint8_t before = pressed(PadButton::East);
+	CHECK(now().held == 0);
+	pad.Button(SDL_GAMEPAD_BUTTON_EAST, false);
+	Rest();
+	CHECK(now().held == 0 && pressed(PadButton::East) <= before && Until([&] { return HasOnly(desk, PadWay::SteamInput); }, 400));
+	Rest();
+	CHECK(now().held == 0);
+	all(false);
 }
 
 // Steam runs and has not started the app: its pad says nothing here, so it does not take the place of the one that the player holds, though it was chosen.
@@ -1670,6 +2084,8 @@ int main(int argc, char** argv) {
 	ClicksAreFelt();
 	ChordAndKeys();
 	SteamInput();
+	OnePress();
+	SwapInTitle();
 	NotFromSteam();
 	NoRight();
 	OnlySteams();

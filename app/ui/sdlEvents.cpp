@@ -129,6 +129,12 @@ void SdlEvents::LetGo(std::vector<PageEvent>& out) {
 	Event(out, PageEvent::Kind::LetGo, By::Keys);
 }
 
+void SdlEvents::Closed(std::vector<PageEvent>& out) {
+	if (std::erase_if(m_pads, [](const Pad& p) { return (p.held || p.scroll != 0 || p.moves != 0) && SDL_GetGamepadFromID(p.id) == nullptr; }) != 0) {
+		Event(out, PageEvent::Kind::LetGo, By::Pad);
+	}
+}
+
 void SdlEvents::TakeKey(const SDL_KeyboardEvent& e, std::vector<PageEvent>& out) {
 	using Kind       = PageEvent::Kind;
 	const auto  move = [&](Direction direction) {
@@ -192,7 +198,7 @@ void SdlEvents::TakeKey(const SDL_KeyboardEvent& e, std::vector<PageEvent>& out)
 
 void SdlEvents::TakeButton(const SDL_GamepadButtonEvent& e, std::vector<PageEvent>& out) {
 	using Kind       = PageEvent::Kind;
-	const Pad& pad   = Find(e.which);
+	Pad&       pad   = Find(e.which);
 	const auto event = [&](Kind kind) -> PageEvent& {
 		auto& to = Event(out, kind, By::Pad);
 		to.pad   = pad.kind;
@@ -201,6 +207,10 @@ void SdlEvents::TakeButton(const SDL_GamepadButtonEvent& e, std::vector<PageEven
 	};
 	m_look            = pad.kind;
 	const auto button = static_cast<SDL_GamepadButton>(e.button);
+	if (button >= SDL_GAMEPAD_BUTTON_DPAD_UP && button <= SDL_GAMEPAD_BUTTON_DPAD_RIGHT) {
+		const uint32_t bit = 1u << static_cast<uint32_t>(button);
+		pad.moves          = e.down ? pad.moves | bit : pad.moves & ~bit;
+	}
 	switch (button) {
 		case SDL_GAMEPAD_BUTTON_DPAD_LEFT: event(Kind::Move).direction = Direction::Left; return;
 		case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: event(Kind::Move).direction = Direction::Right; return;

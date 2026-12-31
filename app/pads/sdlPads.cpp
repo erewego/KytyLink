@@ -106,13 +106,17 @@ void SdlPads::Tick(uint64_t now_us) {
 	bool       lost   = false;
 	const auto events = m_events.Take(lost);
 	look              = look || lost || std::ranges::any_of(events, [](const PadEvent& e) { return e.kind == PadEvent::Kind::PadsChanged; });
+	if ((m_waits && IsPressed()) || std::ranges::any_of(events, [&](const PadEvent& e) { return e.kind == PadEvent::Kind::Button && e.code < SDL_GAMEPAD_BUTTON_MISC3 && Find(e.pad) != nullptr; })) {
+		m_pressed_at = now_us;
+	}
+	look = look || (m_waits && now_us >= m_pressed_at + QUIET_US);
 	if (!m_shows && !m_only_virtual && now_us >= m_rights_at) {
 		m_rights_at = now_us + RIGHTS_US;
 		m_no_right  = MayNotOpenSteamPad(m_listed, m_devices);
 	}
 	if (look) {
 		m_look_at = now_us + LOOK_US;
-		Look();
+		Look(now_us);
 	}
 	m_shows     = m_to_title;
 	m_keys_show = m_keys_to_title;
@@ -142,7 +146,7 @@ void SdlPads::Tick(uint64_t now_us) {
 	ServeKeyboard(now_us);
 }
 
-void SdlPads::Look() {
+void SdlPads::Look(uint64_t now_us) {
 	int             n   = 0;
 	SDL_JoystickID* ids = SDL_GetGamepads(&n);
 	const auto      end      = ids + (ids != nullptr ? std::max(n, 0) : 0);
@@ -185,13 +189,24 @@ void SdlPads::Look() {
 	}
 	const PadWay chosen = m_settings.controllers == Controllers::Direct ? PadWay::Direct : PadWay::SteamInput;
 	const auto   used   = [&](size_t i) { return IsUsed(i, std::span(seen).first(count), chosen, m_settings.in_headset ? Nameless::Never : m_from_steam ? Nameless::Full : Nameless::Alone); };
-	for (size_t i = 0; i < count; i++) { // first those that go, so that their numbers are free
+	// One pad that is there twice, directly and as Steam makes it: the other one of the two takes over when nothing has been pressed for a moment. So a press ends on the pad that it began on, and is
+	// never a second one. No other way tells them apart: the new one says what is held when it likes (SDL's driver for a Steam Deck only when another button changes), and nothing says "let go".
+	// (Not when a headset takes its controllers over: both would be heard.)
+	bool goes  = false;
+	bool comes = false;
+	for (size_t i = 0; i < count; i++) {
+		const bool sits = Find(m_known[which[i]].id) != nullptr;
+		goes            = goes || (sits && !used(i));
+		comes           = comes || (!sits && used(i));
+	}
+	m_waits = goes && comes && !m_settings.in_headset && (now_us < m_pressed_at + QUIET_US || IsPressed());
+	for (size_t i = 0; i < count && !m_waits; i++) { // first those that go, so that their numbers are free
 		const Seat* seat = Find(m_known[which[i]].id);
 		if (seat != nullptr && !used(i)) {
 			Leave(static_cast<uint8_t>(seat - m_seats.data()));
 		}
 	}
-	for (size_t i = 0; i < count; i++) {
+	for (size_t i = 0; i < count && !m_waits; i++) {
 		const SDL_JoystickID id = m_known[which[i]].id;
 		if (used(i) && Find(id) == nullptr && std::ranges::any_of(m_seats, [](const Seat& s) { return s.pad == nullptr; })) {
 			Sit(open[which[i]] != nullptr ? std::move(open[which[i]]) : Gamepad::Open(id));
@@ -222,7 +237,7 @@ void SdlPads::Say(PadWay chosen) {
 			now.pads++;
 			now.moves       = now.moves || seat.pad->HasMotionSwitchedOn();
 			now.no_motion   = now.no_motion || seat.pad->HasSilentMotion();
-			now.other_way   = now.other_way || seat.is.way != chosen;
+			now.other_way   = now.other_way || (!m_waits && seat.is.way != chosen);
 			if (const PadSeen what = seat.pad->Seen(); what.maker == VALVE) {
 				now.steam_pad = now.steam_pad || what.way == PadWay::Direct;
 				now.trackpads = now.trackpads || seat.pad->HasTrackpads();
@@ -252,7 +267,13 @@ void SdlPads::Sit(std::unique_ptr<Gamepad> pad) {
 		m_seats[number]     = {};
 		m_seats[number].pad = std::move(pad);
 		m_seats[number].pad->Swap(m_settings.swaps);
+		m_seats[number].pad->LookAtButtons(m_seats[number].title); // (it is not the title's yet: what is held now is nothing to it until it is pressed anew)
+		m_seats[number].pad->Look(m_seats[number].title);
 	}
+}
+
+bool SdlPads::IsPressed() const {
+	return std::ranges::any_of(m_seats, [&](const Seat& s) { return s.pad != nullptr && s.pad->IsPressed(!m_shows); });
 }
 
 void SdlPads::Leave(uint8_t number) {

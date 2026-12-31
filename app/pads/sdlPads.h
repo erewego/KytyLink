@@ -107,6 +107,7 @@ private:
 	static constexpr uint64_t LOOK_US = 100000; // for pads that came or went, what they can and how full they are
 	static constexpr uint64_t TICK_US = 1000;
 	static constexpr uint64_t RIGHTS_US = 2000000; // for a controller that may not be opened, while the title does not have the pads
+	static constexpr uint64_t QUIET_US = 100000; // after the last press on a pad: what Steam makes of it comes a little later, and a short press is over by then
 	static constexpr uint64_t REST_US = 8000;   // without a connection: only the pages want them
 
 	struct Seat {
@@ -125,7 +126,7 @@ private:
 	static int Run(void* self);
 	void       Work();
 	void       Tick(uint64_t now_us);
-	void       Look();
+	void       Look(uint64_t now_us);
 	void       Hear(std::span<const PadEvent> events);
 	void       HearMouse(const PadEvent& e);
 	void       HearFinger(ScreenFingers::Phase phase, uint32_t finger, float x, float y);
@@ -135,6 +136,7 @@ private:
 	void       Tell(uint8_t number, const PadDescription& what, const PadState& state);
 	void       Sit(std::unique_ptr<Gamepad> pad);
 	void       Leave(uint8_t number);
+	bool       IsPressed() const; // any of them
 	void       LeaveKeyboard();
 	Seat*      Find(SDL_JoystickID id);
 	void       Say(PadWay chosen);
@@ -170,6 +172,8 @@ private:
 	uint64_t                    m_look_at    = 0;
 	uint64_t                    m_rights_at  = 0;
 	bool                        m_no_right   = false;
+	bool                        m_waits      = false; // the pads are to be used in the other way, as soon as nothing is pressed on them
+	uint64_t                    m_pressed_at = 0;     // when a button of any of them went down or up, or was down while that waits
 	PadNumbers                  m_numbers;
 	std::array<Seat, MAX_PADS>  m_seats;
 	std::array<Known, 64>       m_known;
