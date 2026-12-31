@@ -142,6 +142,11 @@ Error AppSession::LastError() {
 	return m_error;
 }
 
+AppSession::Sent AppSession::TakeSent() {
+	const std::lock_guard lock(m_mutex);
+	return std::exchange(m_sent, {});
+}
+
 // ---- The connection's thread
 
 void AppSession::Run() {
@@ -470,6 +475,7 @@ void AppSession::Look(uint64_t now_us) {
 		const std::lock_guard lock(m_mutex);
 		m_says  = f.says;
 		network = std::exchange(m_network, std::nullopt);
+		m_sent  = {m_sent.seconds + 1, m_sent.all + static_cast<uint32_t>(t.sent), std::max(m_sent.most, static_cast<uint32_t>(t.sent))};
 		m_coarse.Second(m_status.agreed, network ? &*network : nullptr);
 	}
 	// (While a title stands still a few datagrams come in a second, and a single one of them that is lost says nothing.)

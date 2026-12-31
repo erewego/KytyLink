@@ -17,8 +17,9 @@ public:
 	// So long without one, and the other end lets go of it.
 	static constexpr uint64_t GONE_US  = 1000000;
 
-	void Sent(uint64_t now_us) { // a new one
-		m_wait_us = FIRST_US;
+	// A new one. `first_us`: a newer one is expected before that would be due.
+	void Sent(uint64_t now_us, uint64_t first_us = FIRST_US) {
+		m_wait_us = first_us;
 		m_due     = now_us + m_wait_us;
 	}
 	void                   Again(uint64_t now_us) { // the same

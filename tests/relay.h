@@ -1,6 +1,7 @@
 #ifndef KYTYLINK_TESTS_RELAY_H_
 #define KYTYLINK_TESTS_RELAY_H_
 
+#include "protocol/datagram.h"
 #include "transport/datagramBatch.h"
 #include "transport/sleeper.h"
 #include "transport/system.h"
@@ -13,6 +14,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <span>
 #include <thread>
@@ -66,6 +68,11 @@ public:
 
 	[[nodiscard]] uint64_t Lost() const { return m_lost; }
 	[[nodiscard]] uint64_t Passed() const { return m_passed; }
+	// What the app has sent since the last call, by channel and kind, which stand in front of what is encrypted. That some of it was lost makes no difference.
+	std::map<std::pair<KytyLink::Channel, uint8_t>, uint32_t> TakeFromApp() {
+		const std::lock_guard lock(m_from_app_mutex);
+		return std::exchange(m_from_app, {});
+	}
 	// So long has a datagram waited for this one's thread at most: what is left of that at the ends no reckoning takes away.
 	[[nodiscard]] uint64_t LateUs() const { return m_late_us; }
 
@@ -205,6 +212,10 @@ private:
 					}
 					flow = m_flows.emplace_back(std::move(f)).get();
 				}
+				if (m_in[i].size() > 6) {
+					const std::lock_guard lock(m_from_app_mutex);
+					m_from_app[{static_cast<KytyLink::Channel>(m_in[i][5]), m_in[i][6]}]++;
+				}
 				Take(CameAt(now, i), flow, true, m_in[i]);
 			}
 		} while (m_in.Full());
@@ -279,6 +290,8 @@ private:
 	std::minstd_rand                   m_random;
 	uint32_t                           m_run = 0;
 	uint64_t                           m_free_ns = 0; // from then on the next one may go out
+	std::mutex                         m_from_app_mutex;
+	std::map<std::pair<KytyLink::Channel, uint8_t>, uint32_t> m_from_app;
 	KytyLink::DatagramBatch            m_in;
 	KytyLink::DatagramBatch            m_out;
 };

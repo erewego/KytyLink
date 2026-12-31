@@ -5,6 +5,7 @@
 #include "protocol/headsetState.h"
 #include "session/line.h"
 #include "session/mediaEnd.h"
+#include "session/padPace.h"
 #include "session/repeats.h"
 
 #include <array>
@@ -58,6 +59,7 @@ private:
 		bool                     say_gone    = false; // of the one that had this number before, first
 		bool                     say_about   = false;
 		PadDescription           about;
+		PadPace                  pace;
 		std::array<uint8_t, 256> state       = {}; // as it goes out
 		size_t                   state_bytes = 0;
 		PadState                 moved;         // what the player did last
@@ -73,6 +75,8 @@ private:
 
 	[[nodiscard]] Pad* Find(uint8_t pad);
 	void               SendState(uint8_t number, const Pad& pad);
+	void               SendNext(uint64_t now_us, uint8_t number, Pad& pad, bool at_once);
+	void               SendWaiting(uint64_t now_us);
 
 	std::atomic<uint32_t>                      m_connection {0};
 	std::atomic<bool>                          m_recentre {false};
@@ -80,6 +84,7 @@ private:
 	MediaEnd*                                  m_media = nullptr;
 	std::optional<int64_t>                     m_best;
 	std::array<std::unique_ptr<Pad>, MAX_PADS> m_pads;
+	uint64_t                                   m_waiting_due = 0; // before that nothing goes out that only flows (PadPace): one clock for all, so that they go together
 	std::array<PadEffects, MAX_PADS>           m_given; // to the pads, last. Of connections they know nothing
 	std::array<uint8_t, MAX_PAD_SOUND_BYTES>   m_playing = {};
 };

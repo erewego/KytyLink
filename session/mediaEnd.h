@@ -111,6 +111,7 @@ public:
 		uint64_t came       = 0;
 		uint64_t came_bytes = 0;
 		uint64_t lost       = 0;
+		uint64_t sent       = 0;
 	};
 	Traffic TakeTraffic();
 
@@ -132,6 +133,7 @@ private:
 	uint64_t m_came_bytes    = 0;
 	uint64_t m_newest        = 0; // number of the other end's datagrams
 	uint64_t m_newest_before = 0;
+	uint64_t m_sent_before   = 0;
 
 	std::mutex                   m_left_mutex;
 	std::array<DatagramBatch, 4> m_boxes; // a ring: some are filled while one is sent. A block of a title's sound and that for its pads are 30 at once

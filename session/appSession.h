@@ -54,6 +54,13 @@ public:
 	// Whether pictures wait for their time, as Feed::Paces; what the host has to say for that is PlayerCan::due_times. And what it made of them, for a log.
 	void     Paces(Pacing pacing) { m_feed.Paces(pacing); }
 	PacedSum TakePaced() { return m_feed.TakePaced(); }
+	// How many datagrams went to the host in a second, since the last call: many small ones take the air from the pictures.
+	struct Sent {
+		uint32_t seconds = 0;
+		uint32_t all     = 0;
+		uint32_t most    = 0; // in one of them
+	};
+	Sent TakeSent();
 
 	// The last thing that went wrong, for a log: more than the player is told. The window's thread.
 	Error LastError();
@@ -107,6 +114,7 @@ private:
 	Error                   m_error;
 	std::optional<AppFigures> m_says; // for the host, from the datagrams' thread to the connection's
 	std::optional<NetworkFigures> m_network; // from the host, the other way
+	Sent                    m_sent;
 	std::atomic<bool>       m_covered {false};
 	bool                    m_head = false;
 	bool                    m_eyes = false;

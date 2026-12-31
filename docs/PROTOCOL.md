@@ -655,8 +655,10 @@ bytes with the size of the entries, then:
 ### Pads and headset
 
 On Input with kind 1 + pad its state, with kind 64 the headset's; on Effects with kind 1 + pad what the pad is to do. Each is the **whole state**: the newest
-counts and a lost one is made up for by the next. So it is sent at each change, soon once more, and at least each tenth of a second; an end that hears nothing
-for a second lets go of all. A state of a pad that no message described is thrown away. 2 bytes with the size of the entries, then:
+counts and a lost one is made up for by the next. So it is sent when something changes, soon once more if nothing newer has followed, and at least each tenth of a second; an end that hears nothing
+for a second lets go of all. Many small datagrams take the air of a Wi-Fi from the pictures. So the app sends at once only what begins or ends: a button, a finger that comes or goes, a trigger that is
+pulled or let go. What only flows (motion, sticks, a finger that moves) goes at most each 8 ms, for all pads at the same moment, each in its datagram. Turning is then the mean since the state before, so that
+turning multiplied by the clock's step is the whole angle; when the sensor says nothing more its last value follows, a microsecond later by the clock. A state of a pad that no message described is thrown away. 2 bytes with the size of the entries, then:
 
 ### Pad's state
 

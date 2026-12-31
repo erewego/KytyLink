@@ -55,6 +55,7 @@ void PadsEnd::Describe(const PadDescription& about) {
 	if (!pad->there) { // what is still on its way for the one before is not for this one
 		pad->there       = true;
 		pad->state_bytes = 0;
+		pad->pace        = {};
 		pad->moved       = {};
 		pad->heard_us    = 0;
 		pad->wanted      = {};
@@ -103,14 +104,37 @@ void PadsEnd::State(uint8_t number, const PadState& state) {
 		pad->moved    = state;
 		pad->heard_us = std::max(static_cast<uint32_t>(now), 1u);
 	}
-	const size_t size = WritePadState(state, pad->state, pad->heard_us);
-	if (size == 0) { // a sensor that says what cannot be: the next one will be right
+	if (std::array<uint8_t, 256> room; WritePadState(state, room) == 0) { // a sensor that says what cannot be: the next one will be right
 		pad->state_bytes = 0;
 		return;
 	}
-	pad->state_bytes = size;
-	SendState(number, *pad);
-	pad->again.Sent(now);
+	if (pad->pace.Takes(now, state)) {
+		SendNext(now, number, *pad, true);
+	} else {
+		SendWaiting(now);
+	}
+}
+
+void PadsEnd::SendNext(uint64_t now_us, uint8_t number, Pad& pad, bool at_once) {
+	pad.state_bytes = WritePadState(pad.pace.Next(at_once), pad.state, pad.heard_us);
+	if (pad.state_bytes != 0) {
+		SendState(number, pad);
+		pad.again.Sent(now_us, pad.pace.AgainUs(now_us));
+	}
+}
+
+// All that waits, if it is time.
+void PadsEnd::SendWaiting(uint64_t now_us) {
+	bool any = false;
+	for (uint8_t i = 0; now_us >= m_waiting_due && i < MAX_PADS; i++) {
+		if (Pad* pad = Find(i); pad != nullptr && pad->pace.Waits()) {
+			SendNext(now_us, i, *pad, false);
+			any = true;
+		}
+	}
+	if (any) { // in step, however late this one was
+		m_waiting_due = now_us - m_waiting_due < PadPace::EVERY_US ? m_waiting_due + PadPace::EVERY_US : now_us + PadPace::EVERY_US;
+	}
 }
 
 bool PadsEnd::ListensTo(uint8_t number) {
@@ -256,13 +280,14 @@ uint64_t PadsEnd::NextDue() {
 	const std::lock_guard lock(m_mutex);
 	uint64_t              due = NEVER;
 	for (const auto& pad: m_pads) {
-		due = pad != nullptr ? std::min(due, pad->again.Due()) : due;
+		due = pad != nullptr ? std::min({due, pad->again.Due(), pad->there && pad->pace.Waits() ? m_waiting_due : NEVER}) : due;
 	}
 	return due;
 }
 
 void PadsEnd::Repeat(uint64_t now_us) {
 	const std::lock_guard lock(m_mutex);
+	SendWaiting(now_us);
 	for (uint8_t i = 0; i < MAX_PADS; i++) {
 		if (Pad* pad = Find(i); pad != nullptr && now_us >= pad->again.Due()) {
 			if (pad->state_bytes != 0) {

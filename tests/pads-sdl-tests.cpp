@@ -380,6 +380,28 @@ void States() {
 		return m && m->gyro == gyro && m->acceleration == gravity && m->at_us == 7000;
 	}));
 
+	// Samples that came between two looks are one, with the mean of them: so whoever adds up what is told has all of the turning.
+	const size_t began = desk.link.Of(0).states.size();
+	double       turns = 0;
+	for (uint32_t i = 1; i <= 300; i++) {
+		const std::array<float, 3> rate {0, static_cast<float>(i % 3) * 2, 0};
+		turns += static_cast<double>(rate[1]) * 0.004;
+		SDL_SendJoystickVirtualSensorData(pad.joy, SDL_SENSOR_GYRO, 7000000 + i * uint64_t {4000000}, rate.data(), 3);
+		if (i % 3 == 0) {
+			SDL_Delay(2);
+		}
+	}
+	CHECK(Until([&] { return desk.Last(0).motion->at_us == 1207000; }));
+	double   told   = 0;
+	uint32_t before = 7000;
+	const auto states = desk.link.Of(0).states;
+	for (size_t i = began; i < states.size(); i++) {
+		told += static_cast<double>(states[i].motion->gyro[1]) * (states[i].motion->at_us - before) / 1e6;
+		before = states[i].motion->at_us;
+	}
+	std::printf("  turned %.4f, told %.4f in %zu states of 300 samples\n", turns, told, states.size() - began);
+	CHECK(std::abs(turns - told) < 0.001);
+
 	// What is held when the pages come is let go, and comes back only with a new press.
 	desk.pads.ToTitle(false);
 	CHECK(Until([&] { return desk.Last(0).held == 0 && desk.Last(0).sticks[0] == 0 && desk.Last(0).triggers[0] == 0 && !desk.Last(0).touches[1].down; }));

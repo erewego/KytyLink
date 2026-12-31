@@ -56,6 +56,7 @@ MediaEnd::Traffic MediaEnd::TakeTraffic() {
 	const uint64_t sent = m_newest - std::exchange(m_newest_before, m_newest);
 	Traffic        t {.came = std::exchange(m_came, 0), .came_bytes = std::exchange(m_came_bytes, 0)};
 	t.lost = sent - std::min(sent, t.came);
+	t.sent = m_socket.Counts().sent - std::exchange(m_sent_before, m_socket.Counts().sent);
 	return t;
 }
 
