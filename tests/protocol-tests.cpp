@@ -2136,6 +2136,39 @@ void ShortPresses() {
 	}
 }
 
+// How far a pad has turned, by all states that came, whoever looks how seldom.
+void TurnedByAll() {
+	PassThroughCipher        cipher;
+	DatagramEnd              host(SESSION, Side::Host, cipher), app(SESSION, Side::App, cipher);
+	PadInput                 input(0);
+	std::array<uint8_t, 512> bytes {};
+	Buffer                   buffer;
+	Opened                   opened;
+	const auto               comes = [&](uint32_t at_us, float rate, bool lost = false) {
+		PadState pad;
+		pad.motion.emplace(PadState::Motion {.at_us = at_us, .gyro = {0, rate, -rate}, .acceleration = {0, 9.8f, 0}});
+		const size_t size = SendState(Channel::Input, PadKind(0), std::span<const uint8_t>(bytes).first(WritePadState(pad, bytes)), app, buffer);
+		CHECK(host.Open(std::span<uint8_t>(buffer).first(size), opened) && (lost || input.Receive(1, opened)));
+	};
+	const auto turned = [&](double is) { return std::abs(input.Turned()[1] - is) < 1e-6 && input.Turned()[2] == -input.Turned()[1] && input.Turned()[0] == 0; };
+	input.Described();
+	comes(0u - 4000u, 9); // the first: nothing is known of the time before it
+	CHECK(turned(0));
+	comes(0, 1);
+	comes(8000, 3); // nobody has looked between the two: the newest alone would be 3 for all of the time
+	CHECK(turned(0.004 + 0.024));
+	comes(8000, 3); // the same again
+	CHECK(turned(0.028) && !input.Receive(1, opened));
+	comes(12000, 5, true);
+	comes(16000, 2); // the one before it was lost: this one counts for both
+	CHECK(turned(0.044));
+	comes(2016000, 7); // the sensor was off
+	CHECK(turned(0.044));
+	input.Gone();
+	input.Described();
+	CHECK(turned(0));
+}
+
 // ---------------------------------------------------------------- what an outside look at the library found
 
 // The caller reads the clock in one thread and calls from another: a time can be a little earlier than the last one.
@@ -3391,6 +3424,7 @@ int main(int argc, char** argv) {
 		{"library", Libraries},
 		{"on one machine", OnOneMachine},
 		{"short presses", ShortPresses},
+		{"turned by all", TurnedByAll},
 		{"earlier times", EarlierTimes},
 		{"no room", NoRoom},
 		{"groups", Groups},
