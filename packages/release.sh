@@ -98,8 +98,8 @@ for part in "$@"; do
 			(cd "$folder" && sha256sum --text "${wanted[@]}" | tee SHA256SUMS) ;;
 		published)
 			at=$(value ADDRESS); there=$(mktemp -d); trap 'rm -rf "$there"' EXIT
-			for file in SHA256SUMS $(awk '{print $2}' "$folder/SHA256SUMS"); do # (as the install file does it: a redirect is none)
-				code=$(curl -q -sS --proto '=https' -o "$there/$file" -w '%{http_code}' "$at/$file") || true
+			for file in SHA256SUMS $(awk '{print $2}' "$folder/SHA256SUMS"); do # (as the install file does it)
+				code=$(curl -q -sS --proto '=https' --location --proto-redir '=https' --max-redirs 3 -o "$there/$file" -w '%{http_code}' "$at/$file") || true
 				[ "$code" = 200 ] || fail "$at/$file: the server's answer is $code"
 				cmp -s "$there/$file" "$folder/$file" || fail "$at/$file is not the $file that is here"
 				echo "as here: $at/$file"

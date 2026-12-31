@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs KytyLink @VERSION@ on a Steam Frame, or brings an older one up to it, for this user alone and without a password. It fetches one package from the page of releases, by HTTPS and from
-# nowhere else, starts what is in it only if it is the one that this file was made for, and leaves the rest to that: "kytylink --install" (app/system/install.h).
+# Installs KytyLink @VERSION@ on a Steam Frame, or brings an older one up to it, for this user alone and without a password. It fetches one package from the page of releases, by HTTPS, starts
+# what is in it only if it is the one that this file was made for (its checksum is below), and leaves the rest to that: "kytylink --install" (app/system/install.h).
 # Until the new version is whole and in its place, the one before stays as it is.
 #
 # It asks before it fetches or writes anything: in a window, or in a terminal there. --yes: it does not ask, for where nobody can be asked (over SSH: "sh frame.sh --yes", "... | sh -s -- --yes").
@@ -140,9 +140,9 @@ fetched() { # waits for $fetching, which writes into the file $1; its result
 	return $result
 }
 
-fetch() { # into the file $1, and the server's answer into $code, with an x if not all of it came; "nobody" if none of those that the system trusts vouches for the server. No other place than the one that is written above: we do not go where an answer sends us
+fetch() { # into the file $1, and the server's answer into $code, with an x if not all of it came; "nobody" if none of those that the system trusts vouches for the server. The page of releases may send us on to where it keeps its files, as GitHub does: three times at most. Whatever comes from there has to have the checksum above
 	if command -v curl > /dev/null; then
-		curl -q -sS --proto '=https' --connect-timeout 20 --speed-limit 1000 --speed-time 30 --max-filesize "$BYTES" -o "$1" -w '%{http_code}' "$ADDRESS/$PACKAGE" > "$1.answer" &
+		curl -q -sS --proto '=https' --location --proto-redir '=https' --max-redirs 3 --connect-timeout 20 --speed-limit 1000 --speed-time 30 --max-filesize "$BYTES" -o "$1" -w '%{http_code}' "$ADDRESS/$PACKAGE" > "$1.answer" &
 		fetching=$!
 		fetched "$1"
 		result=$?
@@ -150,7 +150,7 @@ fetch() { # into the file $1, and the server's answer into $code, with an x if n
 		case $result in 0) ;; 51 | 60) code=nobody ;; *) code=${code:-0}x ;; esac
 		rm -f "$1.answer"
 	elif command -v wget > /dev/null; then
-		wget -q --server-response --https-only --max-redirect=0 --timeout=30 --tries=1 -O "$1" "$ADDRESS/$PACKAGE" 2> "$1.answer" &
+		wget -q --server-response --https-only --max-redirect=3 --timeout=30 --tries=1 -O "$1" "$ADDRESS/$PACKAGE" 2> "$1.answer" &
 		fetching=$!
 		fetched "$1"
 		result=$?

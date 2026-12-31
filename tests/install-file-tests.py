@@ -59,11 +59,14 @@ class Server(http.server.SimpleHTTPRequestHandler):
         Server.asked.append(self.path)
         mode = Server.mode
         file = work + "/server" + self.path
-        if mode == "elsewhere":
+        if mode in ("moved", "elsewhere", "around", "plain") and (mode == "around" or not self.path.startswith("/x/")):
             self.send_response(302)
-            self.send_header("Location", "https://localhost:%d/x%s" % (port, self.path))
+            self.send_header("Location", "%s://localhost:%d/x%s" % ("http" if mode == "plain" else "https", port, self.path))
             self.end_headers()
             return
+        if mode in ("moved", "elsewhere"):  # there it lies, or another file
+            mode = "whole" if mode == "moved" else "other"
+            file = work + "/server" + self.path[2:]
         if mode == "away" or not os.path.exists(file):
             self.send_error(404)
             return
@@ -380,10 +383,10 @@ def refused(home, words, **more):
 
 
 def bad_answers(home, more):
-    for mode, words in (("half", "headset's internet"), ("away", "headset's internet"), ("elsewhere", "has moved it"), ("other", "Wrong file"), ("more", more)):
+    for mode, words in (("half", "headset's internet"), ("away", "headset's internet"), ("elsewhere", "Wrong file"), ("around", "has moved it"), ("plain", "has moved it"), ("other", "Wrong file"), ("more", more)):
         Server.mode = mode
         refused(home, words)
-    check(not [a for a in Server.asked if a.startswith("/x/")], "it goes nowhere else")
+    check(max(a.count("/x") for a in Server.asked) == 3, "it lets itself be sent on three times: %s" % Server.asked)
     Server.mode = "whole"
 
 
@@ -407,6 +410,16 @@ def what_can_go_wrong():
     tool("uname", '[ "$1" = -m ] && echo aarch64 || echo Linux\n')
 
 
+def sent_on():
+    """The page of releases has its files somewhere else, as GitHub does."""
+    home = with_an_older_one()
+    Server.mode = "moved"
+    Server.asked.clear()
+    check(home.open(two) == 0 and home.version() == "0.2.0" and home.is_clean(), "sent on: " + home.windows())
+    check(len(Server.asked) == 2 and Server.asked[1] == "/x" + Server.asked[0], "it goes there: %s" % Server.asked)
+    Server.mode = "whole"
+
+
 def by_wget():
     """Without curl."""
     if not shutil.which("wget"):
@@ -419,7 +432,9 @@ def by_wget():
     os.rename(home.path + "/.wgetrc", home.path + "/away")
     refused(home, "certificate")
     os.rename(home.path + "/away", home.path + "/.wgetrc")
+    Server.mode = "moved"
     check(home.open(two) == 0 and home.version() == "0.2.0" and home.is_clean(), "by wget: " + home.windows())
+    Server.mode = "whole"
     os.remove(tools + "/wget")
     check(home.open(two) != 0 and "neither curl nor wget" in home.windows(), "without both")
     os.symlink(shutil.which("curl"), tools + "/curl")
@@ -638,7 +653,7 @@ def the_headset_s_layer():
     check(not wanted(["sh", app, "--hidden", "--seconds", "1"], KDE_FULL_SESSION="true"), "the app in the desktop has it")
 
 
-ALL = [the_entry, opened, what_can_go_wrong, by_gio, stopped, an_older_entry, its_own_window, without_flock, in_a_terminal, a_newer_one_is_there, programs_that_break, other_windows, by_wget, the_headset_s_layer,
+ALL = [the_entry, opened, what_can_go_wrong, sent_on, by_gio, stopped, an_older_entry, its_own_window, without_flock, in_a_terminal, a_newer_one_is_there, programs_that_break, other_windows, by_wget, the_headset_s_layer,
        asked, nobody_to_ask, cancelled]
 for test in ALL[PART - 1 :: PARTS]:
     begin = time.monotonic()
