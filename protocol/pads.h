@@ -172,13 +172,17 @@ public:
 	[[nodiscard]] uint8_t  Touched(size_t finger) const;
 	[[nodiscard]] uint64_t Age(uint64_t now_us) const { return m_states.Age(now_us); }
 	[[nodiscard]] uint32_t HeardUs() const { return m_heard_us; } // WritePadState's, of State()
+	// So far the pad has turned around each of its axes, in radians, by all the states that came: State() is only the newest, and whoever looks when two have come sees nothing of the one before it.
+	[[nodiscard]] const std::array<double, 3>& Turned() const { return m_turned; }
 
 private:
 	StateReceiver m_states;
-	bool          m_there = false;
+	bool          m_there    = false;
 	uint32_t      m_heard_us = 0;
 	PadState      m_before;
 	PadState      m_now;
+
+	std::array<double, 3> m_turned = {};
 };
 
 inline constexpr size_t  MAX_TRIGGER_EFFECT = 16; // a DualSense has 11

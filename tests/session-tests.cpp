@@ -1442,17 +1442,17 @@ void WhatGoesUp(bool headset) {
 		for (uint8_t i = 0; i < how.pads; i++) {
 			link.Describe({.pad = i, .can = PAD_GYRO});
 		}
-		// What a host does with it that looks often enough.
+		// What a host makes of the newest state alone, though it looks often: when two come at once, or the machine lets it wait, it takes the newer one's rate for the time of both.
 		std::atomic<bool>     over {false};
 		std::atomic<uint32_t> held {0};
-		double                arrived = 0;
+		double                newest = 0;
 		HostPad               pad;
 		std::thread           looks([&] {
 			std::optional<uint32_t> before;
 			while (!over) {
 				if (HostPad now; rig.host.Pads().Look(NowUs(), 0, now)) {
 					if (const auto& m = now.state.motion; m && m->at_us != before) {
-						arrived += before ? static_cast<double>(m->gyro[1]) * (m->at_us - *before) / 1e6 : 0;
+						newest += before ? static_cast<double>(m->gyro[1]) * (m->at_us - *before) / 1e6 : 0;
 						before = m->at_us;
 					}
 					held = now.state.held;
@@ -1504,6 +1504,7 @@ void WhatGoesUp(bool headset) {
 		Pause(200000);
 		over = true;
 		looks.join();
+		const double arrived = pad.turned[1]; // by all of them
 		uint32_t   all = 0;
 		const auto of  = [&](Channel channel, int kind) {
 			uint32_t n = 0;
@@ -1516,12 +1517,12 @@ void WhatGoesUp(bool headset) {
 			all += count;
 		}
 		const double states = of(Channel::Input, -1) - of(Channel::Input, HEADSET_KIND);
-		std::printf("  %s: %.0f datagrams a second up: %.0f states of pads, %.0f of the headset, %.0f reports of pictures, %.0f questions, %.0f for the size; turned %.3f, arrived %.3f; a press is there after %.2f ms\n",
+		std::printf("  %s: %.0f datagrams a second up: %.0f states of pads, %.0f of the headset, %.0f reports of pictures, %.0f questions, %.0f for the size; turned %.3f, arrived %.3f, by the newest ones alone %.3f; a press is there after %.2f ms\n",
 		            how.what, all / took, states, of(Channel::Input, HEADSET_KIND), of(Channel::Picture, static_cast<int>(PictureKind::Report)), of(Channel::Picture, static_cast<int>(PictureKind::Ask)),
-		            of(Channel::Control, -1), turned, arrived, presses != 0 ? static_cast<double>(waited) / presses / 1000 : 0.0);
+		            of(Channel::Control, -1), turned, arrived, newest, presses != 0 ? static_cast<double>(waited) / presses / 1000 : 0.0);
 		CHECK(states <= how.most && of(Channel::Picture, static_cast<int>(PictureKind::Report)) <= how.pictures * 1.1);
 		CHECK(pad.state.held == state.held && pad.state.sticks == state.sticks && pad.state.motion && pad.state.motion->gyro == state.motion->gyro);
-		CHECK(how.lose != 0 || std::abs(turned - arrived) < 0.03);
+		CHECK(how.lose != 0 || std::abs(turned - arrived) < 0.0005);
 		if (!how.headset) { // (the app counts whole seconds, and other ones)
 			const auto says = rig.app.TakeSent();
 			CHECK(says.seconds >= SECONDS && says.most >= says.all / says.seconds && says.most < all / took * 1.3 && says.all / says.seconds > all / took / 2 && rig.app.TakeSent().seconds == 0);

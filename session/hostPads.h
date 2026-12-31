@@ -27,6 +27,10 @@ struct HostPad {
 	PadDescription about;
 	PadState       state; // everything is let go when nothing has come for a second
 	uint32_t       heard_us  = 0; // when the app heard of the last press or move in it, by its clock; 0: it does not say
+
+	// PadInput::Turned. What it grew by between two looks, divided by what state.motion->at_us grew by, is the mean rate of all that came between them; state.motion->gyro is the newest state's alone.
+	// Begins at 0 with another `plugged`.
+	std::array<double, 3> turned = {};
 };
 
 struct HostHeadset {

@@ -46,6 +46,7 @@ bool HostPads::Look(uint64_t now_us, uint8_t number, HostPad& out) {
 	out.described = pad->described;
 	out.about     = pad->about;
 	out.state     = pad->input.State();
+	out.turned    = pad->input.Turned();
 	out.heard_us  = pad->input.HeardUs();
 	if (const uint64_t age = pad->input.Age(now_us); age != NEVER && age > Repeats::GONE_US) {
 		const PadState last = out.state;

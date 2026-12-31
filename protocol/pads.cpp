@@ -1,6 +1,7 @@
 #include "protocol/pads.h"
 
 #include "protocol/entries.h"
+#include "protocol/meanTurning.h"
 #include "protocol/pose.h"
 #include "protocol/text.h"
 
@@ -160,6 +161,7 @@ void PadInput::Described() {
 		m_there    = true;
 		m_before   = {};
 		m_now      = {};
+		m_turned   = {};
 		m_heard_us = 0;
 	}
 }
@@ -174,6 +176,12 @@ bool PadInput::Receive(uint64_t now_us, const Opened& message) {
 	uint32_t                 heard_us = 0;
 	if (!m_there || !m_states.Receive(now_us, message, bytes) || !ReadPadState(bytes, state, &heard_us)) {
 		return false;
+	}
+	if (state.motion && m_now.motion) {
+		const uint32_t us = state.motion->at_us - m_now.motion->at_us; // (the clock wraps around)
+		for (size_t i = 0; us <= MeanTurning::BREAK_US && i < m_turned.size(); i++) {
+			m_turned[i] += static_cast<double>(state.motion->gyro[i]) * us / 1e6;
+		}
 	}
 	m_before   = m_now;
 	m_now      = state;
