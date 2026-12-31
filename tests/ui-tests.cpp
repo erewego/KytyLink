@@ -4388,19 +4388,19 @@ void GyroOfADeck() {
 	p.data.state.deck = true;
 	p.Settle();
 	const auto is = [&](GyroAim aim, std::string_view value, std::string_view note) { return p.data.state.settings.gyro == aim && p.Find(Act::Change, SETTING_GYRO)->value == value && p.Find(Act::Change, SETTING_GYRO)->note == note; };
-	CHECK(p.Says("Gyro aim") && is(GyroAim::Yaw, "Yaw", "Turn a Deck held upright"));
+	CHECK(p.Says("Gyro aim") && is(GyroAim::Yaw, "Yaw", "Held upright"));
 	CHECK(p.Reach(p.Find(Act::Change, SETTING_GYRO)->key));
 	p.Move(Direction::Right);
-	CHECK(is(GyroAim::Player, "Player space", "Turn in the room, by gravity"));
+	CHECK(is(GyroAim::Player, "Player space", "By gravity"));
 	p.Move(Direction::Right);
-	CHECK(is(GyroAim::Roll, "Roll", "Tilt like a steering wheel"));
+	CHECK(is(GyroAim::Roll, "Roll", "Steering wheel"));
 	p.Move(Direction::Up);
 	CHECK(p.Focused()->which == SETTING_TRACKPADS);
 	p.Move(Direction::Down);
 	p.Move(Direction::Right);
-	CHECK(is(GyroAim::Yaw, "Yaw", "Turn a Deck held upright"));
+	CHECK(is(GyroAim::Yaw, "Yaw", "Held upright"));
 	p.Move(Direction::Left);
-	CHECK(is(GyroAim::Roll, "Roll", "Tilt like a steering wheel"));
+	CHECK(is(GyroAim::Roll, "Roll", "Steering wheel"));
 }
 
 void TheTrackpads() {
