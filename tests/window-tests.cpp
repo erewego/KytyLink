@@ -1992,6 +1992,101 @@ void InSteam() {
 	std::filesystem::remove_all(folder, ignored);
 }
 
+bool HasWindow() {
+	int          n   = 0;
+	SDL_Window** all = SDL_GetWindows(&n);
+	SDL_free(all);
+	return n != 0;
+}
+
+// Fingers on the title's picture and on the panel over it while Steam's menu opens and closes. The panel is open when it returns.
+void FingersUnderTheMenu(Stage& s, const std::function<void(bool)>& menu) {
+	// A finger on the picture is one on the pad's touchpad. The menu lifts it, and it counts from its next touch on; so does one that came down under the menu.
+	const auto finger = [](Uint32 type, SDL_FingerID id, float x, float y) {
+		SDL_Event e        = {};
+		e.type             = type;
+		e.tfinger.touchID  = 5;
+		e.tfinger.fingerID = id;
+		e.tfinger.x        = x;
+		e.tfinger.y        = y;
+		SDL_PushEvent(&e);
+	};
+	const auto&   touches = s.pad.state.touches;
+	const uint8_t clicks  = s.Presses(PadButton::Touchpad);
+	finger(SDL_EVENT_FINGER_DOWN, 3, 0.4f, 0.5f);
+	CHECK(s.Until([&] { return touches[0].down; }, SECOND_US));
+	const auto counts  = [&] { return touches[0].count + touches[1].count; };
+	const int  begun   = counts();
+	const auto nothing = [&] { return !touches[0].down && !touches[1].down && counts() == begun && !s.pad.state.IsHeld(PadButton::Touchpad) && s.Presses(PadButton::Touchpad) == clicks; };
+	menu(true);
+	CHECK(s.Until(nothing, SECOND_US));
+	finger(SDL_EVENT_FINGER_MOTION, 3, 0.5f, 0.5f);
+	finger(SDL_EVENT_FINGER_DOWN, 4, 0.6f, 0.5f);
+	finger(SDL_EVENT_FINGER_UP, 4, 0.6f, 0.5f);
+	finger(SDL_EVENT_FINGER_DOWN, 5, 0.6f, 0.5f);
+	s.For(700000); // longer than a finger has to stay to hold the touchpad pressed
+	CHECK(nothing() && s.window.ThePages().Alone());
+	menu(false);
+	CHECK(s.Until([&] { return s.window.TitleHasPads(); }, SECOND_US));
+	finger(SDL_EVENT_FINGER_MOTION, 3, 0.4f, 0.6f);
+	finger(SDL_EVENT_FINGER_MOTION, 5, 0.6f, 0.6f);
+	s.For(700000);
+	CHECK(nothing()); // both are still down
+	finger(SDL_EVENT_FINGER_UP, 3, 0.4f, 0.6f);
+	finger(SDL_EVENT_FINGER_UP, 5, 0.6f, 0.6f);
+	s.For(200000);
+	CHECK(nothing() && s.window.ThePages().Alone());
+	finger(SDL_EVENT_FINGER_DOWN, 3, 0.4f, 0.5f);
+	CHECK(s.Until([&] { return touches[0].down; }, SECOND_US));
+	finger(SDL_EVENT_FINGER_UP, 3, 0.4f, 0.5f);
+	CHECK(s.Until([&] { return s.Presses(PadButton::Touchpad) == static_cast<uint8_t>(clicks + 1) && !s.pad.state.IsHeld(PadButton::Touchpad) && !touches[0].down; }, SECOND_US));
+	// The pages take nothing either.
+	s.window.Data().OpenPanel();
+	CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US));
+	s.For(400000);
+	const auto on_continue = [&](Uint32 type, SDL_FingerID id) {
+		int          width = 0, height = 0, n = 0;
+		SDL_Window** all   = SDL_GetWindows(&n);
+		const auto&  parts = s.window.ThePages().Elements();
+		const auto   to    = std::ranges::find(parts, Act::Continue, &Element::act);
+		CHECK(n == 1 && SDL_GetWindowSize(all[0], &width, &height) && to != parts.end());
+		SDL_free(all);
+		if (to != parts.end() && width > 0 && height > 0) {
+			const Rect  r     = s.window.ThePages().Shown(*to);
+			const float scale = s.window.ThePages().Scale();
+			finger(type, id, r.CentreX() * scale / static_cast<float>(width), r.CentreY() * scale / static_cast<float>(height));
+		}
+	};
+	on_continue(SDL_EVENT_FINGER_DOWN, 6); // as the menu opens
+	s.For(50000);
+	menu(true);
+	s.For(100000);
+	on_continue(SDL_EVENT_FINGER_DOWN, 7); // a tap under it
+	on_continue(SDL_EVENT_FINGER_UP, 7);
+	on_continue(SDL_EVENT_FINGER_DOWN, 8);
+	s.For(400000);
+	CHECK(s.IsAt(Page::Panel));
+	menu(false);
+	s.For(500000);
+	on_continue(SDL_EVENT_FINGER_UP, 8);
+	on_continue(SDL_EVENT_FINGER_UP, 6);
+	s.For(300000);
+	CHECK(s.IsAt(Page::Panel));
+	on_continue(SDL_EVENT_FINGER_DOWN, 6);
+	on_continue(SDL_EVENT_FINGER_UP, 6);
+	CHECK(s.Until([&] { return s.window.ThePages().Alone(); }, SECOND_US));
+	// Nor does a page take a finger that was the title's as it came.
+	s.For(400000);
+	finger(SDL_EVENT_FINGER_DOWN, 6, 0.4f, 0.5f);
+	CHECK(s.Until([&] { return touches[0].down; }, SECOND_US));
+	s.window.Data().OpenPanel();
+	CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US));
+	s.For(500000);
+	on_continue(SDL_EVENT_FINGER_UP, 6);
+	s.For(300000);
+	CHECK(s.IsAt(Page::Panel));
+}
+
 // Returns false when there is nothing to test it with.
 bool Whole(const SessionSecret& secret) {
 	Stage s(secret);
@@ -2187,90 +2282,13 @@ bool Whole(const SessionSecret& secret) {
 		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, true);
 		CHECK(s.Until([&] { return s.pad.state.IsHeld(PadButton::South) && s.Presses(PadButton::South) == static_cast<uint8_t>(presses + 1); }, SECOND_US));
 		pad.Set(SDL_GAMEPAD_BUTTON_SOUTH, false);
-		// A finger on the picture is one on the pad's touchpad. The menu lifts it, and it counts from its next touch on; so does one that came down under the menu.
-		const auto finger = [](Uint32 type, SDL_FingerID id, float x, float y) {
-			SDL_Event e        = {};
-			e.type             = type;
-			e.tfinger.touchID  = 5;
-			e.tfinger.fingerID = id;
-			e.tfinger.x        = x;
-			e.tfinger.y        = y;
-			SDL_PushEvent(&e);
-		};
-		const auto&   touches = s.pad.state.touches;
-		const uint8_t clicks  = s.Presses(PadButton::Touchpad);
-		finger(SDL_EVENT_FINGER_DOWN, 3, 0.4f, 0.5f);
-		CHECK(s.Until([&] { return touches[0].down; }, SECOND_US));
-		const auto counts  = [&] { return touches[0].count + touches[1].count; };
-		const int  begun   = counts();
-		const auto nothing = [&] { return !touches[0].down && !touches[1].down && counts() == begun && !s.pad.state.IsHeld(PadButton::Touchpad) && s.Presses(PadButton::Touchpad) == clicks; };
-		menu(true);
-		CHECK(s.Until(nothing, SECOND_US));
-		finger(SDL_EVENT_FINGER_MOTION, 3, 0.5f, 0.5f);
-		finger(SDL_EVENT_FINGER_DOWN, 4, 0.6f, 0.5f);
-		finger(SDL_EVENT_FINGER_UP, 4, 0.6f, 0.5f);
-		finger(SDL_EVENT_FINGER_DOWN, 5, 0.6f, 0.5f);
-		s.For(700000); // longer than a finger has to stay to hold the touchpad pressed
-		CHECK(nothing() && s.window.ThePages().Alone());
-		menu(false);
-		CHECK(s.Until([&] { return s.window.TitleHasPads(); }, SECOND_US));
-		finger(SDL_EVENT_FINGER_MOTION, 3, 0.4f, 0.6f);
-		finger(SDL_EVENT_FINGER_MOTION, 5, 0.6f, 0.6f);
-		s.For(700000);
-		CHECK(nothing()); // both are still down
-		finger(SDL_EVENT_FINGER_UP, 3, 0.4f, 0.6f);
-		finger(SDL_EVENT_FINGER_UP, 5, 0.6f, 0.6f);
-		s.For(200000);
-		CHECK(nothing() && s.window.ThePages().Alone());
-		finger(SDL_EVENT_FINGER_DOWN, 3, 0.4f, 0.5f);
-		CHECK(s.Until([&] { return touches[0].down; }, SECOND_US));
-		finger(SDL_EVENT_FINGER_UP, 3, 0.4f, 0.5f);
-		CHECK(s.Until([&] { return s.Presses(PadButton::Touchpad) == static_cast<uint8_t>(clicks + 1) && !s.pad.state.IsHeld(PadButton::Touchpad) && !touches[0].down; }, SECOND_US));
-		// The pages take nothing either.
-		s.window.Data().OpenPanel();
-		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US));
-		s.For(400000);
-		const auto on_continue = [&](Uint32 type, SDL_FingerID id) {
-			int          width = 0, height = 0, n = 0;
-			SDL_Window** all   = SDL_GetWindows(&n);
-			const auto&  parts = s.window.ThePages().Elements();
-			const auto   to    = std::ranges::find(parts, Act::Continue, &Element::act);
-			CHECK(n == 1 && SDL_GetWindowSize(all[0], &width, &height) && to != parts.end());
-			SDL_free(all);
-			if (to != parts.end() && width > 0 && height > 0) {
-				const Rect  r     = s.window.ThePages().Shown(*to);
-				const float scale = s.window.ThePages().Scale();
-				finger(type, id, r.CentreX() * scale / static_cast<float>(width), r.CentreY() * scale / static_cast<float>(height));
-			}
-		};
-		on_continue(SDL_EVENT_FINGER_DOWN, 6); // as the menu opens
-		s.For(50000);
-		menu(true);
-		s.For(100000);
-		on_continue(SDL_EVENT_FINGER_DOWN, 7); // a tap under it
-		on_continue(SDL_EVENT_FINGER_UP, 7);
-		on_continue(SDL_EVENT_FINGER_DOWN, 8);
-		s.For(400000);
-		CHECK(s.IsAt(Page::Panel));
-		menu(false);
-		s.For(500000);
-		on_continue(SDL_EVENT_FINGER_UP, 8);
-		on_continue(SDL_EVENT_FINGER_UP, 6);
-		s.For(300000);
-		CHECK(s.IsAt(Page::Panel));
-		on_continue(SDL_EVENT_FINGER_DOWN, 6);
-		on_continue(SDL_EVENT_FINGER_UP, 6);
-		CHECK(s.Until([&] { return s.window.ThePages().Alone(); }, SECOND_US));
-		// Nor does a page take a finger that was the title's as it came.
-		s.For(400000);
-		finger(SDL_EVENT_FINGER_DOWN, 6, 0.4f, 0.5f);
-		CHECK(s.Until([&] { return touches[0].down; }, SECOND_US));
-		s.window.Data().OpenPanel();
-		CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US));
-		s.For(500000);
-		on_continue(SDL_EVENT_FINGER_UP, 6);
-		s.For(300000);
-		CHECK(s.IsAt(Page::Panel));
+		if (HasWindow()) {
+			FingersUnderTheMenu(s, menu);
+		} else { // where nothing has a screen: "opens" has it there
+			s.window.Data().OpenPanel();
+			CHECK(s.Until([&] { return s.IsAt(Page::Panel); }, SECOND_US));
+			s.For(400000);
+		}
 		const uint64_t focus = s.window.ThePages().Focus();
 		menu(true);
 		for (const SDL_GamepadButton b: {SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH}) {
@@ -3218,6 +3236,10 @@ int main(int argc, char** argv) {
 			std::printf("no graphics card to test it with\n");
 			return 77;
 		}
+		SessionSecret secret;
+		MakeSecret(secret);
+		CHECK(Whole(secret));
+		std::filesystem::remove(SECRET_FILE);
 		FullScreen();
 		InGamingMode();
 		return Result();
