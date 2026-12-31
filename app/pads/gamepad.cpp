@@ -50,6 +50,7 @@ std::unique_ptr<Gamepad> Gamepad::Open(SDL_JoystickID id) {
 
 Gamepad::Gamepad(SDL_Gamepad* pad, SDL_JoystickID id): m_pad(pad), m_id(id), m_surfaces(SDL_GetNumGamepadTouchpads(pad)) {
 	const PadSeen what = Seen();
+	m_deck             = what.way == PadWay::Direct && HasMotionSwitch(what.maker, what.product);
 	// A report that changes nothing shows whether SDL can send it one: another driver than its own cannot.
 	static constexpr std::array<uint8_t, DUALSENSE_EFFECT> NOTHING = {};
 	if (what.way == PadWay::Direct && KytyLink::IsDualSense(what.maker, what.product) &&
@@ -109,6 +110,7 @@ void Gamepad::ListenToMotion(bool listen) {
 	if (listen != m_listens) {
 		m_listens = listen;
 		m_motion_watch.Restart();
+		m_up = {};
 		for (const SDL_SensorType sensor: {SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL}) {
 			if (SDL_GamepadHasSensor(m_pad, sensor)) {
 				SDL_SetGamepadSensorEnabled(m_pad, sensor, listen);
@@ -152,6 +154,10 @@ void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 		case PadEvent::Kind::Gyro:
 			m_motion.at_us = static_cast<uint32_t>(e.at_us);
 			m_motion.gyro  = {e.x, e.y, e.z};
+			if (m_deck) {
+				m_up.Turns(m_motion.at_us, m_motion.gyro);
+				m_motion.gyro = AsAimed(m_motion.gyro);
+			}
 			m_turned.Takes(m_motion);
 			m_motion.gyro = m_turned.Mean();
 			Moved({e.x, e.y, e.z}, to);
@@ -159,7 +165,11 @@ void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 		case PadEvent::Kind::Acceleration:
 			m_motion.at_us        = static_cast<uint32_t>(e.at_us);
 			m_motion.acceleration = {e.x, e.y, e.z};
-			Moved(m_motion.acceleration, to);
+			if (m_deck) {
+				m_up.Accelerates(m_motion.at_us, m_motion.acceleration);
+				m_motion.acceleration = m_gyro == GyroAim::Roll ? m_motion.acceleration : QuarterTurn(m_motion.acceleration);
+			}
+			Moved({e.x, e.y, e.z}, to);
 			break;
 		default: break;
 	}
@@ -186,6 +196,17 @@ void Gamepad::OneTrackpad(bool is, PadForTitle& to) {
 		to.Touch(0, false, 0, 0);
 		to.Touch(1, false, 0, 0);
 	}
+}
+
+SensorValues Gamepad::AsAimed(const SensorValues& gyro) const {
+	if (m_gyro == GyroAim::Roll) {
+		return gyro;
+	}
+	SensorValues as = QuarterTurn(gyro);
+	if (const auto up = m_gyro == GyroAim::Player ? m_up.Up() : std::nullopt) {
+		as[1] = PlayerTurning(gyro, *up);
+	}
+	return as;
 }
 
 void Gamepad::Moved(const std::array<float, 3>& values, PadForTitle& to) {

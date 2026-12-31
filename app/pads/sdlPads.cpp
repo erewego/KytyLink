@@ -131,6 +131,7 @@ void SdlPads::Tick(uint64_t now_us) {
 		if (seat.pad != nullptr) {
 			seat.pad->Swap(m_settings.swaps);
 			seat.pad->OneTrackpad(m_settings.one_trackpad, seat.title);
+			seat.pad->GyroIs(m_settings.gyro);
 		}
 	}
 	Hear(events);
@@ -242,6 +243,7 @@ void SdlPads::Say(PadWay chosen) {
 				now.steam_pad = now.steam_pad || what.way == PadWay::Direct;
 				now.trackpads = now.trackpads || seat.pad->HasTrackpads();
 				now.clicks    = now.clicks || (seat.pad->HasTrackpads() && what.way == PadWay::Direct && ClickTicks::Can(what.maker, what.product));
+				now.deck      = now.deck || seat.pad->IsDeck();
 				now.no_right  = false;
 			}
 			now.needs_cable = now.needs_cable || (seat.pad->IsDualSense() && seat.pad->IsWireless());
@@ -420,6 +422,9 @@ void SdlPads::Serve(uint8_t number, uint64_t now_us) {
 	seat.pad->ListenToMotion(connected);
 	seat.pad->FollowMotion(now_us, !connected ? MotionWatch::Need::None : m_shows ? MotionWatch::Need::Now : MotionWatch::Need::Later, *m_motion_switch, seat.title);
 	seat.pad->Look(seat.title);
+	if (seat.pad->IsDeck()) {
+		m_held_at = seat.pad->HeldAt().value_or(NOT_HELD);
+	}
 	if (seat.title.TakeChord()) {
 		m_chord = true;
 	}

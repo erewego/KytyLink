@@ -3,6 +3,7 @@
 #include "app/pads/fingerMouse.h"
 #include "app/pads/gamepad.h"
 #include "app/pads/gripStream.h"
+#include "app/pads/gyroAim.h"
 #include "app/pads/keyboardPad.h"
 #include "app/pads/motionWatch.h"
 #include "app/pads/motors.h"
@@ -26,6 +27,8 @@
 #include <fstream>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -1100,6 +1103,197 @@ void ScreenIsTouchPad() {
 	CHECK(!fingers.IsUsed());
 }
 
+// A device in somebody's hands, and what its sensors say of it: x to the right, y out of the screen, z from the screen's upper edge to the lower one; in the room y is up, and the player looks along -z.
+struct MadeUpDeck {
+	using Vector = std::array<double, 3>;
+
+	std::array<Vector, 3> axes {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}; // the device's own, in the room
+	Vector                rate      = {};                          // around its own
+	Vector                moved     = {};                          // by the hand, besides gravity, along its own
+	uint32_t              at_us     = 0xfff00000;                  // the sensor's clock wraps around soon
+
+	explicit MadeUpDeck(double hold_degrees) { Turn({hold_degrees * std::numbers::pi / 180, 0, 0}); }
+
+	static Vector Cross(const Vector& a, const Vector& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+	static double Dot(const Vector& a, const Vector& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+	// By an angle around its own axes.
+	void Turn(const Vector& by) {
+		const double angle = std::sqrt(Dot(by, by));
+		if (angle == 0) {
+			return;
+		}
+		Vector around = {};
+		for (size_t i = 0; i < 3; i++) {
+			for (size_t k = 0; k < 3; k++) {
+				around[k] += by[i] / angle * axes[i][k];
+			}
+		}
+		for (Vector& a: axes) {
+			const Vector side  = Cross(around, a);
+			const double along = Dot(around, a);
+			for (size_t k = 0; k < 3; k++) {
+				a[k] = a[k] * std::cos(angle) + side[k] * std::sin(angle) + around[k] * along * (1 - std::cos(angle));
+			}
+		}
+	}
+	// Turning in the room to the left, as whoever turns with the chair does it.
+	static Vector ToTheLeft(const MadeUpDeck& deck, double rate) { return {rate * deck.axes[0][1], rate * deck.axes[1][1], rate * deck.axes[2][1]}; }
+
+	[[nodiscard]] std::array<float, 3> Gyro() const { return {static_cast<float>(rate[0]), static_cast<float>(rate[1]), static_cast<float>(rate[2])}; }
+	[[nodiscard]] std::array<float, 3> Acceleration() const {
+		std::array<float, 3> a = {};
+		for (size_t i = 0; i < 3; i++) {
+			a[i] = static_cast<float>(axes[i][1] * 9.80665 + moved[i]);
+		}
+		return a;
+	}
+	// So many seconds of samples, one each 4 ms.
+	void Tell(WhereUpIs& to, double seconds) {
+		for (int i = 0; i < static_cast<int>(std::lround(seconds * 250)); i++) {
+			at_us += 4000;
+			Turn({rate[0] * 0.004, rate[1] * 0.004, rate[2] * 0.004});
+			to.Turns(at_us, Gyro());
+			to.Accelerates(at_us, Acceleration());
+		}
+	}
+	[[nodiscard]] SensorValues Up() const { return {static_cast<float>(axes[0][1]), static_cast<float>(axes[1][1]), static_cast<float>(axes[2][1])}; }
+};
+
+bool Alike(const SensorValues& a, const SensorValues& b, float most = 0.0001f) {
+	return std::abs(a[0] - b[0]) <= most && std::abs(a[1] - b[1]) <= most && std::abs(a[2] - b[2]) <= most;
+}
+
+// Yaw. What a title has of it: x up and down, y to the left and right, z tilted like a steering wheel; each positive as a controller that lies flat says it.
+void DeckAsController() {
+	constexpr float G = 9.80665f, HALF = 0.70710678f;
+	struct How {
+		double       hold;
+		SensorValues down;         // of the acceleration at rest
+		SensorValues in_the_room;  // of a turn to the left in the room by 1 rad/s
+	};
+	// Upright; leaned back by 45 degrees; flat; on the back with the screen above, where nobody can turn it in the room but like a steering wheel.
+	for (const How& how: {How {90, {0, G, 0}, {0, 1, 0}}, How {45, {0, G * HALF, G * HALF}, {0, HALF, HALF}}, How {0, {0, 0, G}, {0, 0, 1}}, How {180, {0, 0, -G}, {0, 0, -1}}}) {
+		MadeUpDeck deck(how.hold);
+		CHECK(Alike(QuarterTurn(deck.Acceleration()), how.down));
+		deck.rate = MadeUpDeck::ToTheLeft(deck, 1);
+		CHECK(Alike(QuarterTurn(deck.Gyro()), how.in_the_room));
+	}
+	// Its own axes, however it is held: the lower edge towards the player is up; the right grip away from the player is left; tilted against the clock.
+	CHECK(QuarterTurn({1, 0, 0}) == (SensorValues {1, 0, 0}) && QuarterTurn({0, 0, -1}) == (SensorValues {0, 1, 0}) && QuarterTurn({0, 1, 0}) == (SensorValues {0, 0, 1}));
+	// Nothing but a rotation, whatever comes: lengths, angles between two, and right stays right (a mirror would turn the third around).
+	std::minstd_rand random(7);
+	const auto       any = [&] {
+		SensorValues v {};
+		for (float& part: v) {
+			part = (static_cast<float>(random() % 20001) - 10000) / 250; // up to 40
+		}
+		return v;
+	};
+	const auto dot   = [](const SensorValues& a, const SensorValues& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+	const auto cross = [](const SensorValues& a, const SensorValues& b) { return SensorValues {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+	for (int i = 0; i < 10000; i++) {
+		const SensorValues a = any(), b = any();
+		CHECK(std::abs(dot(QuarterTurn(a), QuarterTurn(b)) - dot(a, b)) < 0.01f && Alike(QuarterTurn(cross(a, b)), cross(QuarterTurn(a), QuarterTurn(b)), 0.01f));
+	}
+}
+
+// Player space: a turn in the room is all there, however the device leans.
+void TurnedByGravity() {
+	for (const double hold: {0.0, 20.0, 45.0, 60.0, 90.0, 120.0, 180.0}) {
+		for (const double rate: {1.5, -1.5}) {
+			MadeUpDeck deck(hold);
+			deck.rate = MadeUpDeck::ToTheLeft(deck, rate);
+			CHECK(std::abs(PlayerTurning(deck.Gyro(), deck.Up()) - rate) < 0.001);
+		}
+	}
+	// Up to 45 degrees off it is still all of it, and with the sign of the room; at a right angle none.
+	const SensorValues up = MadeUpDeck(90).Up();
+	const auto         off = [&](double degrees) { return PlayerTurning({0, static_cast<float>(2 * std::sin(degrees * std::numbers::pi / 180)), static_cast<float>(-2 * std::cos(degrees * std::numbers::pi / 180))}, up); };
+	CHECK(std::abs(off(0) - 2) < 0.001f && std::abs(off(44) - 2) < 0.001f && std::abs(off(-44) - 2) < 0.001f && std::abs(off(60) - 1.41f) < 0.001f && std::abs(off(90)) < 0.001f && std::abs(off(180) + 2) < 0.001f);
+	// Up and down is none of it, and never more comes out than the hands turned.
+	CHECK(PlayerTurning({3, 0, 0}, up) == 0 && PlayerTurning({3, 0, 0}, MadeUpDeck(45).Up()) == 0);
+	std::minstd_rand random(3);
+	for (int i = 0; i < 10000; i++) {
+		MadeUpDeck deck(static_cast<double>(random() % 360));
+		deck.Turn({0, static_cast<double>(random() % 628) / 100, 0});
+		const auto value = [&] { return (static_cast<float>(random() % 2001) - 1000) / 100; };
+		const SensorValues gyro {value(), value(), value()};
+		CHECK(std::abs(PlayerTurning(gyro, deck.Up())) <= std::hypot(gyro[1], gyro[2]) + 0.0001f);
+	}
+	// On its side gravity says nothing of left and right.
+	MadeUpDeck side(90);
+	side.Turn({0, std::numbers::pi / 2, 0});
+	CHECK(std::abs(PlayerTurning({0, 2, 2}, side.Up())) < 0.001f);
+}
+
+void WhichWayIsUp() {
+	const double degree = std::numbers::pi / 180;
+	MadeUpDeck   deck(60);
+	WhereUpIs    up;
+	CHECK(!up.Up() && !HeldDegrees(up.Up()));
+	deck.Tell(up, 0.08);
+	CHECK(!up.Up()); // just begun
+	deck.Tell(up, 0.04);
+	CHECK(up.Up() && Alike(*up.Up(), deck.Up(), 0.001f) && HeldDegrees(up.Up()) == 60);
+	// Quickly about, for three seconds, with a hand that trembles: within two degrees all the time.
+	std::minstd_rand random;
+	const auto       tremble = [&](double most) { return most * (static_cast<double>(random() % 2001) - 1000) / 1000; };
+	float            worst   = 0;
+	for (int i = 0; i < 750; i++) {
+		deck.rate  = {4 * std::cos(i * 0.03), 3 * std::sin(i * 0.02), 2 * std::cos(i * 0.05)};
+		deck.moved = {tremble(1.5), tremble(1.5), tremble(1.5)};
+		deck.Tell(up, 0.004);
+		const auto is = deck.Up();
+		CHECK(up.Up().has_value());
+		if (up.Up()) {
+			worst = std::max(worst, std::acos(std::min((*up.Up())[0] * is[0] + (*up.Up())[1] * is[1] + (*up.Up())[2] * is[2], 1.0f)));
+		}
+	}
+	std::printf("  up, while it is turned about and trembles: %.2f degrees off at most\n", worst / degree);
+	CHECK(worst < 2 * degree);
+	// A gyro that says something at rest is held by gravity.
+	MadeUpDeck still(45);
+	WhereUpIs  drifts;
+	for (int i = 0; i < 2500; i++) {
+		still.at_us += 4000;
+		drifts.Turns(still.at_us, {0.02f, 0, 0});
+		drifts.Accelerates(still.at_us, still.Acceleration());
+	}
+	CHECK(drifts.Up() && Alike(*drifts.Up(), still.Up(), 0.025f));
+	// Shaken: a moment is nothing, long is not sure any more, and soon after it is again.
+	still.moved = {25, 0, 0};
+	still.Tell(drifts, 0.4);
+	CHECK(drifts.Up().has_value());
+	still.Tell(drifts, 0.2);
+	CHECK(!drifts.Up());
+	still.moved = {};
+	still.Tell(drifts, 0.004);
+	CHECK(!drifts.Up());
+	still.Tell(drifts, 0.2);
+	CHECK(drifts.Up() && HeldDegrees(drifts.Up()) == 45);
+	// It was off for a while and is held otherwise now.
+	MadeUpDeck other(10);
+	other.at_us = still.at_us + 3000000;
+	other.Tell(drifts, 0.004);
+	CHECK(!drifts.Up());
+	other.Tell(drifts, 0.2);
+	CHECK(HeldDegrees(drifts.Up()) == 10);
+	// A sensor that says nothing, or nonsense.
+	for (const float value: {0.0f, std::numeric_limits<float>::quiet_NaN()}) {
+		WhereUpIs none;
+		for (uint32_t at = 4000; at < 1000000; at += 4000) {
+			none.Turns(at, {value, 0, 0});
+			none.Accelerates(at, {0, value, 0});
+		}
+		CHECK(!none.Up());
+	}
+	// What the report says.
+	CHECK(HeldDegrees(MadeUpDeck(0).Up()) == 0 && HeldDegrees(MadeUpDeck(90).Up()) == 90 && HeldDegrees(MadeUpDeck(150).Up()) == 150 && HeldDegrees(MadeUpDeck(-30).Up()) == -30);
+	MadeUpDeck side(90);
+	side.Turn({0, std::numbers::pi / 2, 0});
+	CHECK(!HeldDegrees(side.Up()));
+}
+
 } // namespace
 
 int main() {
@@ -1125,5 +1319,8 @@ int main() {
 	GripsHoldNothing();
 	GripsKeepOn();
 	GripsRefused();
+	DeckAsController();
+	TurnedByGravity();
+	WhichWayIsUp();
 	return Result();
 }

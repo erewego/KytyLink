@@ -45,6 +45,7 @@ struct PadSettings {
 	bool        grips       = false; // a title's fine haptics on a Steam Controller's grips. Not by itself: nobody has tried it with a real one yet. Else it vibrates simply
 	bool        swaps       = false; // Settings::swaps_buttons
 	bool        one_trackpad = false; // Settings::one_trackpad
+	GyroAim     gyro         = GyroAim::Yaw; // Settings::gyro
 	uint32_t    click        = 0;     // Settings::click; 0: none
 	bool        in_headset  = false; // the headset's own controllers are read elsewhere: a pad that Steam makes of them is not to come as well
 

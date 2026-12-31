@@ -35,6 +35,7 @@ struct PadsNow {
 	bool     other_way   = false; // one of them is not there in the way that was chosen, and is used in the other one
 	bool     needs_cable = false; // a DualSense is there by Bluetooth: without waveform, speaker and microphone
 	bool     steam_pad   = false; // one of Valve's own controllers is used directly
+	bool     deck        = false; // one is part of a Steam Deck, and its motion comes from itself
 	bool     trackpads   = false; // one has two trackpads (Gamepad::HasTrackpads),
 	bool     clicks      = false; // and is one that this app makes click (ClickTicks)
 	uint32_t grips       = 0;     // Steam Controllers that feel a title's haptics as they are
@@ -102,8 +103,14 @@ public:
 	// True: the player wants the app's own panel. Share pressed while L1 and R1 are held, or Escape (PadForTitle says why). Each once, any thread.
 	bool                  TakePanelChord() { return m_chord.exchange(false); }
 	[[nodiscard]] PadsNow Now();
+	// At what angle a Steam Deck is held (HeldDegrees), for the report. None: there is none, or it does not know.
+	[[nodiscard]] std::optional<int> HeldAt() const {
+		const int at = m_held_at;
+		return at == NOT_HELD ? std::nullopt : std::optional(at);
+	}
 
 private:
+	static constexpr int      NOT_HELD = 1000;
 	static constexpr uint64_t LOOK_US = 100000; // for pads that came or went, what they can and how full they are
 	static constexpr uint64_t TICK_US = 1000;
 	static constexpr uint64_t RIGHTS_US = 2000000; // for a controller that may not be opened, while the title does not have the pads
@@ -147,6 +154,7 @@ private:
 	GripSounds        m_grips; // the pads' thread's, as the next one
 	ClickTicks        m_clicks;
 	PadEvents         m_events;
+	std::atomic<int>              m_held_at = NOT_HELD;
 	std::shared_ptr<MotionSwitch> m_motion_switch = std::make_shared<SystemMotionSwitch>();
 	bool              m_only_virtual = false;
 	bool              m_from_steam   = false;

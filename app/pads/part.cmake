@@ -11,6 +11,7 @@ add_library(kytylink_pads STATIC
 	app/pads/clickTicks.cpp app/pads/clickTicks.h
 	app/pads/dualSense.cpp app/pads/dualSense.h
 	app/pads/gamepad.cpp app/pads/gamepad.h
+	app/pads/gyroAim.cpp app/pads/gyroAim.h
 	app/pads/gripMark.cpp app/pads/gripMark.h
 	app/pads/gripSounds.cpp app/pads/gripSounds.h
 	app/pads/gripStream.cpp app/pads/gripStream.h

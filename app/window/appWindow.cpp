@@ -824,7 +824,7 @@ void AppWindow::FollowPadTrouble(uint64_t now_us) {
 		Say("%s", too ? "Steam runs too while a Steam Controller is used directly: it may press keys and move the mouse with it" : "no more: Steam beside a Steam Controller that is used directly");
 	}
 	m_data->HasPanelWay(m_controllers != nullptr && m_controllers->IsThere() ? m_controllers->ToPanel() : pads.pads != 0 ? PanelWay {PanelWay::By::Shoulders, m_events->Look()} : PanelWay {});
-	m_data->HasTrackpads(pads.trackpads, pads.clicks);
+	m_data->HasTrackpads(pads.trackpads, pads.clicks, pads.deck);
 	m_data->HasPadTrouble(pads.no_right ? PadTrouble::NoRight : m_steam_too ? PadTrouble::SteamToo : PadTrouble::None);
 }
 
@@ -870,6 +870,11 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	}
 	if (const auto sent = m_session->TakeSent(); sent.seconds != 0) {
 		m_report.Line("sent to the host: %u packets/s, %u at most%s", sent.all / sent.seconds, sent.most, sent.marked ? ", marked as video" : m_options.mark_video ? ", not marked: the system refused" : "");
+	}
+	if (m_pads->Now().deck) {
+		const auto held = m_pads->HeldAt();
+		m_report.Line("gyro aim: %s; the Deck is held at %s degrees (0: it lies on its back, 90: it stands upright, 180: the screen is down)",
+		              m_pad_settings.gyro == GyroAim::Yaw ? "yaw" : m_pad_settings.gyro == GyroAim::Player ? "player space" : "roll", held ? std::to_string(*held).c_str() : "unknown");
 	}
 	const std::string heat = ThisSystem::Heat();
 	m_report.Line("in all %llu pictures shown, %llu with holes, %llu refused; %llu frames drawn in %.2f ms%s%s", n(screen.pictures), n(screen.holes), n(screen.refused), n(screen.frames),
@@ -1192,7 +1197,7 @@ void AppWindow::ShareOut(uint64_t now_us) {
 		sleeps ? SDL_EnableScreenSaver() : SDL_DisableScreenSaver();
 	}
 
-	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .swaps = wanted.swaps_buttons, .one_trackpad = wanted.one_trackpad, .click = wanted.click, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
+	if (const PadSettings pads_as {.controllers = wanted.controllers, .grips = m_options.grip_haptics && !m_options.plain_vibration, .swaps = wanted.swaps_buttons, .one_trackpad = wanted.one_trackpad, .gyro = wanted.gyro, .click = wanted.click, .in_headset = m_headset != nullptr}; pads_as != m_pad_settings) {
 		m_pad_settings = pads_as;
 		m_pads->Set(pads_as);
 	}
