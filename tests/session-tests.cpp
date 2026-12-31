@@ -14,6 +14,7 @@
 #include "session/line.h"
 #include "session/mediaEnd.h"
 #include "session/networkSign.h"
+#include "session/padPace.h"
 #include "session/secretFile.h"
 #include "transport/door.h"
 #include "transport/sleeper.h"
@@ -44,7 +45,10 @@
 #include <vector>
 
 #ifdef __linux__
+#include <netinet/in.h>
+#include <netinet/ip.h>
 #include <sched.h>
+#include <sys/socket.h>
 #endif
 
 using namespace KytyLink;
@@ -1301,6 +1305,262 @@ void HowEven() {
 	s.feed.Begin({.session = 2, .width = 640, .height = 360, .picture_bytes = 20000, .picture_pieces = 100}, false, false);
 	CHECK(s.feed.AllEvenness().seconds == 0);
 }
+
+// PadPace, by a clock that is made up: what goes at once, what waits, and that no turning is lost by it.
+void PadsKeepPace() {
+	PadPace  pace;
+	PadState state;
+	uint64_t now = SECOND;
+	CHECK(!pace.Waits() && pace.Takes(now, state)); // the first one
+	(void)pace.Next(true);
+	CHECK(!pace.Waits() && !pace.Takes(now, state) && !pace.Waits() && pace.AgainUs(now) == Repeats::FIRST_US);
+	const auto at_once = [&](auto change) {
+		change();
+		const bool is   = pace.Takes(++now, state);
+		const bool sent = is && pace.Next(true) == state && !pace.Waits();
+		return sent;
+	};
+	const auto waits = [&](auto change) {
+		change();
+		const bool is = !pace.Takes(++now, state) && pace.Waits();
+		return is && pace.Next(false) == state && !pace.Waits();
+	};
+	for (const bool down: {true, false}) {
+		CHECK(at_once([&] { state.Set(PadButton::South, down); }) && at_once([&] { state.SetTouch(1, down, 5, 5); }));
+		CHECK(at_once([&] { state.triggers[1] = down ? 2000 : 0; }) && at_once([&] { state.grips[0] = down ? 32767 : 100; }) && at_once([&] { state.second_stages[0] = down ? 32767 : 100; }));
+		if (down) {
+			CHECK(waits([&] { state.triggers[1] = 30000; }) && waits([&] { state.SetTouch(1, true, 9, 9); }) && waits([&] { state.sticks[2] = 77; }) && waits([&] { state.felt[0] = PART_A; }));
+		}
+	}
+	CHECK(at_once([&] { state.Set(PadButton::South, true); state.Set(PadButton::South, false); })); // both within one look
+	for (int i = 0; i < 20; i++) { // it trembles where it begins to count
+		CHECK(i == 0 ? at_once([&] { state.triggers[0] = 1030; }) : waits([&] { state.triggers[0] = i % 2 != 0 ? 1000 : 1030; }));
+	}
+	CHECK(waits([&] { state.battery = PadState::Battery {.percent = 50}; }));
+	// What waits goes with what goes at once.
+	state.sticks[0] = 500;
+	CHECK(!pace.Takes(++now, state) && pace.Waits() && at_once([&] { state.Set(PadButton::East, true); }) && !pace.Waits());
+	// Nothing is said again while something newer is on its way: a stick that moves each 11 ms, and then rests.
+	for (int i = 0; i < 9; i++) {
+		now += 11111;
+		CHECK(waits([&] { state.sticks[0]++; }) && (i < 2 || (pace.AgainUs(now) > 11112 && pace.AgainUs(now) < 20000)));
+	}
+	CHECK(at_once([&] { now += 100000; state.Set(PadButton::East, false); }) && pace.AgainUs(now) == Repeats::FIRST_US);
+
+	// Whoever adds up what arrives, each for the time since the one before it, has the angle that the sensor's own samples make. The last of what waited alone would be off by far.
+	for (const uint32_t apart: {1000u, 4000u, 5000u, 10000u}) {
+		PadPace               p;
+		PadState              s;
+		std::mt19937          random(7);
+		std::array<double, 3> turned = {}, arrived = {}, newest = {};
+		uint32_t              at = 0u - 300000u, before = 0; // the sensor's clock wraps around meanwhile
+		uint64_t              clock = SECOND, due = 0;
+		uint32_t              sent = 0, seconds = 2;
+		const auto            goes = [&](bool once) {
+			const PadState out = p.Next(once);
+			const double   us  = static_cast<int32_t>(out.motion->at_us - before);
+			CHECK(sent == 0 || us >= 0);
+			for (size_t i = 0; sent != 0 && i < 3; i++) {
+				arrived[i] += static_cast<double>(out.motion->gyro[i]) * us / 1e6;
+				newest[i] += static_cast<double>(s.motion->gyro[i]) * us / 1e6;
+			}
+			before = out.motion->at_us;
+			sent++;
+		};
+		for (uint32_t t = 0; t < seconds * SECOND; t += apart) {
+			const uint32_t step = apart + (t == 0 ? 0 : random() % 200);
+			const double   w    = static_cast<double>(t) / 1e6;
+			at += step;
+			clock += step;
+			s.motion.emplace(PadState::Motion {.at_us = at, .gyro = {static_cast<float>(5 * std::sin(w * 700)), static_cast<float>(2 + 3 * std::sin(w * 500)), static_cast<float>(random() % 100) / 50}, .acceleration = {0, 9.8f, 0}});
+			for (size_t i = 0; t != 0 && i < 3; i++) {
+				turned[i] += static_cast<double>(s.motion->gyro[i]) * step / 1e6;
+			}
+			if (random() % 40 == 0) {
+				s.Set(PadButton::West, !s.IsHeld(PadButton::West));
+			}
+			if (p.Takes(clock, s)) {
+				goes(true);
+			} else if (clock >= due && p.Waits()) {
+				goes(false);
+				due = clock + PadPace::EVERY_US;
+			}
+		}
+		if (p.Waits()) {
+			goes(false);
+		}
+		// It rests now: the last thing that the sensor said is with the host, also when what went out before it was a mean, and nothing goes out after that.
+		const PadState last = p.Waits() ? p.Next(false) : p.Next(true);
+		CHECK(last.motion->gyro == s.motion->gyro && last.motion->acceleration == s.motion->acceleration && !p.Waits());
+		std::printf("  a sample each %u us: %u states in %u s; turned %.4f %.4f %.4f, arrived %.4f %.4f %.4f; by the newest alone %.4f %.4f %.4f\n", apart, sent, seconds, turned[0], turned[1], turned[2], arrived[0],
+		            arrived[1], arrived[2], newest[0], newest[1], newest[2]);
+		for (size_t i = 0; i < 3; i++) {
+			CHECK(std::abs(turned[i] - arrived[i]) < 0.0005);
+		}
+		CHECK(sent <= seconds * 125 + seconds * SECOND / apart / 40 * 2 + 2);
+	}
+	// A sensor that was off, or a clock that was set: nothing is made up for the time between.
+	MeanTurning t;
+	t.Takes({.at_us = 100, .gyro = {1, 0, 0}});
+	t.Next();
+	t.Takes({.at_us = 100 + 2 * MeanTurning::BREAK_US, .gyro = {3, 0, 0}});
+	CHECK(t.Any() && t.Mean()[0] == 3);
+	t.Takes({.at_us = 50, .gyro = {5, 0, 0}});
+	t.Takes({.at_us = 1050, .gyro = {7, 0, 0}});
+	CHECK(t.Mean()[0] == 7);
+}
+
+// What an app sends to its host in a second while pictures come, for whoever plays with this or that, and what of it arrives: the turning, the last value, a press without waiting.
+void WhatGoesUp(bool headset) {
+	struct How {
+		const char* what;
+		uint32_t    apart_us; // the sensor's samples, or a headset's refreshes
+		bool        headset;
+		uint32_t    pictures;
+		uint32_t    lose; // of 1000
+		uint32_t    most; // states a second
+		uint8_t     pads = 1; // that do the same
+	};
+	for (const How& how: {How {"a pad with motion, 250 samples a second", 4000, false, 60, 0, 145}, How {"one with 1000", 1000, false, 60, 0, 145}, How {"two pads with 250 each, and 3 % lost", 4000, false, 60, 30, 290, 2},
+	                      How {"a headset's controllers, 90 Hz", 11111, true, 90, 0, 110}}) {
+		if (how.headset != headset) {
+			continue;
+		}
+		constexpr uint32_t SECONDS = 2;
+		HostOffer          offer = Offer();
+		offer.rate               = how.pictures * 1000;
+		Rig                rig(offer);
+		rig.relay.lose = how.lose;
+		if (how.headset) {
+			rig.app.HasHeadset(false);
+		}
+		std::optional<Title> title(std::in_place, rig.host, how.pictures);
+		Watcher              watcher(rig.app.Player(), how.pictures);
+		rig.app.Connect(rig.relay.Door(), Secret(), {.rate = how.pictures * 1000});
+		CHECK(Connected(rig.app));
+		PadsLink& link = rig.app.Pads();
+		for (uint8_t i = 0; i < how.pads; i++) {
+			link.Describe({.pad = i, .can = PAD_GYRO});
+		}
+		// What a host does with it that looks often enough.
+		std::atomic<bool>     over {false};
+		std::atomic<uint32_t> held {0};
+		double                arrived = 0;
+		HostPad               pad;
+		std::thread           looks([&] {
+			std::optional<uint32_t> before;
+			while (!over) {
+				if (HostPad now; rig.host.Pads().Look(NowUs(), 0, now)) {
+					if (const auto& m = now.state.motion; m && m->at_us != before) {
+						arrived += before ? static_cast<double>(m->gyro[1]) * (m->at_us - *before) / 1e6 : 0;
+						before = m->at_us;
+					}
+					held = now.state.held;
+				}
+				Pause(200);
+			}
+			rig.host.Pads().Look(NowUs(), 0, pad);
+		});
+		PadState state;
+		state.motion.emplace();
+		link.State(0, state);
+		CHECK(Until(SECOND, [&] { return rig.host.Pads().Look(NowUs(), 0, pad) && pad.state.motion; }));
+		Pause(300000); // (what is sent at the beginning)
+		(void)rig.relay.TakeFromApp();
+		Sleeper        sleeper;
+		const uint64_t began  = NowUs();
+		double         turned = 0;
+		uint64_t       waited = 0, number = 0;
+		uint32_t       presses = 0;
+		for (uint64_t at = began, i = 1; at < began + SECONDS * SECOND; i++) {
+			at += how.apart_us;
+			sleeper.Until(at);
+			if (how.headset) {
+				rig.app.Headset({.number = ++number, .worn = true, .head = Pose {}});
+				state.sticks[0] = static_cast<int16_t>(i);
+			} else {
+				state.motion->at_us += how.apart_us;
+				state.motion->gyro[1] = static_cast<float>(2 + 3 * std::sin(static_cast<double>(i) * how.apart_us / 1500));
+				turned += static_cast<double>(state.motion->gyro[1]) * how.apart_us / 1e6;
+			}
+			const bool press = i * how.apart_us % 250000 < how.apart_us;
+			if (press) {
+				state.Set(PadButton::South, !state.IsHeld(PadButton::South));
+			}
+			const uint64_t before = NowUs();
+			for (uint8_t i = 0; i < how.pads; i++) {
+				link.State(i, state);
+			}
+			if (press && !how.headset) {
+				presses++;
+				while (held != state.held && NowUs() < before + SECOND / 10) {
+					std::this_thread::yield();
+				}
+				waited += NowUs() - before;
+			}
+		}
+		const auto     sent = rig.relay.TakeFromApp();
+		const auto     took = static_cast<double>(NowUs() - began) / 1e6;
+		Pause(200000);
+		over = true;
+		looks.join();
+		uint32_t   all = 0;
+		const auto of  = [&](Channel channel, int kind) {
+			uint32_t n = 0;
+			for (const auto& [what, count]: sent) {
+				n += what.first == channel && (kind < 0 || what.second == kind) ? count : 0;
+			}
+			return n / took;
+		};
+		for (const auto& [what, count]: sent) {
+			all += count;
+		}
+		const double states = of(Channel::Input, -1) - of(Channel::Input, HEADSET_KIND);
+		std::printf("  %s: %.0f datagrams a second up: %.0f states of pads, %.0f of the headset, %.0f reports of pictures, %.0f questions, %.0f for the size; turned %.3f, arrived %.3f; a press is there after %.2f ms\n",
+		            how.what, all / took, states, of(Channel::Input, HEADSET_KIND), of(Channel::Picture, static_cast<int>(PictureKind::Report)), of(Channel::Picture, static_cast<int>(PictureKind::Ask)),
+		            of(Channel::Control, -1), turned, arrived, presses != 0 ? static_cast<double>(waited) / presses / 1000 : 0.0);
+		CHECK(states <= how.most && of(Channel::Picture, static_cast<int>(PictureKind::Report)) <= how.pictures * 1.1);
+		CHECK(pad.state.held == state.held && pad.state.sticks == state.sticks && pad.state.motion && pad.state.motion->gyro == state.motion->gyro);
+		CHECK(how.lose != 0 || std::abs(turned - arrived) < 0.03);
+		if (!how.headset) { // (the app counts whole seconds, and other ones)
+			const auto says = rig.app.TakeSent();
+			CHECK(says.seconds >= SECONDS && says.most >= says.all / says.seconds && says.most < all / took * 1.3 && says.all / says.seconds > all / took / 2 && rig.app.TakeSent().seconds == 0);
+		}
+	}
+}
+
+#ifdef __linux__
+// How many of this program's sockets for datagrams have a mark for the network, by what the system says of each.
+uint32_t MarkedSockets() {
+	uint32_t n = 0;
+	for (int fd = 0; fd < 1024; fd++) {
+		int       type = 0, mark = 0;
+		socklen_t size = sizeof(type);
+		if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_DGRAM) {
+			size = sizeof(mark);
+			n += getsockopt(fd, IPPROTO_IP, IP_TOS, &mark, &size) == 0 && mark == 0x88 ? 1 : 0;
+		}
+	}
+	return n;
+}
+
+// Marked as moving pictures is only what somebody wanted marked, each end for itself.
+void Marks() {
+	for (const uint32_t which: {0u, 1u, 2u, 3u}) {
+		HostSession  host;
+		AppSession   app("App");
+		Error        error;
+		HostSettings settings = At(Family::V4, 0);
+		settings.marked       = (which & 2u) != 0;
+		app.MarksVideo((which & 1u) != 0);
+		CHECK(host.Begin(settings, Offer(), error));
+		app.Connect(host.Door(0), Secret(), {});
+		CHECK(Connected(app) && MarkedSockets() == (which & 1u) + (which >> 1u));
+		AppSession::Sent sent;
+		CHECK(Until(5 * SECOND, [&] { return (sent = app.TakeSent()).seconds != 0; }) && sent.marked == ((which & 1u) != 0));
+	}
+}
+#endif
 
 // All of it over a network that takes its time: the host has each figure within two seconds, they are about what was arranged, and they are gone with the app.
 void ToldTheHost() {
@@ -3619,6 +3879,12 @@ int main(int argc, char** argv) {
 	run("what is not shown", NotShown);
 	run("how even", HowEven);
 	run("told the host", ToldTheHost);
+	run("pads keep pace", PadsKeepPace);
+	run("what goes up", [] { WhatGoesUp(false); });
+	run("what goes up, headset", [] { WhatGoesUp(true); });
+#ifdef __linux__
+	run("marks", Marks);
+#endif
 	run("secret", SecretFiles);
 	run("often", Often); // first, while nothing else takes memory
 	if (some.Next("lost")) {

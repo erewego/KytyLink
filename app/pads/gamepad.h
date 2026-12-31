@@ -8,6 +8,7 @@
 #include "app/pads/padNumbers.h"
 #include "app/pads/whichPads.h"
 #include "protocol/pads.h"
+#include "protocol/meanTurning.h"
 
 #include <SDL3/SDL_gamepad.h>
 
@@ -87,6 +88,7 @@ private:
 	bool                                  m_one_trackpad = false;
 	std::array<bool, 2>                   m_clicked  = {}; // of two of them
 	PadState::Motion                      m_motion;
+	MeanTurning                           m_turned; // since the last Look: when that was late there are several samples
 	std::optional<DualSenseEffects>       m_dualsense; // it takes its reports
 	Motors                                m_turns;
 	uint64_t                              m_turned_at = 0;

@@ -43,6 +43,7 @@ add_library(kytylink_protocol STATIC
 	protocol/state.cpp protocol/state.h
 	protocol/text.cpp protocol/text.h
 	protocol/times.h
+	protocol/meanTurning.h
 	protocol/unread.h
 	protocol/waveformFilter.cpp protocol/waveformFilter.h
 	protocol/wishes.h)

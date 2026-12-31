@@ -40,6 +40,7 @@ const char USAGE[] = "kytylink [...]\n"
                      "  --grip-haptics     a title's fine haptics on the grips of a Steam Controller (2026). For trying: nobody has done it with a real one yet\n"
                      "  --plain-vibration  a Steam Controller vibrates simply, without the fine haptics on its grips, whatever else is said\n"
                      "  --stereo           sound in two channels, also with a 5.1 or 7.1 output\n"
+                     "  --mark-video       marks what the app sends as video (DSCP AF41). For trying: on some Wi-Fi more is lost with it. What Kyty sends is Kyty's to mark\n"
                      "  --log FILE         writes there what happens, and each second how it goes\n"
                      "  --report FOLDER    for report.txt, which is written at each start; if not said, the app's own. With --hidden there is none\n"
                      "\n"
@@ -94,6 +95,10 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 		}
 		if (word == "--plain-vibration") {
 			options.plain_vibration = true;
+			continue;
+		}
+		if (word == "--mark-video") {
+			options.mark_video = true;
 			continue;
 		}
 		if (word == "--stereo") {

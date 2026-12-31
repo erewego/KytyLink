@@ -32,6 +32,7 @@ if (KYTYLINK_APP)
 		session/knownSystems.cpp session/knownSystems.h
 		session/networkSign.cpp session/networkSign.h
 		session/pacer.cpp session/pacer.h
+		session/padPace.h
 		session/padsEnd.cpp session/padsEnd.h)
 	target_link_libraries(kytylink_app_session PUBLIC kytylink_host kytylink_app_parts PRIVATE sodium)
 	list(APPEND session_targets kytylink_app_session)

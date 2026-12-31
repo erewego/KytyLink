@@ -28,8 +28,8 @@ public:
 	// When it is plugged in, and when something about it changes: `can` is what it can do now, this way and with what the player allows.
 	virtual void Describe(const PadDescription& pad) = 0;
 	virtual void Gone(uint8_t pad)                   = 0;
-	// At each change, one PadState that lives as long as the pad (PadState::Set counts the presses). Is on its way within a millisecond, and the session
-	// repeats the newest by itself, so that a lost one is made up for.
+	// At each change, one PadState that lives as long as the pad (PadState::Set counts the presses). What begins or ends is on its way within a millisecond, what only flows within some more
+	// (session/padPace.h), and the session repeats the newest by itself, so that a lost one is made up for.
 	virtual void State(uint8_t pad, const PadState& state) = 0;
 	// Whether the title listens now. Only then the microphone is open; its pieces have PAD_MICROPHONE_FORMAT or another one that PadSoundSender takes.
 	virtual bool ListensTo(uint8_t pad)                                                              = 0;

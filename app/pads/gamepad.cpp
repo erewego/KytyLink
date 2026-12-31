@@ -140,7 +140,9 @@ void Gamepad::Take(const PadEvent& e, PadForTitle& to) {
 		case PadEvent::Kind::Gyro:
 			m_motion.at_us = static_cast<uint32_t>(e.at_us);
 			m_motion.gyro  = {e.x, e.y, e.z};
-			Moved(m_motion.gyro, to);
+			m_turned.Takes(m_motion);
+			m_motion.gyro = m_turned.Mean();
+			Moved({e.x, e.y, e.z}, to);
 			break;
 		case PadEvent::Kind::Acceleration:
 			m_motion.at_us        = static_cast<uint32_t>(e.at_us);
@@ -196,6 +198,7 @@ void Gamepad::LookAtAll(PadForTitle& to) {
 }
 
 void Gamepad::Look(PadForTitle& to) {
+	m_turned.Next(); // what came of the sensor until now is in the state that is told next
 	const auto axis = [&](SDL_GamepadAxis a) { return SDL_GetGamepadAxis(m_pad, a); };
 	const auto pull = [&](SDL_GamepadAxis a) { return static_cast<uint16_t>(std::max<Sint16>(axis(a), 0)); };
 	to.Sticks({axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY), axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY)});

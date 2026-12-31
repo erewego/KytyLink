@@ -381,6 +381,10 @@ smooth: Game, Network or Device.
 | 2560x1440 | 221 |
 | 3840x2160 | 498 |
 
+**Marked as video.** Datagrams can carry a mark (DSCP AF41) by which some networks put them in a queue for video. Up to version 0.1.0 all had it. Now none has it by itself, because more was lost with it on the one
+network where that was measured: a Steam Deck on 5 GHz, 60 Mbit/s to it and 250 small packets a second from it, test programs, twice three seconds each. With the mark at both ends 0.04 and 2.81 % were
+lost, without it 0.00 and 0.09 %. Another network may do better with it: `--mark-video` marks what the app sends, which is little. The pictures are marked, or not, by the machine with Kyty: a Kyty that was built with 0.1.0 marks them always. The tables below were measured with the mark.
+
 The app asks for the size of its screen. Settings, Picture size takes a smaller one. Settings, Bitrate sets a ceiling. When that is too low for the size, there are fewer pictures instead
 of worse ones: 3840x2160 at 50 Mbit/s has 30 a second. A game that makes fewer than the screen shows has more for each.
 

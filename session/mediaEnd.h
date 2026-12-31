@@ -24,8 +24,9 @@ namespace KytyLink {
 // what they have to send, which takes the sealing of it and never a call of the system.
 class MediaEnd {
 public:
-	// Opens the port. `port` 0: the system chooses one.
-	bool                   Open(const Address& local, uint16_t port, Error& error);
+	// Opens the port. `port` 0: the system chooses one. `marked`: UdpSettings::marked.
+	bool                   Open(const Address& local, uint16_t port, Error& error, bool marked = false);
+	[[nodiscard]] bool     Marked() const { return m_socket.Got().marked; } // the system may have refused it
 	[[nodiscard]] uint16_t Port() const { return m_socket.Local().port; }
 	// From here on it can be used, until it goes.
 	bool Begin(SessionKeys keys, const Address& to, Error& error);
@@ -111,6 +112,7 @@ public:
 		uint64_t came       = 0;
 		uint64_t came_bytes = 0;
 		uint64_t lost       = 0;
+		uint64_t sent       = 0;
 	};
 	Traffic TakeTraffic();
 
@@ -132,6 +134,7 @@ private:
 	uint64_t m_came_bytes    = 0;
 	uint64_t m_newest        = 0; // number of the other end's datagrams
 	uint64_t m_newest_before = 0;
+	uint64_t m_sent_before   = 0;
 
 	std::mutex                   m_left_mutex;
 	std::array<DatagramBatch, 4> m_boxes; // a ring: some are filled while one is sent. A block of a title's sound and that for its pads are 30 at once

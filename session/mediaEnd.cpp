@@ -2,10 +2,11 @@
 
 namespace KytyLink {
 
-bool MediaEnd::Open(const Address& local, uint16_t port, Error& error) {
+bool MediaEnd::Open(const Address& local, uint16_t port, Error& error, bool marked) {
 	UdpSettings settings;
 	settings.local      = local;
 	settings.local.port = port;
+	settings.marked     = marked;
 	return m_socket.Open(settings, error);
 }
 
@@ -56,6 +57,7 @@ MediaEnd::Traffic MediaEnd::TakeTraffic() {
 	const uint64_t sent = m_newest - std::exchange(m_newest_before, m_newest);
 	Traffic        t {.came = std::exchange(m_came, 0), .came_bytes = std::exchange(m_came_bytes, 0)};
 	t.lost = sent - std::min(sent, t.came);
+	t.sent = m_socket.Counts().sent - std::exchange(m_sent_before, m_socket.Counts().sent);
 	return t;
 }
 
