@@ -27,13 +27,13 @@ Each device can be kept from starting and closing, on the machine with Kyty: in 
 
 ## What has been tried, and what has not
 
-This is the first version. "By its tests" means: a made-up game, a hidden window, both ends on one machine.
+"By its tests" means: a made-up game, a hidden window, both ends on one machine.
 
 | Where the app runs | Tried | Not tried yet |
 |---|---|---|
 | Windows PC, window | a real game from another machine, both on cable, GeForce RTX 4090, 2560x1440: 13 minutes in SDR with keyboard, mouse and a DualSense, 5 minutes in HDR | finding and pairing between two machines (by its tests only), Wi-Fi, a PC without Visual Studio, cards that are not from NVIDIA |
 | Linux PC, window | by its tests; the package starts on Debian 12, Ubuntu 24.04 and Arch as far as it goes without a graphics card | a real game, a desktop, HDR |
-| Steam Deck OLED | the app starts, and unpacks a test picture right | a real game |
+| Steam Deck OLED | by its owner: a real game, with its picture and the gyro | touch screen, trackpads and Steam's menus over a game: by their tests only |
 | SteamVR, on Windows or Linux | with a made-up headset, also the way from the window into VR and back | a real headset |
 | Steam Frame | in it, by its owner: the install file, starting it from Steam, pairing, a flat game in the window at 1920x1080 and 120 pictures a second, and a VR game with all of the app in VR; with a test program: unpacking pictures, and [its Wi-Fi](#network) | the way from the window into VR and back |
 | Meta Quest 3 and 3S | the package is built | all of it |
@@ -146,7 +146,7 @@ put in again at that moment. Not with **Watch** and not in a VR game.
 not on a Quest. **Not tried with a real controller yet**: it follows what others have measured, and that is why it is off by itself, and the controller vibrates simply. So it does too when it does not take the haptics,
 and always with `--plain-vibration`. How strong it is you set in Kyty's menu, Settings, Controllers, as for a controller there. Of two controllers on one receiver only one gets it.
 
-**A Steam Controller** (2015, 2026) or a Steam Deck's own controls work without Steam too, by SDL's drivers; not tried with real ones yet. If something is in the way, **Controllers** in the settings says it.
+**A Steam Controller** (2015, 2026) or a Steam Deck's own controls work without Steam too, by SDL's drivers. A Deck's were tried on a real one, a Steam Controller not yet. If something is in the way, **Controllers** in the settings says it.
 "No access", on Linux: the system does not let you open it, which two rules for udev allow ([what to do](packages/linux/HOWTO.md#a-steam-controller-without-steam)). "Steam runs": Steam may use it at
 the same time and press keys with it. Close Steam, or start KytyLink from Steam.
 Steam leaves the motion sensor of a Steam Deck off when nothing of its own wants it. With **Controllers** on Direct, KytyLink switches it on for as long as a game is on the screen, and off again when you disconnect.
@@ -160,7 +160,7 @@ tilt the Deck like a steering wheel. **Gyro aim** says what turns the game to th
   of a second, it is as Yaw.
 - **Roll**: tilt it like a steering wheel. The game gets what the sensor says.
 
-Games that turn a pointer by the controller's place in space, and not by its turning, are better off with Yaw or Roll. **Tried with made-up motion only**, not yet on a Deck. It is for "Controllers" on Direct: with Steam Input the gyro is Steam's to set.
+Games that turn a pointer by the controller's place in space, and not by its turning, are better off with Yaw or Roll. Tried on one Deck, by its owner; its tests have made-up motion. It is for "Controllers" on Direct: with Steam Input the gyro is Steam's to set.
 
 **Steam's menus** over the app, on a Steam Deck and wherever else Steam's Gaming Mode shows it: as long as one is open, nothing of controllers, keys, pointer, touch or gyro reaches the game or the app's pages;
 only Steam's own keyboard types into the pages. What was held is let go, and a button that is still down when the menu closes counts from its next press on. Picture and sound go on. The Steam button itself is PS for the game, as long as controllers are on "Direct",

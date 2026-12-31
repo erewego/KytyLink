@@ -10,7 +10,7 @@ The `.AppImage`: allow it to be run (`chmod +x kytylink-*.AppImage`, or its prop
 The `.tar.gz`, the same without FUSE: unpack it and start `AppRun` in the folder.
 
 **In Steam**: put it where it is to stay, then in the app Settings > Add to Steam. If Steam runs, close it while the app is open, and start it again when the row says "In Steam". On a Steam Deck do that on
-the desktop; then it is to be in Gaming Mode as well. Neither has been tried with a real Steam. On a Steam Deck OLED the app starts and unpacks a test picture right; no real game has been tried there yet.
+the desktop; then it is to be in Gaming Mode as well. Neither has been tried with a real Steam. On a Steam Deck OLED a real game has been tried, with its picture and the gyro.
 
 ## Connect
 
