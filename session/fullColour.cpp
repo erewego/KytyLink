@@ -1,6 +1,7 @@
 #include "session/fullColour.h"
 
 #include <algorithm>
+#include <bit>
 
 namespace KytyLink {
 
@@ -9,7 +10,9 @@ namespace {
 constexpr uint64_t MINUTE_US  = 60000000;
 constexpr uint64_t MOST_PAUSE = 10 * MINUTE_US;
 constexpr uint64_t HELD_US    = 10 * MINUTE_US; // so long it has to run for the pauses to begin anew
-constexpr uint32_t CLEAR      = 4;               // seconds in a row in which nearly all waited, and it is given up for now
+constexpr uint32_t CLEAR      = 4;               // tries in a row in which nearly all waited, and it is given up for now
+constexpr uint32_t LATELY     = 7;               // of so many seconds while it runs
+constexpr uint32_t MOST_BAD   = 5;               // were so many too slow, it is given up. Not fewer: 3 s of a slow network can lie in four of these seconds
 constexpr uint32_t BELOW      = 3;               // in which 4:2:0 had too little for itself, and the network is called slow
 constexpr uint32_t IS_WELL    = 5;               // seconds that it runs well, and the network is not called slow any more
 constexpr uint32_t AS_ASKED   = 95;              // per cent
@@ -22,6 +25,14 @@ bool IsBad(const FullColour::Second& s) {
 // Nine in ten. (On a machine with twice as many threads as it can run it was one in nine.)
 bool NearlyAllWaited(const FullColour::Second& s) {
 	return s.tried != 0 && s.waited * 10 >= s.tried * 9;
+}
+
+bool MostWaited(const FullColour::Second& s) {
+	return s.tried != 0 && s.waited * 2 >= s.tried;
+}
+
+bool HasAll(const FullColour::Second& s) {
+	return s.share >= AS_ASKED && s.left_out == 0;
 }
 
 } // namespace
@@ -57,7 +68,7 @@ void FullColour::Look(uint64_t now_us, const Second& s) {
 		return;
 	}
 	if (m_state == State::Tries) {
-		if (s.share < AS_ASKED || s.left_out != 0) { // 4:2:0 itself is too much, or still on its way up again: this is no try, and there is no hurry with the next one
+		if (!HasAll(s)) { // 4:2:0 itself is too much, or still on its way up again: this is no try, and there is no hurry with the next one
 			m_too_slow = m_too_slow || ++m_below >= BELOW;
 			return;
 		}
@@ -67,7 +78,7 @@ void FullColour::Look(uint64_t now_us, const Second& s) {
 		}
 		if (s.waited * 2 <= s.tried) {
 			m_state  = State::Runs;
-			m_bad    = 0;
+			m_lately = 0;
 			m_good   = 0;
 			m_from   = now_us;
 			m_judged = m_kbit;
@@ -80,11 +91,11 @@ void FullColour::Look(uint64_t now_us, const Second& s) {
 		return;
 	}
 	const bool bad = IsBad(s);
-	m_bad          = bad && NearlyAllWaited(s) ? m_bad + 1 : 0;
+	m_lately       = HasAll(s) ? 0 : (m_lately << 1 | (bad && MostWaited(s) ? 1 : 0)) & ((1u << LATELY) - 1);
 	m_good         = bad ? 0 : m_good + 1;
 	m_too_slow     = m_too_slow && m_good < IS_WELL;
 	m_pause        = now_us >= m_from + HELD_US ? 0 : m_pause;
-	if (m_bad >= CLEAR) {
+	if (std::popcount(m_lately) >= static_cast<int>(MOST_BAD)) {
 		Rest(now_us);
 	}
 }

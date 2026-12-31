@@ -1798,7 +1798,9 @@ void WhenFullColour() {
 	CHECK(look(fine) && !c.Tries() && look(fine, 100)); // the first second that says something
 	CHECK(look(low, 3) && look(fine) && look(low, 3) && look(dip, 100)); // it was slow, and is not any more
 	CHECK(look(still, 50) && look(memory, 50) && look(sluggish, 50));
-	CHECK(look(low, 2) && look(still, 20) && look(low) && !look(low) && c.TooSlow()); // four in a row, with a pause of the title's in between
+	CHECK(look(low, 2) && look(still, 20) && look(low, 2) && !look(low) && c.TooSlow()); // five in a row, with a pause of the title's in between
+	begin();
+	CHECK(look(fine) && look(low, 3) && look(dip) && look(low) && !look(low)); // one that is only better sets nothing back
 	begin(); // at once, when the player has set it anew
 	CHECK(look(sluggish)); // a title that is slow by itself is as good as any
 	begin();
@@ -1806,7 +1808,7 @@ void WhenFullColour() {
 	begin();
 	CHECK(!look(unclear, 100) && c.Tries() && !c.TooSlow() && look(fine)); // or very busy: it is tried for as long as nothing is clear
 	begin();
-	CHECK(look(fine) && look(out, 3) && !look(out)); // left out is as bad as made small
+	CHECK(look(fine) && look(out, 4) && !look(out)); // left out is as bad as made small
 
 	// Too slow from the start: it is never shown, and the tries become rare.
 	begin();
@@ -1815,8 +1817,8 @@ void WhenFullColour() {
 		CHECK(rests() == pause && c.TooSlow() && !look(slow, 4));
 	}
 	CHECK(rests() == 600 && look(fine) && c.TooSlow() && look(fine, 5) && !c.TooSlow()); // it became quicker
-	CHECK(!look(low, 4) && rests() == 600); // not to and fro
-	CHECK(look(fine, 700) && !look(low, 4) && rests() == 60); // but long ago does not count
+	CHECK(!look(low, 5) && rests() == 600); // not to and fro
+	CHECK(look(fine, 700) && !look(low, 5) && rests() == 60); // but long ago does not count
 	begin();
 	CHECK(!look(low, 2) && !c.TooSlow() && !look(low) && c.TooSlow() && !look(out, 100) && c.Tries()); // 4:2:0 itself is too much. As soon as it is not any more, it is tried
 	CHECK(look(fine));
@@ -1835,6 +1837,50 @@ void WhenFullColour() {
 	CHECK(c.May());
 	c.Asks(900000);
 	CHECK(!c.May() && c.Tries());
+}
+
+// The same by seconds that a host has written down, on a machine that was busy with other tests. Of a title in clumps, but for one.
+void WhenFullColourAsItWas() {
+	struct Line {
+		uint32_t pictures, left_out, share, tried, waited;
+	};
+	KytyLink::FullColour c;
+	uint64_t             now = 1000000;
+	const auto           look = [&](const Line& l) { c.Look(now += SECOND, {.pictures = l.pictures, .left_out = l.left_out, .share = l.share, .tried = l.tried, .waited = l.waited}); };
+	const auto           runs = [&] {
+		c.Begin();
+		look({60, 0, 100, 60, 0});
+		CHECK(c.May());
+	};
+	// How many of them it takes until full colour is given up; 0: it stays.
+	const auto given_up = [&](std::span<const Line> lines) {
+		runs();
+		for (size_t i = 0; i < lines.size(); i++) {
+			look(lines[i]);
+			if (!c.May()) {
+				return i + 1;
+			}
+		}
+		return size_t {0};
+	};
+
+	// The network has become too slow and stays so. There was always a second in which not nearly all waited, and for that it took 8, 7, 7 and 8 s.
+	constexpr Line to_200[] = {{50, 0, 46, 49, 32}, {48, 0, 58, 49, 49}, {50, 0, 56, 48, 46}, {48, 0, 50, 49, 43}, {48, 0, 55, 49, 49}, {50, 0, 55, 48, 48}, {48, 0, 55, 50, 50}, {49, 0, 55, 48, 48}};
+	constexpr Line again[]  = {{50, 0, 53, 46, 34}, {48, 0, 59, 50, 50}, {49, 0, 47, 48, 40}, {49, 0, 52, 49, 48}, {48, 0, 52, 49, 49}, {50, 0, 52, 48, 48}, {48, 0, 52, 50, 50}};
+	constexpr Line third[]  = {{50, 0, 55, 44, 32}, {48, 0, 58, 50, 50}, {49, 0, 47, 48, 34}, {49, 0, 54, 49, 47}, {48, 0, 54, 49, 49}, {50, 0, 54, 48, 48}, {48, 0, 54, 50, 50}};
+	constexpr Line to_230[] = {{50, 0, 59, 46, 36}, {48, 0, 67, 50, 50}, {49, 0, 65, 48, 46}, {49, 0, 56, 49, 41}, {48, 0, 61, 49, 49}, {50, 0, 61, 48, 48}, {48, 0, 61, 50, 50}, {48, 0, 61, 48, 48}};
+	for (const std::span<const Line> drop: {std::span<const Line>(to_200), std::span<const Line>(again), std::span<const Line>(third), std::span<const Line>(to_230)}) {
+		CHECK(given_up(drop) == 5 && c.TooSlow());
+	}
+
+	// It is slow for 2 and 3 s and as quick as before after that: 200 Mbit/s, and 60.
+	constexpr Line two_seconds[]   = {{48, 0, 76, 17, 8}, {50, 0, 67, 48, 42}, {48, 0, 69, 50, 30}, {48, 0, 71, 48, 0}, {50, 0, 74, 49, 0}, {48, 0, 78, 49, 0}};
+	constexpr Line three_seconds[] = {{50, 0, 77, 16, 8}, {48, 0, 67, 49, 43}, {48, 0, 69, 49, 49}, {50, 0, 70, 49, 30}, {48, 0, 72, 49, 0}, {50, 0, 74, 48, 0}, {48, 0, 79, 50, 0}};
+	constexpr Line to_60[]         = {{50, 5, 33, 51, 39}, {59, 2, 16, 57, 57}, {59, 0, 16, 60, 60}, {59, 0, 17, 60, 13}, {56, 0, 30, 56, 0},  {48, 0, 44, 48, 0},
+	                                  {50, 0, 54, 48, 0},  {48, 0, 64, 50, 0},  {48, 0, 74, 48, 1},  {50, 0, 84, 24, 1},  {48, 0, 94, 0, 0},   {49, 0, 100, 0, 0}};
+	for (const std::span<const Line> dip: {std::span<const Line>(two_seconds), std::span<const Line>(three_seconds), std::span<const Line>(to_60)}) {
+		CHECK(given_up(dip) == 0 && !c.TooSlow());
+	}
 }
 
 // The same through a network. 1920x1080 needs some 190 Mbit/s while a picture goes out, and in full colour 290.
@@ -1896,9 +1942,39 @@ void ColourOnASlowNetwork() {
 	CHECK(watcher.wrong == 0 && rig.host.Status().connection == 1);
 }
 
+// What FullColour was told each second, for a test that fails only now and then: by its end nobody can say any more what the seconds were like.
+class ColourSeconds {
+public:
+	const HostStatus& Note(HostStatus h) {
+		const std::array<uint32_t, 6> now {h.pictures, h.left_out, h.quality, h.tried.pictures, h.tried.waited, h.kbit};
+		if (m_all.empty() || m_all.back().figures != now || m_all.back().colour != h.half_colour) {
+			m_all.push_back({NowUs(), now, h.half_colour});
+		}
+		m_last = h;
+		return m_last;
+	}
+	void Print(uint64_t from) const {
+		for (const auto& s: m_all) {
+			std::printf("  %5.1f s: %2u pictures, %2u left out, %3u %% of the bytes, %2u of %2u waited, %3u Mbit/s; %s\n", (static_cast<double>(s.at) - static_cast<double>(from)) / 1e6, s.figures[0], s.figures[1],
+			            s.figures[2], s.figures[4], s.figures[3], s.figures[5] / 1000, s.colour == HalfColour::No ? "full colour" : s.colour == HalfColour::Network ? "4:2:0, the network" : "4:2:0");
+		}
+	}
+
+private:
+	struct One {
+		uint64_t                at = 0;
+		std::array<uint32_t, 6> figures;
+		HalfColour              colour;
+	};
+	std::vector<One> m_all;
+	HostStatus       m_last;
+};
+
 // Frame generation on a busy card hands over two or three pictures within 3 ms and then none for 40, 61 a second in all: that is the title, and full colour stays on a network that has room for it.
 // For a second it does not when the title's rate is said to be 72: that is more than what was tried.
 void ColourInClumps() {
+	const int  before = g_failed;
+	ColourSeconds seconds;
 	HostOffer offer   = Offer(1920, 1080);
 	offer.full_colour = true;
 	Rig rig(offer);
@@ -1920,9 +1996,8 @@ void ColourInClumps() {
 		HandOver(rig.host, clumps);
 		over = true;
 	});
-	const auto     colour = [&] { return rig.host.Status().half_colour; };
 	const uint64_t from   = NowUs();
-	CHECK(Until(6 * SECOND, [&] { return colour() == HalfColour::No; }));
+	CHECK(Until(6 * SECOND, [&] { return seconds.Note(rig.host.Status()).half_colour == HalfColour::No; }));
 	uint32_t half = 0, least = 100;
 	bool     slow = false;
 	for (int i = 0; NowUs() < from + 60 * SECOND; i++) {
@@ -1931,7 +2006,7 @@ void ColourInClumps() {
 			rig.host.Offer(offer);
 		}
 		Pause(SECOND / 10);
-		const auto h = rig.host.Status();
+		const auto h = seconds.Note(rig.host.Status());
 		half += h.half_colour != HalfColour::No ? 1 : 0;
 		slow  = slow || h.half_colour == HalfColour::Network;
 		least = h.quality != 0 ? std::min(least, h.quality) : least;
@@ -1939,12 +2014,15 @@ void ColourInClumps() {
 	const auto crowded = rig.host.Status().in_all.crowded;
 	rig.relay.mbit     = 200; // now it is the network
 	const uint64_t slower = NowUs();
-	CHECK(Until(12 * SECOND, [&] { return colour() == HalfColour::Network; }));
+	CHECK(Until(12 * SECOND, [&] { return seconds.Note(rig.host.Status()).half_colour == HalfColour::Network; }));
 	std::printf("clumps for a minute: not in full colour %u times of 600, %u %% of the bytes in the worst second, %llu crowded; at 200 Mbit/s 4:2:0 after %.1f s; the network's own thread up to %.1f ms late\n", half, least,
 	            static_cast<unsigned long long>(crowded), static_cast<double>(NowUs() - slower) / 1e6, static_cast<double>(rig.relay.LateUs()) / 1000);
 	CHECK(!slow && half <= 100 && crowded > 200); // (on a machine that is busy a try takes some seconds)
 	title.join();
 	CHECK(over && !IsFullColour(rig.app.Status().agreed.codec) && watcher.wrong == 0);
+	if (g_failed != before) {
+		seconds.Print(slower);
+	}
 }
 
 // The processors on which this program may run: in a container that can be fewer than the machine has, and any of them. None: that is not known here.
@@ -3560,6 +3638,7 @@ int main(int argc, char** argv) {
 	run("full colour", InFullColour);
 	run("told of the network", ToldOfTheNetwork);
 	run("when full colour", WhenFullColour);
+	run("when full colour, as it was", WhenFullColourAsItWas);
 	run("colour on a slow network", ColourOnASlowNetwork, true); // a network that is just enough: whatever else the machine does looks like less of it
 	run("colour on a busy machine", ColourOnABusyMachine);
 	run("colour in clumps", ColourInClumps);
