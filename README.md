@@ -33,7 +33,7 @@ Each device can be kept from starting and closing, on the machine with Kyty: in 
 |---|---|---|
 | Windows PC, window | a real game from another machine, both on cable, GeForce RTX 4090, 2560x1440: 13 minutes in SDR with keyboard, mouse and a DualSense, 5 minutes in HDR | finding and pairing between two machines (by its tests only), Wi-Fi, a PC without Visual Studio, cards that are not from NVIDIA |
 | Linux PC, window | by its tests; the package starts on Debian 12, Ubuntu 24.04 and Arch as far as it goes without a graphics card | a real game, a desktop, HDR |
-| Steam Deck OLED | by its owner: a real game, with its picture and the gyro | touch screen, trackpads and Steam's menus over a game: by their tests only |
+| Steam Deck OLED | by its owner: real games over Wi-Fi, with the picture, the gyro and the trackpads | touch screen, and Steam's menus over a game: by their tests only |
 | SteamVR, on Windows or Linux | with a made-up headset, also the way from the window into VR and back | a real headset |
 | Steam Frame | in it, by its owner: the install file, starting it from Steam, pairing, a flat game in the window at 1920x1080 and 120 pictures a second, and a VR game with all of the app in VR; with a test program: unpacking pictures, and [its Wi-Fi](#network) | the way from the window into VR and back |
 | Meta Quest 3 and 3S | the package is built | all of it |
