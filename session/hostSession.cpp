@@ -610,6 +610,7 @@ void HostSession::Inside::Look() {
 	status.spare     = f.spare;
 	status.crowded   = f.crowded;
 	status.quality   = f.quality;
+	status.tried     = f.tried;
 	status.encode    = f.encode;
 	status.network   = f.network;
 	status.in_all.left_out += f.left_out;
