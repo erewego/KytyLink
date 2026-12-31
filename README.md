@@ -290,7 +290,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
 | Connection warning | On or Off: "Weak network" at the edge of the picture, [while it is so](#how-well-it-runs). Not in a headset |
 | Eye tracking | when a headset that has it was used |
-| Add to Steam, Report, Quit | |
+| Add to Steam, Report, Quit | and under them the version of this app |
 
 **Tone mapping** says what becomes of all that is brighter than an SDR screen. Natural is like Kyty on an SDR TV, Highlights keeps more of what is in bright places, Contrast is stronger.
 

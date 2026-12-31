@@ -139,6 +139,8 @@ void TheData() {
 	MadeUpLibrary   library; // there is no service
 	SessionSecret   secret;
 	PagesData       data(session, library, secret);
+	const std::string version = data.State().version; // this app's, for the last line of the settings
+	CHECK(std::ranges::count(version, '.') == 2 && version.find_first_not_of("0123456789.") == std::string::npos);
 	const PlayerCan can {.width = 2560, .height = 1440};
 	uint64_t        now    = 10 * SECOND_US;
 	const auto      follow = [&](uint64_t later = 0) -> const AppState& {

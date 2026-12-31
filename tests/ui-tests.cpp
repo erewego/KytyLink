@@ -1727,6 +1727,70 @@ void SettingsValues() {
 
 const std::vector<std::pair<int, int>> SIZES = {{1280, 800}, {1920, 1080}, {3840, 2160}, {1920, 1200}, {1024, 768}, {800, 1280}, {3440, 1440}};
 
+// Which version of the app it is: the last line of the settings, under all rows. It is seen whole once the last row has the focus or the page was turned to its end; nothing can
+// be done with it, and without it every row lies where it lies with it.
+void TheVersionAtTheEnd() {
+	auto sizes = SIZES;
+	sizes.emplace_back(640, 480);
+	for (const auto [width, height]: sizes) {
+		for (const By by: {By::Pad, By::Keys, By::Pointer}) {
+			for (const bool headset: {false, true}) {
+				g_where        = std::string(NameOf(by)) + ", " + std::to_string(width) + "x" + std::to_string(height) + (headset ? ", headset" : "");
+				const auto page = [&](const char* version, const std::function<void(Player&)>& look) {
+					Player p(by, [&](MadeUpData& d) {
+						d.Connected(5);
+						d.state.version = version;
+						d.state.headset = headset;
+						d.state.steam   = headset ? SteamEntry::NotHere : SteamEntry::There;
+					}, width, height);
+					p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
+					look(p);
+				};
+				std::vector<std::pair<uint64_t, Rect>> rows;
+				page("", [&](Player& p) {
+					CHECK(!p.Says("KytyLink 1.2.3") && !p.Says("KytyLink "));
+					for (const auto& e: p.pages->Elements()) {
+						if (e.key != 0) rows.emplace_back(e.key, e.rect);
+					}
+				});
+				page("1.2.3", [&](Player& p) {
+					size_t         at   = 0;
+					const Element* line = nullptr;
+					for (const auto& e: p.pages->Elements()) {
+						if (e.key != 0) {
+							CHECK(at < rows.size() && rows[at].first == e.key && Near(rows[at].second.x, e.rect.x) && Near(rows[at].second.y, e.rect.y) && Near(rows[at].second.Bottom(), e.rect.Bottom()));
+							at++;
+						} else if (e.text == "KytyLink 1.2.3") {
+							CHECK(line == nullptr);
+							line = &e;
+						}
+					}
+					CHECK(at == rows.size() && line != nullptr && line->act == Act::None && line->look == Look::Note && line->scrolls);
+					for (const auto& e: p.pages->Elements()) {
+						CHECK(!e.scrolls || &e == line || e.rect.Bottom() <= line->rect.y);
+					}
+					if (by == By::Pointer) {
+						PageEvent e;
+						e.kind = Kind::Scroll;
+						e.y    = -1;
+						for (int i = 0; i < 60; i++) p.Send(e);
+						e.y = 1;
+						for (int i = 0; i < 60; i++) p.Send(e);
+					} else {
+						CHECK(p.Reach(p.Find(Act::Quit)->key));
+					}
+					const auto  all  = p.pages->Elements();
+					const auto  last = std::ranges::find(all, "KytyLink 1.2.3", &Element::text);
+					const auto  quit = std::ranges::find(all, Act::Quit, &Element::act);
+					const auto& view = p.pages->View();
+					CHECK(last != all.end() && p.pages->Shown(*last).y >= view.y && p.pages->Shown(*last).Bottom() <= view.Bottom());
+					CHECK(p.pages->Shown(*quit).y >= view.y && p.pages->Shown(*quit).Bottom() <= view.Bottom());
+				});
+			}
+		}
+	}
+}
+
 // From every place the running title can be got to again, and every place from there: with few titles, no tile lies under them.
 void FewTitlesWhileOneRuns() {
 	for (const By way: {By::Pad, By::Keys}) {
@@ -6045,6 +6109,7 @@ int main(int argc, char** argv) {
 		{"only a text", OnlyAText},
 		{"swapped signs", SwappedSigns},
 		{"settings' values", SettingsValues},
+		{"the version at the settings' end", TheVersionAtTheEnd},
 		{"picture over the title", PictureOverTitle},
 		{"what the picture is", WhatThePictureIs},
 		{"sign over the title", SignOverTitle},

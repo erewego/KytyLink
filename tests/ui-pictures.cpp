@@ -268,6 +268,8 @@ const std::vector<Scene> SCENES = {
 	{"settings", [](MadeUpData& d) { d.Connected(15); }, [](Player& p) { p.Tab(); }},
 	{"settings-swapped", [](MadeUpData& d) { d.Connected(15); d.state.settings.swaps_buttons = true; }, [](Player& p) { p.Tab(); p.Move(Direction::Down); }, By::Pad, PadLook::PlayStation},
 	{"settings-picture", [](MadeUpData& d) { d.Connected(15); d.state.settings.brightness = -3; d.state.settings.tone = ToneStyle::Contrast; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 9); }},
+	{"settings-end", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::There; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 30); }},
+	{"settings-end-headset", [](MadeUpData& d) { d.Connected(15); d.state.headset = d.state.follows_eyes = true; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 30); }},
 	{"settings-steam", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::Missing; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 13); }},
 	{"settings-steam-close", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::Missing; d.state.steam_step = SteamStep::CloseFirst; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 13); }},
 	{"settings-steam-in", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::There; }, [](Player& p) { p.Tab(); }},
@@ -332,7 +334,7 @@ int main(int argc, char** argv) {
 	for (const auto [width, height, all]: {std::tuple {1280, 800, true}, {1920, 1080, true}, {3840, 2160, false}, {1920, 1200, false}}) {
 		for (const auto& s: SCENES) {
 			const std::string name = s.name;
-			if ((argc > 2 && name.find(argv[2]) == std::string::npos) || (!all && name != "library-running" && name != "code" && name != "library-pointer" && name != "library" && name != "starting")) {
+			if ((argc > 2 && name.find(argv[2]) == std::string::npos) || (!all && name != "library-running" && name != "code" && name != "library-pointer" && name != "library" && name != "starting" && !name.starts_with("settings-end"))) {
 				continue;
 			}
 			OwnPictures data;

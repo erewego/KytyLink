@@ -86,6 +86,7 @@ PagesData::PagesData(Session& session, TitleLibrary& library, const SessionSecre
 }
 
 PagesData::PagesData(Session& session, TitleLibrary& library): m_session(session), m_library(library) {
+	m_state.version      = KYTYLINK_VERSION;
 	m_state.may_start    = false;
 	m_state.has_service  = false;
 	m_state.may_pair     = false;

@@ -755,7 +755,14 @@ void Pages::BuildSettings() {
 	auto& quit   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Quit, Act::Quit);
 	quit.scrolls = true;
 	quit.verb    = Text::Quit;
-	m_content    = y + ROW_HEIGHT + VIEW_TOP - Style::TOP;
+	y += ROW_HEIGHT;
+	if (!s.version.empty()) { // no row: nothing can be done with it
+		constexpr float LINE = 30;
+		y += GAP;
+		Add(Look::Note, {column.x + 28, y, column.w - 56, LINE}, "KytyLink " + s.version).scrolls = true;
+		y += LINE;
+	}
+	m_content = y + VIEW_TOP - Style::TOP;
 }
 
 void Pages::BuildPanel() {

@@ -1163,7 +1163,7 @@ void Pages::KeepInView(const Element& e) {
 		m_scroll_to = e.look == Look::Tile ? RestFor(static_cast<int>(std::lround((e.rect.y - m_row_first) / m_row_step)), m_scroll_to) : 0;
 		return;
 	}
-	m_scroll_to = std::max(m_scroll_to, e.rect.Bottom() + VIEW_EDGE - m_view.Bottom());
+	m_scroll_to = std::max(m_scroll_to, e.act == Act::Quit ? m_content - m_view.h : e.rect.Bottom() + VIEW_EDGE - m_view.Bottom()); // (under the last row stands what takes no focus)
 	m_scroll_to = std::min(m_scroll_to, e.rect.y - VIEW_EDGE - m_view.y);
 }
 
