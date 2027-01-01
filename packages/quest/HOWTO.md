@@ -7,7 +7,7 @@ It runs in the headset itself, without a PC. **Nobody has tried it in a Quest ye
 1. Update the headset. Switch on developer mode as [Meta describes](https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/): it needs an account that is
    verified as a developer's, and on Windows Meta's driver for the cable.
 2. Get Google's [platform-tools](https://developer.android.com/tools/releases/platform-tools), and put the `.apk` into the same folder.
-3. Connect the headset by cable, put it on and allow debugging. In that folder type `./adb install kytylink-0.1.3-quest.apk` (Windows: `.\adb install ...`).
+3. Connect the headset by cable, put it on and allow debugging. In that folder type `./adb install kytylink-0.1.4-quest.apk` (Windows: `.\adb install ...`).
 
 A newer version goes over the old one: `./adb install -r ...`. The app says at the end of its settings when there is one; it cannot install it itself.
 
