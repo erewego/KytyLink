@@ -18,7 +18,7 @@ Leave Steam Input on for it. Its pictures show in Steam after the headset has re
 | If | Then |
 |---|---|
 | there is no browser on the desktop | install Firefox in Discover, the desktop's own shop |
-| the file opens as text, or nothing happens | open Konsole on the desktop, and paste this line: `curl -fsSL https://github.com/erewego/KytyLink/releases/download/v0.1.2/frame.sh \| sh` |
+| the file opens as text, or nothing happens | open Konsole on the desktop, and paste this line: `curl -fsSL https://github.com/erewego/KytyLink/releases/download/v0.1.3/frame.sh \| sh` |
 | "Not downloaded" | the line below it says where to look: the internet, the headset's date, or a new install file |
 | "No answer" | Steam was asked and has not answered. Look in the library. If KytyLink is not there: Steam, Games, **Add a Non-Steam Game to My Library**, KytyLink |
 | "Old entry" | Steam has a KytyLink that is not there any more, or that is not ours to change. Remove it from the library, and open the file again |
@@ -76,14 +76,14 @@ not installed: `install.txt` in the same folder. In that one the path of your ho
 
 ## From a PC, for developers
 
-`kytylink-0.1.2-frame.tar.gz` is the package alone. It runs from wherever it is unpacked. In the headset switch on developer mode (Steam Settings > System) and set a password for the user (Developer). Then on a PC
+`kytylink-0.1.3-frame.tar.gz` is the package alone. It runs from wherever it is unpacked. In the headset switch on developer mode (Steam Settings > System) and set a password for the user (Developer). Then on a PC
 in the same network:
 
 ```
-scp kytylink-0.1.2-frame.tar.gz steamos@frame:
-ssh steamos@frame "tar xzf kytylink-0.1.2-frame.tar.gz"
-ssh steamos@frame ./kytylink-0.1.2-frame/kytylink.sh --install --yes --hidden    # as the file above does it, without its question. What it did is written there
-ssh steamos@frame ./kytylink-0.1.2-frame/kytylink.sh                       # or without that: it starts as it lies there, while the headset is worn
+scp kytylink-0.1.3-frame.tar.gz steamos@frame:
+ssh steamos@frame "tar xzf kytylink-0.1.3-frame.tar.gz"
+ssh steamos@frame ./kytylink-0.1.3-frame/kytylink.sh --install --yes --hidden    # as the file above does it, without its question. What it did is written there
+ssh steamos@frame ./kytylink-0.1.3-frame/kytylink.sh                       # or without that: it starts as it lies there, while the headset is worn
 ```
 
 If the name `frame` is not found, use the headset's address from its network settings. In a window that Steam has not started the controllers' ray works the pages as a mouse, and their buttons do nothing.

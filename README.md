@@ -99,7 +99,7 @@ cameras do not see stays connected, for as long as the headset says that it is t
 
 ### A newer version
 
-From the version after 0.1.2 on, the app looks at most once a day whether there is a newer one, and the last line of its settings then says "New" and which. **Update** beside it downloads and checks it, puts it in the old one's place and starts it. Nothing happens by itself, and
+From 0.1.3 on, the app looks at most once a day whether there is a newer one, and the last line of its settings then says "New" and which. **Update** beside it downloads and checks it, puts it in the old one's place and starts it. Nothing happens by itself, and
 nothing while you play or are connected: then it says "Disconnect first". Pairing, settings and the entry in Steam stay. It is for the app alone: Kyty on the other machine has its own way.
 
 | | |
