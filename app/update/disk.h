@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 
 namespace KytyLink {
@@ -43,6 +44,15 @@ public:
 private:
 	intptr_t m_file = -1;
 };
+
+// By this it is seen that somebody has put another file in one's place.
+struct FileMark {
+	uintmax_t                       bytes = 0;
+	std::filesystem::file_time_type written;
+
+	bool operator==(const FileMark&) const = default;
+};
+std::optional<FileMark> MarkOf(const std::filesystem::path& file); // none: it is not there
 
 // What the player is told when the system has said this about a file.
 UpdateFault FaultOf(int system_code);

@@ -216,7 +216,8 @@ int RunInstall(const Options& options) {
 		std::printf("%s.\nGet a new install file from the page of releases.\n", options.task == Task::Remove ? "Not removed" : "Not installed");
 		return INSTALL_FAILED_NOT_SEEN;
 	}
-	places.version = KYTYLINK_VERSION;
+	places.version    = KYTYLINK_VERSION;
+	places.files_only = options.files;
 	std::optional<InstallWindow> window;
 	if (!options.hidden) {
 		window.emplace();

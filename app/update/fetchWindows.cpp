@@ -7,7 +7,7 @@
 #include <winhttp.h>
 
 #include <algorithm>
-#include <array>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -18,20 +18,27 @@ namespace {
 constexpr DWORD LOOK_MS = 50;
 
 // The asynchronous kind, because only there a request can be ended while it waits. What it has to say comes in threads of the system's, one at a time; the one that asks waits for it.
+//
+// The system writes into this until it has said that the request is closed, and nobody knows how long that takes, as with a name server that does not answer. Whoever asks does not wait for it: the last of the two
+// that lets go of this deletes it.
 struct Waits {
-	HANDLE              news   = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-	HANDLE              closed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-	std::atomic<bool>   failed = false;
-	std::atomic<DWORD>  bytes  = 0;
+	HANDLE               news   = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	std::atomic<bool>    failed = false;
+	std::atomic<DWORD>   bytes  = 0;
+	std::atomic<int>     held   = 1; // by the one that asks, and by the system
+	std::vector<uint8_t> room   = std::vector<uint8_t>(size_t {64} << 10u);
 
 	Waits() = default;
-	~Waits() {
-		news != nullptr ? CloseHandle(news) : 0;
-		closed != nullptr ? CloseHandle(closed) : 0;
-	}
+	~Waits() { news != nullptr ? CloseHandle(news) : 0; }
 	Waits(const Waits&)            = delete;
 	Waits& operator=(const Waits&) = delete;
 };
+
+void LetGo(Waits* waits) {
+	if (waits->held.fetch_sub(1) == 1) {
+		delete waits;
+	}
+}
 
 void CALLBACK Hear(HINTERNET, DWORD_PTR context, DWORD what, void*, DWORD bytes) {
 	auto* const waits = reinterpret_cast<Waits*>(context);
@@ -43,7 +50,7 @@ void CALLBACK Hear(HINTERNET, DWORD_PTR context, DWORD what, void*, DWORD bytes)
 		case WINHTTP_CALLBACK_STATUS_READ_COMPLETE: waits->bytes = bytes; SetEvent(waits->news); break;
 		case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
 		case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE: SetEvent(waits->news); break;
-		case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING: SetEvent(waits->closed); break; // the last one
+		case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING: LetGo(waits); break; // the last one
 		default: break;
 	}
 }
@@ -73,9 +80,9 @@ public:
 		const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
 		const std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength + size_t {parts.dwExtraInfoLength});
 
-		Waits  waits; // (outlives the request)
+		const std::unique_ptr<Waits, decltype(&LetGo)> waits(new Waits, LetGo);
 		Handle session(WinHttpOpen(L"KytyLink", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
-		if (session.is == nullptr || waits.news == nullptr || waits.closed == nullptr) {
+		if (session.is == nullptr || waits->news == nullptr) {
 			return Got::NoConnection;
 		}
 		WinHttpSetTimeouts(session.is, 20000, 20000, 30000, 30000);
@@ -87,17 +94,18 @@ public:
 		DWORD      without  = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
 		DWORD      sent_on  = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
 		DWORD      times    = 3;
-		auto       self     = reinterpret_cast<DWORD_PTR>(&waits);
+		auto       self     = reinterpret_cast<DWORD_PTR>(waits.get());
 		const bool set      = WinHttpSetOption(request.is, WINHTTP_OPTION_DISABLE_FEATURE, &without, sizeof(without)) != 0 && WinHttpSetOption(request.is, WINHTTP_OPTION_REDIRECT_POLICY, &sent_on, sizeof(sent_on)) != 0 &&
 		                 WinHttpSetOption(request.is, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, &times, sizeof(times)) != 0 && WinHttpSetOption(request.is, WINHTTP_OPTION_CONTEXT_VALUE, &self, sizeof(self)) != 0;
-		if (!set || WinHttpSetStatusCallback(request.is, Hear, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK) {
+		if (!set) {
 			return Got::NoConnection;
 		}
-		std::vector<uint8_t> room(size_t {64} << 10u); // (it is written to by the system until the request is closed)
-		const Got            got = Ask(request.is, waits, room, most, take, stop);
-		request.Close();
-		WaitForSingleObject(waits.closed, INFINITE); // after this nobody calls Hear any more, and nobody writes into `room`
-		return got;
+		waits->held++;
+		if (WinHttpSetStatusCallback(request.is, Hear, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK) {
+			waits->held--;
+			return Got::NoConnection;
+		}
+		return Ask(request.is, *waits, most, take, stop);
 	}
 
 private:
@@ -111,7 +119,7 @@ private:
 		return false;
 	}
 
-	static Got Ask(HINTERNET request, Waits& waits, std::vector<uint8_t>& room, uint64_t most, const Take& take, const std::atomic<bool>& stop) {
+	static Got Ask(HINTERNET request, Waits& waits, uint64_t most, const Take& take, const std::atomic<bool>& stop) {
 		const auto broke = [&stop] { return stop ? Got::Stopped : Got::NoConnection; };
 		if (WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, reinterpret_cast<DWORD_PTR>(&waits)) == 0 || !Wait(waits, stop) || WinHttpReceiveResponse(request, nullptr) == 0 || !Wait(waits, stop)) {
 			return broke();
@@ -121,6 +129,7 @@ private:
 		if (WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX) == 0 || status != HTTP_STATUS_OK) {
 			return status == HTTP_STATUS_NOT_FOUND || status == HTTP_STATUS_GONE ? Got::NotThere : Got::NoConnection;
 		}
+		auto& room = waits.room;
 		for (uint64_t all = 0;;) {
 			if (WinHttpReadData(request, room.data(), static_cast<DWORD>(room.size()), nullptr) == 0 || !Wait(waits, stop)) {
 				return broke();

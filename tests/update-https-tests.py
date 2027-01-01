@@ -4,6 +4,7 @@ What counts here is who is believed, where a request may be sent on to, and what
 import http.server
 import os
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -101,6 +102,10 @@ try:
         check(get(plain, "/latest", None) == (ALL, "the file") and [a[2] for a in asked] == ["/latest", "/moved", "/there"], asked)
         only_these(asked)
     check(get(plain, "/nowhere", None)[0] == NOT_THERE and get(plain, "/there", None, "7")[0] == TOO_LARGE and get(plain, "/around", None)[0] == NO_CONNECTION and len(asked) == 4, asked)
+    # One that takes the request and never answers: whoever does not want it any more does not wait for it.
+    with socket.create_server(("localhost", 0)) as silent:
+        said = subprocess.run([PROGRAM, "fetch-stop", "http://localhost:%d/there" % silent.getsockname()[1], "20"], env=environment, capture_output=True, text=True, timeout=60)
+        check(said.returncode == 0 and int(said.stdout.split()[0]) < 300, said.stdout)
     if WINDOWS:
         check(get(first, "/there", None) == (NO_CONNECTION, "") and not asked and get(unnamed, "/there", None) == (NO_CONNECTION, "") and not asked, asked)
         raise SystemExit(0)

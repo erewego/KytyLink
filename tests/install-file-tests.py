@@ -410,6 +410,27 @@ def what_can_go_wrong():
     tool("uname", '[ "$1" = -m ] && echo aarch64 || echo Linux\n')
 
 
+def it_updates_itself():
+    """What the app does for that: with the real program, and with a Steam that could be asked."""
+    home = with_an_older_one()
+    home.says("0.0.9")
+    steam = home.path + "/.local/share/Steam"
+    os.remove(home.config + "/shortcuts.vdf")  # (an install with Steam would ask for it)
+    of_steam = lambda: {k: v for k, v in home.all().items() if k.startswith((steam, home.path + "/run"))}
+    with tarfile.open(work + "/server/kytylink-0.2.0-frame.tar.gz") as tar:
+        tar.extractall(home.own + "/down.x")
+    program = home.own + "/down.x/kytylink-0.2.0-frame/bin/kytylink"
+    # It is asked first whether it starts at all, which changes nothing and needs nothing.
+    before = home.all()
+    asked = subprocess.run([program, "--self-check"], env={"HOME": home.path}, capture_output=True, text=True, timeout=20)
+    check((asked.returncode, asked.stdout, asked.stderr) == (0, "KytyLink " + OURS + "\n", "") and home.all() == before, asked)
+    before = of_steam()
+    done = subprocess.run([program, "--install", "--yes", "--files", "--hidden"], env=home.env, capture_output=True, text=True, timeout=20)
+    check(done.returncode == 3 and done.stdout == "Installed.\nStart KytyLink again.\n" and home.version() == "0.2.0", done)
+    check(of_steam() == before, "nothing of Steam's has changed")
+    check(sorted(os.listdir(home.path + "/.local/share/applications")) == ["kytylink-remove.desktop", "kytylink.desktop"], "the menu's entries")
+
+
 def sent_on():
     """The page of releases has its files somewhere else, as GitHub does."""
     home = with_an_older_one()
@@ -654,7 +675,7 @@ def the_headset_s_layer():
 
 
 ALL = [the_entry, opened, what_can_go_wrong, sent_on, by_gio, stopped, an_older_entry, its_own_window, without_flock, in_a_terminal, a_newer_one_is_there, programs_that_break, other_windows, by_wget, the_headset_s_layer,
-       asked, nobody_to_ask, cancelled]
+       asked, nobody_to_ask, cancelled, it_updates_itself]
 for test in ALL[PART - 1 :: PARTS]:
     begin = time.monotonic()
     test()

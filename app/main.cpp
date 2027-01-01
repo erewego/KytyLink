@@ -1,6 +1,7 @@
 #include "app/system/thisSystem.h"
 #include "app/update/place.h"
 #include "app/window/appWindow.h"
+#include "app/window/selfCheck.h"
 #ifdef KYTYLINK_INSTALLS
 #include "app/system/programInMemory.h"
 #include "app/system/throughSteam.h"
@@ -53,6 +54,9 @@ int main(int argc, char** argv) {
 	} else if (!ReadOptions(argc - 1, argv + 1, options)) {
 		std::printf("%s", USAGE);
 		return 2;
+	}
+	if (options.task == Task::SelfCheck) {
+		return SelfCheck();
 	}
 #ifdef KYTYLINK_INSTALLS
 	if (options.task != Task::Play) {

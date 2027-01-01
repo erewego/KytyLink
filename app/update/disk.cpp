@@ -22,6 +22,14 @@ UpdateFault RoomFor(const std::filesystem::path& folder, uint64_t bytes) {
 	return !error && room.available < bytes ? UpdateFault::DiskFull : UpdateFault::None;
 }
 
+std::optional<FileMark> MarkOf(const std::filesystem::path& file) {
+	std::error_code error;
+	FileMark        mark;
+	mark.bytes   = std::filesystem::file_size(file, error);
+	mark.written = error ? mark.written : std::filesystem::last_write_time(file, error);
+	return error ? std::nullopt : std::optional(mark);
+}
+
 #ifdef _WIN32
 
 namespace {

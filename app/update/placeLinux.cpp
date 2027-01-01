@@ -13,6 +13,8 @@
 #include <fcntl.h>
 #include <fstream>
 #include <linux/close_range.h>
+#include <optional>
+#include <string_view>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/vfs.h>
@@ -35,9 +37,20 @@ void SyncFolder(const fs::path& folder) {
 	}
 }
 
+// What an AppImage's runtime has set for this program, and what would be wrong for another one.
+constexpr const char* OF_THIS_IMAGE[] = {"APPDIR", "APPIMAGE", "ARGV0", "OWD"};
+constexpr const char* UNPACK_IT       = "APPIMAGE_EXTRACT_AND_RUN";
+
+// This program's image was unpacked instead of mounted, because this system has no FUSE: then the next one has to be too.
+bool IsUnpackedImage() {
+	const char*   mounted = std::getenv("APPDIR");
+	struct statfs about   = {};
+	return mounted != nullptr && std::getenv("APPIMAGE") != nullptr && statfs(mounted, &about) == 0 && static_cast<long>(about.f_type) != FUSE;
+}
+
 class ImagePlace final: public UpdatePlace {
 public:
-	explicit ImagePlace(fs::path image): m_image(std::move(image)), m_new(m_image.parent_path() / ("." + m_image.filename().string() + ".update")) {}
+	explicit ImagePlace(fs::path image): m_image(std::move(image)), m_new(m_image.parent_path() / ("." + m_image.filename().string() + ".update")), m_was(MarkOf(m_image)) {}
 
 	[[nodiscard]] PackageFor For() const override { return PackageFor::Linux; }
 	[[nodiscard]] bool       Installs() const override { return true; }
@@ -60,15 +73,34 @@ public:
 	}
 	UpdateFault Take(std::span<const uint8_t> piece) override { return Failed("the new AppImage", m_file.Write(piece)); }
 
-	UpdateFault Unpack(const AppVersion& /*version*/, const std::atomic<bool>& /*stop*/) override {
+	UpdateFault Unpack(const AppVersion& version, const std::atomic<bool>& stop) override {
 		struct stat about = {};
 		if (stat(m_image.c_str(), &about) != 0) {
 			return Failed("the AppImage that is there", FaultOf(errno));
 		}
 		Step();
-		return Failed("the new AppImage", m_file.Finish((about.st_mode & 07777u) | S_IXUSR | S_IRUSR));
+		if (const auto fault = m_file.Finish((about.st_mode & 07777u) | S_IXUSR | S_IRUSR); fault != UpdateFault::None) {
+			return Failed("the new AppImage", fault);
+		}
+		Step();
+		const auto is = VersionOf(m_new, stop);
+		if (is && *is != version) {
+			m_why = "the new AppImage says that it is " + TextOf(*is);
+		}
+		return is == version ? UpdateFault::None : UpdateFault::NotInstalled;
 	}
-	UpdateFault Swap(const AppVersion& /*version*/, const std::atomic<bool>& /*stop*/) override {
+	UpdateFault Swap(const AppVersion& version, const std::atomic<bool>& stop) override {
+		if (MarkOf(m_image) != m_was) {
+			const auto there = VersionOf(m_image, stop);
+			if (!there) {
+				m_why = "another file was put in the AppImage's place; " + m_why;
+				return UpdateFault::NotInstalled;
+			}
+			if (*there >= version) {
+				Clear();
+				return UpdateFault::None;
+			}
+		}
 		Step();
 		if (rename(m_new.c_str(), m_image.c_str()) != 0) { // (this program goes on from the old file, which has no name any more)
 			return Failed("the AppImage", FaultOf(errno));
@@ -83,7 +115,35 @@ public:
 	}
 
 private:
-	static constexpr uint64_t SPARE = uint64_t {4} << 20u;
+	static constexpr uint64_t         SPARE     = uint64_t {4} << 20u;
+	static constexpr std::string_view SAYS      = "KytyLink ";
+	static constexpr size_t           MOST_SAID = 1000;
+
+	// By its own words; none: it does not start here.
+	std::optional<AppVersion> VersionOf(const fs::path& image, const std::atomic<bool>& stop) {
+		std::string out;
+		Child       asked;
+		asked.words     = {image.string(), SELF_CHECK};
+		asked.variables = OwnVariables();
+		asked.most_ms   = SELF_CHECK_MS;
+		for (const std::string name: OF_THIS_IMAGE) {
+			std::erase_if(asked.variables, [&](const std::string& one) { return one.starts_with(name + "="); });
+		}
+		if (IsUnpackedImage()) {
+			asked.variables.push_back(std::string(UNPACK_IT) + "=1");
+		}
+		asked.out = [&out](std::span<const uint8_t> piece) {
+			out.append(piece.begin(), piece.end());
+			return out.size() <= MOST_SAID;
+		};
+		const int  over = asked.Run(stop);
+		const auto line = std::string_view(out).substr(0, out.find('\n'));
+		const auto is   = over == 0 && line.starts_with(SAYS) ? ReadVersion(line.substr(SAYS.size())) : std::nullopt;
+		if (!is) {
+			m_why = image.filename().string() + " does not start here: " + (asked.late ? "no answer" : std::to_string(over)) + ", " + asked.says;
+		}
+		return is;
+	}
 
 	UpdateFault Failed(const char* what, UpdateFault fault) {
 		if (fault != UpdateFault::None) {
@@ -92,9 +152,10 @@ private:
 		return fault;
 	}
 
-	const fs::path m_image;
-	const fs::path m_new; // beside it, because only within one file system a file gets another's name in one step
-	NewFile        m_file;
+	const fs::path                m_image;
+	const fs::path                m_new; // beside it, because only within one file system a file gets another's name in one step
+	const std::optional<FileMark> m_was; // the image, as this program has found it
+	NewFile                       m_file;
 };
 
 // The same way as packages/frame/install.sh, and the same lock: the package is unpacked beside the app, and the program in there puts itself in its place (Install, app/system/install.cpp). So there is one
@@ -153,7 +214,7 @@ public:
 	UpdateFault Swap(const AppVersion& version, const std::atomic<bool>& stop) override {
 		Step();
 		Child install;
-		install.words     = {m_program.string(), "--install", "--yes", "--hidden"};
+		install.words     = {m_program.string(), "--install", "--yes", "--files", "--hidden"}; // (not Steam: its entry leads to the same place as before)
 		install.variables = OwnVariables();
 		install.keeps     = static_cast<int>(m_lock.File()); // so that nobody else begins while it is at it, also when this program ends before it
 		install.stays     = true;
@@ -257,12 +318,9 @@ bool StartInstead(const fs::path& program, int argc, char** argv) {
 		words.push_back(argv[i]);
 	}
 	words.push_back(nullptr);
-	if (const char* mounted = std::getenv("APPDIR"); mounted != nullptr && std::getenv("APPIMAGE") != nullptr) {
-		// One that was unpacked instead of mounted, because this system has no FUSE, has to be again.
-		if (struct statfs about {}; statfs(mounted, &about) == 0 && static_cast<long>(about.f_type) != FUSE) {
-			setenv("APPIMAGE_EXTRACT_AND_RUN", "1", 1);
-		}
-		for (const char* name: {"APPDIR", "APPIMAGE", "ARGV0", "OWD"}) {
+	if (std::getenv("APPDIR") != nullptr && std::getenv("APPIMAGE") != nullptr) {
+		IsUnpackedImage() ? setenv(UNPACK_IT, "1", 1) : 0;
+		for (const char* name: OF_THIS_IMAGE) {
 			unsetenv(name);
 		}
 	}

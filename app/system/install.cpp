@@ -42,9 +42,11 @@ bool IsPackage(const fs::path& folder) {
 // Another program than this one runs from there.
 bool IsInUse(const fs::path& folder) {
 	std::error_code error;
+	const auto      real   = fs::canonical(folder, error); // (/proc has the paths without links, and a home may be behind one)
+	const auto      inside = (error ? folder : real).native() + "/";
 	for (fs::directory_iterator at("/proc", error), end; !error && at != end; at.increment(error)) {
 		std::error_code none;
-		if (const auto exe = fs::read_symlink(at->path() / "exe", none); !none && exe.native().starts_with(folder.native() + "/") && at->path().filename() != std::to_string(getpid())) {
+		if (const auto exe = fs::read_symlink(at->path() / "exe", none); !none && exe.native().starts_with(inside) && at->path().filename() != std::to_string(getpid())) {
 			return true;
 		}
 	}
@@ -345,6 +347,11 @@ void Install::Files() {
 	if (!PutIntoMenu(m_places, error)) { // it can be started all the same
 		m_why = error.Text();
 		m_lines.push_back({"No menu entry", InstallLine::Is::Fault});
+	}
+	if (m_places.files_only) {
+		m_next = "Start KytyLink again.";
+		m_step = Step::Over;
+		return;
 	}
 	m_lines.push_back({"Asking Steam"});
 	m_steam = MakeSteamLibrary(m_places.steam);

@@ -15,7 +15,10 @@
 namespace KytyLink {
 
 // Where this app lies, and how a newer one gets there: one file for each system. The order is Begin, Take until the package is whole, Unpack, Swap; before Swap nothing of the app that is there was touched, and
-// Swap changes it in one step of the file system's. So whatever ends the program, and whenever, one whole version is there and starts. What lies about after that Clear takes away at the next start.
+// Swap changes it in one step of the file system's. So whatever ends the program, and whenever, one whole version is there. What lies about after that Clear takes away at the next start.
+//
+// The new one is started once before it takes the old one's place: with SELF_CHECK, or in a Steam Frame as its own installer. So one that this system cannot load, because its C library is too old or a library
+// is missing, changes nothing. Whether its window opens and a picture comes is not tried.
 //
 // In the thread that Updater has for it.
 class UpdatePlace {
@@ -30,8 +33,9 @@ public:
 	// A place for a package of so many bytes.
 	virtual UpdateFault Begin(const ReleasePackage& /*package*/) { return UpdateFault::NotInstalled; }
 	virtual UpdateFault Take(std::span<const uint8_t> /*piece*/) { return UpdateFault::NotInstalled; }
-	// The package is the right one. `stop`: it is not wanted any more.
+	// The package is the right one; and the new app starts here. `stop`: it is not wanted any more.
 	virtual UpdateFault Unpack(const AppVersion& /*version*/, const std::atomic<bool>& /*stop*/) { return UpdateFault::NotInstalled; }
+	// None also when somebody has put this version or a higher one there by hand meanwhile: that one stays. NotInstalled when it cannot be told what was put there.
 	virtual UpdateFault Swap(const AppVersion& /*version*/, const std::atomic<bool>& /*stop*/) { return UpdateFault::NotInstalled; }
 	// What Begin and the others have made goes again, except for what Swap has put in its place.
 	virtual void Drop() {}
@@ -48,6 +52,10 @@ protected:
 
 	std::string m_why;
 };
+
+// What a new version is told by the one before it (app/window/selfCheck.h). Every later one has to know this, and in a Steam Frame "--install --yes --files --hidden".
+inline constexpr const char* SELF_CHECK    = "--self-check";
+inline constexpr uint32_t    SELF_CHECK_MS = 60'000; // at most: without FUSE an AppImage is unpacked first, and the system may look through what is new to it
 
 // `own`: the app's folder for what it keeps. Never null.
 std::unique_ptr<UpdatePlace> FindUpdatePlace(const std::filesystem::path& own);

@@ -1493,6 +1493,15 @@ void TheSettings() {
 	CHECK(window.fullscreen && window.mute_behind && !window.warns && !wrong.fullscreen && !wrong.mute_behind && wrong.warns);
 	// Whether it looks for a newer version: a file from before that says nothing of it, and then it does.
 	CHECK(SettingsFile::Read("hdr 1\n").looks_for_updates && SettingsFile::Read("update-check 2\n").looks_for_updates && !SettingsFile::Read(SettingsFile::Text({.looks_for_updates = false})).looks_for_updates);
+	// One that is there and cannot be read may have said no: then it does not, in that run. One that is not there has said nothing.
+	{
+		std::ofstream(file, std::ios::binary | std::ios::trunc) << "update-check 0\n" << std::string(5000, '\n');
+		Settings     unread, none;
+		SettingsFile opened;
+		opened.Open(file, unread);
+		opened.Open(folder / "nowhere", none);
+		CHECK(!unread.looks_for_updates && unread.hdr == Settings().hdr && none.looks_for_updates);
+	}
 	// Whether the player has chosen how the window opens. A file of 0.1.0 has "Off" there also when nobody has.
 	const auto chosen = [](const char* text) { return SettingsFile::Read(text).fullscreen_chosen; };
 	CHECK(!chosen("") && !chosen("full-screen 0\n") && chosen("full-screen 1\n") && chosen("full-screen 0\nfull-screen-chosen 1\n") && !chosen("full-screen 0\nfull-screen-chosen 2\n"));
