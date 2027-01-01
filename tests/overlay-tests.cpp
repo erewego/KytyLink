@@ -162,8 +162,9 @@ void Messages() {
 	CHECK(!with([](auto& h) { h.part_height = 0; }) && !with([](auto& h) { h.coded_bytes = 0; }) && !with([](auto& h) { h.coded_bytes = 2 + 1820 * 1030 * 4; }));
 	// The performance figures' own place.
 	const auto place = [&](const OverlayArea& area) { return with([&](auto& h) { h.apart = area; }); };
-	CHECK(place({0, 0, 1920, 1080}) && place({1919, 1079, 1, 1}) && place({10, 800, 900, 280, OverlayAt::LeftHand}) && place({10, 800, 900, 280, OverlayAt::RightSleeve}) && HeadGoes({.number = 1, .width = 20, .height = 10, .apart = {1, 2, 3, 4}}));
+	CHECK(place({0, 0, 1920, 1080}) && place({1919, 1079, 1, 1}) && place({10, 800, 900, 280, OverlayAt::LeftHand}) && place({10, 800, 900, 280, OverlayAt::RightSleeve, MAX_FIGURES_MM}) && HeadGoes({.number = 1, .width = 20, .height = 10, .apart = {1, 2, 3, 4}}));
 	CHECK(!place({0, 0, 1921, 1}) && !place({1, 0, 1920, 1}) && !place({0, 1, 1, 1080}) && !place({1920, 0, 1, 1}) && !place({0, 1080, 1, 1}) && !place({5, 5, 5, 0}) && !place({2, 0, UINT32_MAX, 1}) && !place({0, 2, 1, UINT32_MAX}));
+	CHECK(!place({10, 800, 900, 280, OverlayAt::LeftHand, MAX_FIGURES_MM + 1}) && !place({0, 0, 0, 0, OverlayAt::InView, 200}));
 	CHECK(!place({1, 0, 0, 0}) && !place({0, 0, 0, 5}) && !place({0, 0, 0, 0, OverlayAt::LeftHand}) && !HeadGoes({.number = 1, .apart = {1, 2, 3, 4}}));
 	{ // Without one it is not written: what an app gets that has not asked for it is byte for byte as before.
 		std::array<uint8_t, MAX_CONTROL> plain {}, more {};
@@ -177,7 +178,7 @@ void Messages() {
 	// The reader has to see it by itself, whoever wrote it: every byte of a right one changed, and every shorter one.
 	std::array<uint8_t, MAX_CONTROL> message {};
 	auto                             both = right;
-	both.apart                            = {10, 800, 900, 280, OverlayAt::RightHand};
+	both.apart                            = {10, 800, 900, 280, OverlayAt::RightHand, 240};
 	const size_t                     size = WriteOverlayHead(both, message);
 	OverlayHead                      h;
 	for (size_t i = 0; i < size; i++) {

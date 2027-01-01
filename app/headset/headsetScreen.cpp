@@ -1065,13 +1065,12 @@ void HeadsetVulkan::HangMenu(const Plane& plane) {
 		menu.subImage    = m_menu_image.Part(0, 0, 1, static_cast<float>(a.y) / down);
 		Add(menu);
 	}
-	const auto  now   = m_figures_place.Step(a.at, m_controllers, HeadLook());
+	const auto  now   = m_figures_place.Step(a.at, a.width_mm, m_controllers, HeadLook());
 	const float shape = static_cast<float>(a.height) / static_cast<float>(a.width);
 	if (now.is == OverlayPlace::Is::Hidden) {
 		return;
 	}
-	const float wide    = now.width_m / std::max(1.0f, shape); // (whatever the host says: it is no longer than it may be wide)
-	auto        figures = Hang(m_menu_image, now.at, wide, wide * shape, true);
+	auto figures = Hang(m_menu_image, now.at, now.width_m, now.width_m * shape, true);
 	if (now.is == OverlayPlace::Is::AtHand) {
 		figures.space = m_headset.Hands().Grip(now.hand); // (the runtime knows where that is when the picture is seen)
 	} else { // at the upper edge of the menu's plane, as large as its letters

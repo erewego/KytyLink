@@ -2226,10 +2226,10 @@ void Menu(MadeUpCoder& coder) {
 	CHECK(s.headset.Layers().size() == 1);
 }
 
-// The emulator's performance figures at a controller: below the hand or on the sleeve, and the menu as before.
+// The emulator's performance figures at a controller, at its lower end or on the wrist, and the menu as before.
 void FiguresAtHand(MadeUpCoder& coder) {
 	constexpr uint32_t WIDTH = 1280, HEIGHT = 1040, MENU = 720;
-	constexpr OverlayArea AT = {20, 740, 800, 280, OverlayAt::LeftHand};
+	constexpr OverlayArea AT = {20, 740, 800, 280, OverlayAt::LeftHand, 180};
 	// Above: a menu with a red bar at its lower edge. Below: figures whose left half is green and whose right half is blue.
 	std::vector<uint8_t> sheet(size_t {WIDTH} * HEIGHT * 4);
 	const auto fill = [&](const OverlayArea& a, std::array<uint8_t, 4> c) {
@@ -2242,8 +2242,24 @@ void FiguresAtHand(MadeUpCoder& coder) {
 	fill({0, 680, WIDTH, 40}, {200, 0, 0, 255});
 	fill({AT.x, AT.y, AT.width / 2, AT.height}, {0, 200, 0, 255});
 	fill({AT.x + AT.width / 2, AT.y, AT.width / 2, AT.height}, {0, 0, 200, 255});
-	// The arm across the body, as one looks at a watch: the controller points to the other side, its thumb's side is up, and the palm is towards the face.
-	const Pose across[2] = {{FromAxes({0, 0, 1}, {0, 1, 0}, {-1, 0, 0}), {0, 1.35f, -0.35f}}, {FromAxes({0, 0, -1}, {0, 1, 0}, {1, 0, 0}), {0, 1.35f, -0.35f}}};
+	// Of the left hand: the back of it is turned to the eyes, and the controller (`forearm` 0) or the forearm (40 degrees from the controller's line) lies across, with the hand on the right.
+	// `over`: the hand is turned so many degrees about that line, away from the eyes. The right one is the mirror image.
+	const auto across = [](size_t hand, float forearm, float over) {
+		const float   a = forearm * 0.0174533f, t = (36 + over) * 0.0174533f;
+		const Vector3 out = {0, std::sin(t), std::cos(t)}, far = {0, std::cos(t), -std::sin(t)}; // out of the back of the hand; to the side of the little finger
+		Vector3       x = {0, -out[1], -out[2]}, y {}, z {};
+		for (size_t i = 0; i < 3; i++) {
+			const float way = i == 0 ? -1.0f : 0.0f; // to the elbow
+			y[i]            = std::sin(a) * way - std::cos(a) * far[i];
+			z[i]            = std::cos(a) * way + std::sin(a) * far[i];
+		}
+		if (hand == 1) {
+			x = {0, -x[1], -x[2]};
+			y[0] = -y[0];
+			z[0] = -z[0];
+		}
+		return Pose {FromAxes(x, y, z), {0, 1.35f, -0.35f}};
+	};
 	const MadeUpVideo flat {.width = 1280, .height = 720, .marks = false};
 	const auto upright = [](const std::array<float, 4>& q) { return std::abs(Turned(q, {1, 0, 0})[1]); };
 
@@ -2254,7 +2270,9 @@ void FiguresAtHand(MadeUpCoder& coder) {
 		Stage s(coder);
 		const auto down = [&](float pitch) { return Pose {{std::sin(-pitch / 2), 0, 0, std::cos(pitch / 2)}, {0, 1.6f, 0}}; };
 		s.headset.Head(down(0.6f)); // he looks at the hands
-		s.headset.Hold(hand, across[hand]);
+		const float turned = sleeve ? 0.0f : 30.0f; // (at the controller they lean to the wrist, where the eyes are in play)
+		const Pose  reads  = across(hand, sleeve ? 40.0f : 0.0f, turned);
+		s.headset.Hold(hand, reads);
 		s.Steps(3);
 		s.feed.Put(s.Coded(flat, 3));
 		auto area = AT;
@@ -2268,12 +2286,12 @@ void FiguresAtHand(MadeUpCoder& coder) {
 		}
 		const auto &menu = layers[1], &figures = layers[2];
 		CHECK(menu.width == WIDTH && menu.height == MENU + 20 && Near(menu.size[1] / menu.size[0], 740.0f / 1280));
-		CHECK(figures.width == AT.width && figures.height == AT.height && Near(figures.size[1] / figures.size[0], 0.35f) && figures.size[0] > 0.12f && figures.size[0] < 0.25f);
-		// Towards the elbow, by the breadth of a hand or so, and turned to the eyes; the lines lie along the arm and read from left to right.
+		CHECK(figures.width == AT.width && figures.height == AT.height && Near(figures.size[1] / figures.size[0], 0.35f) && Near(figures.size[0], 0.18f));
+		// Towards the elbow, by the breadth of a hand or so, and turned to the eyes; the lines lie along the arm or the controller and read from left to right.
 		const auto& p = figures.pose.position;
-		CHECK(p[0] * side > 0.08f && p[0] * side < 0.25f && std::abs(p[1] - 1.35f) < (sleeve ? 0.2f : 0.05f));
+		CHECK(p[0] * side > 0.1f && p[0] * side < 0.17f && std::abs(p[1] - 1.35f) < 0.05f);
 		const auto line = Turned(figures.pose.orientation, {1, 0, 0}), front = Turned(figures.pose.orientation, {0, 0, 1});
-		CHECK(line[0] > (sleeve ? 0.6f : 0.99f) && front[2] > 0.3f && front[1] > 0.3f && (sleeve || upright(figures.pose.orientation) < 0.01f));
+		CHECK(line[0] > 0.999f && front[2] > 0.3f && front[1] > 0.3f && upright(figures.pose.orientation) < 0.01f);
 		const auto seen  = s.headset.See(0, 1000, 1000);
 		const auto point = [&](float along) {
 			const auto to = s.headset.Find(0, {p[0] + line[0] * along, p[1] + line[1] * along, p[2] + line[2] * along});
@@ -2282,21 +2300,30 @@ void FiguresAtHand(MadeUpCoder& coder) {
 		const auto left = point(-0.05f), right = point(0.05f);
 		CHECK(left[1] > 190 && left[2] < 10 && right[2] > 190 && right[1] < 10 && left[0] < 10 && right[0] < 10);
 
-		// He looks up at the title: below the hand they stay, and the sleeve has none.
+		// Twice as wide: the end at the hand stays where it is.
+		auto wider     = area;
+		wider.width_mm = 360;
+		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .wants_input = true, .apart = wider});
+		s.Steps(2);
+		const auto large = s.headset.Layers()[2];
+		CHECK(Near(large.size[0], 0.36f) && std::abs((large.pose.position[0] - side * 0.18f) - (p[0] - side * 0.09f)) < 0.001f);
+		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .wants_input = true, .apart = area});
+		s.Steps(2);
+
+		// He looks up at the title: at the controller they stay, and the wrist has none.
 		s.headset.Head(down(-0.5f));
 		s.Steps(2);
 		CHECK(s.headset.Layers().size() == (sleeve ? 2u : 3u));
 		s.headset.Head(down(0.6f));
 		s.Steps(2);
 		CHECK(s.headset.Layers().size() == 3);
-		// The arm hangs down and the back of the hand is towards him: the same.
-		s.headset.Hold(hand, Pose {FromAxes({0, 0, -1}, {0, 1, 0}, {1, 0, 0}), {across[hand].position}});
-		if (hand == 1) {
-			s.headset.Hold(hand, Pose {FromAxes({0, 0, 1}, {0, 1, 0}, {-1, 0, 0}), {across[hand].position}});
+		// He sees his hand, but not as one looks at a watch: turned a little it stays, by a third of a turn it does not, and comes only when it is turned to him again.
+		for (const auto& [over, seen_too]: {std::pair {38.0f, true}, std::pair {120.0f, false}, std::pair {-120.0f, false}, std::pair {38.0f, false}}) {
+			s.headset.Hold(hand, across(hand, sleeve ? 40.0f : 0.0f, turned + over));
+			s.Steps(2);
+			CHECK(s.headset.Layers().size() == (sleeve && !seen_too ? 2u : 3u));
 		}
-		s.Steps(2);
-		CHECK(s.headset.Layers().size() == (sleeve ? 2u : 3u));
-		s.headset.Hold(hand, across[hand]);
+		s.headset.Hold(hand, reads);
 		s.Steps(2);
 		CHECK(s.headset.Layers().size() == 3);
 		// The controller is on and nobody knows where: they are nowhere either, and are not thrown before his eyes each time that a hand is behind him.
@@ -2309,7 +2336,7 @@ void FiguresAtHand(MadeUpCoder& coder) {
 		s.Steps(2);
 		const auto without = s.headset.Layers();
 		CHECK(without.size() == 3 && Near(without[2].pose.position[0], without[1].pose.position[0]) && without[2].pose.position[1] > without[1].pose.position[1] && without[2].size[0] < without[1].size[0]);
-		s.headset.Hold(hand, across[hand]);
+		s.headset.Hold(hand, reads);
 		s.Steps(2);
 		CHECK(s.headset.Layers().size() == 3 && s.headset.Layers()[2].size[0] < 0.25f);
 		// A host that gives them no place of their own, as an older one: all is in view.

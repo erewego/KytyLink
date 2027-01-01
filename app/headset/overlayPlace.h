@@ -10,8 +10,8 @@
 
 namespace KytyLink {
 
-// Where the emulator's performance figures hang, if not in front of the title. They are read with the arm held across the body, as a watch is: the controller
-// points to the other side, and the lines run along it. The other hand has the mirror image.
+// Where the emulator's performance figures hang, if not in front of the title. Both places are on the side of the back of the hand, and the lines run towards the hand: with the palm down, the
+// controller or the arm lies across in front of the player, and reads from left to right. The other hand has the mirror image.
 class OverlayPlace {
 public:
 	// Where the player's head is and looks, from the seat.
@@ -21,7 +21,7 @@ public:
 	};
 	enum class Is : uint8_t {
 		InView,  // in front of the title: that was chosen, or the controller is switched off or not there
-		Hidden,  // nobody knows where the controller is, or the player does not look at the sleeve
+		Hidden,  // nobody knows where the controller is, or the player does not look at the wrist
 		AtHand
 	};
 	struct Now {
@@ -31,11 +31,12 @@ public:
 		float  width_m = 0;
 	};
 
-	Now Step(OverlayAt at, const ControllersNow& controllers, const std::optional<Look>& look);
+	// `width_mm`: OverlayArea's.
+	Now Step(OverlayAt at, uint32_t width_mm, const ControllersNow& controllers, const std::optional<Look>& look);
 
 private:
 	OverlayAt m_at    = OverlayAt::InView;
-	bool      m_looks = false; // at the sleeve
+	bool      m_looks = false; // at the wrist
 	bool      m_off   = false; // the controller, when that was last known
 };
 

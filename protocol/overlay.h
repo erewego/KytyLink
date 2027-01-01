@@ -19,8 +19,9 @@ namespace KytyLink {
 inline constexpr uint32_t MAX_OVERLAY_SIZE    = 4096; // one way
 inline constexpr uint64_t MAX_OVERLAY_PIXELS  = uint64_t {4096} * 2304;
 inline constexpr size_t   OVERLAY_PIECE_BYTES = 4064;
+inline constexpr uint32_t MAX_FIGURES_MM      = 1000;
 
-// Where the emulator's performance figures hang: in front of the title, below a controller, or on a forearm, where they are seen while the player looks there.
+// Where the emulator's performance figures hang: in front of the title, at the lower end of a controller, or on a wrist, where they are seen when the player looks there as at a watch.
 enum class OverlayAt : uint8_t { InView, LeftHand, RightHand, LeftSleeve, RightSleeve, Count };
 
 // Their rectangle in the picture; without a width: none.
@@ -30,6 +31,7 @@ struct OverlayArea {
 	uint32_t width  = 0;
 	uint32_t height = 0;
 	OverlayAt at    = OverlayAt::InView;
+	uint32_t width_mm = 0; // how wide they are at a hand or a wrist, as the player has chosen; 0: the app's own
 
 	bool operator==(const OverlayArea&) const = default;
 };

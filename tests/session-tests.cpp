@@ -800,7 +800,7 @@ void Menu(HostSession& host, AppSession& app, Watcher& watcher) {
 	auto apart  = menu.Bar(false);
 	apart.apart = {5, 200, 100, 70, OverlayAt::LeftHand};
 	CHECK(set(apart) == OverlayTaken::Yes && Until(SECOND, [&] { return watcher.Apart() == apart.apart; }) && same());
-	for (const OverlayArea& now: {OverlayArea {6, 200, 100, 70, OverlayAt::LeftHand}, OverlayArea {6, 200, 100, 70, OverlayAt::RightSleeve}, OverlayArea {}}) {
+	for (const OverlayArea& now: {OverlayArea {6, 200, 100, 70, OverlayAt::LeftHand}, OverlayArea {6, 200, 100, 70, OverlayAt::LeftHand, 180}, OverlayArea {6, 200, 100, 70, OverlayAt::RightSleeve}, OverlayArea {}}) {
 		quiet.apart = now;
 		CHECK(set(quiet) == OverlayTaken::Yes && Until(SECOND, [&] { return watcher.Apart() == now; }) && same());
 	}

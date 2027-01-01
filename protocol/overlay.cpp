@@ -32,7 +32,7 @@ bool IsRight(const OverlayHead& h) {
 		return false;
 	}
 	const auto& a = h.apart;
-	if (a.width == 0 ? a != OverlayArea {} : a.height == 0 || a.x >= h.width || a.y >= h.height || a.width > h.width - a.x || a.height > h.height - a.y) {
+	if (a.width == 0 ? a != OverlayArea {} : a.height == 0 || a.x >= h.width || a.y >= h.height || a.width > h.width - a.x || a.height > h.height - a.y || a.width_mm > MAX_FIGURES_MM) {
 		return false;
 	}
 	if (h.part_width == 0) {
@@ -70,6 +70,7 @@ size_t WriteOverlayHead(const OverlayHead& head, std::span<uint8_t> out) {
 			w.U32(head.apart.width);
 			w.U32(head.apart.height);
 			w.U8(static_cast<uint8_t>(head.apart.at));
+			w.U32(head.apart.width_mm);
 		}
 		e.End();
 	});
@@ -101,6 +102,7 @@ bool ReadOverlayHead(std::span<const uint8_t> message, OverlayHead& head) {
 				if (const uint8_t at = v.U8(); at < static_cast<uint8_t>(OverlayAt::Count)) { // (another place than these: in view)
 					h.apart.at = static_cast<OverlayAt>(at);
 				}
+				h.apart.width_mm = v.U32();
 				break;
 			default: return false;
 		}

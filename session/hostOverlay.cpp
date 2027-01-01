@@ -51,7 +51,7 @@ OverlayTaken HostOverlay::Set(const OverlayPicture& p) {
 	if (p.width > MAX_OVERLAY_SIZE || p.height == 0 || p.height > MAX_OVERLAY_SIZE || uint64_t {p.width} * p.height > MAX_OVERLAY_PIXELS ||
 	    (part && (p.rgba == nullptr || p.stride < size_t {p.width} * 4 || p.part_height == 0 || p.x >= p.width || p.y >= p.height ||
 	              p.part_width > p.width - p.x || p.part_height > p.height - p.y)) ||
-	    (a.width == 0 ? a != OverlayArea {} : a.height == 0 || a.x >= p.width || a.y >= p.height || a.width > p.width - a.x || a.height > p.height - a.y)) {
+	    (a.width == 0 ? a != OverlayArea {} : a.height == 0 || a.x >= p.width || a.y >= p.height || a.width > p.width - a.x || a.height > p.height - a.y || a.width_mm > MAX_FIGURES_MM)) {
 		return OverlayTaken::Wrong;
 	}
 	const bool whole = part && p.part_width == p.width && p.part_height == p.height;
