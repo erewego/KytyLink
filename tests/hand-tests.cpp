@@ -854,7 +854,7 @@ void GyroAngles() {
 		}
 		t.seen = true;
 		t.Look(own);
-		CHECK(t.fastest < all * 1.02f && Near(t.last.gyro, speeds ? own : Vector3 {}, 0.01f) && Near(t.Look(own).gyro, own, 0.01f));
+		CHECK(t.fastest < all * 1.02f && Near(t.last.gyro, {}, 0.01f) && Near(t.Look(own).gyro, own, 0.01f));
 	}
 	// The player has recentred: the same hand is turned otherwise as the new seat sees it, and that is no turning. Nor is a place that was found anew.
 	Turner t;
@@ -873,13 +873,14 @@ void GyroAngles() {
 	CHECK(t.Look(own).at_us - at == 50'000 + LOOK_US && t.Look(own).at_us - at == 50'000 + 2 * LOOK_US);
 }
 
-// Runtimes that say what is not so. After some seconds of turning it is known, and then the turning is taken from what is seen.
+// Runtimes that say what is not so. That is never taken: until the speeds have been shown to be right, the turning is what is seen of it.
 void GyroWrong() {
 	const float nan = std::strtof("nan", nullptr);
 	const std::pair<const char*, std::function<Vector3(const Vector3&)>> ALL[] = {
 	    {"the other sign", [](const Vector3& v) { return Vector3 {-v[0], -v[1], -v[2]}; }},
 	    {"zero", [](const Vector3&) { return Vector3 {}; }},
 	    {"other axes", [](const Vector3& v) { return Vector3 {v[2], v[0], v[1]}; }},
+	    {"at a slant", [](const Vector3& v) { return Vector3 {v[0], (v[1] - v[2]) * 0.7071068f, (v[1] + v[2]) * 0.7071068f}; }}, // (as badly as a Steam Frame's fit)
 	    {"degrees", [](const Vector3& v) { return Vector3 {v[0] * 10, v[1] * 10, v[2] * 10}; }},
 	};
 	const auto moves = [](int i) { // about each axis in turn
@@ -896,15 +897,21 @@ void GyroWrong() {
 			right          = Near(t.Look(own).gyro, own, 0.02f) ? right + 1 : 0;
 		}
 		std::printf("%s: right for the last %d of 700 looks\n", called, right);
-		CHECK(right > 180); // after 5.8 s at the latest
+		CHECK(right >= 699); // (with the first look nothing is known yet)
 	}
-	// Right ones are kept: to be seen where the two differ, for the speeds tremble a little.
+	// Right ones are taken as soon as they are known for that: to be seen where the two differ.
 	Turner t;
 	t.spoils = [](const Vector3& v) { return Vector3 {v[0] * 1.05f, v[1] * 1.05f, v[2] * 1.05f}; };
+	int of_runtime = 0;
+	t.Look({});
 	for (int i = 0; i < 700; i++) {
 		const auto own = moves(i);
-		CHECK(Near(t.Look(own).gyro, {own[0] * 1.05f, own[1] * 1.05f, own[2] * 1.05f}, 0.001f));
+		const auto is  = t.Look(own).gyro;
+		of_runtime     = Near(is, {own[0] * 1.05f, own[1] * 1.05f, own[2] * 1.05f}, 0.001f) ? of_runtime + 1 : 0;
+		CHECK(of_runtime != 0 || Near(is, own, 0.02f));
 	}
+	std::printf("right speeds are taken for the last %d of 700 looks\n", of_runtime);
+	CHECK(of_runtime > 180 && of_runtime < 700);
 	// What is no number, or faster than any hand, is none.
 	for (const float bad: {nan, 1e9f}) {
 		Turner b;

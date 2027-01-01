@@ -33,10 +33,11 @@ void HandMotion::Hand::Take(const ControllersNow::Hand& now, double at_s, float 
 	points            = *now.points;
 	const auto can_be = [](const Vector3& v) { return std::ranges::all_of(v, [](const float& x) { return IsWithin(x, -MOST, MOST); }); };
 	// Both along the seat's axes. What the runtime says comes from the controller's own sensor; the change since the last look trembles more, but it is there always, and is the same turning: so one can take the other's place at any moment.
+	// It has to be shown to be right first: a Steam Frame calls it valid for both controllers, and it is another turning than theirs (SpeedCheck found 0.67 to 0.77 where 1 fits, in two sessions).
 	const bool given = now.turning && can_be(*now.turning);
 	check.See({.at_s = at_s, .pose = is, .turning = given ? *now.turning : Vector3 {}, .turned = given});
 	Vector3 turns = {};
-	if (given && !check.TurnsWrong()) {
+	if (given && check.TurnsRight()) {
 		turns = *now.turning;
 	} else if (knew) {
 		turns = TurnBetween(before, is);
