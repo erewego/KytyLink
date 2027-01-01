@@ -134,6 +134,7 @@ private:
 	void      ShareOut(uint64_t now_us);
 	void      ListenBehind(bool is);
 	void      FollowSteamsMenu();
+	void      FollowRecentring(uint64_t now_us);
 	void      Report(uint64_t now_us);
 	void      ReportLibrary();
 	void      Sum();
@@ -170,6 +171,7 @@ private:
 	uint64_t                       m_not_worn_at        = 0;     // when the host is to hear that once more
 	MenuInTheWay                   m_steamvr_menu;
 	SteamVrTool                    m_steamvr;
+	bool                           m_is_in_room         = false; // the window is such a picture, or is taken for one
 	uint64_t                       m_entered_ns         = 0;     // SDL's time: what was pressed before was not meant for a window that is dark
 	bool                           m_taken_off          = false; // the player has come to the window without it: it is asked whether it is worn again,
 	uint32_t                       m_taken_off_in       = 0;     // as long as this connection is there,

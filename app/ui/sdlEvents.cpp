@@ -1,5 +1,7 @@
 #include "app/ui/sdlEvents.h"
 
+#include "transport/sleeper.h"
+
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
@@ -79,8 +81,9 @@ void SdlEvents::Take(const SDL_Event& e, int width, int height, std::vector<Page
 			break;
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
 			for (auto& p: m_pads) {
-				p.held   = false;
-				p.scroll = 0;
+				p.held    = false;
+				p.scroll  = 0;
+				p.options = 0;
 			}
 			LetGo(out);
 			break;
@@ -218,6 +221,10 @@ void SdlEvents::TakeButton(const SDL_GamepadButtonEvent& e, std::vector<PageEven
 		case SDL_GAMEPAD_BUTTON_DPAD_DOWN: event(Kind::Move).direction = Direction::Down; return;
 		default: break;
 	}
+	if (button == SDL_GAMEPAD_BUTTON_START) {
+		pad.options = e.down ? NowUs() : 0;
+		return;
+	}
 	if (!e.down) {
 		return;
 	}
@@ -245,6 +252,17 @@ void SdlEvents::TakeButton(const SDL_GamepadButtonEvent& e, std::vector<PageEven
 		case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: event(Kind::Text).character = '\b'; break;
 		default: break;
 	}
+}
+
+bool SdlEvents::TakeHeld(uint64_t now_us) {
+	bool is = false;
+	for (auto& pad: m_pads) {
+		if (pad.options != 0 && now_us >= pad.options + OPTIONS_HOLD_US) {
+			pad.options = 0;
+			is          = true;
+		}
+	}
+	return is;
 }
 
 void SdlEvents::TakeStick(const SDL_GamepadAxisEvent& e, std::vector<PageEvent>& out) {

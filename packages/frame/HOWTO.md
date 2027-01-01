@@ -53,7 +53,9 @@ On the machine with Kyty, switch KytyLink on in Decky, or start a game with it o
 is not in the list, choose "Address". "Library" has its games: pick one to start it. One that runs already is the first there: press it, then "Play".
 
 **A VR game**: pick it and choose "Play in VR". The app goes into VR when the game is there, and back into the window when it ends, or when you choose Library in its panel (both grips and Menu). If the pages are not
-before you in there, recentre the view in the headset's own menu.
+before you in there, recentre.
+
+**To recentre**, hold SteamVR's button for it (View), or Options (Menu) for a second. In a VR game the view is straight ahead again. Without one SteamVR moves KytyLink's window, and by its own rule: to where its menu was open last. If you want the window straight before you each time, try **Theater Alignment**, Play Area, in SteamVR's settings with Advanced Settings shown (not tried by us yet). In a flat game Options is the game's.
 
 **Only to look on**: for a game that runs already choose "Watch". Your controllers take no place then, and the machine keeps its sound, HDR and frame rate. To join, press View and Menu together, and Kyty asks who plays. Not in a VR game.
 

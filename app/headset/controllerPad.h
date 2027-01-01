@@ -47,6 +47,7 @@ public:
 		Serve(link);
 	}
 	bool TakeChord() { return m_title.TakeChord(); }
+	bool TakeHeld(uint64_t now_us); // as SdlEvents::TakeHeld
 
 	[[nodiscard]] uint8_t Number() const { return m_number; }
 	[[nodiscard]] bool    IsThere() const { return m_there; }
@@ -81,6 +82,7 @@ private:
 	std::array<bool, 2>           m_pulled = {}; // the triggers, for the pages
 	std::optional<Ray>            m_ray;
 	uint32_t                      m_held     = 0; // on the controllers
+	uint64_t                      m_options  = 0; // since when Options is held; 0: it is not, or it was taken
 	uint32_t                      m_menu_is  = 0; // what the menu button was when it was pressed; 0: it is up
 	uint64_t                      m_stick_at = 0; // since when one of the sticks is pressed; 0: neither is
 	bool                          m_both     = false; // they stand for the menu button, until both are let go:

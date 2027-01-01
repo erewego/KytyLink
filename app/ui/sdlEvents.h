@@ -20,6 +20,8 @@ public:
 	void Closed(std::vector<PageEvent>& out); // after each round of Take: what a pad held that the app has closed since then is let go of, for SDL says nothing of that
 	void NoFinger() { m_finger = 0; }         // the one that is down is not, and is none for them until it comes down again
 	[[nodiscard]] PadLook Look() const { return m_look; } // of the pad that was pressed last, or came
+	// Options is held for OPTIONS_HOLD_US: once each time it is pressed.
+	bool TakeHeld(uint64_t now_us);
 	void FingersAsMouse(bool may) { m_finger_mouse.Begin(may); } // the system makes a mouse of them
 
 private:
@@ -33,6 +35,7 @@ private:
 		Direction       direction = Direction::Down;
 		float           scroll    = 0; // the right one
 		uint32_t        moves     = 0; // which of the four are down
+		uint64_t        options   = 0; // since when Options is, by NowUs; 0: it is not, or it was taken
 	};
 
 	Pad& Find(SDL_JoystickID id);

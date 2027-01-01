@@ -107,6 +107,9 @@ void ControllerPad::Take(const ControllersNow& seen, bool focused, const Plane& 
 			m_title.Button(static_cast<PadButton>(i), (held >> i & 1u) != 0);
 		}
 	}
+	if (((held ^ m_held) & Bit(PadButton::Start)) != 0) {
+		m_options = (held & Bit(PadButton::Start)) != 0 ? now_us : 0;
+	}
 	m_held               = held;
 	const auto& left     = now.hands[LEFT];
 	const auto& right    = now.hands[RIGHT];
@@ -192,6 +195,14 @@ void ControllerPad::Press(uint32_t held, const ControllersNow& now, std::vector<
 			event(PageEvent::Kind::Tab, button).down = button == PadButton::RightShoulder;
 		}
 	}
+}
+
+bool ControllerPad::TakeHeld(uint64_t now_us) {
+	if (m_options == 0 || now_us < m_options + OPTIONS_HOLD_US) {
+		return false;
+	}
+	m_options = 0;
+	return true;
 }
 
 void ControllerPad::ToTitle(bool to_title) {

@@ -4,6 +4,7 @@
 // the real ones of the machine too, so it is not done by itself.
 #include "app/ui/pages.h"
 #include "app/ui/sdlEvents.h"
+#include "transport/sleeper.h"
 
 #include "ui-made-up-data.h"
 #include "ui-no-windows.h"
@@ -107,6 +108,23 @@ void Keys() {
 	CHECK(ask.Key(SDL_SCANCODE_RETURN, true, SDL_KMOD_LALT).empty());
 	CHECK(ask.Key(SDL_SCANCODE_RETURN, false).empty());
 	CHECK(ask.Key(SDL_SCANCODE_F5).empty());
+}
+
+// Options, held for a second: once each time, and nothing for the pages.
+void HeldOptions() {
+	Asked          ask;
+	const uint64_t at = NowUs();
+	CHECK(ask.Button(5, SDL_GAMEPAD_BUTTON_START).empty() && !ask.events.TakeHeld(at + OPTIONS_HOLD_US / 2));
+	CHECK(ask.events.TakeHeld(NowUs() + OPTIONS_HOLD_US) && !ask.events.TakeHeld(NowUs() + 9 * OPTIONS_HOLD_US));
+	CHECK(ask.Button(5, SDL_GAMEPAD_BUTTON_START, false).empty() && !ask.events.TakeHeld(NowUs() + 9 * OPTIONS_HOLD_US));
+	ask.Button(5, SDL_GAMEPAD_BUTTON_START);
+	ask.Button(5, SDL_GAMEPAD_BUTTON_START, false); // let go of before
+	CHECK(!ask.events.TakeHeld(NowUs() + 9 * OPTIONS_HOLD_US));
+	ask.Button(5, SDL_GAMEPAD_BUTTON_START);
+	SDL_Event e = {};
+	e.type      = SDL_EVENT_WINDOW_FOCUS_LOST;
+	ask(e);
+	CHECK(!ask.events.TakeHeld(NowUs() + 9 * OPTIONS_HOLD_US));
 }
 
 void Mouse() {
@@ -351,6 +369,7 @@ int main(int argc, char** argv) {
 	NoErrorWindows();
 	SDL_SetHintWithPriority(SDL_HINT_ASSERT, "abort", SDL_HINT_OVERRIDE); // SDL has a window of its own for that
 	Keys();
+	HeldOptions();
 	Mouse();
 	Fingers();
 	FingersAsMouse();

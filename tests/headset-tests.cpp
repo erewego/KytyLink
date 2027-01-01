@@ -594,6 +594,13 @@ void Buttons() {
 	const auto about = [&] { return link.Of(3).description.value_or(PadDescription {}); };
 	CHECK((about().hand_buttons == std::array {bit(PadButton::Start), bit(PadButton::South)}) && (about().hand_feels == std::array<uint32_t, 2> {PART_STICK, PART_A | PART_THUMB_REST}));
 	CHECK((about().hand_grips == std::array {GripKind::Value, GripKind::Value}));
+	// Options held for a second: once.
+	now.held = bit(PadButton::Start);
+	take();
+	CHECK(!pad.TakeHeld(at + OPTIONS_HOLD_US - 1) && pad.TakeHeld(at + OPTIONS_HOLD_US) && !pad.TakeHeld(at + 9 * OPTIONS_HOLD_US));
+	now.held = 0;
+	take();
+	CHECK(!pad.TakeHeld(at + 9 * OPTIONS_HOLD_US));
 	// A finger that rests there does nothing on the pages, and the title does not hear of it.
 	now.hands[RIGHT].felt = PART_THUMB_REST;
 	take();
@@ -4027,7 +4034,7 @@ void SteamVrsMenu(MadeUpCoder& coder, const SessionSecret& secret) {
 	for (const char* const system: {"linux64", "linuxarm64"}) {
 		const auto place = folder / "bin" / system;
 		std::filesystem::create_directories(place);
-		write(place / "vrcmd", "#!/bin/sh\necho \"$*\" >> '" + (folder / "asked").string() + "'\n");
+		write(place / "vrcmd", "#!/bin/sh\necho \"$*$SteamAppId\" >> '" + (folder / "asked").string() + "'\n");
 		std::filesystem::permissions(place / "vrcmd", std::filesystem::perms::owner_all);
 	}
 	{
@@ -4048,6 +4055,27 @@ void SteamVrsMenu(MadeUpCoder& coder, const SessionSecret& secret) {
 		CHECK(w.Until([&] { return !w.app.InHeadset(); }, 2 * SECOND_US));
 		w.app.Data().Continue(); // the next time it is in the way again
 		CHECK(w.Until([&] { return Read(folder / "asked") == "--hidedashboard\n--hidedashboard\n"; }, 20 * SECOND_US));
+	}
+	// Options held on the pages of the flat window: SteamVR is asked to recentre, once, and by a program that does not take itself for this app.
+	std::filesystem::remove(folder / "asked");
+	{
+		Whole   w(coder, secret);
+		Options options = Hidden(AddressText(w.host.Door(0)).data(), SECRET_FILE, Face::Window);
+		options.steamvr = folder;
+		SDL_setenv_unsafe("SteamAppId", "1", 1);
+		CHECK(w.app.Begin(options, w.error) && w.Until([&] { return !w.app.TitleHasPads() && w.IsAt(Page::Library); }));
+		SDL_Event e      = {};
+		e.type           = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+		e.gbutton.which  = 77;
+		e.gbutton.button = SDL_GAMEPAD_BUTTON_START;
+		e.gbutton.down   = true;
+		SDL_PushEvent(&e);
+		w.For(SECOND_US / 2);
+		CHECK(!std::filesystem::exists(folder / "asked"));
+		CHECK(w.Until([&] { return Read(folder / "asked") == "--recenter\n"; }, 10 * SECOND_US));
+		w.For(2 * SECOND_US);
+		CHECK(Read(folder / "asked") == "--recenter\n");
+		SDL_unsetenv_unsafe("SteamAppId");
 	}
 	std::filesystem::remove_all(folder);
 #endif

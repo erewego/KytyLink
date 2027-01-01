@@ -13,6 +13,7 @@
 #include <iterator>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace KytyLink {
 
@@ -89,6 +90,22 @@ bool SteamVrTool::Find(const std::filesystem::path& instead) {
 	return !m_tool.empty();
 }
 
+namespace {
+// Without Steam's word which app this is. With it SteamVR takes its program for that app, and it waits two seconds each time.
+std::vector<std::string> VariablesForIt() {
+	auto all = OwnVariables();
+	std::erase_if(all, [](const std::string& one) {
+		for (const char* const name: {"SteamApp", "SteamGame", "SteamOverlay", "SteamClient"}) {
+			if (one.starts_with(name)) {
+				return true;
+			}
+		}
+		return false;
+	});
+	return all;
+}
+} // namespace
+
 bool SteamVrTool::Ask(const char* wish) {
 	if (m_tool.empty() || (m_thread.joinable() && !m_ends)) {
 		return false;
@@ -96,7 +113,7 @@ bool SteamVrTool::Ask(const char* wish) {
 	End();
 	m_thread = std::thread([this, wish = std::string(wish)] {
 		constexpr uint32_t MOST_MS = 5000;
-		Child child {.words = {m_tool.string(), wish}, .variables = OwnVariables(), .most_ms = MOST_MS};
+		Child child {.words = {m_tool.string(), wish}, .variables = VariablesForIt(), .most_ms = MOST_MS};
 		const int code = child.Run(m_stop);
 		m_news         = wish + (child.late ? ": no answer" : code == Child::NOT_STARTED ? ": not started" : ": ended with " + std::to_string(code));
 		m_ends         = true;

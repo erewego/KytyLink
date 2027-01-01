@@ -6,6 +6,9 @@
 // What the pages take, whatever it came from: sdlEvents.h makes it for a window, ray.h for a headset.
 namespace KytyLink {
 
+constexpr uint64_t OPTIONS_HOLD_US = 1'000'000; // so long Options is held to recentre: as the emulator has it in a title
+
+
 inline constexpr char DELETE_KEY = '\x7f'; // as a PageEvent's `character`
 
 enum class By : uint8_t { Keys, Pad, Pointer };

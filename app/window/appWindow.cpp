@@ -547,6 +547,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		m_screen_wish.always = true;
 		Say("started by Steam on a desktop: a page is drawn at each refresh, for Steam's overlay");
 	}
+	m_is_in_room = ((!options.hidden && WindowPlace::Here().IsHeadset()) || !options.steamvr.empty()) && m_steamvr.Find(options.steamvr);
 	if (options.picture_test && m_headset == nullptr) {
 		constexpr const char* ONLY_THERE = "the picture test is seen in a headset only: with --headset, or when a VR game goes there";
 		std::printf("%s\n", ONLY_THERE);
@@ -657,6 +658,7 @@ void AppWindow::Leave() {
 	m_goes_there = m_taken_off      = false;
 	m_steamvr_menu.Left();
 	m_steamvr.End();
+	m_is_in_room = false;
 	m_headset_state = m_not_worn_at = m_ask_worn_at = m_entered_ns = 0;
 	m_pad_settings  = {};
 	m_events.reset();
@@ -742,6 +744,7 @@ void AppWindow::WaitWhileStill() {
 		FollowSteamsMenu();
 		TakeEvents();
 		now = NowUs();
+		FollowRecentring(now);
 		if (m_touched_at != touched || m_over || now >= until) {
 			break;
 		}
@@ -765,6 +768,7 @@ bool AppWindow::Step(Error& error) {
 	const uint64_t now = NowUs();
 	FollowSteamsMenu();
 	TakeEvents();
+	FollowRecentring(now);
 	Follow(now);
 	const bool chord = m_pads->TakePanelChord();
 	if (((m_controllers != nullptr && m_controllers->TakeChord()) || chord) && m_alone && !m_taken_off) { // (the Escape that brings the app back to the window is this chord too)
@@ -1083,9 +1087,6 @@ bool AppWindow::LookAround(Error& error) {
 	if (m_steamvr_menu.Close(look.state.worn, look.focused, NowUs())) {
 		Say("SteamVR's menu is still open before the title: it is %s", m_steamvr.Ask("--hidedashboard") ? "asked to close it" : "not asked, for it still does something else");
 	}
-	if (const auto news = m_steamvr.News(); !news.empty()) {
-		Say("SteamVR's tool, %s", news.c_str());
-	}
 	if (!m_data->State().settings.eyes) {
 		look.state.gaze.reset();
 	}
@@ -1188,6 +1189,24 @@ void AppWindow::TakeEvents() {
 void AppWindow::FollowPointer(bool title) {
 	if (!m_pointer.Follow(m_window, title)) {
 		Say("the pointer was to be a dot, and is the system's arrow: %s", SDL_GetError());
+	}
+}
+
+// Options held recentres, as it does in a title for two eyes (there the host says it). On a headset that is a system of its own the flat window is a picture in the room, and the headset's software is asked
+// to recentre, as its own button does: where the picture goes then is for that software to say. In a flat title Options is the title's alone.
+void AppWindow::FollowRecentring(uint64_t now_us) {
+	const bool by_pad  = m_events->TakeHeld(now_us); // (always: what was held in a title is not to count after it)
+	const bool by_hand = m_controllers != nullptr && m_controllers->TakeHeld(now_us);
+	if ((by_pad || by_hand) && !m_alone && m_input_of == InputOf::App) {
+		if (m_headset != nullptr) {
+			m_headset->Recentre();
+			Say("Options was held: the view is recentred");
+		} else if (m_is_in_room) {
+			Say("Options was held: SteamVR is %s", m_steamvr.Ask("--recenter") ? "asked to recentre" : "not asked to recentre, for it still does something else");
+		}
+	}
+	if (const auto news = m_steamvr.News(); !news.empty()) {
+		Say("SteamVR's tool, %s", news.c_str());
 	}
 }
 
