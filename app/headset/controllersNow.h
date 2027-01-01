@@ -23,8 +23,7 @@ struct ControllersNow {
 		bool                sure    = false; // and that is measured now: not where it was last, nor where it can be guessed to be
 		std::optional<Pose> aim     = {};    // where it points, along -z; none also: the runtime does not tell
 		// How it is turned where it points: also while its place is not seen, as with the hands in the lap. None: that is not measured now.
-		std::optional<std::array<float, 4>> points  = {};
-		std::optional<std::array<float, 3>> turning = {}; // how fast it turns, rad/s about the seat's axes, as the runtime says it. None: it does not
+		std::optional<std::array<float, 4>> points = {};
 		float               trigger = 0;     // 0 to 1
 		float               squeeze = 0;
 		float               second  = 0; // the grip's second stage, 0 to 1
