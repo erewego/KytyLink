@@ -305,7 +305,7 @@ nothing to show 1 alone is enough, and the others are 0 if they are there.
 | 3* | 16 | what changed: x, y, width, height |
 | 4* | 4 | how many coded bytes come |
 | 5 | 1 | 1: the pads are for the menu now and not for the title |
-| 6 | 21 | only for an app with Apart: x, y, width, height of the part of the whole in which the performance figures are, and nothing else, all else is above that y; then 1 byte, where they hang: 1 below the left controller, 2 below the right one, 3 on the left wrist, 4 on the right one, 0 or another number in front of the title. On a wrist they are seen when the player looks there as at a watch. Then 4 bytes: how many millimetres wide they are at a hand or a wrist, at most 1000, 0: as the app likes. It counts from this change on, whatever part that is of. Not there: there are none, or they are among the rest |
+| 6 | 21 | only for an app with Apart: x, y, width, height of the part of the whole in which the performance figures are, and nothing else, all else is above that y; then 1 byte, where they hang: 1 below the left controller, 2 below the right one, 3 on the left wrist, 4 on the right one, 0 or another number in front of the title. There they are seen only while the player looks that way. Then 4 bytes: how many millimetres wide they are at a hand or a wrist, at most 1000, 0: as the app likes. It counts from this change on, whatever part that is of. Not there: there are none, or they are among the rest |
 
 ### OverlayPiece
 

@@ -10,26 +10,26 @@ namespace {
 
 // By the grip's own directions (OpenXR's grip pose): z goes out at the lower end of what is held, y from the fingers to the wrist, and x to the side, out of the left palm and into the right one.
 struct Hold {
-	float from_m;  // from the middle of the hand to the end of the figures that is nearest to it: that one stays where it is, however wide they are
-	float out_m;   // and so far out from there
-	float raised;  // degrees from z to y, the way along which they lie: a forearm is not in line with what the hand holds
-	float leans;   // degrees from straight out of the back of the hand towards the wrist, where the eyes are
-	bool  watch;   // only seen when the player looks there as at a watch
+	// At the left hand, as its grip sees it: the point of the figures that stays where it is, however large they are, and how they are turned.
+	Pose  near;
+	float way;  // from there they reach to the right (1) or to the left (-1),
+	float down; // and this part of their height hangs below it
+	// In degrees: how much their front, or the back of the wrist, may be turned away from the eyes, and how far from where the head points it may be. Nobody knows here where the eyes look. Once they
+	// are seen it is a little more, so that they do not flicker at the edge.
+	float faces_within, faces_until, looks_within, looks_until;
 };
-// The handle ends 5 cm behind the middle of the hand, and the figures begin a little before that.
-constexpr Hold HANDLE = {.from_m = 0.035f, .out_m = 0.025f, .raised = 0, .leans = 30, .watch = false};
-constexpr Hold WRIST  = {.from_m = 0.06f, .out_m = 0.045f, .raised = 40, .leans = 0, .watch = true};
+// Below the handle, whose lower end is 5.4 cm behind the middle of the hand: their upper edge is level with it, they reach to the side of the other hand, and lean back by 29 degrees from upright to
+// the handle. Their front is turned to the player nearly all the time in play, 20 degrees away in the middle, so that what counts is where the head points: both together came by chance for 1 % of nine
+// minutes at the right hand and never at the left one.
+constexpr Hold HANDLE = {.near = {{-0.8616f, 0, 0, 0.5075f}, {0.049f, 0.056f, 0.054f}}, .way = 1, .down = 1, .faces_within = 45, .faces_until = 55, .looks_within = 40, .looks_until = 48};
+// Along the forearm, with the lines towards the hand. What tells a look at the wrist from play is how the hand is turned: who looks at a watch turns the eyes down and hardly the head. Less than 0.2 %.
+constexpr Hold WRIST  = {.near = {{0.6204f, -0.2874f, -0.5945f, 0.4232f}, {-0.012f, 0.057f, 0.055f}}, .way = -1, .down = 0.5f, .faces_within = 55, .faces_until = 65, .looks_within = 50, .looks_until = 60};
 constexpr float WIDTH_M    = 0.20f; // when the host does not say
-constexpr float WATCH_M    = 0.04f; // from their end at the hand: what the player has to look at
+constexpr float WATCH_M    = 0.04f; // from their end at the wrist: what the player has to look at
 
 constexpr float PULLED = 0.6f, LET_GO = 0.4f; // the grip that moves them
 constexpr float BESIDE_M = 0.015f; // a ray may miss them by so much: the bar is hardly higher than a finger
 constexpr float TOUCH_M  = 0.07f;
-
-// In degrees: how far from the middle of the view the wrist may be, and how much its back may be turned away from the eyes. Once it is seen a little more, so that it does not flicker at the
-// edge. In nine minutes of play with a controller in each hand the back of the wrist was never turned less than 57 degrees away.
-constexpr float LOOKS_WITHIN = 25, LOOKS_UNTIL = 33;
-constexpr float FACES_WITHIN = 40, FACES_UNTIL = 50;
 
 float Radians(float degrees) {
 	return degrees * std::numbers::pi_v<float> / 180;
@@ -39,24 +39,18 @@ float Dot(const Vector3& a, const Vector3& b) {
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-// Where their end at the hand is, as the left grip sees it.
-Pose FirstPlace(const Hold& hold) {
-	const float   up = std::sin(Radians(hold.raised)), back = std::cos(Radians(hold.raised));
-	const float   out = std::cos(Radians(hold.leans)), lean = std::sin(Radians(hold.leans));
-	const Vector3 front = {-out, back * lean, -up * lean};
-	const Vector3 right = {0, -up, -back}; // the lines' direction
-	const Vector3 above = {front[1] * right[2] - front[2] * right[1], front[2] * right[0] - front[0] * right[2], front[0] * right[1] - front[1] * right[0]};
-	return {FromAxes(right, above, front), {front[0] * hold.out_m, up * hold.from_m + front[1] * hold.out_m, back * hold.from_m + front[2] * hold.out_m}};
-}
-
 // The same at the other hand, with lines that still read from left to right.
 Pose Mirrored(const Pose& p) {
 	return {{p.orientation[0], -p.orientation[1], -p.orientation[2], p.orientation[3]}, {-p.position[0], p.position[1], p.position[2]}};
 }
 
-// So far away from the hand along the lines: at the left one their right end is the near one.
-Pose Along(const Pose& near, size_t hand, float away_m) {
-	return Joined(near, {{0, 0, 0, 1}, {hand == LEFT ? -away_m : away_m, 0, 0}});
+// From the point that stays to their middle, as they see it.
+Vector3 ToMiddle(const Hold& hold, size_t hand, float width, float height) {
+	return {(hand == LEFT ? hold.way : -hold.way) * width / 2, (0.5f - hold.down) * height, 0};
+}
+
+Pose Moved(const Pose& p, const Vector3& by) {
+	return Joined(p, {{0, 0, 0, 1}, by});
 }
 
 const Pose& AimOf(const ControllersNow::Hand& hand) {
@@ -86,8 +80,8 @@ constexpr uint32_t Bit(PadButton b) {
 	return 1u << static_cast<uint32_t>(b);
 }
 
-bool LooksAt(const OverlayPlace::Look& look, const Pose& wrist, bool already) {
-	Vector3     to     = {wrist.position[0] - look.from[0], wrist.position[1] - look.from[1], wrist.position[2] - look.from[2]};
+bool LooksAt(const OverlayPlace::Look& look, const Hold& hold, const Pose& at, bool already) {
+	Vector3     to     = {at.position[0] - look.from[0], at.position[1] - look.from[1], at.position[2] - look.from[2]};
 	const float length = std::sqrt(Dot(to, to));
 	if (length <= 0) {
 		return false;
@@ -95,16 +89,23 @@ bool LooksAt(const OverlayPlace::Look& look, const Pose& wrist, bool already) {
 	for (float& v: to) {
 		v /= length;
 	}
-	return Dot(look.along, to) >= std::cos(Radians(already ? LOOKS_UNTIL : LOOKS_WITHIN)) &&
-	       -Dot(Turned(wrist.orientation, {0, 0, 1}), to) >= std::cos(Radians(already ? FACES_UNTIL : FACES_WITHIN));
+	return Dot(look.along, to) >= std::cos(Radians(already ? hold.looks_until : hold.looks_within)) &&
+	       -Dot(Turned(at.orientation, {0, 0, 1}), to) >= std::cos(Radians(already ? hold.faces_until : hold.faces_within));
+}
+
+bool AtHandle(OverlayAt at) {
+	return at == OverlayAt::LeftHand || at == OverlayAt::RightHand;
+}
+
+const Hold& HoldFor(OverlayAt at) {
+	return AtHandle(at) ? HANDLE : WRIST;
 }
 
 } // namespace
 
 Pose OverlayPlace::Near(size_t hand) const {
-	const bool  handle = m_at == OverlayAt::LeftHand || m_at == OverlayAt::RightHand;
-	const auto& own    = handle ? m_places.hand : m_places.sleeve;
-	const Pose  near   = own ? *own : FirstPlace(handle ? HANDLE : WRIST);
+	const auto& own  = AtHandle(m_at) ? m_places.hand : m_places.sleeve;
+	const Pose  near = own ? *own : HoldFor(m_at).near;
 	return hand == LEFT ? near : Mirrored(near);
 }
 
@@ -130,7 +131,8 @@ bool OverlayPlace::Take(ControllersNow& controllers) {
 			Own().reset();
 			m_moves = false;
 		} else if (m_moves) {
-			Pose near = Along(Joined(Inverse(*base.grip), Joined(*mover.grip, m_from)), m_now.hand, -m_now.width_m / 2);
+			const auto to   = ToMiddle(HoldFor(m_at), m_now.hand, m_now.width_m, m_now.height_m);
+			Pose       near = Moved(Joined(Inverse(*base.grip), Joined(*mover.grip, m_from)), {-to[0], -to[1], 0});
 			if (const float far = std::hypot(near.position[0], near.position[1], near.position[2]); far > FigurePlaces::REACH_M) {
 				for (float& v: near.position) {
 					v *= FigurePlaces::REACH_M / far;
@@ -163,7 +165,7 @@ const OverlayPlace::Now& OverlayPlace::Step(const OverlayArea& area, bool open, 
 		return m_now;
 	}
 	const size_t hand = m_at == OverlayAt::LeftHand || m_at == OverlayAt::LeftSleeve ? LEFT : RIGHT;
-	const Hold&  hold = m_at == OverlayAt::LeftHand || m_at == OverlayAt::RightHand ? HANDLE : WRIST;
+	const Hold&  hold = HoldFor(m_at);
 	const auto&  held = controllers.hands[hand];
 	m_off             = controllers.asked ? !held.there : m_off; // (the headset's own menu has them, and nobody can say)
 	if (m_off) {
@@ -171,10 +173,13 @@ const OverlayPlace::Now& OverlayPlace::Step(const OverlayArea& area, bool open, 
 	}
 	m_open                = open;
 	const float wide      = area.width_mm != 0 ? static_cast<float>(area.width_mm) / 1000 : WIDTH_M;
+	const float high      = wide * static_cast<float>(area.height) / static_cast<float>(area.width);
 	const Pose  near      = Near(hand);
-	m_now                 = {.is = Is::Hidden, .hand = hand, .at = Along(near, hand, wide / 2), .width_m = wide, .height_m = wide * static_cast<float>(area.height) / static_cast<float>(area.width)};
-	// Who can move them has to see them, and not only as on a watch.
-	m_looks = held.grip && (!hold.watch || (look && LooksAt(*look, Joined(*held.grip, Along(near, hand, WATCH_M)), m_looks)));
+	const auto  middle    = ToMiddle(hold, hand, wide, high);
+	m_now                 = {.is = Is::Hidden, .hand = hand, .at = Moved(near, middle), .width_m = wide, .height_m = high};
+	// Who can move them has to see them, also without looking there.
+	const Pose  looked_at = AtHandle(m_at) ? m_now.at : Moved(near, {std::copysign(WATCH_M, middle[0]), 0, 0});
+	m_looks               = held.grip && look && LooksAt(*look, hold, Joined(*held.grip, looked_at), m_looks);
 	if (!m_looks && !(open && held.grip)) {
 		return m_now;
 	}

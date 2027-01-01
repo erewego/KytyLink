@@ -13,8 +13,8 @@
 
 namespace KytyLink {
 
-// Where the emulator's performance figures hang, if not in front of the title. Both places are on the side of the back of the hand, and the lines run towards the hand: with the palm down, the
-// controller or the arm lies across in front of the player, and reads from left to right. The other hand has the mirror image.
+// Where the emulator's performance figures hang, if not in front of the title: below a controller, upright and turned to the player, or along a forearm, as a watch is. Both are seen only while the player
+// looks there: the head points about that way, and they are turned to the eyes. The other hand has the mirror image, with lines that still read from left to right.
 //
 // While the emulator's menu is open the player can put them elsewhere: the other hand points at them, or is at them, its grip takes them, and where it is let go they stay, as the docked hand sees
 // it. Its stick, pressed meanwhile, puts them back to where they were at first. What that hand does with them nobody else hears of.
@@ -27,7 +27,7 @@ public:
 	};
 	enum class Is : uint8_t {
 		InView,  // in front of the title: that was chosen, or the controller is switched off or not there
-		Hidden,  // nobody knows where the controller is, or the player does not look at the wrist
+		Hidden,  // nobody knows where the controller is, or the player does not look there
 		AtHand
 	};
 	struct Now {
@@ -53,7 +53,7 @@ public:
 
 private:
 	[[nodiscard]] std::optional<Pose>& Own() { return m_at == OverlayAt::LeftHand || m_at == OverlayAt::RightHand ? m_places.hand : m_places.sleeve; }
-	[[nodiscard]] Pose                 Near(size_t hand) const; // where their end at the hand is, as its grip sees it
+	[[nodiscard]] Pose                 Near(size_t hand) const; // the point of them that stays where it is, as its grip sees it
 
 	FigurePlaces m_places;
 	Now          m_now;             // the last one

@@ -86,7 +86,7 @@ enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
 // When the title's pictures go to the screen. Off: as they come. Automatic: those that are here early wait for their time, as far as that costs next to no delay. Even: it may cost some.
 enum class FramePacing : uint8_t { Off, Automatic, Even };
 
-// Where the player has put the emulator's performance figures with the other hand, at a controller and on a sleeve. None: where they are at first. Of each the end that is nearest to the hand, as the
+// Where the player has put the emulator's performance figures with the other hand, at a controller and on a sleeve. None: where they are at first. Of each the point that stays where it is, however large they are, as the
 // left grip sees it; at the right hand it is the mirror image.
 struct FigurePlaces {
 	std::optional<Pose> hand   = {};

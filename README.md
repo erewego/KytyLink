@@ -395,7 +395,8 @@ Kyty's performance overlay (F2 there, or Monitoring in its menu) says more while
 smooth: Game, Network or Device.
 
 In a headset it can hang at a controller or on a sleeve, in games that use the VR controllers: **Performance overlay position** in Kyty's menu. To put it elsewhere, open that menu, point at the overlay with the other controller, hold its
-grip and move it. It stays there from then on; the stick, pressed meanwhile, puts it back. The sleeve shows it when you look at your wrist as at a watch.
+grip and move it. It stays there from then on; the stick, pressed meanwhile, puts it back. Both show it only while you look there:
+turn your head towards the controller, or the back of your wrist to your eyes as with a watch.
 
 ## Network
 
