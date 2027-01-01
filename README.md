@@ -60,8 +60,7 @@ Each device can be kept from starting and closing, on the machine with Kyty: in 
 
 ## What you need
 
-- **A [KytyPS5-Native](https://github.com/MastaG/KytyPS5-Native) with KytyLink in it**, on the machine that runs the game: its dev branch from 31 December 2026 on. There is no ready-made package of that yet, so it has to be
-  [built](https://github.com/MastaG/KytyPS5-Native/tree/bc250), and with it [PyroWave's library](https://github.com/MastaG/KytyPS5-Native/blob/bc250/docs/VR.md#the-library).
+- **[KytyPS5-Native for the BC-250](https://github.com/MastaG/KytyPS5-Native/tree/bc250)** by MastaG, on the machine that runs the game: a [release](https://github.com/MastaG/KytyPS5-Native/releases) from 1 January 2027 on. If KytyLink is greyed there, [PyroWave's library](https://github.com/MastaG/KytyPS5-Native/blob/bc250/docs/VR.md#the-library) is missing.
 - **KytyLink switched on** there, in the Decky plugin's side panel. A game that runs already has to be started again. That also starts the small service that lists, starts and closes games. Without Decky: `kytyps5-run.sh --kytylink on` in Kyty's folder, and `off`. A single game without that service: start it with
   `KYTY_KYTYLINK=1`, and the app shows that one alone.
 - On the device with the app: a graphics card with Vulkan 1.3. On a PC, one from NVIDIA is the only kind that was tried.
