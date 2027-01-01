@@ -57,6 +57,10 @@ the session is opened, so that there is one connection and the host hears of the
 in the greeting. `AppWindow::FollowTitle` then ends the window's screen, starts the headset's software and gives the feed to its screen, and the other way round. Of the two screens one is begun at a time. A headset
 that is lost is not waited for there: the library comes, and the session stays as it is, with a headset that nobody wears, until the player goes to the title again.
 
+**The report** (`ReportFile`) has each line at once, so that a crash loses none. At 384 KB it is written anew, from its first 32 KB, a line that says how much is left out, and its latest 256 KB. The thread that looks for hangs does
+that beside the others, in `report-next.txt`, which is then renamed: one of the two is whole at any time, and a crash in between is found at the next start. Where that fails it is full at 480 KB, and says so. What may come often
+has bounds of its own for each session (`HeadsetFacts`, `FewLines`), so that one session does not push out the others.
+
 **Another system** takes a file beside `app/system/thisSystem.h`: folders, names, how the network is kept awake, how a fault is shown. The clock (`NowUs`), the sockets and the threads are
 those of `transport/` and `session/`; window, sound, pads and what keeps the screen on are SDL's. On Android SDL's activity starts `main` (packages/quest), there is no window, and only
 `app/headset/xrStart.cpp` and `cmake/openxr.cmake` know of it beside that. When the system puts the app away the connection ends, and comes back with it (`PagesData::Rest`).

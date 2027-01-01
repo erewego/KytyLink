@@ -515,6 +515,24 @@ void Bounds() {
 		const auto rest = facts.Take();
 		CHECK(rest.size() == 1 && rest[0] == "room: ROOM 99 (so for 0.0 s; 89 changes before this were left out)");
 	}
+	{ // Another session is told as the first one was, however much there was in that; and the same of both hands at once is one line.
+		HeadsetFacts facts;
+		for (int session = 0; session < 3; session++) {
+			facts.At((session + 1) * SECOND_US);
+			facts.Begin(true);
+			for (int i = 0; i < 200; i++) {
+				for (const auto device: {HeadsetFacts::Device::Left, HeadsetFacts::Device::Right}) {
+					facts.See(device, HeadsetFacts::Grip::There, seen(i % 2 == 0 ? PLACED : TURNED), nowhere, 1);
+				}
+				const auto lines = facts.Take();
+				CHECK(i == 0 ? std::ranges::any_of(lines, [](const std::string& l) { return l.starts_with("both hands: grip active; orientation valid; position valid; no speeds"); }) : lines.size() == (i < 10 ? 1 : 0));
+			}
+			facts.See(HeadsetFacts::Device::Right, HeadsetFacts::Grip::Missing, seen(0), nowhere, 1);
+			facts.Finish();
+			const auto rest = facts.Take();
+			CHECK(rest.size() == 2 && rest[0].starts_with("left hand: grip active") && rest[1].starts_with("right hand: grip not active"));
+		}
+	}
 	{ // All at once, for days.
 		HeadsetFacts facts;
 		size_t       bytes = 0;
@@ -2976,7 +2994,7 @@ void RuntimeTold(MadeUpCoder& coder) {
 	const auto has = [&](const char* line) { return Count(said, std::string("runtime: ") + line) == 1; };
 	CHECK(has("session: IDLE, READY, SYNCHRONIZED, VISIBLE, FOCUSED\n") && has("presence: yes; pictures: shown; the app takes it for: worn\n"));
 	CHECK(has("head: orientation valid and tracked; position valid and tracked; no speeds\n"));
-	CHECK(has("left hand: profile /interaction_profiles/valve/frame_controller_valve\n") && has("right hand: profile /interaction_profiles/valve/frame_controller_valve\n"));
+	CHECK(has("both hands: profile /interaction_profiles/valve/frame_controller_valve\n"));
 	CHECK(has("right hand: grip active; orientation valid and tracked; position valid; no speeds\n"));
 	CHECK(has("right hand: grip active; orientation valid and tracked; position not valid (it was for 0.") && !has("right hand: grip active; orientation valid and tracked; position not valid (it was for 0.00"));
 	CHECK(has("right hand: grip active; orientation not valid (both went at once); position not valid; no speeds\n"));

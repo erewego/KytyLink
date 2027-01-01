@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct ImDrawData;
@@ -238,6 +239,7 @@ private:
 	uint64_t    m_unpack_us         = 0; // and since the last line of the report: all of the time,
 	uint32_t    m_unpack_count      = 0;
 	uint32_t    m_unpack_most       = 0; // and the longest
+	std::pair<uint32_t, uint32_t> m_eyes_told = {}; // ScreenFigures::eyes_width and eyes_height
 };
 
 } // namespace KytyLink

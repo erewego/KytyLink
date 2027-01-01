@@ -231,6 +231,7 @@ void AppWindow::GoIntoHeadset(Error& error) {
 	}
 	FollowPointer(false);
 	m_entered_ns = SDL_GetTicksNS();
+	m_eyes_told  = {};
 	Say("into the headset, for the title");
 }
 
@@ -682,6 +683,8 @@ void AppWindow::Leave() {
 	m_made                                  = 0;
 	m_frames                                = 0;
 	m_uneven_lines                          = {};
+	m_no_picture_lines                      = {};
+	m_eyes_told                             = {};
 	m_network                               = {};
 	m_network_lines                         = {};
 	m_network_told                          = false;
@@ -881,7 +884,7 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	              ms(screen.draw_us), heat.empty() ? "" : "; ", heat.c_str());
 	if (m_headset != nullptr) {
 		m_report.Line("%llu refreshes of the headset missed, at %.1f Hz, said to be %.1f", n(screen.missed), screen.rate / 1000.0, screen.said_rate / 1000.0);
-		if (screen.eyes_width != 0) {
+		if (const std::pair eyes {screen.eyes_width, screen.eyes_height}; eyes.first != 0 && eyes != std::exchange(m_eyes_told, eyes)) { // (it is the same for hours)
 			m_report.Line("each eye drawn at %ux%u", screen.eyes_width, screen.eyes_height);
 		}
 	}
@@ -910,6 +913,9 @@ void AppWindow::FollowNetwork(const SessionStatus& status, uint64_t now_us) {
 		m_network_of     = status.connection;
 		m_network_second = 0;
 		m_network.Begin();
+		for (auto* const lines: {&m_uneven_lines, &m_network_lines, &m_no_picture_lines}) {
+			lines->Anew();
+		}
 	}
 	if (status.link == LinkStep::Connected) {
 		if (status.figures.second != std::exchange(m_network_second, status.figures.second)) {
