@@ -1056,9 +1056,16 @@ bool AppWindow::LookAround(Error& error) {
 	if (m_session->TakeWantsRecentre()) {
 		m_headset->Recentre();
 	}
+	m_headset->FiguresAt(m_data->State().settings.figures);
 	HeadsetLook look;
 	if (!m_headset->Look(look, error)) {
 		return false;
+	}
+	if (look.figures) {
+		Settings settings = m_data->State().settings;
+		settings.figures  = *look.figures;
+		m_data->Set(settings);
+		Say("the player has put the emulator's figures somewhere else at the hand");
 	}
 	m_headset_state = std::max(m_headset_state, look.state.number);
 	if (m_goes_there && (look.lost || look.over)) {

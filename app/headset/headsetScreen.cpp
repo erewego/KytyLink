@@ -125,6 +125,7 @@ public:
 	void                        Pace(uint32_t title) override { m_headset.Pace(title, m_choice.Looks()); } // (what is measured at rest would say too much)
 	void                        MayFollow(bool may) override { m_headset.MayFollow(may); }
 	void                        Recentre() override { m_headset.Recentre(); }
+	void                        FiguresAt(const FigurePlaces& places) override { m_figures_place.Use(places); }
 	bool                        Rest(bool& worn) override;
 	void                        Shake(const std::array<float, 2>& strengths) override;
 	void                        Show(const std::optional<Ray>& ray, bool hands) override {
@@ -174,16 +175,18 @@ private:
 	bool     ReadyHands(VkResult& result);
 	void     TellHands();
 	[[nodiscard]] bool ShowsRay() const;
-	[[nodiscard]] float DotWidth() const;
+	[[nodiscard]] float DotWidth(const Ray& ray) const;
+	void     HangRay(const Ray& ray, const std::array<float, 4>& page); // `page`: how that is turned where it ends
 	void     Compose(bool title, bool pages);
 	void     Add(const XrCompositionLayerQuad& quad); // to the layers
 
 	struct MenuShown {
 		OverlayArea apart;
+		bool        open = false; // the emulator's menu takes the pads
 		float       width = 0, height = 0; // that it is a part of
 	};
-	void                HangMenu(const Plane& plane);
-	[[nodiscard]] MenuShown MenuNow() const { return {m_menu.Apart(), static_cast<float>(m_menu.Image().Width()), static_cast<float>(m_menu.Image().Height())}; }
+	void                HangMenu(const Plane& plane, bool pages);
+	[[nodiscard]] MenuShown MenuNow() const { return {m_menu.Apart(), m_menu.IsOpen(), static_cast<float>(m_menu.Image().Width()), static_cast<float>(m_menu.Image().Height())}; }
 	[[nodiscard]] std::optional<OverlayPlace::Look> HeadLook() const;
 	[[nodiscard]] float EyeAcross(float tangent) const; // the headset's own pixels across a part of the view; 0: not known yet
 	[[nodiscard]] bool  AllAround() const { return m_shows_title && m_held.flat_width == 0; }
@@ -570,6 +573,7 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 	look.state    = m_headset.Read(look.controllers);
 	look.covered  = m_headset.Covered(look.state.worn, NowUs());
 	m_controllers = look.controllers;
+	look.figures  = m_figures_place.Take(look.controllers) ? std::optional(m_figures_place.Places()) : std::nullopt;
 	TellFacts();
 	if (!m_due) {
 		m_sleeper.Until(NowUs() + REST_US);
@@ -873,13 +877,13 @@ bool HeadsetVulkan::ShowsRay() const {
 }
 
 // In metres. It looks as large everywhere on the page, from wherever the player looks at it.
-float HeadsetVulkan::DotWidth() const {
+float HeadsetVulkan::DotWidth(const Ray& ray) const {
 	std::array<XrView, 2> eyes  = {};
 	const bool            known = m_headset.EyesFromSeat(eyes); // (else they are taken to be at the seat, whence it is all placed)
 	const XrVector3f      left  = known ? eyes[0].pose.position : XrVector3f {};
 	const XrVector3f      right = known ? eyes[1].pose.position : XrVector3f {};
-	const float           away  = std::hypot(m_ray->to[0] - (left.x + right.x) / 2, m_ray->to[1] - (left.y + right.y) / 2, m_ray->to[2] - (left.z + right.z) / 2);
-	return DOT_WIDTH * away * (m_ray->pressed ? DOT_PRESSED : 1);
+	const float           away  = std::hypot(ray.to[0] - (left.x + right.x) / 2, ray.to[1] - (left.y + right.y) / 2, ray.to[2] - (left.z + right.z) / 2);
+	return DOT_WIDTH * away * (ray.pressed ? DOT_PRESSED : 1);
 }
 
 // All that is new, into the headset's images.
@@ -910,8 +914,9 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 		m_pages_image.IsNew();
 	}
 	const bool     hangs       = has_pages && Ready(m_pages_image, m_pages_picture.Width(), m_pages_picture.Height());
-	const bool     ray         = m_ray && pages != nullptr && m_ray_image.Lacks() && Ready(m_ray_image, RAY_WIDTH, RAY_HEIGHT);
-	const bool     dot         = m_ray && pages != nullptr && m_dot_image.Lacks() && Ready(m_dot_image, DOT_SIZE, DOT_SIZE);
+	const bool     rays        = (m_ray && pages != nullptr) || m_figures_place.IsOpen();
+	const bool     ray         = rays && m_ray_image.Lacks() && Ready(m_ray_image, RAY_WIDTH, RAY_HEIGHT);
+	const bool     dot         = rays && m_dot_image.Lacks() && Ready(m_dot_image, DOT_SIZE, DOT_SIZE);
 	const bool     test        = m_wish.picture_test && m_test_until == 0 && ReadyTest();
 	const bool     hands       = pages != nullptr && m_with_hands && ReadyHands(r);
 	if (r != VK_SUCCESS || (!m_draws_title && !m_takes_menu && !menu && !has_pages && !ray && !dot && !test && !hands)) {
@@ -1046,11 +1051,14 @@ std::optional<OverlayPlace::Look> HeadsetVulkan::HeadLook() const {
 }
 
 // The emulator's menu, and its performance figures where the player wants them. Both are in one image.
-void HeadsetVulkan::HangMenu(const Plane& plane) {
+void HeadsetVulkan::HangMenu(const Plane& plane, bool pages) {
 	if (!m_menu_due) { // (where the figures are can change alone)
 		m_menu_shown = MenuNow();
 	}
-	const auto& [a, across, down] = m_menu_shown;
+	const auto& [a, open, across, down] = m_menu_shown;
+	if (across <= 0 || a.width == 0) {
+		m_figures_place.Nothing();
+	}
 	if (across <= 0) {
 		return;
 	}
@@ -1065,7 +1073,7 @@ void HeadsetVulkan::HangMenu(const Plane& plane) {
 		menu.subImage    = m_menu_image.Part(0, 0, 1, static_cast<float>(a.y) / down);
 		Add(menu);
 	}
-	const auto  now   = m_figures_place.Step(a.at, a.width_mm, m_controllers, HeadLook());
+	const auto& now   = m_figures_place.Step(a, open && !pages, m_controllers, HeadLook()); // (over the pages the hands are for those)
 	const float shape = static_cast<float>(a.height) / static_cast<float>(a.width);
 	if (now.is == OverlayPlace::Is::Hidden) {
 		return;
@@ -1080,6 +1088,22 @@ void HeadsetVulkan::HangMenu(const Plane& plane) {
 	}
 	figures.subImage = m_menu_image.Part(static_cast<float>(a.x) / across, static_cast<float>(a.y) / down, static_cast<float>(a.x + a.width) / across, static_cast<float>(a.y + a.height) / down);
 	Add(figures);
+	if (now.ray && m_ray_image.Shown()) {
+		HangRay(*now.ray, now.from_seat.orientation);
+	}
+}
+
+void HeadsetVulkan::HangRay(const Ray& ray, const std::array<float, 4>& page) {
+	float      length = 0;
+	const Pose where  = Along(ray.from, ray.to, {}, length);
+	if (length <= 0) {
+		return;
+	}
+	Add(Hang(m_ray_image, where, RAY_WIDTH_M, length, true));
+	if (ray.meets && m_dot_image.Shown()) {
+		const float width = DotWidth(ray);
+		Add(Hang(m_dot_image, {page, ray.to}, width, width, true));
+	}
 }
 
 // The layers of this picture, from the farthest to the nearest.
@@ -1106,20 +1130,14 @@ void HeadsetVulkan::Compose(bool title, bool pages) {
 	}
 	const Plane plane = PagesPlane();
 	if (title && m_menu.Shown() && m_menu_image.Shown()) { // also without a picture of the title
-		HangMenu(plane);
+		HangMenu(plane, pages);
+	} else {
+		m_figures_place.Nothing();
 	}
 	if (pages && m_pages_image.Shown()) {
 		hang(m_pages_image, plane.centre, plane.width, plane.width * shape(m_pages_image), true);
 		if (ShowsRay()) {
-			float      length = 0;
-			const Pose where  = Along(m_ray->from, m_ray->to, {}, length);
-			if (length > 0) {
-				hang(m_ray_image, where, RAY_WIDTH_M, length, true);
-			}
-			if (length > 0 && m_ray->meets && m_dot_image.Shown()) {
-				const float width = DotWidth();
-				hang(m_dot_image, {plane.centre.orientation, m_ray->to}, width, width, true);
-			}
+			HangRay(*m_ray, plane.centre.orientation);
 		}
 		if (m_with_hands) {
 			std::ranges::copy(m_hands.Layers(m_headset.Seat()), std::back_inserter(m_layers));

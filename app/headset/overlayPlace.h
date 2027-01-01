@@ -2,16 +2,22 @@
 #define KYTYLINK_APP_HEADSET_OVERLAYPLACE_H_
 
 #include "app/headset/controllersNow.h"
+#include "app/headset/headsetScreen.h"
 #include "app/headset/poses.h"
+#include "app/ui/data.h"
 #include "protocol/overlay.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
 namespace KytyLink {
 
 // Where the emulator's performance figures hang, if not in front of the title. Both places are on the side of the back of the hand, and the lines run towards the hand: with the palm down, the
 // controller or the arm lies across in front of the player, and reads from left to right. The other hand has the mirror image.
+//
+// While the emulator's menu is open the player can put them elsewhere: the other hand points at them, or is at them, its grip takes them, and where it is let go they stay, as the docked hand sees
+// it. Its stick, pressed meanwhile, puts them back to where they were at first. What that hand does with them nobody else hears of.
 class OverlayPlace {
 public:
 	// Where the player's head is and looks, from the seat.
@@ -29,12 +35,34 @@ public:
 		size_t hand    = LEFT;
 		Pose   at      = {}; // of its middle, as the grip sees it
 		float  width_m = 0;
+		float  height_m = 0;
+		Pose   from_seat = {};        // AtHand: the same place, as it is seen from the seat,
+		std::optional<Ray> ray = {};  // and that of the hand that points at them, to where it meets them
 	};
 
-	// `width_mm`: OverlayArea's.
-	Now Step(OverlayAt at, uint32_t width_mm, const ControllersNow& controllers, const std::optional<Look>& look);
+	// For the picture of this refresh. `open`: they can be moved now.
+	const Now& Step(const OverlayArea& area, bool open, const ControllersNow& controllers, const std::optional<Look>& look);
+	// There is no picture of them.
+	void Nothing() { m_now = {}; m_open = false; }
+
+	// At the beginning of a refresh: takes out of `controllers` what the hand does that moves them. True: they have a new place, for Places.
+	bool Take(ControllersNow& controllers);
+	void Use(const FigurePlaces& places) { m_places = m_moves ? m_places : places; }
+	[[nodiscard]] const FigurePlaces& Places() const { return m_places; }
+	[[nodiscard]] bool                IsOpen() const { return m_open; } // a ray may be wanted
 
 private:
+	[[nodiscard]] std::optional<Pose>& Own() { return m_at == OverlayAt::LeftHand || m_at == OverlayAt::RightHand ? m_places.hand : m_places.sleeve; }
+	[[nodiscard]] Pose                 Near(size_t hand) const; // where their end at the hand is, as its grip sees it
+
+	FigurePlaces m_places;
+	Now          m_now;             // the last one
+	bool         m_open     = false;
+	bool         m_squeezes = false; // the other hand
+	bool         m_takes    = false; // and what it does is for them, until it lets go,
+	bool         m_moves    = false; // and they go with it
+	Pose         m_from;             // as its grip sees them
+
 	OverlayAt m_at    = OverlayAt::InView;
 	bool      m_looks = false; // at the wrist
 	bool      m_off   = false; // the controller, when that was last known

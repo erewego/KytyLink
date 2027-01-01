@@ -4,6 +4,7 @@
 #include "app/headset/controllersNow.h"
 #include "app/headset/poses.h"
 #include "app/player/player.h"
+#include "app/ui/data.h"
 #include "app/ui/ray.h"
 #include "protocol/headsetState.h"
 
@@ -28,6 +29,7 @@ struct HeadsetLook {
 	bool           covered   = false; // the player had them, and has not now: the headset's own menu is open, or it was taken off
 	bool           recentred = false; // the player looks straight ahead from here on
 	bool           over      = false; // and wants to leave the app
+	std::optional<FigurePlaces> figures = {}; // the player has just put the emulator's figures there (FiguresAt)
 	bool           lost      = false; // the headset, its software or the graphics card is. The next calls look for it again, and Draw does nothing meanwhile
 };
 
@@ -62,6 +64,7 @@ public:
 	virtual void Pace(uint32_t title)                         = 0; // Headset::Pace
 	virtual void MayFollow(bool may)                          = 0; // Headset::MayFollow
 	virtual void Recentre()                                   = 0; // Headset::Recentre
+	virtual void FiguresAt(const FigurePlaces& places)        = 0; // as the player has put them before. Before Look
 	// Another screen shows the app while nobody wears the headset. All that this one has for drawing is let go, and only the session stays, to hear when somebody puts it on (`worn`). To be called every now
 	// and then. Begin goes on from there, and End ends it as always. False: there is no session any more, and End is due.
 	virtual bool Rest(bool& worn) = 0;

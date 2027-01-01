@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -13,13 +15,48 @@ namespace KytyLink {
 
 namespace {
 constexpr size_t MOST_BYTES = 4096;
+constexpr const char* FIGURES_HAND   = "figures-at-hand";
+constexpr const char* FIGURES_SLEEVE = "figures-on-sleeve";
 constexpr long   MOST_SIZE  = 16384;
+constexpr float  TENTHS     = 10000; // of a millimetre in a metre; and the steps of a turn's numbers
+
+std::string PlaceLine(const char* name, const std::optional<Pose>& place) {
+	if (!place) {
+		return {};
+	}
+	std::string line = name;
+	for (const float v: place->position) {
+		line += " " + std::to_string(std::lround(v * TENTHS));
+	}
+	for (const float v: place->orientation) {
+		line += " " + std::to_string(std::lround(v * TENTHS));
+	}
+	return line + "\n";
+}
+
+std::optional<Pose> ReadPlace(const char* text) {
+	std::array<float, 7> v = {};
+	for (float& x: v) {
+		char*      after = nullptr;
+		const long n     = std::strtol(text, &after, 10);
+		if (after == text || n < -static_cast<long>(TENTHS) || n > static_cast<long>(TENTHS)) {
+			return std::nullopt;
+		}
+		x    = static_cast<float>(n) / TENTHS;
+		text = after;
+	}
+	const Pose place = {{v[3], v[4], v[5], v[6]}, {v[0], v[1], v[2]}};
+	if ((*text != '\0' && *text != '\r') || !IsRight(place) || std::hypot(v[0], v[1], v[2]) > FigurePlaces::REACH_M + 0.001f) {
+		return std::nullopt;
+	}
+	return place;
+}
 } // namespace
 
 std::string SettingsFile::Text(const Settings& s) {
 	const auto line = [](const char* name, long value) { return std::string(name) + " " + std::to_string(value) + "\n"; };
 	return line("steam-input", s.controllers == Controllers::SteamInput) + line("swap-buttons", s.swaps_buttons) + line("controllers-in-background", s.pads_behind) + line("one-trackpad", s.one_trackpad) + line("gyro-aim", static_cast<long>(s.gyro)) + line("gyro-hand", static_cast<long>(s.gyro_hand)) + line("trackpad-click", static_cast<long>(s.click)) + line("width", static_cast<long>(s.picture.width)) + line("height", static_cast<long>(s.picture.height)) + line("full-screen", s.fullscreen) + (s.fullscreen_chosen ? line("full-screen-chosen", 1) : "") + line("mute-in-background", s.mute_behind) + line("connection-warning", s.warns) +
-	       line("frame-rate", static_cast<long>(s.frame_rate)) + (s.mbit_chosen || s.most_mbit != KYTYLINK_USUAL_MBIT ? line("mbit", static_cast<long>(s.most_mbit)) : "") + line("hdr", s.hdr) + line("full-colour", s.full_colour) + (s.pacing_chosen || s.pacing != Settings().pacing ? line("frame-pacing", static_cast<long>(s.pacing)) : "") + line("brightness", s.brightness) + line("vr-brightness", s.vr_brightness) + line("tone", static_cast<long>(s.tone)) + line("eyes", s.eyes) + line("update-check", s.looks_for_updates);
+	       line("frame-rate", static_cast<long>(s.frame_rate)) + (s.mbit_chosen || s.most_mbit != KYTYLINK_USUAL_MBIT ? line("mbit", static_cast<long>(s.most_mbit)) : "") + line("hdr", s.hdr) + line("full-colour", s.full_colour) + (s.pacing_chosen || s.pacing != Settings().pacing ? line("frame-pacing", static_cast<long>(s.pacing)) : "") + line("brightness", s.brightness) + line("vr-brightness", s.vr_brightness) + line("tone", static_cast<long>(s.tone)) + line("eyes", s.eyes) + line("update-check", s.looks_for_updates) + PlaceLine(FIGURES_HAND, s.figures.hand) + PlaceLine(FIGURES_SLEEVE, s.figures.sleeve);
 }
 
 Settings SettingsFile::Read(const std::string& text) {
@@ -33,6 +70,10 @@ Settings SettingsFile::Read(const std::string& text) {
 			continue;
 		}
 		const std::string name  = line.substr(0, space);
+		if (name == FIGURES_HAND || name == FIGURES_SLEEVE) {
+			(name == FIGURES_HAND ? s.figures.hand : s.figures.sleeve) = ReadPlace(line.c_str() + space);
+			continue;
+		}
 		char*             after = nullptr;
 		const long        value = std::strtol(line.c_str() + space + 1, &after, 10);
 		if (after == line.c_str() + space + 1 || (*after != '\0' && *after != '\r')) {

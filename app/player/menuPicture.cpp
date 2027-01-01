@@ -7,6 +7,7 @@ void MenuPicture::End() {
 	m_image.Release();
 	m_change = {};
 	m_apart  = {};
+	m_open   = false;
 }
 
 bool MenuPicture::Take(PlayerFeed& feed, VkResult& result) {
@@ -45,6 +46,7 @@ bool MenuPicture::Take(PlayerFeed& feed, VkResult& result) {
 	}
 	m_change = change;
 	m_apart  = change.apart;
+	m_open   = change.wants_input;
 	return change.part_width != 0;
 }
 

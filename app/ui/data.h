@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_UI_DATA_H_
 
 #include "app/ui/events.h"
+#include "protocol/pose.h"
 
 #include <cstdint>
 #include <optional>
@@ -85,6 +86,17 @@ enum class ToneStyle : uint8_t { Natural, Highlights, Contrast, Count };
 // When the title's pictures go to the screen. Off: as they come. Automatic: those that are here early wait for their time, as far as that costs next to no delay. Even: it may cost some.
 enum class FramePacing : uint8_t { Off, Automatic, Even };
 
+// Where the player has put the emulator's performance figures with the other hand, at a controller and on a sleeve. None: where they are at first. Of each the end that is nearest to the hand, as the
+// left grip sees it; at the right hand it is the mirror image.
+struct FigurePlaces {
+	std::optional<Pose> hand   = {};
+	std::optional<Pose> sleeve = {};
+
+	static constexpr float REACH_M = 0.4f; // they are no farther from the hand than that
+
+	bool operator==(const FigurePlaces&) const = default;
+};
+
 struct Settings {
 	Controllers controllers = Controllers::Direct;
 	bool        swaps_buttons = false; // A and B, and X and Y, have each other's place: for the title, and on the pages, which press by what is Cross for the title
@@ -111,6 +123,7 @@ struct Settings {
 	ToneStyle   tone       = ToneStyle::Natural;
 	FramePacing pacing     = FramePacing::Even; // of a flat title in a window
 	bool        pacing_chosen = false; // as mbit_chosen
+	FigurePlaces figures = {}; // no row has them
 	bool        looks_for_updates = true; // once a day, whether there is a newer KytyLink. False: this app never asks the internet for anything
 };
 

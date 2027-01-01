@@ -20,6 +20,7 @@
 #include "app/report/reportFile.h"
 #include "app/ui/pages.h"
 #include "app/ui/sizes.h"
+#include "app/window/settingsFile.h"
 #include "app/window/appWindow.h"
 #include "app/window/steamVrMenu.h"
 #include "session/announcer.h"
@@ -2278,7 +2279,7 @@ void FiguresAtHand(MadeUpCoder& coder) {
 		s.feed.Put(s.Coded(flat, 3));
 		auto area = AT;
 		area.at   = at;
-		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .wants_input = true, .apart = area});
+		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .apart = area});
 		s.Steps(2);
 		const auto layers = s.headset.Layers();
 		CHECK(layers.size() == 3);
@@ -2304,11 +2305,11 @@ void FiguresAtHand(MadeUpCoder& coder) {
 		// Twice as wide: the end at the hand stays where it is.
 		auto wider     = area;
 		wider.width_mm = 360;
-		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .wants_input = true, .apart = wider});
+		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .apart = wider});
 		s.Steps(2);
 		const auto large = s.headset.Layers()[2];
 		CHECK(Near(large.size[0], 0.36f) && std::abs((large.pose.position[0] - side * 0.18f) - (p[0] - side * 0.09f)) < 0.001f);
-		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .wants_input = true, .apart = area});
+		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .apart = area});
 		s.Steps(2);
 
 		// He looks up at the title: at the controller they stay, and the wrist has none.
@@ -2349,6 +2350,149 @@ void FiguresAtHand(MadeUpCoder& coder) {
 		s.Steps(2);
 		CHECK(s.headset.Layers().size() == 2 && s.headset.Layers()[1].size[0] < 0.25f);
 	}
+}
+
+// While the emulator's menu is open the other hand can take them and put them elsewhere.
+void FiguresMoved(MadeUpCoder& coder) {
+	constexpr uint32_t WIDTH = 1280, HEIGHT = 1040;
+	constexpr Vector3  HAND  = {0, 1.3f, -0.35f};
+	const std::vector<uint8_t> sheet(size_t {WIDTH} * HEIGHT * 4, 255);
+	const MadeUpVideo          flat {.width = 1280, .height = 720, .marks = false};
+	const auto far  = [](const Vector3& a, const Vector3& b) { return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
+	const auto plus = [](const Vector3& a, const Vector3& b) { return Vector3 {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; };
+	// A hand at `from` that points at `to`.
+	const auto points = [&](const Vector3& from, const Vector3& to) {
+		const float   length = far(from, to);
+		const Vector3 z      = {(from[0] - to[0]) / length, (from[1] - to[1]) / length, (from[2] - to[2]) / length};
+		const float   flat_z = std::hypot(z[0], z[2]);
+		const Vector3 x      = {z[2] / flat_z, 0, -z[0] / flat_z};
+		return Pose {FromAxes(x, {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]}, z), from};
+	};
+	struct Put {
+		OverlayAt    at;
+		FigurePlaces places;
+		Vector3      where;
+	};
+	std::vector<Put>       left_ones, right_ones;
+	std::array<Vector3, 4>      stand = {};
+	for (const OverlayAt at: {OverlayAt::LeftHand, OverlayAt::RightHand, OverlayAt::LeftSleeve, OverlayAt::RightSleeve}) {
+		const size_t hand   = at == OverlayAt::LeftHand || at == OverlayAt::LeftSleeve ? LEFT : RIGHT, other = 1 - hand;
+		const bool   sleeve = at == OverlayAt::LeftSleeve || at == OverlayAt::RightSleeve;
+		const std::string grip = std::string(hand == LEFT ? "right" : "left") + "/input/squeeze/value", stick = std::string(hand == LEFT ? "right" : "left") + "/input/thumbstick/click";
+		Stage s(coder);
+		s.headset.Head({{0, 0, 0, 1}, {0, 1.6f, 0}}); // he looks over his hands
+		// The back of the hand is turned to him, a little upwards.
+		const float   side = hand == LEFT ? 1.0f : -1.0f;
+		const Pose    held = {FromAxes({0, 0, -side}, {0, 1, 0}, {side, 0, 0}), HAND};
+		s.headset.Hold(hand, held);
+		s.headset.Hold(other, Pose {{0, 0, 0, 1}, {-side * 0.5f, 1, 0}}); // past them
+		s.Steps(3);
+		s.feed.Put(s.Coded(flat, 1));
+		const auto show = [&](bool open) {
+			s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .wants_input = open, .apart = {20, 740, 800, 280, at, 200}});
+			s.Steps(3);
+		};
+		const auto count = [&] { return s.headset.Layers().size(); };
+		const auto where = [&] { return s.headset.Layers()[2].pose.position; };
+		const auto at_is = [&] { const auto p = where(); return Vector3 {p[0], p[1], p[2]}; };
+		// Closed: they are as they were, and the other hand may do what it likes.
+		show(false);
+		CHECK(count() == (sleeve ? 2u : 3u));
+		// Open: also those on the wrist are there, and a ray only when it meets them.
+		show(true);
+		CHECK(count() == 3);
+		if (count() != 3) {
+			continue;
+		}
+		const Vector3 first = at_is();
+		stand[static_cast<size_t>(at) - 1] = first;
+		const Vector3 from  = {-side * 0.1f, 1.2f, 0.1f};
+		s.headset.Set(grip, 1); // beside them: that is for somebody else, also when it comes to them afterwards
+		s.Steps(2);
+		CHECK(s.look.controllers.hands[other].squeeze > 0.9f);
+		s.headset.Hold(other, points(from, first));
+		s.Steps(3);
+		CHECK(count() == 5 && far(at_is(), first) < 0.001f && s.look.controllers.hands[other].squeeze > 0.9f);
+		s.headset.Set(grip, 0);
+		s.Steps(2);
+		s.headset.Set(grip, 0.3f); // on its way: nobody hears of it
+		s.Steps(2);
+		CHECK(s.look.controllers.hands[other].squeeze == 0);
+		s.headset.Set(grip, 1);
+		s.Steps(2);
+		CHECK(s.look.controllers.hands[other].squeeze == 0 && far(at_is(), first) < 0.001f && !s.look.figures);
+		const Vector3 by    = {side * 0.03f, 0.06f, 0.04f};
+		const auto    moved = points(from, first);
+		s.headset.Hold(other, Pose {moved.orientation, plus(from, by)});
+		s.Steps(2);
+		CHECK(far(at_is(), plus(first, by)) < 0.002f && !s.look.figures);
+		s.headset.Set(grip, 0);
+		std::optional<FigurePlaces> places;
+		for (int i = 0; i < 4; i++) {
+			s.Step();
+			CHECK(!s.look.figures || !places);
+			places = s.look.figures ? s.look.figures : places;
+		}
+		CHECK(places && places->hand.has_value() != sleeve && places->sleeve.has_value() == sleeve);
+		if (!places) {
+			continue;
+		}
+		// What is kept on this device comes back as it was.
+		CHECK(SettingsFile::Read(SettingsFile::Text({.figures = *places})).figures.hand.has_value() != sleeve);
+		// It is let go: they stay with the one hand, and the other one takes nothing along.
+		s.headset.Hold(other, Pose {{0, 0, 0, 1}, {-side * 0.5f, 1, 0}});
+		s.headset.Hold(hand, Pose {held.orientation, plus(HAND, {0, 0.1f, 0})});
+		s.Steps(3);
+		CHECK(count() == 3 && far(at_is(), plus(plus(first, by), {0, 0.1f, 0})) < 0.002f);
+		s.headset.Hold(hand, held);
+		(hand == LEFT ? left_ones : right_ones).push_back({at, *places, plus(first, by)});
+		// No farther from the hand than they can be reached there. And the stick puts them back.
+		s.headset.Hold(other, points(from, plus(first, by)));
+		s.Steps(3);
+		s.headset.Set(grip, 1);
+		s.Steps(2);
+		const auto away = points(from, plus(first, by));
+		s.headset.Hold(other, Pose {away.orientation, plus(from, {0, 1, 0})});
+		s.Steps(2);
+		CHECK(far(at_is(), HAND) < 0.4f + 0.11f && far(at_is(), HAND) > 0.28f);
+		s.headset.Set(stick, 1);
+		s.Steps(2);
+		CHECK(far(at_is(), first) < 0.001f && (s.look.controllers.held & (1u << static_cast<uint32_t>(other == LEFT ? PadButton::LeftStick : PadButton::RightStick))) == 0);
+		s.headset.Set(stick, 0);
+		s.headset.Set(grip, 0);
+		s.Steps(2);
+		// The menu closes while they are held: they stay, and the grip is nobody's until it is let go.
+		s.headset.Hold(other, points(from, first));
+		s.Steps(3);
+		s.headset.Set(grip, 1);
+		s.Steps(2);
+		s.headset.Hold(other, Pose {moved.orientation, plus(from, by)});
+		s.Steps(2);
+		show(false);
+		CHECK(s.look.controllers.hands[other].squeeze == 0);
+		s.headset.Hold(other, points(from, first));
+		s.Steps(2);
+		show(true);
+		CHECK(far(at_is(), plus(first, by)) < 0.002f);
+	}
+	// What was put at the left hand is at the right one in the place that is its mirror image, and stays there from one start to the next.
+	CHECK(left_ones.size() == 2 && right_ones.size() == 2);
+	for (size_t i = 0; i < std::min(left_ones.size(), right_ones.size()); i++) {
+		Stage s(coder);
+		s.screen->FiguresAt(SettingsFile::Read(SettingsFile::Text({.figures = left_ones[i].places})).figures);
+		s.headset.Head({{0, 0, 0, 1}, {0, 1.6f, 0}});
+		s.headset.Hold(RIGHT, Pose {FromAxes({0, 0, 1}, {0, 1, 0}, {-1, 0, 0}), HAND});
+		s.Steps(3);
+		s.feed.Put(s.Coded(flat, 1));
+		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .wants_input = true, .apart = {20, 740, 800, 280, right_ones[i].at, 200}});
+		s.Steps(3);
+		CHECK(s.headset.Layers().size() == 3);
+		if (s.headset.Layers().size() == 3) {
+			const auto  layer = s.headset.Layers()[2];
+			CHECK(far({layer.pose.position[0], layer.pose.position[1], layer.pose.position[2]}, right_ones[i].where) < 0.002f);
+		}
+	}
+	CHECK(std::abs(stand[0][0] + stand[1][0]) < 0.001f && std::abs(stand[2][0] + stand[3][0]) < 0.001f);
 }
 
 // Taken off, lost, and all that.
@@ -4582,6 +4726,7 @@ int main(int argc, char** argv) {
 	} else if (argc == 2 && std::strcmp(argv[1], "menu") == 0) {
 		Menu(coder);
 		FiguresAtHand(coder);
+		FiguresMoved(coder);
 	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
 		Colours(coder);
 		PictureTest(coder);
@@ -4605,6 +4750,7 @@ int main(int argc, char** argv) {
 		Panel(coder);
 		Menu(coder);
 		FiguresAtHand(coder);
+		FiguresMoved(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);
 		BothEyes(coder);

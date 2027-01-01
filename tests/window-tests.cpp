@@ -1471,6 +1471,14 @@ void TheSettings() {
 	for (const GyroAim is: {GyroAim::Yaw, GyroAim::Player, GyroAim::Roll}) {
 		CHECK(gyro(SettingsFile::Text({.gyro = is})) == is);
 	}
+	// Where the emulator's figures were put: a line that says what cannot be is none.
+	const Settings placed {.figures = {.hand = Pose {{0, 0.6f, 0, 0.8f}, {-0.05f, 0.1f, 0.0123f}}}};
+	const auto     figures = [](const std::string& text) { return SettingsFile::Read(text).figures; };
+	CHECK(figures(SettingsFile::Text(placed)) == placed.figures && figures(SettingsFile::Text({})) == FigurePlaces {} && SettingsFile::Text({}).find("figures") == std::string::npos);
+	CHECK(figures("figures-on-sleeve 0 0 1000 0 0 0 10000\r\n").sleeve == Pose({{0, 0, 0, 1}, {0, 0, 0.1f}}));
+	for (const char* bad: {"", " 1", " 0 0 1000 0 0 0", " 0 0 1000 0 0 0 5000", " 0 0 9000 0 0 0 10000", " 0 0 1000 0 0 0 10000 1", " 0 0 x 0 0 0 10000", " 0 0 99999999999999999999 0 0 0 10000"}) {
+		CHECK(figures(std::string("figures-at-hand") + bad + "\n") == FigurePlaces {});
+	}
 	const auto hand = [](const std::string& text) { return SettingsFile::Read(text).gyro_hand; };
 	CHECK(hand("") == GyroHand::Right && hand("gyro-hand 2\n") == GyroHand::Right && hand("gyro-hand 1\n") == GyroHand::Left && hand(SettingsFile::Text({})) == GyroHand::Right);
 	// What nobody chose is not in the file: a later version may begin with another one. What somebody chose is, and stays.

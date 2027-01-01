@@ -394,6 +394,9 @@ looks good.
 Kyty's performance overlay (F2 there, or Monitoring in its menu) says more while an app is connected: the delay in parts, pictures dropped and why, and **Limit**, which is what keeps it from being
 smooth: Game, Network or Device.
 
+In a headset it can hang at a controller or on a sleeve, in games that use the VR controllers: **Performance overlay position** in Kyty's menu. To put it elsewhere, open that menu, point at the overlay with the other controller, hold its
+grip and move it. It stays there from then on; the stick, pressed meanwhile, puts it back. The sleeve shows it when you look at your wrist as at a watch.
+
 ## Network
 
 - **Home network only.** Kyty listens at its addresses in the home network and at no other. Do not open the ports to the internet.
