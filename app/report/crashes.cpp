@@ -147,4 +147,8 @@ void WatchCrashes(intptr_t file) {
 #endif
 }
 
+bool MoveCrashes(intptr_t from, intptr_t to) {
+	return g_file.compare_exchange_strong(from, to);
+}
+
 } // namespace KytyLink

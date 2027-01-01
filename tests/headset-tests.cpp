@@ -2181,6 +2181,20 @@ void Menu(MadeUpCoder& coder) {
 	const uint32_t drawn = s.headset.Drawn();
 	s.Steps(5);
 	CHECK(s.headset.Drawn() == drawn);
+	// Also when an image comes twice: the others get it all the same.
+	s.feed.PutOverlay(menu.data(), 1280, 720, true);
+	s.headset.GiveSame(2);
+	s.Steps(6);
+	const auto again = s.headset.See(0, 600, 600);
+	CHECK(again.rgba != seen.rgba);
+	for (const uint32_t older: {1, 2}) {
+		s.headset.ShowOlder(older);
+		CHECK(s.headset.See(0, 600, 600).rgba == again.rgba);
+	}
+	s.headset.ShowOlder(0);
+	const uint32_t then = s.headset.Drawn();
+	s.Steps(5);
+	CHECK(s.headset.Drawn() == then);
 	// A very fine one is made smaller first.
 	const auto fine = MenuPixels(3840, 2160);
 	s.feed.PutOverlay(fine.data(), 3840, 2160, true);
@@ -3537,9 +3551,10 @@ void ForATitle(MadeUpCoder& coder, const SessionSecret& secret) {
 		w.flat = flat;
 		w.host.Offer(w.Gives());
 	};
-	const auto draws = [&] { // the window's screen does
+	const auto draws = [&] { // the window's screen does (a page that stands still is drawn twice a second, and looked at more often)
 		const uint64_t frames = w.app.TheScreen().Figures().frames;
-		return w.Until([&] { return w.app.TheScreen().Figures().frames > frames + 3; }, 2 * SECOND_US);
+		int            rounds = 0;
+		return w.Until([&] { return ++rounds > 10 && w.app.TheScreen().Figures().frames > frames + 1; }, 2 * SECOND_US);
 	};
 	// A flat one stays in the window, and nobody asks the headset for anything.
 	CHECK(w.Until(in_window) && w.headset.Sessions() == 0 && !w.host.Status().app.head && w.app.Data().State().headset == false);
@@ -3658,9 +3673,10 @@ void AtTheWindow(MadeUpCoder& coder, const SessionSecret& secret, const MadeUpHe
 		w.headset.TakeOff();
 		return w.Until([&] { return !w.told.state.worn; }, 3 * SECOND_US) && (w.For(1500000), w.app.InHeadset());
 	};
-	const auto draws = [&] { // the window's screen does, and is not held up by the headset
+	const auto draws = [&] { // the window's screen does, and is not held up by the headset (a page that stands still is drawn twice a second, and looked at more often)
 		const uint64_t frames = w.app.TheScreen().Figures().frames;
-		return w.Until([&] { return w.app.TheScreen().Figures().frames > frames + 10; }, 2 * SECOND_US);
+		int            rounds = 0;
+		return w.Until([&] { return ++rounds > 10 && w.app.TheScreen().Figures().frames > frames + 1; }, 2 * SECOND_US);
 	};
 	CHECK(w.Until(in_there));
 	const uint32_t connection = w.app.Status().connection;
@@ -4352,6 +4368,10 @@ int main(int argc, char** argv) {
 		PointerMoves(coder, secret);
 		InTheHeadset(coder, secret);
 		Standalone(coder, secret);
+	} else if (argc == 2 && std::strcmp(argv[1], "window") == 0) {
+		ForATitle(coder, secret);
+		AtTheWindow(coder, secret, {.rate = 90});
+		AtTheWindow(coder, secret, {.stops = true, .rate = 90});
 	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
 		Colours(coder);
 		PictureTest(coder);

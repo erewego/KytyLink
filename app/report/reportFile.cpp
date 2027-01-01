@@ -168,6 +168,7 @@ bool ReportFile::Open(const std::filesystem::path& folder) {
 	m_bytes     = 0;
 	m_no_room   = 0;
 	m_long      = false;
+	m_in_next   = false;
 	m_turned_at = 0;
 	m_beginning = m_told = 0;
 	m_left_out  = 0;
@@ -191,6 +192,9 @@ void ReportFile::Close() {
 	}
 	m_ends.notify_all();
 	m_watch.Join();
+	if (m_in_next) {
+		(void)TakesPlace(m_path.parent_path() / NEXT_NAME);
+	}
 	Write(THE_END, true);
 	WatchCrashes(-1);
 	CloseRaw(m_file.exchange(NO_FILE));
@@ -286,10 +290,28 @@ std::string ReportFile::Shorter(std::string_view all) {
 	return std::string(all.substr(0, m_beginning)) + told + std::string(all.substr(to));
 }
 
+// The new file gets the old one's name.
+bool ReportFile::TakesPlace(const std::filesystem::path& next) {
+	std::error_code failed;
+	if (!m_pretend_held) {
+		std::filesystem::rename(next, m_path, failed);
+	}
+	m_in_next = m_in_next && (m_pretend_held || failed);
+	if (m_pretend_held || failed) {
+		return false;
+	}
+	m_long = false;
+	return true;
+}
+
 // Writes it anew. Nobody waits for that: whoever has a line goes on writing into the old file, and then into the new one, and not even its change of name holds him up, which takes some milliseconds on a disk.
 void ReportFile::Turn() {
 	m_turned_at     = NowUs();
 	const auto next = m_path.parent_path() / NEXT_NAME;
+	if (m_in_next) { // all that is missing is its name
+		(void)TakesPlace(next);
+		return;
+	}
 	const Raw  old  = m_file;
 	size_t     read = 0;
 	{
@@ -304,33 +326,34 @@ void ReportFile::Turn() {
 	if (done) {
 		const std::lock_guard lock(m_mutex);
 		const std::string     rest = ReadPart(m_path, read, m_bytes - read); // that came meanwhile
-		done                       = rest.size() == m_bytes - read && WriteRaw(to, rest);
+		done                       = rest.size() == m_bytes - read && WriteRaw(to, rest) && MoveCrashes(old, to);
 		if (done) {
 			read += rest.size();
 			m_bytes = shorter.size() + rest.size();
 			m_file  = to;
-			WatchCrashes(to);
 		}
 	}
 	std::error_code failed;
 	if (done) {
 		CloseRaw(old); // (Windows puts nothing in the place of a file that is open)
-		std::filesystem::rename(next, m_path, failed);
-		if (!failed) {
-			m_long = false;
+		if (TakesPlace(next)) {
 			return;
 		}
 		// Somebody else has it open. It goes on in the old one, and is tried again later; and if that is not to be had any more, in the new one, whatever its name is.
-		const Raw again = OpenRaw(m_path, true);
+		const Raw again = m_pretend_held ? NO_FILE : OpenRaw(m_path, true);
 		if (again == NO_FILE) {
+			m_in_next = true;
 			return;
 		}
 		const std::lock_guard lock(m_mutex);
+		if (!MoveCrashes(to, again)) {
+			CloseRaw(again);
+			return;
+		}
 		const size_t          from = shorter.size() + (read - all.size());
 		WriteRaw(again, ReadPart(next, from, m_bytes - from));
 		m_bytes = read + m_bytes - from;
 		m_file  = again;
-		WatchCrashes(again);
 	}
 	std::tie(m_beginning, m_told, m_left_out, m_left_from) = was;
 	if (to != NO_FILE) {

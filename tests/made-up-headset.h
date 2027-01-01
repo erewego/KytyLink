@@ -115,6 +115,8 @@ public:
 	void HoldBackImages(uint32_t count);
 	// See gives of each layer that is a plane the image before the last one, or so many before: as some runtime does.
 	void ShowOlder(uint32_t by);
+	// It gives the same image out again so many times, before the next one.
+	void GiveSame(uint32_t times);
 
 	// What an eye sees of the last picture, red, green, blue and alpha.
 	struct Seen {

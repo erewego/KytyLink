@@ -27,6 +27,8 @@ public:
 	void Forget() { m_knows = false; }
 	// Enough was seen, and the turning speed cannot be used as it is given.
 	[[nodiscard]] bool TurnsWrong() const { return m_turn.done && !m_turn.IsRight(); }
+	// The same, and it can.
+	[[nodiscard]] bool TurnsRight() const { return m_turn.done && m_turn.IsRight(); }
 	[[nodiscard]] bool IsDone() const { return m_place.done && m_turn.done; }
 
 private:

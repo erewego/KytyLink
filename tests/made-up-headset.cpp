@@ -181,6 +181,7 @@ struct MadeUpHeadset::Parts {
 	bool                             attached = false;
 	bool                             lost     = false;
 	uint32_t older = 0; // ShowOlder
+	uint32_t same  = 0; // GiveSame
 	XrSessionState                   state    = XR_SESSION_STATE_UNKNOWN;
 	bool                             waited   = false;
 	bool                             begun    = false;
@@ -1050,7 +1051,8 @@ XRAPI_ATTR XrResult XRAPI_CALL ReleaseSwapchainImage(XrSwapchain handle, const X
 	RULE(chain != nullptr && chain->taken && chain->ready, "an image is given that was not waited for");
 	chain->taken = chain->ready = false;
 	chain->given                = static_cast<int>(chain->next);
-	chain->next                 = (chain->next + 1) % IMAGES;
+	chain->next                 = (chain->next + (g->same != 0 ? 0 : 1)) % IMAGES;
+	g->same -= g->same != 0 ? 1 : 0;
 	g->drawn++;
 	return XR_SUCCESS;
 }
@@ -1439,6 +1441,10 @@ void MadeUpHeadset::Quit() {
 
 void MadeUpHeadset::ShowOlder(uint32_t by) {
 	m->older = by;
+}
+
+void MadeUpHeadset::GiveSame(uint32_t times) {
+	m->same = times;
 }
 
 void MadeUpHeadset::Lose() {

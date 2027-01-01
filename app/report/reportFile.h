@@ -62,6 +62,7 @@ public:
 	void                      HangsAfter(uint64_t us) { m_hangs_after = us; } // for a test
 	static constexpr uint64_t TURNS_AGAIN_US = 60000000; // whoever writes without end does not keep the disk busy
 	void                      TurnsAgainAfter(uint64_t us) { m_turns_again_after = us; } // the same
+	void                      PretendHeld(bool is) { m_pretend_held = is; } // somebody else has report.txt open, as on Windows, and nothing can be done with it
 
 	static constexpr size_t MOST_BEGINNING = size_t {32} << 10u; // that stays,
 	static constexpr size_t MOST_LATEST    = size_t {256} << 10u; // and of what was written last: some hours
@@ -76,6 +77,7 @@ private:
 	void        Write(std::string_view text, bool matters);
 	void        Watch();
 	void        Turn();
+	bool        TakesPlace(const std::filesystem::path& next);
 	[[nodiscard]] std::string Shorter(std::string_view all);
 	enum class Ended : uint8_t { Well, ByForce, Badly };
 	static Ended HowEnded(const std::filesystem::path& file);
@@ -90,6 +92,7 @@ private:
 	uint32_t                m_no_room = 0; // lines that had none, since the last one that had
 	std::atomic<bool>       m_long    = false; // it is to be written anew,
 	uint64_t                m_turned_at = 0; // and was, or was tried
+	bool                    m_in_next   = false; // it is, and goes on there, but has not got its name yet
 	size_t                  m_beginning = 0; // so much of it stays; 0: it was never written anew
 	size_t                  m_told      = 0; // behind that, what it says of the rest,
 	uint64_t                m_left_out  = 0; // and so many lines that was
@@ -97,6 +100,7 @@ private:
 	std::atomic<uint64_t>   m_beat  = 0;
 	std::atomic<uint64_t>   m_hangs_after = HANGS_US;
 	std::atomic<uint64_t>   m_turns_again_after = TURNS_AGAIN_US;
+	std::atomic<bool>       m_pretend_held = false;
 	std::mutex              m_end_mutex;
 	std::condition_variable m_ends;
 	bool                    m_end = false;
