@@ -25,10 +25,6 @@ public:
 	std::array<std::string, 2> See(const Now& now);
 	// What it is seen from has moved.
 	void Forget() { m_knows = false; }
-	// Enough was seen, and the turning speed cannot be used as it is given.
-	[[nodiscard]] bool TurnsWrong() const { return m_turn.done && !m_turn.IsRight(); }
-	// The same, and it can.
-	[[nodiscard]] bool TurnsRight() const { return m_turn.done && m_turn.IsRight(); }
 	[[nodiscard]] bool IsDone() const { return m_place.done && m_turn.done; }
 
 private:
@@ -43,8 +39,6 @@ private:
 
 		bool                      Add(const Vector3& went, const Vector3& given_now, const Vector3& given_own);
 		[[nodiscard]] float       Fits(float sum) const; // 1: it is the same way, -1: the opposite
-		[[nodiscard]] float       Size() const; // of what was given, as a part of what was so
-		[[nodiscard]] bool        IsRight() const;
 		[[nodiscard]] std::string Verdict() const;
 	};
 

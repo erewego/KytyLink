@@ -380,9 +380,6 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 		if (const auto& points = aim ? aim : grip; points && ((aim ? aim_sight : sight).flags & XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT) != 0) {
 			hand.points = points->orientation;
 		}
-		if ((sight.speeds & XR_SPACE_VELOCITY_ANGULAR_VALID_BIT) != 0) {
-			hand.turning = sight.turning;
-		}
 		note(i, HeadsetFacts::Grip::There);
 	}
 	if (now.no_menu && !m_menu_came && (now.held & 1u << static_cast<uint32_t>(PadButton::Start)) != 0) {

@@ -3,7 +3,6 @@
 
 #include "app/headset/controllersNow.h"
 #include "app/headset/poses.h"
-#include "app/headset/speedCheck.h"
 #include "protocol/pads.h"
 
 #include <array>
@@ -15,7 +14,8 @@ namespace KytyLink {
 // What the sensors of a pad would say if it lay in the hand as a headset's controller points.
 //
 // A pad's axes are SDL's: x to the right, y up out of its face, z towards the player. Those of OpenXR's aim are the same ones, and both are right-handed, so that a pad with its front where the controller points has the aim's axes as they are.
-// OpenXR gives the turning along the axes of where the controller is seen from: it has to be turned into the controller's own.
+// The turning is the change of where it points since the last look, and not the speed that OpenXR gives with the place: a Steam Frame's says another turning of both controllers than theirs, and others have given zero and called it valid.
+// A title adds it up, so that its aim is where the controller is, and does not drift.
 //
 //   the controller's front goes    the pad's gyro    the title's aim goes
 //   up                             x, positive       up
@@ -46,9 +46,8 @@ private:
 		std::array<float, 4> points   = {0, 0, 0, 1};
 		Vector3              turning  = {};
 		Vector3              pulls_up = {0, GRAVITY, 0};
-		SpeedCheck           check; // of the runtime's speeds: some have other axes, or are zero. The report says so too
 
-		void Take(const ControllersNow::Hand& now, double at_s, float went_s, bool other_seat);
+		void Take(const ControllersNow::Hand& now, float went_s, bool other_seat);
 	};
 
 	std::array<Hand, 2> m_hands;

@@ -42,8 +42,8 @@ SteamVR. Pads: SDL's virtual ones, never a real one. Sound: SDL's dummy driver. 
 `include(cmake/imgui.cmake)`, which several parts may do. Style, warnings, no exceptions and no RTTI as for `transport/`, which with `protocol/` needs none of the two.
 
 **In a headset** a refresh is `HeadsetScreen::Look` (waits for its turn; where the player is, the controllers), the pages, `Draw`. The headset's state goes to `AppSession` with each `Look`,
-also while nobody wears it. Its controllers are one pad with a number that `SdlPads::Reserve` keeps free, and the only one that the window's thread serves. `HandMotion` makes that pad's gyro of one of them, by the speeds that
-OpenXR gives, or by how it is turned from one refresh to the next when there are none or `SpeedCheck` has found them wrong. Everything is placed
+also while nobody wears it. Its controllers are one pad with a number that `SdlPads::Reserve` keeps free, and the only one that the window's thread serves. `HandMotion` makes that pad's gyro of one of them, by how it is
+turned from one refresh to the next, and not by the speed that OpenXR gives, which is wrong in some runtimes (the report says what `SpeedCheck` finds). Everything is placed
 from the seat: the room's forward at the head's height, or where the player recentred, in the headset's own software or in the title (`Headset::Recentre`). `app/headset/` knows no window and no maker's extension that it could not do without, and of SDL only how a picture is unpacked.
 
 **The controllers beside the pages**: `HandModels` asks the headset's software for its models (`XR_EXT_interaction_render_model`, whose buttons move, or `XR_FB_render_model`) and says where each part is; `HandsLayer` draws them, one layer
