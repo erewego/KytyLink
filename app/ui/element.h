@@ -48,6 +48,7 @@ enum class Act : uint8_t {
 	AskDisconnect,
 	MakeReport,
 	AddToSteam,
+	Update,
 	Quit,
 	ToPages,
 	Answer,      // `which`: the button of the question

@@ -6,6 +6,7 @@
 #include "app/ui/pages.h"
 #include "app/player/fit.h"
 #include "app/ui/sdlEvents.h"
+#include "app/update/updater.h"
 #include "app/window/windowPlace.h"
 #include "session/secretFile.h"
 #include "transport/sleeper.h"
@@ -413,6 +414,7 @@ void AppWindow::PaintWindow() {
 
 bool AppWindow::Begin(const Options& options, Error& error) {
 	End();
+	m_next.clear();
 	OpenReport(options);
 	const bool begun = BeginFace(options, error);
 	if (begun) {
@@ -507,6 +509,7 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 		m_steam_runs = steam.from_it ? nullptr : steam.runs;
 		m_steam      = MakeSteamLibrary(steam);
 	}
+	BeginUpdates();
 	if (!options.not_by_steam.empty()) {
 		Say("not started through Steam: %s", options.not_by_steam.c_str());
 	}
@@ -600,6 +603,7 @@ void AppWindow::End() {
 }
 
 void AppWindow::Leave() {
+	m_updater.reset();
 	if (m_library != nullptr) { // both at once: either may have to wait for its end
 		m_library->Disconnect();
 		m_session->Disconnect();
@@ -771,6 +775,7 @@ void AppWindow::Follow(uint64_t now_us) {
 		MakeReport();
 	}
 	FollowSteam(now_us);
+	FollowUpdates();
 	FollowPadTrouble(now_us);
 	FollowFullscreen();
 	if (const bool wants = m_data->State().settings.full_colour; status.connection != m_connection || wants != m_wants_full) {

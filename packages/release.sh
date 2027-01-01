@@ -6,17 +6,19 @@
 #   linux     kytylink-V-linux-x86_64.AppImage    on Linux
 #   frame     kytylink-V-frame.tar.gz             on Linux; with install-kytylink-frame.desktop and frame.sh, which fetch it from RELEASE_AT and know its checksum
 #   sums      SHA256SUMS, when all of these are in FOLDER (what was made elsewhere is copied there first, with FOLDER/commits), and the install files are for the package beside them
+#             Also kytylink-release.txt, by which the app finds a newer version and its package, and with KYTYLINK_RELEASE_KEY its signature, kytylink-release.sig
 #   published   after the upload: fetches all of it once from where the install files look, and compares
 #
 # What each part needs its own build.sh says (packages/PART/build.sh). CMAKE_WORDS: more words for cmake, for all parts.
 # RELEASE_AT: https://.../vV, the folder in which the files of this version will lie, without the last slash; for "frame". The version's tag is "v" and the version, and nothing else is taken.
+# KYTYLINK_RELEASE_KEY: for "sums", the file with the secret key of the releases (tools/release-key.cpp; docs/SECURITY.md says how it is made and kept). Not said: the release is not signed, and no app offers it.
 # It refuses a checkout with changes, a library from a folder that is missing or not the one that cmake/ names (packages/sources.sh), a notice that is missing, a text in which something is still open (@OPEN...@), a package with a path of this machine in it, and
 # packages that are not from the same commit. --trial lets the open texts, a missing AppImage and a missing RELEASE_AT pass; "sums" without it then refuses those packages.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/.." && pwd)
 fail() { echo "release.sh: $*" >&2; exit 1; }
 trial=; [ "${1:-}" != --trial ] || { trial=trial; shift; }
-[ $# -ge 2 ] || { sed -n '2,9p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,10p' "$0"; exit 2; }
 mkdir -p "$1/commits"; folder=$(cd "$1" && pwd); shift
 cd "$repo"
 VERSION=$(sed -n 's/^project(KytyLink VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
@@ -60,6 +62,27 @@ make() { # PART: from the beginning
 	OUT=$folder/build/$1 bash "packages/$1/build.sh" ${CMAKE_WORDS:-} > "$folder/build/$1.log" 2>&1 || { tail -30 "$folder/build/$1.log"; fail "$1 failed: $folder/build/$1.log"; }
 }
 
+# What the app is told of this version (app/update/release.h), and signed, if the key is here: by a program of this checkout, which says also whether the apps of this checkout take it.
+signed_text() {
+	local text=$folder/kytylink-release.txt signature=$folder/kytylink-release.sig names=(windows linux frame quest) i file tool
+	rm -f "$text" "$signature"
+	{
+		echo "kytylink-release 1"; echo "version $VERSION"
+		for i in "${!names[@]}"; do file=$folder/${wanted[i]}; echo "package ${names[i]} ${wanted[i]} $(stat -c %s "$file") $(sha256sum < "$file" | cut -c 1-64)"; done
+	} > "$text"
+	if [ -z "${KYTYLINK_RELEASE_KEY:-}" ] || [ -n "$trial" ]; then
+		echo "NOT SIGNED: $([ -z "$trial" ] && echo "KYTYLINK_RELEASE_KEY is not said" || echo "a trial never is"). Apps that are there will not offer this release as an update."
+		return
+	fi
+	[ -f "$KYTYLINK_RELEASE_KEY" ] || fail "there is no key file $KYTYLINK_RELEASE_KEY"
+	# shellcheck disable=SC2086
+	{ cmake -S . -B "$folder/build/sums" -DKYTYLINK_APP=OFF -DCMAKE_BUILD_TYPE=Release ${CMAKE_WORDS:-} && cmake --build "$folder/build/sums" --config Release --target release_key; } > "$folder/build/sums.log" 2>&1 ||
+		{ tail -30 "$folder/build/sums.log"; fail "release_key could not be built: $folder/build/sums.log"; }
+	tool=$(find "$folder/build/sums" -type f \( -name release_key -o -name release_key.exe \) | head -1)
+	"$tool" sign "$KYTYLINK_RELEASE_KEY" "$text" "$signature" || fail "it could not be signed"
+	"$tool" check "$text" "$signature" || { rm -f "$signature"; fail "the apps would not take it: is this the key whose other half is in app/update/releaseKeys.h?"; }
+}
+
 wanted=("kytylink-$VERSION-windows.zip" "kytylink-$VERSION-linux-x86_64.AppImage" "kytylink-$VERSION-frame.tar.gz" "kytylink-$VERSION-quest.apk" install-kytylink-frame.desktop frame.sh)
 for part in "$@"; do
 	case $part in
@@ -95,6 +118,9 @@ for part in "$@"; do
 				[[ $at != *.invalid/* ]] || fail "the install files look at $at"
 				grep -qF "$at/frame.sh" packages/frame/HOWTO.md || fail "packages/frame/HOWTO.md does not name $at/frame.sh"
 			fi
+			mkdir -p "$folder/build"
+			signed_text
+			wanted+=(kytylink-release.txt); [ ! -f "$folder/kytylink-release.sig" ] || wanted+=(kytylink-release.sig)
 			(cd "$folder" && sha256sum --text "${wanted[@]}" | tee SHA256SUMS) ;;
 		published)
 			at=$(value ADDRESS); there=$(mktemp -d); trap 'rm -rf "$there"' EXIT
@@ -103,7 +129,14 @@ for part in "$@"; do
 				[ "$code" = 200 ] || fail "$at/$file: the server's answer is $code"
 				cmp -s "$there/$file" "$folder/$file" || fail "$at/$file is not the $file that is here"
 				echo "as here: $at/$file"
-			done ;;
+			done
+			[ -f "$folder/kytylink-release.sig" ] || { echo "not signed: no app offers it"; continue; }
+			newest=${at%/download/v*}/latest/download # (where the apps look)
+			for file in kytylink-release.txt kytylink-release.sig; do
+				code=$(curl -q -sS --proto '=https' --location --proto-redir '=https' --max-redirs 3 -o "$there/$file" -w '%{http_code}' "$newest/$file") || true
+				[ "$code" = 200 ] && cmp -s "$there/$file" "$folder/$file" || fail "$newest/$file is not this release's (the server's answer is $code): is it marked as the latest one?"
+			done
+			echo "the apps will find it: $newest" ;;
 		*) fail "there is no part $part" ;;
 	esac
 	rm -rf "$folder/build/$part" # (the log stays)

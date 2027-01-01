@@ -1,7 +1,7 @@
 # Who can connect, and what others can see
 
 The **host** is the machine on which the game runs, the **app** is on the other device. They have one TCP connection for messages and send pictures, sound
-and pads as UDP datagrams. Both are always encrypted, also at home, and there is no switch to turn it off.
+and pads as UDP datagrams. Both are always encrypted, also at home, and there is no switch to turn it off. Beside that the app asks the internet for one thing: [a newer version of itself](#a-newer-version). What is sent, and what is kept where, in the words of a player: [PRIVACY.md](../PRIVACY.md).
 
 Nothing here is a cipher or a protocol of our own. The connection begins with the [Noise protocol](https://noiseprotocol.org/noise.html), revision 34, a new
 device is paired with [CPace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/), draft 21, and libsodium does the calculating. `transport/noise.cpp` and
@@ -180,6 +180,56 @@ What stands between a paired device and this:
 - **A device that may not start games does not get in**, whoever has started the entry, and is sent out when that right is taken from it: else it would have it all the same. The host looks at each caller and four times a second.
 - **There is no right of its own for it**, by device. Every device that may start games has all of it, and so has who finds one: such a device is to be unpaired at once.
 - **It is said at the machine that somebody is connected.** An emulator that cannot say so is not to show the screen.
+
+## A newer version
+
+At most once a day the app looks on GitHub's page of this repository whether there is a newer version, unless **Update check** is off in its settings. Nothing is installed by itself: the settings show **Update**, and that downloads, checks, puts it in place and
+starts it. Not while a title is played or connected. It is about the app alone, never about the machine with Kyty. The code is in `app/update/`, and `tests/update-tests.cpp` and `tests/update-https-tests.py` do what is claimed here.
+
+**What is believed is the signature, not GitHub.** Each release has a text, `kytylink-release.txt`, with the version and the name, size and SHA-256 of each package, and `kytylink-release.sig`: Ed25519 by a key that is on the maintainer's own machine and nowhere else, over the words
+`KytyLink release text, signed for its updater`, a line's end, and the text. By these words a signature that the key made for something else is none for a release. The app has the public half built in.
+
+1. Text and signature are fetched, 4 KB and 64 bytes at most. The signature is checked before anything in the text is read.
+2. Only a higher version than the app's own counts, number by number. Of two that it has seen the higher one stays, so nobody can take back what was found.
+3. The package comes to a new file beside the place where it will be, no more bytes than the text says. Only when its size and its SHA-256 are right is it unpacked.
+4. It takes the old one's place by a rename. What ends the app before that leaves the old one whole, after it the new one; what lies about is cleared at the next start.
+
+| Who | What he can do | What he cannot do |
+|---|---|---|
+| Somebody in the network, or in between on the internet | see that this address asks GitHub, and by the size perhaps that it loads a package; keep the answers away, so that no newer version is ever shown. That is not said: a look that nobody asked for shows no error | change a byte of it: HTTPS, certificates that the system trusts, and no way on to plain HTTP. Whoever has a certificate that the system trusts is still only as far as the next line |
+| Somebody with the GitHub account | take the releases away, so that there is nothing newer; give out a release that was signed once, higher than what an app has, though a newer one is there; **put a changed file on the page for people who download it by hand**, for these check at most `SHA256SUMS`, which lies beside it; count requests | have an app install anything that was not signed, or anything older than itself |
+| Somebody with an old signed release | the same: an app that is older than it can be given it, as it would have been at that time. One that has seen a newer one keeps to that | bring an app back to an older version with a known fault |
+| Another program of the same user | everything: change the app's files without any update, its settings, or the file that says when the last look was. (Not protected against, as above.) | by that file alone, have something installed that is not signed: the text in it is checked again with its signature at each start |
+| Somebody with the signing key | give every app that looks a version of his. He also needs the page of releases, or the network and a certificate | - |
+
+**What goes out**: a request for a file with a fixed name, with `Host`, `User-Agent: KytyLink` and, from curl, `Accept: */*`, from Windows `Connection: Keep-Alive`, from Android both and `Accept-Encoding: identity`. No version, no system, no language, no cookies. After **Update** the package's name is in it, and so the system and the version that is wanted. GitHub sees the address it comes from, and sends the app on to its servers for files.
+
+**How the request is made**: with what each system has, so nothing of it is in this repository. Windows: WinHTTP. Linux and the Steam Frame: the system's `curl`, started without a shell, with a fixed list of words, without the user's `.curlrc` and without the variables that could make it trust another
+list of certificates. Android: `HttpsURLConnection`. A proxy that is set for the system is used.
+
+**What is not done**: an app cannot tell that it is kept from newer versions. There is no way back by itself from a new version that starts and is then broken: take the package before it from the page. On Windows the packages themselves have no signature that Windows knows.
+
+### The keys of the releases
+
+`app/update/releaseKeys.h` has room for two public keys. As long as both places are empty there is none of this in the app: no request, and no row in the settings.
+
+- **The first** signs the releases. Its secret half is a file on the maintainer's machine, readable by him alone, with a copy that is not on any machine that is on.
+- **The second** is for the day when the first is lost or stolen. It is made together with it, and its secret half is kept elsewhere, offline. Each signature by either of them counts, so the apps that are there already know it.
+
+`release_key` is the program for them. It is built from the repository (`cmake --build build --target release_key`) and is in no package:
+
+```
+release_key make FILE                     a new pair into FILE, which must not be there yet; says the public half
+release_key show FILE                     says the public half
+release_key sign FILE TEXT SIGNATURE      what packages/release.sh does
+release_key check TEXT SIGNATURE [KEY]    with the keys that are built in, or with this one
+```
+
+**The first is lost** (nobody else has it): sign the next release with the second. Every app takes it. In that release the header has the second key in the first place, and a new one, made for it, in the second. Apps that skip this release still know the second key.
+
+**The first is stolen**: the same, at once, and with the highest version that there is, for an app keeps to the higher one. What the thief signs counts for all apps that have not taken that release yet: nothing calls a key back from outside. Say so on the page of releases.
+
+**Both are lost**: nobody gets an update any more. Make new ones, and ask everybody to install that version by hand.
 
 ## The keys for datagrams
 

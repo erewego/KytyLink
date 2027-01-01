@@ -1,6 +1,6 @@
 # KytyLink @VERSION@ on a Linux PC or a Steam Deck
 
-It needs x86-64, glibc 2.36 or newer (Debian 12, Ubuntu 24.04 and what is newer) and a graphics card with Vulkan 1.3. It changes nothing outside of `~/.local/share/kytylink`, where the app keeps its own files, unless you add it to Steam. To remove it, delete both.
+It needs x86-64, glibc 2.36 or newer (Debian 12, Ubuntu 24.04 and what is newer) and a graphics card with Vulkan 1.3. It changes nothing outside of `~/.local/share/kytylink`, where the app keeps its own files, unless you add it to Steam or press **Update** in its settings, which puts a newer version in place of the `.AppImage`. To remove it, delete both.
 
 ## Start
 
@@ -23,6 +23,11 @@ F11 is full screen. Escape, or L1 and R1 held and then Share, opens the app's pa
 games out of a headset, `--help` says what else there is. To quit: Settings > Quit, or Escape under Systems. The game goes on.
 
 HDR needs a desktop or gamescope that offers it to the app. That has not been tried.
+
+## A newer version
+
+The app looks once a day at most whether there is one, for which it needs `curl`, and says so at the end of its settings. **Update** there downloads and checks it, puts it in place of the `.AppImage` and starts it. The file keeps its name, also when a version is in that, so that Steam's entry still finds it.
+Its folder has to be yours to write to. From the `.tar.gz` it only says that there is one: unpack the new one over the old one. Settings > Update check switches it off, and then nothing goes to the internet. [What it sends, and what it keeps](https://github.com/erewego/KytyLink/blob/main/PRIVACY.md)
 
 ## A Steam Controller, without Steam
 

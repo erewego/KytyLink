@@ -393,6 +393,7 @@ void Pages::Do(const Element& e) {
 			break;
 		case Act::MakeReport: m_data.MakeReport(); break;
 		case Act::AddToSteam: m_data.AddToSteam(); break;
+		case Act::Update: m_data.Update(); break;
 		case Act::Quit: m_data.Quit(); break;
 		case Act::ToPages: m_data.ShowPages(); break;
 		case Act::Answer:
@@ -765,6 +766,7 @@ void Pages::Change(int setting, int by) {
 		case SETTING_MUTE_BEHIND: settings.mute_behind = !settings.mute_behind; break;
 		case SETTING_WARNS: settings.warns = !settings.warns; break;
 		case SETTING_EYES: settings.eyes = !settings.eyes; break;
+		case SETTING_UPDATES: settings.looks_for_updates = !settings.looks_for_updates; break;
 		case SETTING_HDR: settings.hdr = !settings.hdr; break;
 		case SETTING_FULL_COLOUR: settings.full_colour = !settings.full_colour; break;
 		case SETTING_FRAME_RATE: settings.frame_rate = NextFrameRate(settings.frame_rate, by, State().screen_rate); break;

@@ -59,6 +59,7 @@ public:
 	void Set(const KytyLink::Settings& settings) override;
 	void MakeReport() override { wishes.emplace_back("report"); }
 	void AddToSteam() override { wishes.emplace_back("steam"); }
+	void Update() override { wishes.emplace_back("update"); }
 	void Quit() override;
 
 private:

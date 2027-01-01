@@ -111,6 +111,7 @@ struct Settings {
 	ToneStyle   tone       = ToneStyle::Natural;
 	FramePacing pacing     = FramePacing::Even; // of a flat title in a window
 	bool        pacing_chosen = false; // as mbit_chosen
+	bool        looks_for_updates = true; // once a day, whether there is a newer KytyLink. False: this app never asks the internet for anything
 };
 
 enum class Quality : uint8_t { Good, Weak, Lost };
@@ -155,6 +156,29 @@ enum class SteamStep : uint8_t { None, CloseFirst, Asked, Failed };
 
 // What is in the way of a Steam Controller. NoRight: the system does not let this user open it. SteamToo: one is used directly while Steam runs, which has not started this app. Whether Steam does anything with it nobody can tell from here.
 enum class PadTrouble : uint8_t { None, NoRight, SteamToo };
+
+// A newer KytyLink (app/update). NotHere: this build or this system cannot look for one, and nothing of it is seen, its setting neither.
+enum class UpdateStep : uint8_t {
+	NotHere,
+	None,
+	Offered,     // `version`
+	Downloading, // `percent`
+	Installing,
+	Ready,       // it is in its place, and counts from the next start
+	Failed
+};
+enum class UpdateFault : uint8_t { None, NoConnection, NotThere, WrongFile, DiskFull, NotWritable, Busy /* another copy of the app is at it */, NotInstalled };
+
+struct UpdateState {
+	UpdateStep  step  = UpdateStep::NotHere;
+	UpdateFault fault = UpdateFault::None; // with Failed
+	int         percent = 0;
+	std::string version;          // the newer one's, as "0.2.0"
+	bool        installs = false; // this app can put it in its own place. False: it only says so
+	bool        may      = true;  // no title is played or connected, and none is on its way. Else nothing is put anywhere, and nothing starts again
+
+	bool operator==(const UpdateState&) const = default;
+};
 
 struct AppState {
 	Show                   show    = Show::Pages;
@@ -205,6 +229,7 @@ struct AppState {
 	bool                   reporting     = false; // it is being made anew
 	SteamEntry             steam         = SteamEntry::NotHere;
 	SteamStep              steam_step    = SteamStep::None;
+	UpdateState            update;
 	PadTrouble             pad_trouble   = PadTrouble::None;
 	bool                   trackpads     = false; // a pad with two of them is there,
 	bool                   clicks        = false; // and one that this app makes click,
@@ -268,6 +293,7 @@ public:
 	virtual void Set(const Settings& settings) = 0;
 	virtual void MakeReport() = 0; // anew
 	virtual void AddToSteam() = 0;
+	virtual void Update()     = 0; // the newer version comes, and the app starts again as that one; when it is Ready, only that
 	virtual void Quit()       = 0;
 };
 

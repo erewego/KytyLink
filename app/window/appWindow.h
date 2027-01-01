@@ -34,6 +34,7 @@ namespace KytyLink {
 
 class Pages;
 class SdlEvents;
+class Updater;
 struct PageEvent;
 
 // The app with its face: makes all its parts, and with each refresh of the screen brings them together. All of it in the program's first thread.
@@ -56,6 +57,8 @@ public:
 	bool Step(Error& error);
 	// The file that says what went wrong, as the player finds it; empty: there is none. Until End.
 	[[nodiscard]] std::string WhereReport() const;
+	// When it is over because a newer version is in this one's place: what is to be started after End. Empty: nothing.
+	[[nodiscard]] const std::filesystem::path& Next() const { return m_next; }
 
 	// For tests.
 	PagesData&                       Data() { return *m_data; }
@@ -72,6 +75,7 @@ public:
 	[[nodiscard]] SDL_Window*        TheWindow() const { return m_window; } // null: drawn into memory
 	HeadsetScreen&                   TheHeadset() { return *m_headset; }
 	void                             PretendFront(bool is) { m_front = is; } // the hidden window
+	void                             PretendUpdates(std::unique_ptr<Updater> updater); // after Begin
 	void                             PretendGamescope(std::unique_ptr<GamescopeRoot> root) { m_gamescope.Begin(std::move(root), {}); } // that shows it
 
 private:
@@ -89,6 +93,8 @@ private:
 	void      ReportPlaying(uint64_t now_us);
 	void      Follow(uint64_t now_us);
 	void      FollowSteam(uint64_t now_us);
+	void      BeginUpdates();
+	void      FollowUpdates();
 	void      FollowPadTrouble(uint64_t now_us);
 	void      FollowFullscreen();
 	[[nodiscard]] static bool OpensWhole(const Settings& settings);
@@ -142,6 +148,8 @@ private:
 	std::unique_ptr<Pages>        m_pages;
 	std::unique_ptr<SdlEvents>    m_events;
 	std::unique_ptr<SteamLibrary> m_steam; // null: none on this system, or nothing real may be touched
+	std::unique_ptr<Updater>       m_updater; // null: this build or this system has none, or nobody is to be asked
+	std::filesystem::path          m_next;
 	std::unique_ptr<PlayerScreen>  m_window_screen;    // null: all is in the headset
 	std::unique_ptr<HeadsetScreen> m_headset_screen;   // null: none was looked for yet
 	PlayerScreen*                  m_screen  = nullptr; // the one of the two that shows; the other one has ended

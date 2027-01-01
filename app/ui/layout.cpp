@@ -29,6 +29,8 @@ constexpr float VALUE_WIDTH = 320; // with the arrows
 constexpr float BUTTON      = 56;
 constexpr float BUTTON_PAD  = 28;
 constexpr float BUTTON_LEAST = 132;
+constexpr float VERSION_WIDTH = 190; // "KytyLink 10.10.10"
+constexpr float UPDATE_WIDTH = 170;
 constexpr float BAND_GAP    = 16;
 constexpr float LINE_HEIGHT = 32; // of one alone above the titles
 
@@ -747,6 +749,9 @@ void Pages::BuildSettings() {
 		row.warns       = s.steam_step != SteamStep::Asked;
 		y += ROW_HEIGHT + GAP;
 	}
+	if (s.update.step != UpdateStep::NotHere) {
+		AddSetting(y, column, SETTING_UPDATES, Text::UpdateCheck, Say(s.settings.looks_for_updates ? Text::On : Text::Off), "", false);
+	}
 	if (!s.report.empty()) {
 		auto& report   = AddAct(Look::Row, {column.x, y, column.w, ROW_HEIGHT}, Text::Report, Act::MakeReport);
 		report.scrolls = true;
@@ -760,12 +765,51 @@ void Pages::BuildSettings() {
 	quit.verb    = Text::Quit;
 	y += ROW_HEIGHT;
 	if (!s.version.empty()) { // no row: nothing can be done with it
-		constexpr float LINE = 30;
+		const bool  newer = s.update.step != UpdateStep::NotHere && s.update.step != UpdateStep::None;
+		const float line  = newer ? BUTTON : 30;
 		y += GAP;
-		Add(Look::Note, {column.x + 28, y, column.w - 56, LINE}, "KytyLink " + s.version).scrolls = true;
-		y += LINE;
+		Add(Look::Note, {column.x + 28, y, newer ? VERSION_WIDTH : column.w - 56, line}, "KytyLink " + s.version).scrolls = true;
+		if (newer) {
+			AddUpdate({column.x + 28 + VERSION_WIDTH, y, column.w - 28 - VERSION_WIDTH, line});
+		}
+		y += line;
 	}
 	m_content = y + VIEW_TOP - Style::TOP;
+}
+
+// Beside the version: that there is a newer one, and the button that brings it, when this app can do that itself.
+void Pages::AddUpdate(const Rect& r) {
+	const auto& u    = State().update;
+	const bool  fell = u.step == UpdateStep::Failed;
+	std::string says;
+	switch (u.step) {
+		case UpdateStep::Downloading: says = std::string(Say(Text::Downloading)) + " " + Number(static_cast<uint32_t>(u.percent), "%"); break;
+		case UpdateStep::Installing: says = Say(Text::Installing); break;
+		case UpdateStep::Ready: says = Say(u.may ? Text::Ready : Text::DisconnectFirst); break;
+		case UpdateStep::Failed:
+			switch (u.fault) {
+				case UpdateFault::NoConnection: says = Say(Text::Lost); break;
+				case UpdateFault::NotThere: says = Say(Text::NotFound); break;
+				case UpdateFault::WrongFile: says = Say(Text::WrongFile); break;
+				case UpdateFault::DiskFull: says = Say(Text::DiskFull); break;
+				case UpdateFault::NotWritable: says = Say(Text::NotWritable); break;
+				case UpdateFault::Busy: says = Say(Text::Busy); break;
+				case UpdateFault::None:
+				case UpdateFault::NotInstalled: says = Say(Text::NotInstalled); break;
+			}
+			break;
+		default: says = u.installs && !u.may ? Say(Text::DisconnectFirst) : std::string(Say(Text::New)) + " " + u.version; break;
+	}
+	auto& note   = Add(Look::Label, {r.x, r.y, r.w - UPDATE_WIDTH - GAP, r.h}, says);
+	note.scrolls = true;
+	note.warns   = fell;
+	if (u.installs) {
+		const Text text = u.step == UpdateStep::Ready ? Text::Restart : Text::Update;
+		auto&      e    = AddAct(Look::Button, {r.Right() - UPDATE_WIDTH, r.y, UPDATE_WIDTH, r.h}, text, Act::Update);
+		e.scrolls       = true;
+		e.enabled       = u.may && (u.step == UpdateStep::Offered || u.step == UpdateStep::Ready || fell);
+		e.verb          = text;
+	}
 }
 
 void Pages::BuildPanel() {

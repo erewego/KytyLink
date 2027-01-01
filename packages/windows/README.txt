@@ -57,6 +57,14 @@ report-before.txt if it is there. The row Report shows where they are:
 can read them before you send them. Give nobody the other files there: they are
 this PC's key and its pairing.
 
+A newer version
+Once a day at most the app looks on GitHub whether there is one, and says so in
+the last line of its settings. Update there downloads and checks it, puts it
+into this folder and starts it; your other files here are left alone. That needs
+a folder that you may write to, on a disk with NTFS. Nothing about you, this PC
+or your games is sent, and Settings, Update check switches it off. More:
+https://github.com/erewego/KytyLink/blob/main/PRIVACY.md
+
 To remove it, delete this folder and %APPDATA%\kytylink.
 
 Licence: LICENSE (MIT), and THIRD-PARTY.md for what it has from others.
