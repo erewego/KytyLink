@@ -537,6 +537,11 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	}
 	m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty(), .picture_test = options.picture_test, .always = ThisSystem::Switch("KYTYLINK_DRAW") == "always"};
 	m_screen_wish.always ? Say("KYTYLINK_DRAW=always: a page is drawn at each refresh, also when it stands still") : void();
+	// On a desktop Steam draws its overlay with the app's own pictures, and says nothing of it. In its Gaming Mode gamescope does that.
+	if (steam.from_it && !WindowPlace::Here().IsForOneTitle() && !m_screen_wish.always) {
+		m_screen_wish.always = true;
+		Say("started by Steam on a desktop: a page is drawn at each refresh, for Steam's overlay");
+	}
 	if (options.picture_test && m_headset == nullptr) {
 		constexpr const char* ONLY_THERE = "the picture test is seen in a headset only: with --headset, or when a VR game goes there";
 		std::printf("%s\n", ONLY_THERE);

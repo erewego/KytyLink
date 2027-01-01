@@ -67,7 +67,7 @@ has bounds of its own for each session (`HeadsetFacts`, `FewLines`), so that one
 **A page that stands still** is not drawn at each refresh in a window. `ScreenVulkan` alone decides: it has the picture's print (`PagesDrawing::Print`, of all corners, clips and textures) and draws when that is another one, when the
 window or a screen has changed, and each half second, should the system have lost it. When it has been the same for a second and nobody has touched anything, `AppWindow::WaitWhileStill` also makes the page only 20 times a second, and
 looks for presses each 8 ms meanwhile; the first one ends the waiting. With a title, on the way to one and in the headset nothing of this is so. `KYTYLINK_DRAW=always` in the environment draws at each refresh, as before, to compare.
-Steam's overlay and gamescope draw over the window themselves; whether they want more than two pictures a second from it was not tried.
+On a desktop Steam draws its overlay with the window's own pictures and the app is not told: there, started by Steam, each refresh is drawn as before. gamescope draws over the window itself; whether that wants more than two pictures a second from it was not tried.
 
 **Another system** takes a file beside `app/system/thisSystem.h`: folders, names, how the network is kept awake, how a fault is shown. The clock (`NowUs`), the sockets and the threads are
 those of `transport/` and `session/`; window, sound, pads and what keeps the screen on are SDL's. On Android SDL's activity starts `main` (packages/quest), there is no window, and only
