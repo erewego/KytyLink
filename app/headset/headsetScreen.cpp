@@ -269,6 +269,7 @@ bool HeadsetVulkan::Begin(SDL_Window* /*window*/, PlayerFeed& feed, Error& error
 
 void HeadsetVulkan::End() {
 	Stop();
+	m_headset.NewPlayer();
 	m_headset.Facts().Finish();
 	TellFacts();
 	m_runtime.End();

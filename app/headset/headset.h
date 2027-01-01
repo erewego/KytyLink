@@ -73,6 +73,7 @@ public:
 	// The player has looked straight ahead anew. Once each time.
 	// The player had the title in hand and has not now: the headset's own menu is open, or nobody wears it any more. After each Read, with what it says of that.
 	bool          Covered(bool worn, uint64_t now_us);
+	void          NewPlayer() { m_had_focus = false; } // nobody had it in hand yet. It lasts beyond End
 	bool          TakeRecentred() { return std::exchange(m_recentred, false); }
 	// Other controllers may be there, or look otherwise. Once each time.
 	bool          TakeOtherHands() { return std::exchange(m_other_hands, false); }
@@ -148,7 +149,7 @@ private:
 	XrTime       m_ask_room_from = 0;     // once more from this time on; 0: no
 	State        m_state       = State::Rests;
 	bool         m_focused     = false;
-	bool         m_had_focus   = false; // once in this session: every one begins without it
+	bool         m_had_focus   = false; // once since NewPlayer: every session begins without it, also one after the software was lost
 	uint64_t     m_away_at     = 0;     // since then the player cannot play; 0: he can, or nobody has yet
 	bool         m_begun       = false; // a picture was
 	uint32_t     m_refused_now = 0;     // in a row

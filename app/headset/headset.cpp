@@ -223,8 +223,7 @@ void Headset::End() {
 	m_move    = Move::No;
 	m_seen_at = m_moved_at = 0;
 	m_in_room_before.reset();
-	m_had_focus = false;
-	m_away_at   = 0;
+	m_away_at = 0;
 	m_in_room = m_to_head = m_recentred = m_focused = m_begun = m_shows = m_other_hands = false;
 	m_present                                            = true;
 	m_asked = m_may_follow                               = false;
@@ -568,7 +567,7 @@ HeadsetState Headset::Read(ControllersNow& controllers) {
 	state.aims[0]  = controllers.hands[0].aim;
 	state.aims[1]  = controllers.hands[1].aim;
 	state.gaze     = controllers.gaze;
-	if (controllers.asked) {
+	if (controllers.asked && state.worn) {
 		const auto is   = [](const ControllersNow::Hand& hand) { return !hand.there ? HandIs::Missing : !hand.grip ? HandIs::Unseen : hand.sure ? HandIs::Seen : HandIs::Guessed; };
 		state.hands_are = {is(controllers.hands[0]), is(controllers.hands[1])};
 	}

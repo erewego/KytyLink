@@ -1011,7 +1011,7 @@ bool AppWindow::LookAround(Error& error) {
 	}
 	m_page_events.clear();
 	m_controllers->Swap(m_data->State().settings.swaps_buttons);
-	m_controllers->Take(look.controllers, look.focused, m_headset->PagesPlane(), NowUs(), m_page_events);
+	m_controllers->Take(look.controllers, look.focused && look.state.worn, m_headset->PagesPlane(), NowUs(), m_page_events);
 	for (const auto& to: m_page_events) {
 		if (!m_alone) {
 			m_pages->Take(to);
@@ -1120,8 +1120,9 @@ void AppWindow::FollowSteamsMenu() {
 		m_steams_until = NowUs() + HANDS_US; // (from when it is gone: the press that has closed it may come a little after that)
 	}
 	m_input_of = is;
-	// (a headset that was taken off and is waited for, while the window shows the pages, is off as well)
-	m_session->Covered(m_input_of == InputOf::Steam || (m_headset != nullptr ? m_headset_covers : m_taken_off));
+	// A title that is played in the headset goes on while the window has the pages: it was taken off, or the player has left the app in there, or its software has ended.
+	const bool away = m_headset != nullptr ? m_headset_covers : m_taken_off || (m_goes_there && m_headset_state != 0 && m_session->Status().headset && !m_data->ShowsTitle());
+	m_session->Covered(m_input_of == InputOf::Steam || away);
 }
 
 // Whether SDL gives us the pads while another window has the keyboard.

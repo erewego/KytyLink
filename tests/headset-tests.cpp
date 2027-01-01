@@ -3659,6 +3659,16 @@ void AtTheWindow(MadeUpCoder& coder, const SessionSecret& secret, const MadeUpHe
 	CHECK(w.Until([&] { return w.app.InHeadset(); }));
 	w.headset.PutOn();
 	CHECK(w.Until(in_there));
+	// The player leaves the app from the headset's own menu: the title goes on, and hears that nobody plays until it is shown again.
+	w.headset.OwnMenu(true);
+	CHECK(w.Until([&] { return w.host.Status().covered; }, SECOND_US));
+	w.headset.Quit();
+	CHECK(w.Until([&] { return !w.app.InHeadset(); }, 3 * SECOND_US));
+	w.For(300000);
+	CHECK(w.goes_on && w.host.Status().covered && w.app.Status().connection == connection);
+	w.headset.OwnMenu(false);
+	data.Continue();
+	CHECK(w.Until([&] { return in_there() && !w.host.Status().covered; }));
 	// The title ends while the player is at the window: nobody waits for the headset any more.
 	CHECK(lies());
 	press(true);
