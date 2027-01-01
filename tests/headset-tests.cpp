@@ -2226,6 +2226,103 @@ void Menu(MadeUpCoder& coder) {
 	CHECK(s.headset.Layers().size() == 1);
 }
 
+// The emulator's performance figures at a controller: below the hand or on the sleeve, and the menu as before.
+void FiguresAtHand(MadeUpCoder& coder) {
+	constexpr uint32_t WIDTH = 1280, HEIGHT = 1040, MENU = 720;
+	constexpr OverlayArea AT = {20, 740, 800, 280, OverlayAt::LeftHand};
+	// Above: a menu with a red bar at its lower edge. Below: figures whose left half is green and whose right half is blue.
+	std::vector<uint8_t> sheet(size_t {WIDTH} * HEIGHT * 4);
+	const auto fill = [&](const OverlayArea& a, std::array<uint8_t, 4> c) {
+		for (uint32_t y = a.y; y < a.y + a.height; y++) {
+			for (uint32_t x = a.x; x < a.x + a.width; x++) {
+				std::copy(c.begin(), c.end(), sheet.begin() + static_cast<std::ptrdiff_t>((size_t {y} * WIDTH + x) * 4));
+			}
+		}
+	};
+	fill({0, 680, WIDTH, 40}, {200, 0, 0, 255});
+	fill({AT.x, AT.y, AT.width / 2, AT.height}, {0, 200, 0, 255});
+	fill({AT.x + AT.width / 2, AT.y, AT.width / 2, AT.height}, {0, 0, 200, 255});
+	// The arm across the body, as one looks at a watch: the controller points to the other side, its thumb's side is up, and the palm is towards the face.
+	const Pose across[2] = {{FromAxes({0, 0, 1}, {0, 1, 0}, {-1, 0, 0}), {0, 1.35f, -0.35f}}, {FromAxes({0, 0, -1}, {0, 1, 0}, {1, 0, 0}), {0, 1.35f, -0.35f}}};
+	const MadeUpVideo flat {.width = 1280, .height = 720, .marks = false};
+	const auto upright = [](const std::array<float, 4>& q) { return std::abs(Turned(q, {1, 0, 0})[1]); };
+
+	for (const OverlayAt at: {OverlayAt::LeftHand, OverlayAt::RightHand, OverlayAt::LeftSleeve, OverlayAt::RightSleeve}) {
+		const size_t hand   = at == OverlayAt::LeftHand || at == OverlayAt::LeftSleeve ? 0 : 1;
+		const float  side   = hand == 0 ? -1.0f : 1.0f;
+		const bool   sleeve = at == OverlayAt::LeftSleeve || at == OverlayAt::RightSleeve;
+		Stage s(coder);
+		const auto down = [&](float pitch) { return Pose {{std::sin(-pitch / 2), 0, 0, std::cos(pitch / 2)}, {0, 1.6f, 0}}; };
+		s.headset.Head(down(0.6f)); // he looks at the hands
+		s.headset.Hold(hand, across[hand]);
+		s.Steps(3);
+		s.feed.Put(s.Coded(flat, 3));
+		auto area = AT;
+		area.at   = at;
+		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .wants_input = true, .apart = area});
+		s.Steps(2);
+		const auto layers = s.headset.Layers();
+		CHECK(layers.size() == 3);
+		if (layers.size() != 3) {
+			continue;
+		}
+		const auto &menu = layers[1], &figures = layers[2];
+		CHECK(menu.width == WIDTH && menu.height == MENU + 20 && Near(menu.size[1] / menu.size[0], 740.0f / 1280));
+		CHECK(figures.width == AT.width && figures.height == AT.height && Near(figures.size[1] / figures.size[0], 0.35f) && figures.size[0] > 0.12f && figures.size[0] < 0.25f);
+		// Towards the elbow, by the breadth of a hand or so, and turned to the eyes; the lines lie along the arm and read from left to right.
+		const auto& p = figures.pose.position;
+		CHECK(p[0] * side > 0.08f && p[0] * side < 0.25f && std::abs(p[1] - 1.35f) < (sleeve ? 0.2f : 0.05f));
+		const auto line = Turned(figures.pose.orientation, {1, 0, 0}), front = Turned(figures.pose.orientation, {0, 0, 1});
+		CHECK(line[0] > (sleeve ? 0.6f : 0.99f) && front[2] > 0.3f && front[1] > 0.3f && (sleeve || upright(figures.pose.orientation) < 0.01f));
+		const auto seen  = s.headset.See(0, 1000, 1000);
+		const auto point = [&](float along) {
+			const auto to = s.headset.Find(0, {p[0] + line[0] * along, p[1] + line[1] * along, p[2] + line[2] * along});
+			return std::array<int, 3> {seen.At(to[0], to[1])[0], seen.At(to[0], to[1])[1], seen.At(to[0], to[1])[2]};
+		};
+		const auto left = point(-0.05f), right = point(0.05f);
+		CHECK(left[1] > 190 && left[2] < 10 && right[2] > 190 && right[1] < 10 && left[0] < 10 && right[0] < 10);
+
+		// He looks up at the title: below the hand they stay, and the sleeve has none.
+		s.headset.Head(down(-0.5f));
+		s.Steps(2);
+		CHECK(s.headset.Layers().size() == (sleeve ? 2u : 3u));
+		s.headset.Head(down(0.6f));
+		s.Steps(2);
+		CHECK(s.headset.Layers().size() == 3);
+		// The arm hangs down and the back of the hand is towards him: the same.
+		s.headset.Hold(hand, Pose {FromAxes({0, 0, -1}, {0, 1, 0}, {1, 0, 0}), {across[hand].position}});
+		if (hand == 1) {
+			s.headset.Hold(hand, Pose {FromAxes({0, 0, 1}, {0, 1, 0}, {-1, 0, 0}), {across[hand].position}});
+		}
+		s.Steps(2);
+		CHECK(s.headset.Layers().size() == (sleeve ? 2u : 3u));
+		s.headset.Hold(hand, across[hand]);
+		s.Steps(2);
+		CHECK(s.headset.Layers().size() == 3);
+		// The controller is on and nobody knows where: they are nowhere either, and are not thrown before his eyes each time that a hand is behind him.
+		s.headset.Flags(hand, 0);
+		s.Steps(2);
+		CHECK(s.headset.Layers().size() == 2);
+		s.headset.Flags(hand, std::nullopt);
+		// It is off: in view, at the upper edge.
+		s.headset.Hold(hand, std::nullopt);
+		s.Steps(2);
+		const auto without = s.headset.Layers();
+		CHECK(without.size() == 3 && Near(without[2].pose.position[0], without[1].pose.position[0]) && without[2].pose.position[1] > without[1].pose.position[1] && without[2].size[0] < without[1].size[0]);
+		s.headset.Hold(hand, across[hand]);
+		s.Steps(2);
+		CHECK(s.headset.Layers().size() == 3 && s.headset.Layers()[2].size[0] < 0.25f);
+		// A host that gives them no place of their own, as an older one: all is in view.
+		s.feed.PutOverlay(sheet.data(), WIDTH, MENU, true);
+		s.Steps(2);
+		CHECK(s.headset.Layers().size() == 2 && s.headset.Layers()[1].height == MENU);
+		// Nothing but the figures.
+		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .apart = {0, 0, WIDTH, HEIGHT, at}});
+		s.Steps(2);
+		CHECK(s.headset.Layers().size() == 2 && s.headset.Layers()[1].size[0] < 0.25f);
+	}
+}
+
 // Taken off, lost, and all that.
 void Troubles(MadeUpCoder& coder) {
 	const MadeUpVideo video {.width = 640, .height = 360, .marks = false};
@@ -4395,6 +4492,7 @@ int main(int argc, char** argv) {
 		AtTheWindow(coder, secret, {.stops = true, .rate = 90});
 	} else if (argc == 2 && std::strcmp(argv[1], "menu") == 0) {
 		Menu(coder);
+		FiguresAtHand(coder);
 	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
 		Colours(coder);
 		PictureTest(coder);
@@ -4417,6 +4515,7 @@ int main(int argc, char** argv) {
 		FlatLight(coder);
 		Panel(coder);
 		Menu(coder);
+		FiguresAtHand(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);
 		BothEyes(coder);

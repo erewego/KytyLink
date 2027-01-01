@@ -215,6 +215,10 @@ public:
 		return m_menu;
 	}
 	[[nodiscard]] bool WantsInput() const { return m_wants_input; }
+	[[nodiscard]] OverlayArea Apart() {
+		const std::lock_guard lock(m_mutex);
+		return m_apart;
+	}
 
 private:
 	void Draw() {
@@ -267,6 +271,7 @@ private:
 			std::memcpy(m_menu.data() + row * (c.y + y) + size_t {c.x} * 4, room.data() + size_t {c.part_width} * 4 * y, size_t {c.part_width} * 4);
 		}
 		m_wants_input = c.wants_input;
+		m_apart       = c.apart;
 	}
 	void Play() {
 		std::optional<uint16_t> next;
@@ -306,6 +311,7 @@ private:
 	std::atomic<bool>    m_wants_input {false};
 	std::mutex           m_mutex;
 	std::vector<uint8_t> m_menu;
+	OverlayArea          m_apart;
 	std::thread          m_draws, m_plays;
 };
 
@@ -590,7 +596,7 @@ void Settling() {
 	AppCan read, full = deck;
 	std::strcpy(full.name.data(), "Deck");
 	full.instance = NewInstance();
-	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = full.fine = full.due_times = full.recentres = true;
+	full.hdr = full.head = full.eyes = full.two_eyes = full.full_colour = full.fine = full.due_times = full.recentres = full.apart = true;
 	full.pads                                        = 16;
 	full.player                                      = 2;
 	full.ceiling_kbit                                = 200000;
@@ -790,6 +796,18 @@ void Menu(HostSession& host, AppSession& app, Watcher& watcher) {
 	auto quiet       = menu.Bar(false);
 	quiet.part_width = quiet.part_height = quiet.x = quiet.y = 0;
 	CHECK(set(quiet) == OverlayTaken::Yes && Until(SECOND, [&] { return !app.Status().wants_pads && !watcher.WantsInput(); }) && same());
+	// The performance figures in a place of their own: with a part of the picture, and alone, and then only where they hang is another.
+	auto apart  = menu.Bar(false);
+	apart.apart = {5, 200, 100, 70, OverlayAt::LeftHand};
+	CHECK(set(apart) == OverlayTaken::Yes && Until(SECOND, [&] { return watcher.Apart() == apart.apart; }) && same());
+	for (const OverlayArea& now: {OverlayArea {6, 200, 100, 70, OverlayAt::LeftHand}, OverlayArea {6, 200, 100, 70, OverlayAt::RightSleeve}, OverlayArea {}}) {
+		quiet.apart = now;
+		CHECK(set(quiet) == OverlayTaken::Yes && Until(SECOND, [&] { return watcher.Apart() == now; }) && same());
+	}
+	for (const OverlayArea& out: {OverlayArea {400, 0, 81, 10}, OverlayArea {0, 200, 10, 71}, OverlayArea {0, 0, 10, 0}, OverlayArea {1, 0, 0, 0}}) {
+		quiet.apart = out;
+		CHECK(set(quiet) == OverlayTaken::Wrong);
+	}
 	auto wrong = menu.Whole(true);
 	wrong.x    = 1;
 	CHECK(set(wrong) == OverlayTaken::Wrong);

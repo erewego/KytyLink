@@ -47,9 +47,11 @@ OverlayTaken HostOverlay::Set(const OverlayPicture& p) {
 		return OverlayTaken::Yes;
 	}
 	const bool part = p.part_width != 0;
+	const auto& a = p.apart;
 	if (p.width > MAX_OVERLAY_SIZE || p.height == 0 || p.height > MAX_OVERLAY_SIZE || uint64_t {p.width} * p.height > MAX_OVERLAY_PIXELS ||
 	    (part && (p.rgba == nullptr || p.stride < size_t {p.width} * 4 || p.part_height == 0 || p.x >= p.width || p.y >= p.height ||
-	              p.part_width > p.width - p.x || p.part_height > p.height - p.y))) {
+	              p.part_width > p.width - p.x || p.part_height > p.height - p.y)) ||
+	    (a.width == 0 ? a != OverlayArea {} : a.height == 0 || a.x >= p.width || a.y >= p.height || a.width > p.width - a.x || a.height > p.height - a.y)) {
 		return OverlayTaken::Wrong;
 	}
 	const bool whole = part && p.part_width == p.width && p.part_height == p.height;
@@ -76,10 +78,11 @@ OverlayTaken HostOverlay::Set(const OverlayPicture& p) {
 		c.part_width          = right - c.x;
 		c.part_height         = bottom - c.y;
 	} else if (part) {
-		c = {.width = p.width, .height = p.height, .x = p.x, .y = p.y, .part_width = p.part_width, .part_height = p.part_height, .wants_input = c.wants_input};
+		c = {.width = p.width, .height = p.height, .x = p.x, .y = p.y, .part_width = p.part_width, .part_height = p.part_height, .wants_input = c.wants_input, .apart = c.apart};
 	}
-	m_due         = m_due || part || c.wants_input != p.wants_input;
+	m_due         = m_due || part || c.wants_input != p.wants_input || c.apart != p.apart;
 	c.wants_input = p.wants_input;
+	c.apart       = p.apart;
 	m_nothing     = false;
 	return OverlayTaken::Yes;
 }

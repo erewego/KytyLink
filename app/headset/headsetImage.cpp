@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace KytyLink {
@@ -164,6 +165,12 @@ XrResult HeadsetImage::Give() {
 
 XrSwapchainSubImage HeadsetImage::What(uint32_t layer) const {
 	return {m_chain, {{0, 0}, {static_cast<int32_t>(m_shown.width), static_cast<int32_t>(m_shown.height)}}, layer};
+}
+
+XrSwapchainSubImage HeadsetImage::Part(float left, float top, float right, float bottom) const {
+	const auto pixel = [](float at, uint32_t of, bool up) { const float v = at * static_cast<float>(of); return static_cast<int32_t>(up ? std::ceil(v - 0.01f) : std::floor(v + 0.01f)); };
+	const int32_t x = pixel(left, m_shown.width, true), y = pixel(top, m_shown.height, true);
+	return {m_chain, {{x, y}, {std::max(pixel(right, m_shown.width, false) - x, 1), std::max(pixel(bottom, m_shown.height, false) - y, 1)}}, 0};
 }
 
 } // namespace KytyLink

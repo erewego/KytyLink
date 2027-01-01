@@ -29,7 +29,8 @@ float Length(const Vector3& a) {
 	return std::sqrt(Dot(a, a));
 }
 
-// Of the three directions that a pose turns x, y and z to. By way of its greatest number, so that none is divided by nearly nothing.
+} // namespace
+
 std::array<float, 4> FromAxes(const Vector3& x, const Vector3& y, const Vector3& z) {
 	const std::array<float, 4> squares  = {1 + x[0] - y[1] - z[2], 1 - x[0] + y[1] - z[2], 1 - x[0] - y[1] + z[2], 1 + x[0] + y[1] + z[2]}; // each times 4
 	const auto                 greatest = static_cast<size_t>(std::max_element(squares.begin(), squares.end()) - squares.begin());
@@ -44,8 +45,6 @@ std::array<float, 4> FromAxes(const Vector3& x, const Vector3& y, const Vector3&
 		default: return {wx * part, wy * part, wz * part, twice / 2};
 	}
 }
-
-} // namespace
 
 Vector3 Turned(const std::array<float, 4>& q, const Vector3& v) {
 	const Vector3 axis = {q[0], q[1], q[2]};

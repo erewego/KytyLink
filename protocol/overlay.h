@@ -20,6 +20,20 @@ inline constexpr uint32_t MAX_OVERLAY_SIZE    = 4096; // one way
 inline constexpr uint64_t MAX_OVERLAY_PIXELS  = uint64_t {4096} * 2304;
 inline constexpr size_t   OVERLAY_PIECE_BYTES = 4064;
 
+// Where the emulator's performance figures hang: in front of the title, below a controller, or on a forearm, where they are seen while the player looks there.
+enum class OverlayAt : uint8_t { InView, LeftHand, RightHand, LeftSleeve, RightSleeve, Count };
+
+// Their rectangle in the picture; without a width: none.
+struct OverlayArea {
+	uint32_t x      = 0;
+	uint32_t y      = 0;
+	uint32_t width  = 0;
+	uint32_t height = 0;
+	OverlayAt at    = OverlayAt::InView;
+
+	bool operator==(const OverlayArea&) const = default;
+};
+
 struct OverlayHead {
 	uint32_t number      = 0; // counts the changes of a connection, from 1
 	uint32_t width       = 0; // of the whole; 0: there is nothing to show, and all else is 0 too
@@ -30,6 +44,8 @@ struct OverlayHead {
 	uint32_t part_height = 0;
 	uint32_t coded_bytes = 0;
 	bool     wants_input = false; // a menu or a dialog is open that takes the pads: they are for it and not for the title
+	// The performance figures alone stand there, and all else is above it: for an app that can hang them somewhere else (Capability::Apart). None: they are among the rest, or not shown.
+	OverlayArea apart = {};
 
 	bool operator==(const OverlayHead&) const = default;
 };
@@ -71,6 +87,7 @@ struct OverlayChange {
 	uint32_t y           = 0;
 	uint32_t part_width  = 0; // 0: none
 	uint32_t part_height = 0;
+	OverlayArea apart    = {}; // OverlayHead::apart
 
 	[[nodiscard]] size_t Bytes() const { return size_t {part_width} * part_height * 4; }
 	bool                 operator==(const OverlayChange&) const = default;

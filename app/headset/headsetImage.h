@@ -57,6 +57,8 @@ public:
 	[[nodiscard]] VkImage               Image() const { return m_images[m_at].image; }
 	[[nodiscard]] VkImageView           View(uint32_t layer) const { return m_views[size_t {m_at} * m_layers + layer]; }
 	[[nodiscard]] XrSwapchainSubImage   What(uint32_t layer = 0) const; // is shown
+	// A part of it, in parts of the whole from its upper left corner. Only whole pixels that lie in it.
+	[[nodiscard]] XrSwapchainSubImage   Part(float left, float top, float right, float bottom) const;
 
 private:
 	static constexpr XrDuration MOST_WAIT = 100000000; // ns

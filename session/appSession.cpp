@@ -273,6 +273,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 		const std::lock_guard lock(m_mutex);
 		can.head      = m_head;
 		can.recentres = m_head;
+		can.apart     = m_head;
 		can.eyes = m_eyes;
 	}
 	const auto say = [&](size_t size) { return m_line->Say(std::span<const uint8_t>(out).first(size)); };

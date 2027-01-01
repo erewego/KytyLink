@@ -10,7 +10,7 @@ namespace KytyLink {
 
 namespace {
 
-enum class HeadItem : uint16_t { Number = 1, Size = 2, Part = 3, CodedBytes = 4, WantsInput = 5 };
+enum class HeadItem : uint16_t { Number = 1, Size = 2, Part = 3, CodedBytes = 4, WantsInput = 5, Apart = 6 };
 enum class PieceItem : uint16_t { Number = 1, Offset = 2, Bytes = 3 };
 
 constexpr size_t AROUND_PIECE = CONTROL_HEAD_BYTES + 3 * 4 + 2 * 4;
@@ -29,6 +29,10 @@ bool IsRight(const OverlayHead& h) {
 		return h == OverlayHead {.number = h.number};
 	}
 	if (h.width > MAX_OVERLAY_SIZE || h.height > MAX_OVERLAY_SIZE || h.height == 0 || uint64_t {h.width} * h.height > MAX_OVERLAY_PIXELS) {
+		return false;
+	}
+	const auto& a = h.apart;
+	if (a.width == 0 ? a != OverlayArea {} : a.height == 0 || a.x >= h.width || a.y >= h.height || a.width > h.width - a.x || a.height > h.height - a.y) {
 		return false;
 	}
 	if (h.part_width == 0) {
@@ -60,6 +64,13 @@ size_t WriteOverlayHead(const OverlayHead& head, std::span<uint8_t> out) {
 		w.U32(head.part_height);
 		e.Add(HeadItem::CodedBytes).U32(head.coded_bytes);
 		e.Add(HeadItem::WantsInput).U8(head.wants_input ? 1 : 0);
+		if (head.apart.width != 0) {
+			e.Add(HeadItem::Apart).U32(head.apart.x);
+			w.U32(head.apart.y);
+			w.U32(head.apart.width);
+			w.U32(head.apart.height);
+			w.U8(static_cast<uint8_t>(head.apart.at));
+		}
 		e.End();
 	});
 }
@@ -82,6 +93,15 @@ bool ReadOverlayHead(std::span<const uint8_t> message, OverlayHead& head) {
 				break;
 			case HeadItem::CodedBytes: h.coded_bytes = v.U32(); break;
 			case HeadItem::WantsInput: h.wants_input = v.Flag(); break;
+			case HeadItem::Apart:
+				h.apart.x      = v.U32();
+				h.apart.y      = v.U32();
+				h.apart.width  = v.U32();
+				h.apart.height = v.U32();
+				if (const uint8_t at = v.U8(); at < static_cast<uint8_t>(OverlayAt::Count)) { // (another place than these: in view)
+					h.apart.at = static_cast<OverlayAt>(at);
+				}
+				break;
 			default: return false;
 		}
 		return true;
@@ -188,6 +208,7 @@ OverlayReceiver::Got OverlayReceiver::Begin(const OverlayHead& head) {
 			return Got::Nothing;
 		}
 		m_change.wants_input = head.wants_input;
+		m_change.apart       = head.apart;
 		m_due                = true;
 		return Got::Change;
 	}
@@ -218,6 +239,7 @@ OverlayReceiver::Got OverlayReceiver::Finish() {
 	}
 	Changed(h.x, h.y, h.part_width, h.part_height);
 	m_change.wants_input = h.wants_input;
+	m_change.apart       = h.apart;
 	return Got::Change;
 }
 

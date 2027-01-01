@@ -21,9 +21,10 @@ struct OverlayPicture {
 	uint32_t       height      = 0;
 	uint32_t       x           = 0; // what has changed since the last one that was taken
 	uint32_t       y           = 0;
-	uint32_t       part_width  = 0; // 0: only wants_input
+	uint32_t       part_width  = 0; // 0: only wants_input or apart
 	uint32_t       part_height = 0;
 	bool           wants_input = false; // the pads are for it now
+	OverlayArea    apart       = {};    // OverlayHead::apart, for an app that has AppCan::apart
 };
 
 enum class OverlayTaken : uint8_t {

@@ -26,6 +26,7 @@ add_library(kytylink_headset STATIC
 	app/headset/matrix.h
 	app/headset/mayBeThere.cpp app/headset/mayBeThere.h
 	app/headset/modelPicture.cpp app/headset/modelPicture.h
+	app/headset/overlayPlace.cpp app/headset/overlayPlace.h
 	app/headset/poses.cpp app/headset/poses.h
 	app/headset/roomPipes.cpp app/headset/roomPipes.h
 	app/headset/runtime.cpp app/headset/runtime.h

@@ -19,12 +19,15 @@ public:
 
 	[[nodiscard]] bool            Shown() const { return m_image.Is(); }
 	[[nodiscard]] const GpuImage& Image() const { return m_image; }
+	// OverlayHead::apart: all else is above it.
+	[[nodiscard]] const OverlayArea& Apart() const { return m_apart; }
 
 private:
 	Gpu*          m_gpu = nullptr;
 	GpuBuffer     m_room;
 	GpuImage      m_image;
 	OverlayChange m_change; // to be recorded, if it has a part
+	OverlayArea   m_apart;
 	bool          m_fresh = false; // nothing is in the image yet
 };
 

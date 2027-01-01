@@ -9,6 +9,8 @@ namespace KytyLink {
 
 using Vector3 = std::array<float, 3>;
 
+// The turn that turns x, y and z to these three directions, each of length 1 and upright to the others. By way of its greatest number, so that none is divided by nearly nothing.
+std::array<float, 4> FromAxes(const Vector3& x, const Vector3& y, const Vector3& z);
 Vector3 Turned(const std::array<float, 4>& orientation, const Vector3& v);
 // `b` is given as `a` sees it: the same as seen from where `a` is given.
 Pose Joined(const Pose& a, const Pose& b);

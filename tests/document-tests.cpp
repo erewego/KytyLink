@@ -240,7 +240,7 @@ void Messages(const Document& d) {
 	Message(d, "MediaWay", ControlKind::MediaWay, [&](auto out) { return WriteMediaWay(way, out); }, [](auto in) { MediaWay w; return ReadMediaWay(in, w); });
 	Message(d, "Microphone", ControlKind::Microphone, [](auto out) { return WriteMicrophoneAsk({3, true}, out); },
 	        [](auto in) { MicrophoneAsk a; return ReadMicrophoneAsk(in, a); });
-	const OverlayHead head {.number = 1, .width = 10, .height = 10, .part_width = 10, .part_height = 10, .coded_bytes = 7, .wants_input = true};
+	const OverlayHead head {.number = 1, .width = 10, .height = 10, .part_width = 10, .part_height = 10, .coded_bytes = 7, .wants_input = true, .apart = {1, 2, 3, 4, OverlayAt::RightSleeve}};
 	Message(d, "Overlay", ControlKind::Overlay, [&](auto out) { return WriteOverlayHead(head, out); }, [](auto in) { OverlayHead h; return ReadOverlayHead(in, h); });
 	const Bytes coded(30, 1);
 	Message(d, "OverlayPiece", ControlKind::OverlayPiece, [&](auto out) { return WriteOverlayPiece({1, 0, coded}, out); },
@@ -453,7 +453,7 @@ void Numbers(const Document& d) {
 		     {IS(Capability, Padding), IS(Capability, Name), IS(Capability, Codecs), IS(Capability, Colours), IS(Capability, PictureWidth), IS(Capability, PictureHeight),
 		      IS(Capability, PictureRate), IS(Capability, PicturePieces), IS(Capability, PictureBytes), IS(Capability, SoundFormats), IS(Capability, Pads), IS(Capability, Head),
 		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone), IS(Capability, Light),
-		      IS(Capability, Player), IS(Capability, Fine), IS(Capability, Choice), IS(Capability, Watch), IS(Capability, SoundChannels), IS(Capability, DueTimes), IS(Capability, Recentres)});
+		      IS(Capability, Player), IS(Capability, Fine), IS(Capability, Choice), IS(Capability, Watch), IS(Capability, SoundChannels), IS(Capability, DueTimes), IS(Capability, Recentres), IS(Capability, Apart)});
 	}
 	same("numbers", d.numbers, 0, 1,
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
@@ -486,7 +486,7 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 // Both greetings, and without which entries of the app's there is no picture.
 void Greetings(const Document& d) {
 	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .sound_channels = 8, .head = true,
-	            .eyes = true, .fine = true, .due_times = true, .recentres = true, .pads = 16, .player = 2, .choice = 1, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
+	            .eyes = true, .fine = true, .due_times = true, .recentres = true, .apart = true, .pads = 16, .player = 2, .choice = 1, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
 	can.instance.fill(1);
 	SetText(can.name, "App");
 	Buffer       buffer = {};

@@ -11,6 +11,7 @@
 #include "app/player/decoderChoice.h"
 #include "app/player/gpu.h"
 #include "app/player/gpuMemory.h"
+#include "app/headset/overlayPlace.h"
 #include "app/player/menuPicture.h"
 #include "app/player/pagesDrawing.h"
 #include "app/player/pictureDecoder.h"
@@ -48,6 +49,7 @@ constexpr float FLAT_WIDTH_M = 3.2f;
 constexpr float NEAR_AWAY_M  = PAGES_AWAY_M; // of what hangs before a flat picture
 constexpr float ROOM_AWAY_M  = 1.5f; // and in a title that is all around
 constexpr float VIEW         = FLAT_WIDTH_M / FLAT_AWAY_M;
+constexpr float IN_VIEW_AT   = 0.32f; // the upper edge of the performance figures above the middle of the menu's plane, in parts of its height: the plane's own edge is out of sight
 
 constexpr float    RAY_WIDTH_M = 0.006f;
 constexpr uint32_t RAY_WIDTH   = 16;
@@ -174,7 +176,15 @@ private:
 	[[nodiscard]] bool ShowsRay() const;
 	[[nodiscard]] float DotWidth() const;
 	void     Compose(bool title, bool pages);
+	void     Add(const XrCompositionLayerQuad& quad); // to the layers
 
+	struct MenuShown {
+		OverlayArea apart;
+		float       width = 0, height = 0; // that it is a part of
+	};
+	void                HangMenu(const Plane& plane);
+	[[nodiscard]] MenuShown MenuNow() const { return {m_menu.Apart(), static_cast<float>(m_menu.Image().Width()), static_cast<float>(m_menu.Image().Height())}; }
+	[[nodiscard]] std::optional<OverlayPlace::Look> HeadLook() const;
 	[[nodiscard]] float EyeAcross(float tangent) const; // the headset's own pixels across a part of the view; 0: not known yet
 	[[nodiscard]] bool  AllAround() const { return m_shows_title && m_held.flat_width == 0; }
 	[[nodiscard]] XrCompositionLayerQuad Hang(const HeadsetImage& image, const Pose& where, float width, float height, bool clear) const;
@@ -227,6 +237,8 @@ private:
 	bool                 m_takes_menu  = false;   // something of it is new, and goes to the graphics card in this frame whatever else happens
 	bool                 m_menu_due    = false;   // it is not yet in all of m_menu_image as it is now
 	PictureSize          m_menu_size;
+	MenuShown            m_menu_shown; // what belongs to the picture that is in m_menu_image: the next one may be here and not in it yet
+	OverlayPlace         m_figures_place;
 	bool                 m_shows_title = false; // in the last frame
 	std::array<bool, 2>  m_said_panel  = {}; // that it is not, and that it is
 	bool                 m_said_fine   = false; // that pictures come with more than 8 bits a colour
@@ -242,7 +254,8 @@ private:
 	bool                                               m_with_hands = false;
 	std::array<XrCompositionLayerProjectionView, 2>    m_views = {};
 	XrCompositionLayerProjection                       m_around {};
-	std::array<XrCompositionLayerQuad, 6>              m_quads = {};
+	std::array<XrCompositionLayerQuad, 7>              m_quads = {};
+	size_t                                             m_quad  = 0; // so many of them are used
 	std::vector<const XrCompositionLayerBaseHeader*>   m_layers;
 };
 
@@ -970,7 +983,8 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 		}
 	}
 	if (menu && XR_SUCCEEDED(m_menu_image.Give())) {
-		m_menu_due = m_menu_image.Lacks();
+		m_menu_due   = m_menu_image.Lacks();
+		m_menu_shown = MenuNow();
 	}
 	if (hangs) {
 		m_printed = XR_SUCCEEDED(m_pages_image.Give()) ? print : 0;
@@ -1002,15 +1016,79 @@ XrCompositionLayerQuad HeadsetVulkan::Hang(const HeadsetImage& image, const Pose
 	return quad;
 }
 
+void HeadsetVulkan::Add(const XrCompositionLayerQuad& quad) {
+	m_quads[m_quad] = quad;
+	m_layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&m_quads[m_quad++]));
+}
+
+std::optional<OverlayPlace::Look> HeadsetVulkan::HeadLook() const {
+	std::array<XrView, 2> eyes = {};
+	if (!m_headset.EyesFromSeat(eyes)) {
+		return std::nullopt;
+	}
+	OverlayPlace::Look look {.along = {}};
+	for (const auto& eye: eyes) { // (each display may be turned outwards: between them is straight ahead)
+		const Pose    pose  = FromXr(eye.pose);
+		const Vector3 ahead = Turned(pose.orientation, {0, 0, -1});
+		for (size_t i = 0; i < 3; i++) {
+			look.from[i] += pose.position[i] / 2;
+			look.along[i] += ahead[i];
+		}
+	}
+	const float length = std::hypot(look.along[0], look.along[1], look.along[2]);
+	if (length <= 0) {
+		return std::nullopt;
+	}
+	for (float& v: look.along) {
+		v /= length;
+	}
+	return look;
+}
+
+// The emulator's menu, and its performance figures where the player wants them. Both are in one image.
+void HeadsetVulkan::HangMenu(const Plane& plane) {
+	if (!m_menu_due) { // (where the figures are can change alone)
+		m_menu_shown = MenuNow();
+	}
+	const auto& [a, across, down] = m_menu_shown;
+	if (across <= 0) {
+		return;
+	}
+	if (a.width == 0) {
+		Add(Hang(m_menu_image, plane.centre, plane.width, plane.width * down / across, true));
+		return;
+	}
+	const float metres = plane.width / across; // a pixel's
+	if (a.y != 0) {
+		const float high = static_cast<float>(a.y) * metres;
+		auto        menu = Hang(m_menu_image, plane.centre, plane.width, high, true);
+		menu.subImage    = m_menu_image.Part(0, 0, 1, static_cast<float>(a.y) / down);
+		Add(menu);
+	}
+	const auto  now   = m_figures_place.Step(a.at, m_controllers, HeadLook());
+	const float shape = static_cast<float>(a.height) / static_cast<float>(a.width);
+	if (now.is == OverlayPlace::Is::Hidden) {
+		return;
+	}
+	const float wide    = now.width_m / std::max(1.0f, shape); // (whatever the host says: it is no longer than it may be wide)
+	auto        figures = Hang(m_menu_image, now.at, wide, wide * shape, true);
+	if (now.is == OverlayPlace::Is::AtHand) {
+		figures.space = m_headset.Hands().Grip(now.hand); // (the runtime knows where that is when the picture is seen)
+	} else { // at the upper edge of the menu's plane, as large as its letters
+		const float width = static_cast<float>(a.width) * metres, height = width * shape;
+		figures.pose = ToXr({plane.centre.orientation, {plane.centre.position[0], plane.centre.position[1] + plane.height * IN_VIEW_AT - height / 2, plane.centre.position[2]}});
+		figures.size = {width, height};
+	}
+	figures.subImage = m_menu_image.Part(static_cast<float>(a.x) / across, static_cast<float>(a.y) / down, static_cast<float>(a.x + a.width) / across, static_cast<float>(a.y + a.height) / down);
+	Add(figures);
+}
+
 // The layers of this picture, from the farthest to the nearest.
 void HeadsetVulkan::Compose(bool title, bool pages) {
-	size_t     quads = 0;
-	const auto hang  = [&](const HeadsetImage& image, const Pose& where, float width, float height, bool clear) {
-		m_quads[quads] = Hang(image, where, width, height, clear);
-		m_layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&m_quads[quads++]));
-	};
+	const auto hang = [&](const HeadsetImage& image, const Pose& where, float width, float height, bool clear) { Add(Hang(image, where, width, height, clear)); };
 	const auto shape = [](const HeadsetImage& image) { return static_cast<float>(image.Height()) / static_cast<float>(image.Width()); };
 	m_layers.clear();
+	m_quad        = 0;
 	m_shows_title = title && m_holds;
 	m_shows_title = m_shows_title && (AllAround() ? m_eyes : m_flat).Shown(); // (one of another size begins without a picture)
 	if (m_shows_title && !AllAround()) {
@@ -1029,7 +1107,7 @@ void HeadsetVulkan::Compose(bool title, bool pages) {
 	}
 	const Plane plane = PagesPlane();
 	if (title && m_menu.Shown() && m_menu_image.Shown()) { // also without a picture of the title
-		hang(m_menu_image, plane.centre, plane.width, plane.width * shape(m_menu_image), true);
+		HangMenu(plane);
 	}
 	if (pages && m_pages_image.Shown()) {
 		hang(m_pages_image, plane.centre, plane.width, plane.width * shape(m_pages_image), true);

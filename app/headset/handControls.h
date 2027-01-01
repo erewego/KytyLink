@@ -27,6 +27,7 @@ public:
 	void End();
 
 	// While the headset is `focused`; else nothing is held. What the runtime says of them goes to `facts` all the same.
+	[[nodiscard]] XrSpace Grip(size_t hand) const { return m_grips[hand]; } // ControllersNow::Hand::grip is where it is
 	ControllersNow Read(bool focused, XrSpace seat, XrSpace head, XrTime time, HeadsetFacts& facts);
 	void           ProfileChanged() { m_ask = true; }
 	// Lines for the report since the last call: what the runtime refused, and what the grips tell.

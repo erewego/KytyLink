@@ -160,11 +160,25 @@ void Messages() {
 	CHECK(!with([](auto& h) { h.x = 101; }) && !with([](auto& h) { h.y = 51; }) && !with([](auto& h) { h.x = 1920; }) && !with([](auto& h) { h.y = UINT32_MAX; }));
 	CHECK(!with([](auto& h) { h.part_width = UINT32_MAX; }) && !with([](auto& h) { h.part_height = 1031; }) && !with([](auto& h) { h.part_width = 0; }));
 	CHECK(!with([](auto& h) { h.part_height = 0; }) && !with([](auto& h) { h.coded_bytes = 0; }) && !with([](auto& h) { h.coded_bytes = 2 + 1820 * 1030 * 4; }));
+	// The performance figures' own place.
+	const auto place = [&](const OverlayArea& area) { return with([&](auto& h) { h.apart = area; }); };
+	CHECK(place({0, 0, 1920, 1080}) && place({1919, 1079, 1, 1}) && place({10, 800, 900, 280, OverlayAt::LeftHand}) && place({10, 800, 900, 280, OverlayAt::RightSleeve}) && HeadGoes({.number = 1, .width = 20, .height = 10, .apart = {1, 2, 3, 4}}));
+	CHECK(!place({0, 0, 1921, 1}) && !place({1, 0, 1920, 1}) && !place({0, 1, 1, 1080}) && !place({1920, 0, 1, 1}) && !place({0, 1080, 1, 1}) && !place({5, 5, 5, 0}) && !place({2, 0, UINT32_MAX, 1}) && !place({0, 2, 1, UINT32_MAX}));
+	CHECK(!place({1, 0, 0, 0}) && !place({0, 0, 0, 5}) && !place({0, 0, 0, 0, OverlayAt::LeftHand}) && !HeadGoes({.number = 1, .apart = {1, 2, 3, 4}}));
+	{ // Without one it is not written: what an app gets that has not asked for it is byte for byte as before.
+		std::array<uint8_t, MAX_CONTROL> plain {}, more {};
+		auto                             h = right;
+		const size_t                     size = WriteOverlayHead(h, plain);
+		h.apart                               = {1, 2, 3, 4};
+		CHECK(WriteOverlayHead(h, more) > size);
+	}
 	CHECK(!HeadGoes({.number = 1, .wants_input = true}) && !HeadGoes({.number = 1, .width = 10, .height = 10, .x = 1}));
 
 	// The reader has to see it by itself, whoever wrote it: every byte of a right one changed, and every shorter one.
 	std::array<uint8_t, MAX_CONTROL> message {};
-	const size_t                     size = WriteOverlayHead(right, message);
+	auto                             both = right;
+	both.apart                            = {10, 800, 900, 280, OverlayAt::RightHand};
+	const size_t                     size = WriteOverlayHead(both, message);
 	OverlayHead                      h;
 	for (size_t i = 0; i < size; i++) {
 		CHECK(!ReadOverlayHead(std::span<const uint8_t>(message).first(i), h) && h == OverlayHead {});
@@ -174,6 +188,7 @@ void Messages() {
 			if (ReadOverlayHead(std::span<const uint8_t>(changed).first(size), h)) {
 				CHECK(h.number != 0 && (h.width == 0 || (h.x + h.part_width <= h.width && h.y + h.part_height <= h.height && uint64_t {h.width} * h.height <= MAX_OVERLAY_PIXELS)));
 				CHECK(h.coded_bytes <= 1 + uint64_t {h.part_width} * h.part_height * 4);
+				CHECK(h.apart.at < OverlayAt::Count && uint64_t {h.apart.x} + h.apart.width <= h.width && uint64_t {h.apart.y} + h.apart.height <= h.height);
 			}
 		}
 	}
