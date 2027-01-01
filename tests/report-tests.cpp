@@ -206,6 +206,34 @@ void Long(const std::filesystem::path& folder) {
 		CHECK(turned() && Has(Read(file), "fault: the last words\n")); // now it can
 	}
 	CHECK(Read(file).ends_with("  the end\n"));
+	for (const bool until_the_end : {false, true}) { // somebody holds the old file for a while: nothing is lost, and the name comes when it can
+		{
+			ReportFile report;
+			report.TurnsAgainAfter(0);
+			report.PretendHeld(true);
+			CHECK(report.Open(folder));
+			int count = 0;
+			while (size() <= ReportFile::TURNS_AT) {
+				report.Line("line %d %s whole", count++, much.c_str());
+			}
+			for (int i = 0; i < 200 && !std::filesystem::exists(next); i++) {
+				Wait(10000);
+			}
+			Wait(50000);
+			report.Line("line %d %s whole", count++, much.c_str());
+			CHECK(std::filesystem::exists(next) && Has(Read(next), (std::to_string(count - 1) + " " + much + " whole\n").c_str()));
+			report.PretendHeld(false);
+			if (!until_the_end) {
+				report.Line("line %d %s whole", count++, much.c_str());
+				for (int i = 0; i < 300 && std::filesystem::exists(next); i++) {
+					Wait(10000);
+				}
+				CHECK(turned() && Has(Read(file), (std::to_string(count - 1) + " " + much + " whole\n").c_str()));
+			}
+		}
+		numbers.clear();
+		CHECK(!std::filesystem::exists(next) && Read(file).ends_with("  the end\n") && AreWhole(Read(file), "line", numbers));
+	}
 	// It broke just as one was to take the place of the other.
 	const auto write = [](const std::filesystem::path& to, const char* what) { std::ofstream(to, std::ios::binary) << what; };
 	for (const bool says : {true, false}) {

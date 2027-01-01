@@ -11,6 +11,8 @@ inline constexpr const char* ASKED_TO_END = "asked to end: ";
 // While `file` (a descriptor; on Windows a handle) is watched, a crash of the program writes a line into it before the system does what it always does.
 // -1: none is. One at a time. The same when something else than the program itself ends it by exit(), as Xlib does when the screen has gone: that is written as ASKED_TO_END.
 void WatchCrashes(intptr_t file);
+// From now on `to` in place of `from`. False: the program has broken, and has written or is writing into `from`: that is to stay as it is.
+bool MoveCrashes(intptr_t from, intptr_t to);
 
 } // namespace KytyLink
 
