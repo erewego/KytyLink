@@ -25,6 +25,7 @@ struct HeadsetLook {
 	HeadsetState   state;
 	ControllersNow controllers;
 	bool           focused   = false; // they are for this app, and not for the headset's own menu
+	bool           covered   = false; // the player had them, and has not now: the headset's own menu is open, or it was taken off
 	bool           recentred = false; // the player looks straight ahead from here on
 	bool           over      = false; // and wants to leave the app
 	bool           lost      = false; // the headset, its software or the graphics card is. The next calls look for it again, and Draw does nothing meanwhile

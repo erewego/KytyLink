@@ -1827,6 +1827,16 @@ void Messages() {
 		points.aims = {SomePose(0.5f), SomePose(1)};
 		Message("headset state, aims", points, 0, WriteHeadsetState, ReadHeadsetState);
 		OldAndNew("headset state", points, headset, 0, {9, 10}, WriteHeadsetState, ReadHeadsetState);
+		auto are      = points;
+		are.hands_are = {HandIs::Unseen, HandIs::Seen};
+		Message("headset state, controllers", are, 0, WriteHeadsetState, ReadHeadsetState);
+		OldAndNew("headset state", are, points, 0, {11}, WriteHeadsetState, ReadHeadsetState);
+		{ // One that a later build has says more than the last of ours.
+			const size_t size = WriteHeadsetState(are, buffer);
+			HeadsetState back;
+			buffer[size - 2]  = 77;
+			CHECK(ReadHeadsetState(std::span<const uint8_t>(buffer).first(size), back) && back.hands_are == (std::array {HandIs::Seen, HandIs::Seen}) && back.head == are.head);
+		}
 		// One that is no direction, of the length 2: not written, and thrown away where it comes all the same.
 		points.aims[1]    = Pose {};
 		const size_t size = WriteHeadsetState(points, buffer);

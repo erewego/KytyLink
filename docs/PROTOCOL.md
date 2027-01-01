@@ -369,13 +369,13 @@ says in Player. A host may leave it out, and an app may skip it: then the app ta
 
 ### Covered
 
-A menu of the app's own system is over the title, Steam's for one, so that its player cannot play: an emulator can tell the title what it tells it when its own menu is open, and many titles pause by
+A menu of the app's own system is over the title, Steam's or the headset's for one, or the headset was taken off, so that its player cannot play: an emulator can tell the title what it tells it when its own menu is open, and many titles pause by
 themselves then. Only an app that is a player says 1; as soon as it is none any more it says 0. Without this message nothing lies there. For the host as well it counts only while the app is there and is a
 player: after a lost connection the app says it anew. A host that does not know this skips it, and the title goes on as before.
 
 | Id | Size | What |
 |---|---|---|
-| 1* | 1 | 1: something lies over it |
+| 1* | 1 | 1: something lies over it, or nobody wears the headset |
 
 ### Card
 
@@ -704,6 +704,7 @@ turning multiplied by the clock's step is the whole angle; when the sensor says 
 | 8 | 20 | the lenses |
 | 9 | 28 | where the left controller points: along -z. Not there: not known, and 5 is not it |
 | 10 | 28 | the right one |
+| 11 | 2 | the left controller, then the right one: 0 it is off or not there, 1 it is there and nobody knows where, 2 its place is guessed, 3 it is seen. Not there: nobody can say now, as the headset's own menu has them or nobody wears it, or the app does not know this entry; then a controller that was there still is |
 
 ## Reasons to close
 

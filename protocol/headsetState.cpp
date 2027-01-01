@@ -2,11 +2,13 @@
 
 #include "protocol/entries.h"
 
+#include <algorithm>
+
 namespace KytyLink {
 
 namespace {
 
-enum class Item : uint16_t { Number = 1, Worn = 2, Head = 3, Seat = 4, LeftHand = 5, RightHand = 6, Gaze = 7, Lenses = 8, LeftAim = 9, RightAim = 10 };
+enum class Item : uint16_t { Number = 1, Worn = 2, Head = 3, Seat = 4, LeftHand = 5, RightHand = 6, Gaze = 7, Lenses = 8, LeftAim = 9, RightAim = 10, HandsAre = 11 };
 
 bool IsRight(const HeadsetState& s) {
 	const auto pose = [](const std::optional<Pose>& p) { return !p || IsRight(*p); };
@@ -44,6 +46,12 @@ size_t WriteHeadsetState(const HeadsetState& s, std::span<uint8_t> out) {
 		}
 		pose(Item::LeftAim, s.aims[0]);
 		pose(Item::RightAim, s.aims[1]);
+		if (s.hands_are) {
+			e.Add(Item::HandsAre);
+			for (const HandIs is: *s.hands_are) {
+				w.U8(static_cast<uint8_t>(is));
+			}
+		}
 	});
 	return w.Ok() ? w.Written() : 0;
 }
@@ -66,6 +74,11 @@ bool ReadHeadsetState(std::span<const uint8_t> in, HeadsetState& state) {
 			case Item::Lenses: s.lenses = ReadLenses(v); break;
 			case Item::LeftAim: s.aims[0] = ReadPose(v); break;
 			case Item::RightAim: s.aims[1] = ReadPose(v); break;
+			case Item::HandsAre:
+				for (HandIs& is: s.hands_are.emplace()) {
+					is = static_cast<HandIs>(std::min(v.U8(), static_cast<uint8_t>(HandIs::Seen))); // (a later one says more than the last of these)
+				}
+				break;
 			default: return false;
 		}
 		return true;

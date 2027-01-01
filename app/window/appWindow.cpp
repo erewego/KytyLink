@@ -248,7 +248,7 @@ void AppWindow::ComeOutOfHeadset(const char* why, Error& error) {
 	m_data->OutOfHeadset();
 	m_session->HasNoHeadset();
 	m_not_worn_at = 0;
-	m_focused = m_worn = m_worn_now = m_controllers_there = false;
+	m_focused = m_worn = m_worn_now = m_controllers_there = m_headset_covers = false;
 	SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
 	Say("out of the headset: %s", why);
 	m_report.Step("the screen");
@@ -999,6 +999,9 @@ bool AppWindow::LookAround(Error& error) {
 	m_over     = m_over || look.over;
 	m_focused  = look.focused;
 	m_worn_now = look.state.worn;
+	if (!look.lost && look.covered != std::exchange(m_headset_covers, look.covered)) { // (one that is lost says nothing new)
+		Say("%s", !look.covered ? "the player is back in the headset" : look.state.worn ? "the headset's own menu is open: the title is told" : "the headset is off: the title is told that it is covered");
+	}
 	if (!m_data->State().settings.eyes) {
 		look.state.gaze.reset();
 	}
@@ -1009,7 +1012,7 @@ bool AppWindow::LookAround(Error& error) {
 	m_page_events.clear();
 	m_controllers->Swap(m_data->State().settings.swaps_buttons);
 	m_controllers->Gyro(m_session->Status().agreed.eyes ? std::nullopt : std::optional(m_data->State().settings.gyro_hand == GyroHand::Right ? RIGHT : LEFT));
-	m_controllers->Take(look.controllers, look.focused, m_headset->PagesPlane(), NowUs(), m_page_events);
+	m_controllers->Take(look.controllers, look.focused && look.state.worn, m_headset->PagesPlane(), NowUs(), m_page_events);
 	for (const auto& to: m_page_events) {
 		if (!m_alone) {
 			m_pages->Take(to);
@@ -1118,7 +1121,9 @@ void AppWindow::FollowSteamsMenu() {
 		m_steams_until = NowUs() + HANDS_US; // (from when it is gone: the press that has closed it may come a little after that)
 	}
 	m_input_of = is;
-	m_session->Covered(m_input_of == InputOf::Steam);
+	// A title that is played in the headset goes on while the window has the pages: it was taken off, or the player has left the app in there, or its software has ended.
+	const bool away = m_headset != nullptr ? m_headset_covers : m_taken_off || (m_goes_there && m_headset_state != 0 && m_session->Status().headset && !m_data->ShowsTitle());
+	m_session->Covered(m_input_of == InputOf::Steam || away);
 }
 
 // Whether SDL gives us the pads while another window has the keyboard.

@@ -223,6 +223,7 @@ void Headset::End() {
 	m_move    = Move::No;
 	m_seen_at = m_moved_at = 0;
 	m_in_room_before.reset();
+	m_away_at = 0;
 	m_in_room = m_to_head = m_recentred = m_focused = m_begun = m_shows = m_other_hands = false;
 	m_present                                            = true;
 	m_asked = m_may_follow                               = false;
@@ -248,6 +249,7 @@ void Headset::End() {
 void Headset::Changed(XrSessionState state) {
 	const auto& xr = m_runtime->Calls();
 	m_focused      = state == XR_SESSION_STATE_FOCUSED;
+	m_had_focus    = m_had_focus || m_focused;
 	m_ask_room     = m_ask_room || m_focused; // the player may have drawn it anew meanwhile
 	m_facts.State(state);
 	switch (state) {
@@ -565,7 +567,20 @@ HeadsetState Headset::Read(ControllersNow& controllers) {
 	state.aims[0]  = controllers.hands[0].aim;
 	state.aims[1]  = controllers.hands[1].aim;
 	state.gaze     = controllers.gaze;
+	if (controllers.asked && state.worn) {
+		const auto is   = [](const ControllersNow::Hand& hand) { return !hand.there ? HandIs::Missing : !hand.grip ? HandIs::Unseen : hand.sure ? HandIs::Seen : HandIs::Guessed; };
+		state.hands_are = {is(controllers.hands[0]), is(controllers.hands[1])};
+	}
 	return state;
+}
+
+bool Headset::Covered(bool worn, uint64_t now_us) {
+	if (!m_had_focus || (worn && m_focused)) {
+		m_away_at = 0;
+		return false;
+	}
+	m_away_at = m_away_at != 0 ? m_away_at : now_us;
+	return now_us - m_away_at >= COVERS_US;
 }
 
 XrSpace Headset::PlaceEyes(uint64_t state, const std::optional<Pose>& head, const Lenses& drawn_for, std::array<XrPosef, 2>& poses, std::array<XrFovf, 2>& views) const {

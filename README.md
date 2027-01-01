@@ -94,6 +94,9 @@ Take one file from the [page of releases](https://github.com/erewego/KytyLink/re
 **SteamVR**: install it as for a window. While SteamVR runs, a VR game that is started with "Play in VR" goes into the headset, and all else is in the window. `--headset` has all of the app in
 the headset, `--window` nothing. Once you have taken the headset off, Escape or a click in the window brings the app back there; put it on again, and the game goes on in it.
 
+**While you cannot play**, with the headset's own menu open or the headset taken off, the game is told that the system's menu is up, as it is of Steam's menu. Many games pause by themselves then; one that does not care plays on. A controller that the headset's
+cameras do not see stays connected, for as long as the headset says that it is there; that needs the Kyty after the one that came with KytyLink 0.1.2.
+
 ### In Steam's library
 
 Settings, **Add to Steam** puts KytyLink there with its name, icon and pictures.

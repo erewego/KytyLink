@@ -269,6 +269,7 @@ bool HeadsetVulkan::Begin(SDL_Window* /*window*/, PlayerFeed& feed, Error& error
 
 void HeadsetVulkan::End() {
 	Stop();
+	m_headset.NewPlayer();
 	m_headset.Facts().Finish();
 	TellFacts();
 	m_runtime.End();
@@ -554,6 +555,7 @@ bool HeadsetVulkan::Look(HeadsetLook& look, Error& error) {
 	}
 	look.lost     = m_is_lost;
 	look.state    = m_headset.Read(look.controllers);
+	look.covered  = m_headset.Covered(look.state.worn, NowUs());
 	m_controllers = look.controllers;
 	TellFacts();
 	if (!m_due) {

@@ -16,6 +16,14 @@ namespace KytyLink {
 inline constexpr uint8_t HEADSET_KIND = 64;
 static_assert(PadKind(MAX_PADS - 1) < HEADSET_KIND);
 
+// A controller, as the headset has it now. Each says more than the one before.
+enum class HandIs : uint8_t {
+	Missing, // switched off, asleep or not there
+	Unseen,  // there, and nobody knows where: no camera has seen it for a while
+	Guessed, // its place is where it was last, or where it can be expected
+	Seen
+};
+
 // Where the player is and looks, for each picture the headset shows. What its controllers have pressed is not here: they are a pad like any
 // other. Poses are from the player's seat: its forward, at head height.
 struct HeadsetState {
@@ -27,6 +35,7 @@ struct HeadsetState {
 	std::array<std::optional<Pose>, 2>  aims         = {}; // where they point, along -z; none also: the runtime does not tell. Never the one above in its place
 	std::optional<std::array<float, 3>> gaze         = {}; // a direction as the head sees it, of length 1
 	std::optional<Lenses>               lenses       = {}; // none: not measured yet
+	std::optional<std::array<HandIs, 2>> hands_are   = {}; // left, right; none: nobody can say, as the headset's own menu has them or nobody wears it
 
 	bool operator==(const HeadsetState&) const = default;
 };
