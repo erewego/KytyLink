@@ -215,7 +215,7 @@ list of certificates. Android: `HttpsURLConnection`. A proxy that is set for the
 
 `app/update/releaseKeys.h` has room for two public keys. As long as both places are empty there is none of this in the app: no request, and no row in the settings.
 
-- **The first** signs the releases. Its secret half is a file on the maintainer's machine, readable by him alone, with a copy that is not on any machine that is on. `packages/release.sh` takes it from neither the repository nor the folder of what is published.
+- **The first** signs the releases. Its secret half is a file on the maintainer's machine, readable by nobody else, with a copy that is not on any machine that is on. `packages/release.sh` takes it from neither the repository nor the folder of what is published.
 - **The second** is for the day when the first is lost or stolen. It is made together with it, and its secret half is kept elsewhere, offline. Each signature by either of them counts, so the apps that are there already know it.
 
 `release_key` is the program for them. It is built from the repository (`cmake --build build --target release_key`) and is in no package:
