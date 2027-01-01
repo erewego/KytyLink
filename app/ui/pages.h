@@ -108,6 +108,7 @@ private:
 	void     BuildLibrary();
 	void     BuildRunning(float& y);
 	void     BuildSettings();
+	void     AddUpdate(const Rect& r);
 	void     BuildPanel();
 	void     BuildPicturePanel();
 	void     AddPictureSettings(float& y, const Rect& column);

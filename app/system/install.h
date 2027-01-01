@@ -39,6 +39,8 @@ std::string InstalledVersion(const InstallPlaces& places);
 int CompareVersions(std::string_view a, std::string_view b);
 // The package goes where it stays, in place of an older one: whole or not at all. `places.package` is that place then, and Steam is to start what is there.
 bool PutInPlace(InstallPlaces& places, Error& error);
+// What an install that was cut off has left in `own`, and the versions before, unless one of them still runs. Only for whoever holds install.lock there.
+void ClearOlders(const std::filesystem::path& own);
 bool PutIntoMenu(const InstallPlaces& places, Error& error);
 enum class Removal : uint8_t { Done, Open, Installing, Failed }; // Open: KytyLink runs, Installing: it is being installed. In both cases nothing was touched
 // All that is named above. `all`: the app's own folder too. Steam's entry can only be removed in Steam.

@@ -26,7 +26,7 @@ Leave Steam Input on for it. Its pictures show in Steam after the headset has re
 | "Nobody can be asked here" | it was started where there is neither a window nor a terminal, over SSH for example. With `--yes` it installs without asking: `sh frame.sh --yes` |
 | "0.2.0 is installed" | you have a newer version than this file's. **Cancel** leaves it; **Install older** puts the older one in its place |
 
-**A newer version**: the same steps with the file of that version. The question is "Update KytyLink?" then, and names both. Pairing and settings stay, and so does the entry in Steam. If something goes wrong on the way, the version that you have stays as it is.
+**A newer version**: KytyLink says so at the end of its settings, and **Update** there puts it in place and starts it. Or by hand, the same steps with the file of that version. The question is "Update KytyLink?" then, and names both. Pairing and settings stay, and so does the entry in Steam. If something goes wrong on the way, the version that you have stays as it is.
 
 **If KytyLink was in Steam before, from another folder**: that entry stays, because nobody can change it while Steam runs. In its folder there is a link to the new KytyLink from then on, and what was
 in the link's place lies beside it, with `.before-kytylink` at the end of its name. **Keep that folder**: without it the entry starts nothing and has no picture. If you want to be rid of it, remove
@@ -41,7 +41,7 @@ KytyLink from Steam, delete the folder, and open the install file again.
 - in Steam: the entry, which Steam makes itself, and the pictures for it. To ask Steam it makes the empty file `/tmp/addnonsteamgamefile`, as SteamOS does
 - in the folder of an older KytyLink that Steam starts: the link, as said above
 
-The app itself asks the internet for nothing, so it does not say when there is a newer version.
+The app itself asks the internet for one thing, once a day at most: whether there is a newer version. Settings, **Update check** switches that off. An update writes into `~/.local/share/kytylink` and the menu's two entries, and nowhere else. [What it sends, and what it keeps](https://github.com/erewego/KytyLink/blob/main/PRIVACY.md)
 
 **Tried in a Steam Frame**, by its owner: this way to install it, though not yet from the page of releases; starting it from Steam; pairing; a flat game in the window at 1920x1080 and
 120 pictures a second, with the headset's controllers as a gamepad; a VR game with all of the app in VR (`--headset`).

@@ -9,7 +9,7 @@ It runs in the headset itself, without a PC. **Nobody has tried it in a Quest ye
 2. Get Google's [platform-tools](https://developer.android.com/tools/releases/platform-tools), and put the `.apk` into the same folder.
 3. Connect the headset by cable, put it on and allow debugging. In that folder type `./adb install kytylink-0.1.2-quest.apk` (Windows: `.\adb install ...`).
 
-A newer version goes over the old one: `./adb install -r ...`.
+A newer version goes over the old one: `./adb install -r ...`. The app says at the end of its settings when there is one; it cannot install it itself.
 
 ## Start
 
@@ -42,6 +42,8 @@ that is the system's log, and may name other apps.
 
 ## What it may do
 
-The network and Wi-Fi (to find a system, to reach it, and to keep Wi-Fi awake while a game plays), and what OpenXR asks for. No camera, no microphone, no files but its own.
+The network and Wi-Fi (to find a system, to reach it, and to keep Wi-Fi awake while a game plays), and what OpenXR asks for. No camera, no microphone, no files but its own, and no right to install anything.
+
+It asks the internet for one thing, once a day at most: whether there is a newer version. Settings > Update check switches that off. [What it sends, and what it keeps](https://github.com/erewego/KytyLink/blob/main/PRIVACY.md)
 
 To remove it: `./adb uninstall kytylink.app`, or in the headset. That deletes its files too, and with them its pairing.

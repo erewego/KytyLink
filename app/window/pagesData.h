@@ -71,6 +71,10 @@ public:
 	void HasWeakNetwork(bool is) { m_state.weak_network = is && m_state.settings.warns && !m_state.headset; }
 	void HasPanelWay(const PanelWay& is) { m_state.to_panel = is; }
 	void HasNoPicture(bool is) { m_state.no_picture = is; }
+	void HasUpdate(const UpdateState& is) { m_state.update = is; }
+	// A title's picture is here, or a connection for one, or it is on its way.
+	[[nodiscard]] bool HasTitle() const { return m_here || m_may_go || m_starts || m_ended_at != 0 || m_session.Status().link != LinkStep::None; }
+	bool TakeWantsUpdate() { return std::exchange(m_wants_update, false); }
 	bool TakeWantsSteam() { return std::exchange(m_wants_steam, false); }
 	bool TakeWantsReport() { return std::exchange(m_wants_report, false); }
 	// The app cannot be seen for a while, and is perhaps not even given time: the connection ends, and comes back with it.
@@ -119,6 +123,7 @@ public:
 	}
 	void MakeReport() override { m_wants_report = true; }
 	void AddToSteam() override { m_wants_steam = true; }
+	void Update() override { m_wants_update = true; }
 	void Quit() override { m_over = true; }
 
 private:
@@ -241,6 +246,7 @@ private:
 	std::optional<Pacing> m_pacing;              // Paces
 	bool                 m_wants_report = false;
 	bool                 m_wants_steam  = false;
+	bool                 m_wants_update = false;
 	bool                 m_over      = false;
 };
 

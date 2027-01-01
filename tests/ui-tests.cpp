@@ -20,7 +20,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -432,7 +434,7 @@ private:
 using Before = std::function<void(MadeUpData&)>;
 
 const std::vector<std::pair<const char*, Before>> STARTS = {
-	{"systems", [](MadeUpData& d) { d.Boxes(); d.state.steam = SteamEntry::Missing; }},
+	{"systems", [](MadeUpData& d) { d.Boxes(); d.state.steam = SteamEntry::Missing; d.state.update = {.step = UpdateStep::Offered, .version = "9.9.9", .installs = true}; }},
 	{"no systems", [](MadeUpData&) {}},
 	{"library", [](MadeUpData& d) { d.Connected(9); }},
 	{"headset", [](MadeUpData& d) { d.Connected(3); d.state.headset = true; }},
@@ -1182,6 +1184,17 @@ void ShortTexts() {
 		CHECK(std::count(text.begin(), text.end(), ' ') <= (three ? 2 : 1)); // a word or two; "Wait" alone is also an answer
 		CHECK((" " + text).find(" box") == std::string::npos && (" " + text).find(" Box") == std::string::npos); // a "system", everywhere
 	}
+	// PRIVACY.md calls the settings by their names.
+	g_where = "PRIVACY.md";
+	std::ifstream     in(PRIVACY_FILE, std::ios::binary);
+	const std::string privacy(std::istreambuf_iterator<char>(in), {});
+	size_t            names = 0;
+	for (size_t i = 0; (i = privacy.find("Settings, **", i)) != std::string::npos; names++) {
+		i += 12;
+		const std::string name = privacy.substr(i, privacy.find("**", i) - i);
+		CHECK(name == Say(Text::UpdateCheck) || name == Say(Text::EyeTracking));
+	}
+	CHECK(names == 2);
 	const std::vector<const char*> some = {"", nullptr, "Bibliothek"};
 	SetTexts(some);
 	CHECK(std::string(Say(Text::Systems)) == "Systems" && std::string(Say(Text::Library)) == "Bibliothek" && std::string(Say(Text::Settings)) == "Settings");
@@ -1786,6 +1799,87 @@ void TheVersionAtTheEnd() {
 					CHECK(last != all.end() && p.pages->Shown(*last).y >= view.y && p.pages->Shown(*last).Bottom() <= view.Bottom());
 					CHECK(p.pages->Shown(*quit).y >= view.y && p.pages->Shown(*quit).Bottom() <= view.Bottom());
 				});
+			}
+		}
+	}
+}
+
+// What the settings say of a newer version, with each way to work them and on each screen.
+void ANewerVersion() {
+	struct Case {
+		UpdateState state;
+		const char* says;
+		const char* button; // nullptr: none
+		bool        enabled;
+	};
+	const auto at = [](UpdateStep step, UpdateFault fault = UpdateFault::None, int percent = 0, bool installs = true, bool may = true) { return UpdateState {step, fault, percent, "10.20.30", installs, may}; };
+	const Case CASES[] = {
+		{at(UpdateStep::Offered), "New 10.20.30", "Update", true},
+		{at(UpdateStep::Offered, UpdateFault::None, 0, false), "New 10.20.30", nullptr, false},
+		{at(UpdateStep::Offered, UpdateFault::None, 0, false, false), "New 10.20.30", nullptr, false},
+		{at(UpdateStep::Offered, UpdateFault::None, 0, true, false), "Disconnect first", "Update", false},
+		{at(UpdateStep::Downloading, UpdateFault::None, 100), "Downloading 100%", "Update", false},
+		{at(UpdateStep::Installing), "Installing", "Update", false},
+		{at(UpdateStep::Ready), "Ready", "Restart", true},
+		{at(UpdateStep::Ready, UpdateFault::None, 0, true, false), "Disconnect first", "Restart", false},
+		{at(UpdateStep::Failed, UpdateFault::NoConnection), "No connection", "Update", true},
+		{at(UpdateStep::Failed, UpdateFault::NotThere), "Not found", "Update", true},
+		{at(UpdateStep::Failed, UpdateFault::WrongFile), "Wrong file", "Update", true},
+		{at(UpdateStep::Failed, UpdateFault::DiskFull), "Disk full", "Update", true},
+		{at(UpdateStep::Failed, UpdateFault::NotWritable), "Not writable", "Update", true},
+		{at(UpdateStep::Failed, UpdateFault::Busy), "Busy", "Update", true},
+		{at(UpdateStep::Failed, UpdateFault::NotInstalled), "Not installed", "Update", true},
+	};
+	auto sizes = SIZES;
+	sizes.emplace_back(640, 480);
+	for (const auto [width, height]: sizes) {
+		for (const By by: {By::Pad, By::Keys, By::Pointer}) {
+			for (const bool headset: {false, true}) {
+				g_where = std::string(NameOf(by)) + ", " + std::to_string(width) + "x" + std::to_string(height) + (headset ? ", headset" : "");
+				Player p(by, [&](MadeUpData& d) {
+					d.Connected(5);
+					d.state.version = "10.10.10";
+					d.state.headset = headset;
+				}, width, height);
+				p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
+				// A build without the owner's keys, or a system without a way out: nothing of it.
+				CHECK(p.Find(Act::Change, SETTING_UPDATES) == nullptr && p.Find(Act::Update) == nullptr);
+				p.data.state.update.step = UpdateStep::None;
+				p.Settle();
+				CHECK(p.Find(Act::Change, SETTING_UPDATES) != nullptr && p.Find(Act::Change, SETTING_UPDATES)->value == "On" && p.Says("Update check") && p.Find(Act::Update) == nullptr);
+				p.Press(p.Find(Act::Change, SETTING_UPDATES)->key);
+				CHECK(!p.data.state.settings.looks_for_updates && p.Find(Act::Change, SETTING_UPDATES)->value == "Off");
+				p.Press(p.Find(Act::Change, SETTING_UPDATES)->key);
+				CHECK(p.data.state.settings.looks_for_updates);
+				for (const auto& c: CASES) {
+					g_where                += std::string(", ") + c.says;
+					p.data.state.update    = c.state;
+					p.Settle();
+					const Element* button = p.Find(Act::Update);
+					CHECK(p.Says(c.says) && p.Says("KytyLink 10.10.10") && (button != nullptr) == (c.button != nullptr));
+					if (button == nullptr) {
+						continue;
+					}
+					CHECK(button->text == c.button && button->enabled == c.enabled);
+					// The version, the words and the button are beside each other and not over each other.
+					const Element* version = nullptr;
+					const Element* words   = nullptr;
+					for (const auto& e: p.pages->Elements()) {
+						version = e.text == "KytyLink 10.10.10" ? &e : version;
+						words   = e.text == c.says && e.act == Act::None ? &e : words;
+					}
+					CHECK(version != nullptr && words != nullptr && version->rect.Right() <= words->rect.x && words->rect.Right() < button->rect.x && Near(version->rect.y, button->rect.y) && Near(words->rect.y, button->rect.y));
+					CHECK(words != nullptr && words->warns == (c.state.step == UpdateStep::Failed));
+					if (c.enabled) {
+						const auto wished = std::ranges::count(p.data.wishes, "update");
+						CHECK(p.Reach(button->key));
+						p.Press(p.Find(Act::Update)->key);
+						CHECK(std::ranges::count(p.data.wishes, "update") == wished + 1);
+						const auto& view = p.pages->View();
+						const auto  seen = p.pages->Shown(*p.Find(Act::Update));
+						CHECK(by == By::Pointer || (seen.y >= view.y && seen.Bottom() <= view.Bottom())); // (a pointer turns the page no further than it has to)
+					}
+				}
 			}
 		}
 	}
@@ -6110,6 +6204,7 @@ int main(int argc, char** argv) {
 		{"swapped signs", SwappedSigns},
 		{"settings' values", SettingsValues},
 		{"the version at the settings' end", TheVersionAtTheEnd},
+		{"a newer version", ANewerVersion},
 		{"picture over the title", PictureOverTitle},
 		{"what the picture is", WhatThePictureIs},
 		{"sign over the title", SignOverTitle},

@@ -101,6 +101,16 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::FullScreen, "Full screen"},
 	{Text::MuteBehind, "Mute in background"},
 	{Text::ConnectionWarning, "Connection warning"},
+	{Text::UpdateCheck, "Update check"}, // (PRIVACY.md names it)
+	{Text::Update, "Update"},
+	{Text::Downloading, "Downloading"}, // and how much of it
+	{Text::Installing, "Installing"},
+	{Text::Restart, "Restart"}, // the app
+	{Text::DisconnectFirst, "Disconnect first"}, // from the title
+	{Text::WrongFile, "Wrong file"},
+	{Text::DiskFull, "Disk full"},
+	{Text::NotWritable, "Not writable"},
+	{Text::NotInstalled, "Not installed"},
 	{Text::Trackpads, "Trackpads"},
 	{Text::Split, "Split"},
 	{Text::Single, "Single"},

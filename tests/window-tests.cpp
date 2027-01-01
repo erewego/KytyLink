@@ -10,6 +10,7 @@
 
 #include "app/system/thisSystem.h"
 #include "app/ui/pages.h"
+#include "app/update/updater.h"
 #include "session/announcer.h"
 #include "session/hostPairing.h"
 #include "session/hostSession.h"
@@ -17,6 +18,7 @@
 
 #include "made-up-headset.h"
 #include "made-up-parts.h"
+#include "made-up-releases.h"
 #include "made-up-title.h"
 #include "made-up-video.h"
 #include "own-name.h"
@@ -165,7 +167,9 @@ void TheData() {
 	const std::string system = data.State().systems[0].id;
 	CHECK(data.State().systems[0].address == "192.0.2.7" && data.State().systems[0].name == "192.0.2.7");
 
+	CHECK(!data.HasTitle()); // so a newer version of the app may be put in place
 	connect(system, can);
+	CHECK(data.HasTitle());
 	CHECK(data.State().link == LinkStep::Connecting && library.to == session.to && library.kept.empty() && session.to.port == DEFAULT_PORT && session.can.width == 2560 && data.State().system == system);
 	session.status = {.connection = 1, .link = LinkStep::Connected, .figures = {.asked = {2560, 1440}, .shown = {1920, 1080}}};
 	CHECK(follow().step == TitleStep::Loading && data.State().show == Show::Pages && !data.ShowsTitle()); // the window is not black meanwhile
@@ -200,7 +204,7 @@ void TheData() {
 	session.status = {.problem = Problem::Ended};
 	CHECK(follow().problem == Problem::Ended && data.State().link == LinkStep::None && !data.ShowsTitle());
 	data.DismissProblem();
-	CHECK(follow().problem == Problem::None && data.State().system == system);
+	CHECK(follow().problem == Problem::None && data.State().system == system && !data.HasTitle());
 
 	// Put away and taken up again: the system is looked for as after a loss, and otherwise not. One that nobody was connected to is left alone.
 	connect(system, can);
@@ -834,9 +838,9 @@ void TheLibrary() {
 		CHECK(state.link == LinkStep::Connected && state.has_service && state.may_start && !state.service_away && state.titles_known && state.titles.size() == 3 && state.step == TitleStep::None && state.show == Show::Pages);
 		CHECK(state.titles[2].vr && state.titles[0].name == "Name MADE1" && s.session.status.link == LinkStep::None);
 		// Started by somebody else: it is shown, also one that is not on the list, and not gone to.
-		CHECK(s.Now(runs(Runs::Running, 5, "OTHER", true)).step == TitleStep::Running && !s.Goes() && !s.data.ShowsTitle() && state.show == Show::Pages && state.title == "OTHER" && state.titles.size() == 4 && state.titles[3].name == "There");
+		CHECK(s.Now(runs(Runs::Running, 5, "OTHER", true)).step == TitleStep::Running && !s.Goes() && !s.data.ShowsTitle() && state.show == Show::Pages && state.title == "OTHER" && !s.data.HasTitle() && state.titles.size() == 4 && state.titles[3].name == "There");
 		s.data.Continue(); // but by the player's wish
-		CHECK(s.Goes() && s.Follow().step == TitleStep::Loading && state.link == LinkStep::Connected && !state.title_seen);
+		CHECK(s.data.HasTitle() && s.Goes() && s.Follow().step == TitleStep::Loading && state.link == LinkStep::Connected && !state.title_seen);
 		s.Picture();
 		CHECK(s.Shows() && s.library.stays && state.title_seen);
 		s.data.ShowPages();
@@ -1487,6 +1491,8 @@ void TheSettings() {
 	const Settings window = SettingsFile::Read(SettingsFile::Text({.fullscreen = true, .mute_behind = true, .warns = false}));
 	const Settings wrong  = SettingsFile::Read("full-screen 2\nmute-in-background 2\nconnection-warning 2\n");
 	CHECK(window.fullscreen && window.mute_behind && !window.warns && !wrong.fullscreen && !wrong.mute_behind && wrong.warns);
+	// Whether it looks for a newer version: a file from before that says nothing of it, and then it does.
+	CHECK(SettingsFile::Read("hdr 1\n").looks_for_updates && SettingsFile::Read("update-check 2\n").looks_for_updates && !SettingsFile::Read(SettingsFile::Text({.looks_for_updates = false})).looks_for_updates);
 	// Whether the player has chosen how the window opens. A file of 0.1.0 has "Off" there also when nobody has.
 	const auto chosen = [](const char* text) { return SettingsFile::Read(text).fullscreen_chosen; };
 	CHECK(!chosen("") && !chosen("full-screen 0\n") && chosen("full-screen 1\n") && chosen("full-screen 0\nfull-screen-chosen 1\n") && !chosen("full-screen 0\nfull-screen-chosen 2\n"));
@@ -2036,6 +2042,51 @@ void InSteam() {
 		window.Data().AddToSteam();
 		CHECK(window.Step(error) && window.Data().State().steam == (there ? SteamEntry::There : SteamEntry::NotHere) && std::filesystem::exists(config / "shortcuts.vdf") == there);
 	}
+	std::error_code ignored;
+	std::filesystem::remove_all(folder, ignored);
+}
+
+// A newer version: the setting decides whether it is looked for at all, and a press on "Update" ends the app with the new one's program to start. A hidden app looks for none by itself.
+void ANewerVersion() {
+	const auto folder = std::filesystem::temp_directory_path() / ("kytylink window update " + std::to_string(NowUs()));
+	std::filesystem::create_directories(folder);
+	MadeUp::Signer            signer;
+	MadeUp::Page              page;
+	MadeUp::NotedPlace::Notes notes;
+	page.Put(signer, "99.0.0", "a package");
+	AppWindow window;
+	Error     error;
+	CHECK(window.Begin(Hidden("192.0.2.7", SECRET_FILE), error) && window.Step(error) && window.Data().State().update.step == UpdateStep::NotHere);
+	const auto steps = [&](const auto& until) {
+		for (const uint64_t end = NowUs() + 4 * SECOND_US; NowUs() < end;) {
+			if (!window.Step(error) || until()) {
+				break;
+			}
+		}
+		return until();
+	};
+	auto settings              = window.Data().State().settings;
+	settings.looks_for_updates = false;
+	window.Data().Set(settings);
+	window.PretendUpdates(std::make_unique<Updater>(UpdaterSettings {.keys = {signer.Shown()}, .releases = "r", .own = *ReadVersion("0.1.2"), .folder = folder, .first_us = 1000, .again_us = 1000}, std::make_unique<MadeUp::PageFetcher>(page), std::make_unique<MadeUp::NotedPlace>(notes)));
+	CHECK(steps([&] { return window.Data().State().update.step == UpdateStep::None; }));
+	for (int i = 0; i < 10; i++) {
+		CHECK(window.Step(error));
+	}
+	CHECK(page.Asked() == 0);
+	settings.looks_for_updates = true;
+	window.Data().Set(settings);
+	CHECK(steps([&] { return window.Data().State().update.step == UpdateStep::Offered; }) && window.Data().State().update.version == "99.0.0");
+	// (It may be on its way to a system: then not now. TheData and TheLibrary have when that is.)
+	window.Data().Disconnect();
+	CHECK(steps([&] { return window.Data().State().update.may; }) && window.Next().empty() && notes.begun == 0);
+	window.Data().Update();
+	bool runs = true;
+	for (const uint64_t end = NowUs() + 4 * SECOND_US; runs && NowUs() < end;) {
+		runs = window.Step(error);
+	}
+	CHECK(!runs && !error.Any() && window.Next() == "the new one" && notes.swapped == 1 && notes.package == "a package");
+	window.End();
 	std::error_code ignored;
 	std::filesystem::remove_all(folder, ignored);
 }
@@ -3314,6 +3365,7 @@ int main(int argc, char** argv) {
 		return 77;
 	}
 	InSteam();
+	ANewerVersion();
 	FullScreen();
 	InGamingMode();
 	SaidOfFullColour();

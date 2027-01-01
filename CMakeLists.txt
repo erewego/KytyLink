@@ -169,9 +169,17 @@ if (PROJECT_IS_TOP_LEVEL)
 	add_test(NAME two_ends_paired COMMAND two_ends alone --paired --seconds 2 --lose 10)
 endif()
 
+# Makes the key of the releases, signs one and checks one (packages/release.sh). In no package, and it needs nothing of the app but how a release's text is read.
+if (PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
+	add_executable(release_key EXCLUDE_FROM_ALL tools/release-key.cpp tools/releaseSigning.h app/update/release.cpp app/update/release.h app/update/releaseKeys.h)
+	target_include_directories(release_key PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+	target_link_libraries(release_key PRIVATE kytylink_transport sodium $<$<BOOL:${WIN32}>:advapi32>)
+	target_compile_options(release_key PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>)
+endif()
+
 # The parts, each with its libraries and tests in a file of its own.
 if (KYTYLINK_APP)
-	foreach (part system report ui player pads headset window)
+	foreach (part system update report ui player pads headset window)
 		include(app/${part}/part.cmake OPTIONAL)
 	endforeach()
 endif()

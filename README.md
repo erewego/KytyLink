@@ -72,7 +72,7 @@ Someone who does not switch it on has nothing of it: no open port, and nothing t
 ## Install
 
 Take one file from the [page of releases](https://github.com/erewego/KytyLink/releases), for the device that you want to play on. Nothing of it goes on the machine with Kyty.
-`SHA256SUMS` has their checksums.
+`SHA256SUMS` has their checksums. (`kytylink-release.txt` and `.sig` there are for the app, which [looks for newer versions](#a-newer-version).)
 
 **Windows 10 and 11** (`windows.zip`): unpack the folder and start `kytylink.exe`. Windows may warn, because the program is not signed. If it asks about the network, allow private networks.
 
@@ -93,6 +93,21 @@ Take one file from the [page of releases](https://github.com/erewego/KytyLink/re
 
 **SteamVR**: install it as for a window. While SteamVR runs, a VR game that is started with "Play in VR" goes into the headset, and all else is in the window. `--headset` has all of the app in
 the headset, `--window` nothing. Once you have taken the headset off, Escape or a click in the window brings the app back there; put it on again, and the game goes on in it.
+
+### A newer version
+
+From the version after 0.1.2 on, the app looks at most once a day whether there is a newer one, and the last line of its settings then says "New" and which. **Update** beside it downloads and checks it, puts it in the old one's place and starts it. Nothing happens by itself, and
+nothing while you play or are connected: then it says "Disconnect first". Pairing, settings and the entry in Steam stay. It is for the app alone: Kyty on the other machine has its own way.
+
+| | |
+|---|---|
+| Windows | the files in its folder are replaced, and others there are left as they are. It has to be a folder that you may write to, on a disk with NTFS |
+| Linux, the AppImage | the file is replaced and keeps its name, also when a version is in that name: Steam's entry leads to it. From the `.tar.gz`, or built by yourself: it only says that there is a newer one |
+| Steam Frame | as the install file does it |
+| Meta Quest | it only says so: `adb install -r` with the new `.apk` |
+
+"Not writable": the folder is not yours to change. "Wrong file": what came was not what was signed, and it was thrown away; try again later. "Disk full", "No connection" and "Busy", when another KytyLink is at it, say it themselves, and the button tries again. After each of these the old
+version is as it was. To have none of this: [Update check](#settings), Off. **What has been tried of it so far are the tests, with made-up releases: no real one has been updated yet.**
 
 ### In Steam's library
 
@@ -290,7 +305,8 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
 | Connection warning | On or Off: "Weak network" at the edge of the picture, [while it is so](#how-well-it-runs). Not in a headset |
 | Eye tracking | when a headset that has it was used |
-| Add to Steam, Report, Quit | and under them the version of this app |
+| Update check | On or Off: whether the app looks on GitHub [for a newer version](#a-newer-version), once a day at most. Off: nothing goes to the internet |
+| Add to Steam, Report, Quit | and under them the version of this app, with **Update** when there is a newer one |
 
 **Tone mapping** says what becomes of all that is brighter than an SDR screen. Natural is like Kyty on an SDR TV, Highlights keeps more of what is in bright places, Contrast is stronger.
 
@@ -373,8 +389,9 @@ smooth: Game, Network or Device.
 ## Network
 
 - **Home network only.** Kyty listens at its addresses in the home network and at no other. Do not open the ports to the internet.
-- **What goes over it**: the list of games with their pictures, picture, sound, Kyty's menu and what the controllers do, between the two devices only. The app calls nobody else: no account, no updates, no statistics. (The install file of the Steam Frame fetches the
-  package from the page of releases, once.)
+- **What goes over it**: the list of games with their pictures, picture, sound, Kyty's menu and what the controllers do, between the two devices only.
+- **What goes to the internet**: once a day at most the question whether there is a newer version, to this page on GitHub, and the package when you press **Update**. It says nothing of you, the device or the games, and not which version you have; GitHub sees the address that it comes from.
+  [Update check](#settings), Off, and there is not even that. No account, no statistics. (The install file of the Steam Frame fetches the package from the page of releases, once.) [Privacy](PRIVACY.md)
 - **Always encrypted**, with no switch to turn that off. Others in the network can see that the two talk and how much, and the name of the machine with Kyty.
   [Who can connect, and what others can see](docs/SECURITY.md)
 - **Firewall of the machine with Kyty**: let in TCP 47800, for the connection, and UDP 5353, for being found. Without the second one, type the address. The pictures take a UDP port of their own that
@@ -505,6 +522,10 @@ What is where:
 whether a picture is put together from two (`protocol/fkat.h`; Kyty does with `KYTY_FKAT=1`). `kytylink --fkat FILE` reads both from each picture that it shows and writes down when that came and was
 shown; `tools/fkat.py FILE --page out.html` says which were missing, repeated, torn or in the wrong order, how long each stayed, and how long it took from the host's clock to this screen. It needs
 Python 3 and nothing else.
+
+## Privacy
+
+[PRIVACY.md](PRIVACY.md): what goes out, what is kept on the device and how to delete it.
 
 ## Licence and thanks
 

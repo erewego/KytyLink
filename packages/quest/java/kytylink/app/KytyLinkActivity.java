@@ -9,6 +9,11 @@ public final class KytyLinkActivity extends SDLActivity {
 		return new String[] {"pyrowave-shared", "main"};
 	}
 
+	// For the program, whose own threads find this class by the activity and no other one of the app's (app/update/fetchAndroid.cpp).
+	static Object fetch(String address, int most) {
+		return Fetch.begin(address, most);
+	}
+
 	// The next start begins with nothing left of this one.
 	@Override
 	protected void onDestroy() {

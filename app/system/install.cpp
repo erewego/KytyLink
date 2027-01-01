@@ -203,6 +203,22 @@ bool PutInPlace(InstallPlaces& places, Error& error) {
 	return true;
 }
 
+void ClearOlders(const fs::path& own) {
+	std::error_code error;
+	if (!fs::exists(own / "app", error)) { // then one of them may be all that there is
+		return;
+	}
+	std::vector<fs::path> folders = {own / "app-new", own / "app.old"};
+	for (const char* begin: {BEFORE, "down."}) {
+		for (auto those = Those(own, begin); auto& folder: those) {
+			folders.push_back(std::move(folder));
+		}
+	}
+	for (const auto& folder: folders) {
+		IsInUse(folder) ? 0 : fs::remove_all(folder, error);
+	}
+}
+
 bool PutIntoMenu(const InstallPlaces& places, Error& error) {
 	std::error_code failed;
 	fs::create_directories(places.menu, failed);

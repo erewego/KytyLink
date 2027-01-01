@@ -1,4 +1,5 @@
 #include "app/system/thisSystem.h"
+#include "app/update/place.h"
 #include "app/window/appWindow.h"
 #ifdef KYTYLINK_INSTALLS
 #include "app/system/programInMemory.h"
@@ -81,6 +82,10 @@ int main(int argc, char** argv) {
 		}
 	}
 	const std::string report = error.Any() ? window->WhereReport() : "";
+	const auto        next   = window->Next();
 	window->End();
+	if (!next.empty() && !error.Any()) { // a newer version is in this one's place
+		return StartInstead(next, argc, argv) ? 0 : Fail("KytyLink is updated. Please start it again.", options.hidden);
+	}
 	return error.Any() ? Fail((error.Text() + (report.empty() ? "" : "\n\n" + report)).c_str(), options.hidden) : 0;
 }

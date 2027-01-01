@@ -13,6 +13,7 @@ Each part sees of the others only the headers named here.
 | System: what each operating system does in its own way. One file for each | `app/system/` | `ThisSystem::` | - |
 | Report: `report.txt`, crashes, hangs | `app/report/` | `ReportFile` | what the window and the screens write |
 | Headset: OpenXR, what hangs in the room, its controllers. In place of the player's `Screen` | `app/headset/` | `HeadsetScreen` (a `PlayerScreen`), `ControllerPad` | `PlayerFeed`, `PadsLink` |
+| Update: looks for a newer version of the app, and puts it in place ([SECURITY.md](../docs/SECURITY.md#a-newer-version)). Each system has its own way to fetch (`fetcher.h`) and its own place (`place.h`) | `app/update/` | `Updater` | - |
 | Window: the loop (`AppWindow`) for window and headset, joins all of them; `PagesData` is the pages' `AppData`, and joins library and session; `WindowFeed` between session and screen | `app/window/`, `app/main.cpp` | the program | `Session`, `TitleLibrary`, `Screen` or `HeadsetScreen`, `SoundOut`, `Pads`, `Pages` |
 
 | Thread | Whose | Calls |
@@ -23,6 +24,7 @@ Each part sees of the others only the headers named here.
 | Connection, datagrams | session | nobody outside |
 | Library's connection; its pictures: the disk, unpacking. Both only when there is something of it | `AppLibrary` | nobody outside |
 | Controllers' models (`HandModels`): reads the files that a headset gives. Only while there is one to read | headset | nobody outside |
+| Updates: looks, downloads, unpacks; else it sleeps. Ends at once, whatever the network is at. Only in a build with keys (`app/update/releaseKeys.h`) | `Updater` | nobody outside |
 | Pairing, only meanwhile; finding, which sleeps between its questions | `SystemList` | nobody outside |
 
 No thread waits for another one but in `End`. The session locks for microseconds and copies nothing of a picture; the menu is unpacked by the connection's thread.
@@ -72,6 +74,9 @@ while the session is open. Only a start by this player opens it by itself, or th
 
 **The titles' pictures** are asked for by the pages in each frame until they are there, so what nobody asks for any more is forgotten after a second. They are kept as they came, in `art/<mark of the system's key>/`
 beside the settings, 256 MB at most over all systems; the number in the file's name is the host's (`TitleFacts::art`), and another number is another picture.
+
+**A newer version** (`app/update/`): `AppWindow::FollowUpdates` says in each step whether the player wants it and whether now is a time for it, and gives the pages what there is to say. After an update the app ends as by Quit, and only then does `main` start the new one in its place (`StartInstead`), so that
+all is written and the system was told goodbye. When it looked last, and the signed text that it found, are in `update` beside the settings.
 
 **To be known**
 - All times are `NowUs()`. `PadSoundReceiver::BestTrip` wants `Heartbeat::BestTrip` after each ping; `Heartbeat::Heard` wants each batch of opened datagrams.

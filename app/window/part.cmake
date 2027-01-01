@@ -3,6 +3,7 @@ if (NOT TARGET kytylink_player)
 	return()
 endif()
 add_library(kytylink_window STATIC
+	app/window/appUpdate.cpp
 	app/window/appWindow.cpp app/window/appWindow.h
 	app/window/gamescopeFocus.cpp app/window/gamescopeFocus.h
 	app/window/log.cpp app/window/log.h
@@ -14,7 +15,7 @@ add_library(kytylink_window STATIC
 	app/window/windowFeed.cpp app/window/windowFeed.h
 	app/window/windowPlace.cpp app/window/windowPlace.h
 	app/window/windowPointer.cpp app/window/windowPointer.h)
-target_link_libraries(kytylink_window PUBLIC kytylink_app_library kytylink_app_session kytylink_player kytylink_headset kytylink_pads kytylink_ui_sdl kytylink_report kytylink_steam kytylink_system)
+target_link_libraries(kytylink_window PUBLIC kytylink_app_library kytylink_app_session kytylink_player kytylink_headset kytylink_pads kytylink_ui_sdl kytylink_report kytylink_steam kytylink_system kytylink_update)
 target_compile_definitions(kytylink_window PRIVATE KYTYLINK_VERSION="${PROJECT_VERSION}")
 if (CMAKE_SYSTEM_NAME STREQUAL Linux)
 	include(CheckIncludeFileCXX)
@@ -63,8 +64,8 @@ endif()
 
 if (PROJECT_IS_TOP_LEVEL)
 	# All of it, hidden, against a host in the same program or in another one.
-	add_executable(window_tests tests/window-tests.cpp tests/made-up-parts.h tests/made-up-title.h tests/own-name.h tests/pads-check.h tests/relay.h)
-	target_link_libraries(window_tests PRIVATE kytylink_window made_up_headset made_up_video)
+	add_executable(window_tests tests/window-tests.cpp tests/made-up-parts.h tests/made-up-releases.h tests/made-up-title.h tests/own-name.h tests/pads-check.h tests/relay.h)
+	target_link_libraries(window_tests PRIVATE kytylink_window made_up_headset made_up_video sodium)
 	# A bad network between two programs on one machine.
 	add_executable(bad_network tests/bad-network.cpp tests/relay.h)
 	target_link_libraries(bad_network PRIVATE kytylink_transport Threads::Threads)
