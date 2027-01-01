@@ -58,6 +58,7 @@ private:
 	std::array<XrSpace, 2>              m_grips   = {};
 	std::array<XrSpace, 2>              m_aims    = {};
 	XrSpace                             m_gaze    = XR_NULL_HANDLE;
+	XrSpace                             m_seat    = XR_NULL_HANDLE; // from which it was read last
 	std::string                         m_profile;
 	bool                                m_ask     = true;
 	uint32_t                            m_seen    = 0; // which hands were there

@@ -13,6 +13,7 @@ add_library(kytylink_headset STATIC
 	app/headset/handControls.cpp app/headset/handControls.h
 	app/headset/handDrive.h
 	app/headset/handModel.cpp app/headset/handModel.h
+	app/headset/handMotion.cpp app/headset/handMotion.h
 	app/headset/handModels.cpp app/headset/handModels.h
 	app/headset/handPlaces.cpp app/headset/handPlaces.h
 	app/headset/handsLayer.cpp app/headset/handsLayer.h

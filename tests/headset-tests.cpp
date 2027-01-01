@@ -575,7 +575,7 @@ void Buttons() {
 	now.hands[RIGHT].felt = PART_THUMB_REST;
 	take();
 	CHECK((state().felt == std::array<uint32_t, 2> {}) && std::ranges::all_of(events, [](const PageEvent& e) { return e.kind == PageEvent::Kind::Point; }));
-	CHECK(pad.IsThere() && known() && link.Of(3).description->profile.data() == now.profile && link.Of(3).description->can == (PAD_HAPTICS | PAD_MOTORS));
+	CHECK(pad.IsThere() && known() && link.Of(3).description->profile.data() == now.profile && link.Of(3).description->can == (PAD_GYRO | PAD_HAPTICS | PAD_MOTORS));
 	CHECK(pad.Pointing() && Near(pad.Pointing()->to, {0, 0, -2.4f}) && has(PageEvent::Kind::Point));
 	// While the pages have them nothing of it is the title's.
 	now.held                 = bit(PadButton::South);

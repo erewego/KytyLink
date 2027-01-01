@@ -330,7 +330,9 @@ void HandControls::NoteGrip(size_t hand, const ControllersNow::Hand& now) {
 ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTime time, HeadsetFacts& facts) {
 	const auto&    xr = m_runtime->Calls();
 	ControllersNow now;
-	now.profile = m_profile;
+	now.profile    = m_profile;
+	now.at_ns      = time;
+	now.other_seat = std::exchange(m_seat, seat) != seat;
 	const XrActiveActionSet active {m_set, XR_NULL_PATH};
 	const XrActionsSyncInfo sync {XR_TYPE_ACTIONS_SYNC_INFO, nullptr, 1, &active};
 	Sight                   sight;
@@ -368,9 +370,19 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 		now.shapes  = now.shapes || m_kinds[i]->shapes;
 		now.no_menu = now.no_menu || m_kinds[i]->no_menu;
 		ReadHand(i, time, now);
-		hand.grip = Locate(xr, m_grips[i], seat, time, PLACED, facts, sight);
-		hand.sure = hand.grip && (sight.flags & TRACKED) == TRACKED;
-		hand.aim  = Locate(xr, m_aims[i], seat, time, PLACED);
+		const auto grip = Locate(xr, m_grips[i], seat, time, TURNED, facts, sight);
+		Sight      aim_sight;
+		const auto aim = Locate(xr, m_aims[i], seat, time, TURNED, facts, aim_sight);
+		hand.grip      = (sight.flags & PLACED) == PLACED ? grip : std::nullopt;
+		hand.sure      = hand.grip && (sight.flags & TRACKED) == TRACKED;
+		hand.aim       = (aim_sight.flags & PLACED) == PLACED ? aim : std::nullopt;
+		// (by the grip with a runtime that does not tell where it points, as on the pages. Both turn alike: they are one thing)
+		if (const auto& points = aim ? aim : grip; points && ((aim ? aim_sight : sight).flags & XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT) != 0) {
+			hand.points = points->orientation;
+		}
+		if ((sight.speeds & XR_SPACE_VELOCITY_ANGULAR_VALID_BIT) != 0) {
+			hand.turning = sight.turning;
+		}
 		note(i, HeadsetFacts::Grip::There);
 	}
 	if (now.no_menu && !m_menu_came && (now.held & 1u << static_cast<uint32_t>(PadButton::Start)) != 0) {

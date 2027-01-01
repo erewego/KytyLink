@@ -4483,6 +4483,23 @@ void GyroOfADeck() {
 	CHECK(is(GyroAim::Roll, "Roll", "Steering wheel"));
 }
 
+void GyroOfAHeadset() {
+	g_where = "gyro hand";
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		Player p(way, [](MadeUpData& d) { d.Connected(5); });
+		p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
+		CHECK(p.Find(Act::Change, SETTING_GYRO_HAND) == nullptr); // without one there are no such hands
+		p.data.state.headset = true;
+		p.Settle();
+		const auto is = [&](GyroHand hand, std::string_view value) { return p.data.state.settings.gyro_hand == hand && p.Find(Act::Change, SETTING_GYRO_HAND)->value == value; };
+		CHECK(p.Says("Gyro hand") && is(GyroHand::Right, "Right") && p.Find(Act::Change, SETTING_GYRO) == nullptr);
+		p.Press(p.Find(Act::Change, SETTING_GYRO_HAND));
+		CHECK(is(GyroHand::Left, "Left"));
+		p.Press(p.Find(Act::Change, SETTING_GYRO_HAND));
+		CHECK(is(GyroHand::Right, "Right"));
+	}
+}
+
 void TheTrackpads() {
 	g_where = "trackpads";
 	Player p(By::Pad, [](MadeUpData& d) { d.Connected(5); });
@@ -6175,6 +6192,7 @@ int main(int argc, char** argv) {
 		{"Steam Input says what it is", SteamInputSaysWhatItIs},
 		{"the trackpads", TheTrackpads},
 		{"gyro aim", GyroOfADeck},
+		{"gyro hand", GyroOfAHeadset},
 		{"the page that installs", ThePageThatInstalls},
 		{"how to play", HowToPlay},
 		{"backgrounds follow the focus", BackgroundsFollowTheFocus},

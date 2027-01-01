@@ -122,7 +122,19 @@ void ControllerPad::Take(const ControllersNow& seen, bool focused, const Plane& 
 			m_parts[i] = {hand.has, hand.feels, hand.grip_is};
 		}
 	}
+	Turn(now, now_us);
 	Point(now, pages, events);
+}
+
+// While it lies still it says so once, and then nothing, which would be a datagram each refresh. When it turns again it lies still once more at first: what comes next counts for the time since, and that was no turning.
+// (It is said, and not left out: a host may go on with the last that it heard.)
+void ControllerPad::Turn(const ControllersNow& now, uint64_t now_us) {
+	m_hand_motion.Take(now, now_us);
+	const bool rests = !m_to_title || !m_gyro;
+	if (!rests || !m_rested) {
+		m_motion = m_hand_motion.Of(m_gyro.value_or(RIGHT), rests || m_rested);
+	}
+	m_rested = rests;
 }
 
 // The hand that points, and the ray that shows it.
@@ -209,7 +221,7 @@ void ControllerPad::Serve(PadsLink& link) {
 		}
 		return;
 	}
-	PadDescription is {.pad = m_number, .can = PAD_HAPTICS | PAD_MOTORS, .way = PadWay::Direct};
+	PadDescription is {.pad = m_number, .can = PAD_GYRO | PAD_HAPTICS | PAD_MOTORS, .way = PadWay::Direct};
 	std::snprintf(is.name.data(), is.name.size(), "Headset controllers");
 	std::snprintf(is.profile.data(), is.profile.size(), "%s", m_profile.c_str());
 	for (size_t i = 0; i < m_parts.size(); i++) {
@@ -222,6 +234,7 @@ void ControllerPad::Serve(PadsLink& link) {
 		m_told = is;
 	}
 	PadState state = m_title.State();
+	state.motion   = m_motion;
 	for (size_t i = 0; i < m_grips.size(); i++) {
 		const bool given       = m_to_title && !m_grip_waits[i];
 		state.grips[i]         = given ? m_grips[i] : uint16_t {0};

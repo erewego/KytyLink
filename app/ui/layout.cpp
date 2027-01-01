@@ -715,6 +715,9 @@ void Pages::BuildSettings() {
 		AddSetting(y, column, SETTING_GYRO, Text::GyroAim, Say(is == GyroAim::Yaw ? Text::Yaw : is == GyroAim::Player ? Text::PlayerSpace : Text::Roll),
 		           Say(is == GyroAim::Yaw ? Text::GyroUpright : is == GyroAim::Player ? Text::GyroGravity : Text::GyroWheel), false);
 	}
+	if (s.headset) {
+		AddSetting(y, column, SETTING_GYRO_HAND, Text::GyroHand, Say(s.settings.gyro_hand == GyroHand::Right ? Text::Right : Text::Left), "", false);
+	}
 	if (s.clicks) {
 		AddSetting(y, column, SETTING_CLICK, Text::ClickFeedback, s.settings.click == 0 ? std::string(Say(Text::Off)) : Number(s.settings.click, "%"), "", false);
 	}

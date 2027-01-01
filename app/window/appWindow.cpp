@@ -1008,6 +1008,7 @@ bool AppWindow::LookAround(Error& error) {
 	}
 	m_page_events.clear();
 	m_controllers->Swap(m_data->State().settings.swaps_buttons);
+	m_controllers->Gyro(m_session->Status().agreed.eyes ? std::nullopt : std::optional(m_data->State().settings.gyro_hand == GyroHand::Right ? RIGHT : LEFT));
 	m_controllers->Take(look.controllers, look.focused, m_headset->PagesPlane(), NowUs(), m_page_events);
 	for (const auto& to: m_page_events) {
 		if (!m_alone) {

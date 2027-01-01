@@ -68,6 +68,14 @@ Pose Inverse(const Pose& a) {
 	return {back, Turned(back, Scaled(a.position, -1))};
 }
 
+Vector3 TurnBetween(const Pose& from, const Pose& to) {
+	const auto  q      = Joined({to.orientation, {}}, Inverse({from.orientation, {}})).orientation;
+	const float sine   = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+	const float side   = q[3] < 0 ? -1.0f : 1.0f;
+	const float length = sine > 1e-6f ? 2 * std::atan2(sine, side * q[3]) / sine * side : 0;
+	return {q[0] * length, q[1] * length, q[2] * length};
+}
+
 float Heading(const std::array<float, 4>& orientation) {
 	const Vector3 ahead = Turned(orientation, {0, 0, -1});
 	return std::hypot(ahead[0], ahead[2]) > LEAST_AHEAD ? std::atan2(-ahead[0], -ahead[2]) : 0.0f;

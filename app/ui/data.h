@@ -67,6 +67,9 @@ enum class GyroAim : uint8_t {
 	Count,
 };
 
+// Of a headset's two controllers, which are one pad for a flat title: the one whose turning is the pad's gyro. The file has the numbers.
+enum class GyroHand : uint8_t { Right, Left };
+
 enum class SoundAt : uint8_t { Here, Tv, Both };
 
 struct PictureSize {
@@ -88,6 +91,7 @@ struct Settings {
 	bool        pads_behind = false; // they are the title's also while the window is not in front; keyboard and mouse never are. Not in a headset
 	bool        one_trackpad = false; // of two the left one is a title's whole touchpad and the right one nothing. False: each is half of it
 	GyroAim     gyro         = GyroAim::Yaw; // of a Steam Deck
+	GyroHand    gyro_hand    = GyroHand::Right; // only in a headset
 	uint32_t    click        = 100;   // how strongly a trackpad clicks that does not by itself (CLICKS in sizes.h)
 	PictureSize picture;
 	bool        fullscreen = false; // how the window opens. Not in a headset

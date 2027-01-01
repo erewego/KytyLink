@@ -2,6 +2,7 @@
 #define KYTYLINK_APP_HEADSET_CONTROLLERPAD_H_
 
 #include "app/headset/controllersNow.h"
+#include "app/headset/handMotion.h"
 #include "app/headset/headsetScreen.h"
 #include "app/pads/padForTitle.h"
 #include "app/padsLink.h"
@@ -23,6 +24,8 @@ namespace KytyLink {
 // either order: so the app makes nothing else of it. Where there is a View button that one is Share, and Share with both shoulders held opens the panel, as
 // on any pad.
 //
+// Its gyro is one of the two, never both: which, the player says (Settings::gyro_hand).
+//
 // Where the menu button does not arrive (ControllersNow::no_menu) both sticks, pressed at once, are Options, and with a grip held what that button is with the
 // stick on its side: with the right one Share, with the left one the emulator's menu, with both the panel. The stick that is down first has been given to the title by
 // then, for whoever only presses that one is not to wait for it.
@@ -33,6 +36,8 @@ public:
 	// Each refresh. `events` are for the pages, and are of no use while they do not have the controllers.
 	void Take(const ControllersNow& now, bool focused, const Plane& pages, uint64_t now_us, std::vector<PageEvent>& events);
 	void Swap(bool is) { m_swap = is; } // Settings::swaps_buttons
+	// The hand whose turning is the pad's. None: it lies still, as for a title in VR, which has the controllers themselves.
+	void Gyro(std::optional<size_t> hand) { m_gyro = hand; }
 	void ToTitle(bool to_title);
 	// To the host what it does not know yet.
 	void Serve(PadsLink& link);
@@ -64,6 +69,7 @@ private:
 	static constexpr uint64_t GONE_US = 1000000; // both are off for so long: the pad is gone. While the headset's own menu is open it only rests
 
 	[[nodiscard]] ControllersNow Meant(const ControllersNow& now);
+	void     Turn(const ControllersNow& now, uint64_t now_us);
 	void     Point(const ControllersNow& now, const Plane& pages, std::vector<PageEvent>& events);
 	void     Press(uint32_t held, const ControllersNow& now, std::vector<PageEvent>& events) const;
 	uint32_t MenuButton(const ControllersNow& now);
@@ -82,6 +88,10 @@ private:
 	bool                          m_swap     = false; // is wanted,
 	bool                          m_swaps    = false; // and is so since none of the four was held
 	bool                          m_to_title = false;
+	std::optional<size_t>         m_gyro     = RIGHT;
+	HandMotion                    m_hand_motion;
+	PadState::Motion              m_motion;
+	bool                          m_rested   = false; // m_motion is that of a pad that lies still, and stays as it is
 	std::array<Parts, 2>          m_parts       = {};
 	std::array<uint32_t, 2>       m_felt        = {};
 	std::array<uint16_t, 2>       m_grips       = {};
