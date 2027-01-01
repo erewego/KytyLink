@@ -41,8 +41,9 @@ public:
 
 	// For a picture that stands still. By OpenXR the runtime shows the image that it was given last. On a Steam Frame older ones of a menu were seen while it was given one only when something changed, and none while it
 	// was given one with each refresh. So what is new is drawn into as many of them as there are, one each refresh: then they are all alike, whichever is shown, and nothing has to be drawn any more.
-	void               IsNew() { m_alike = 0; } // what is to be drawn is not in any of them
-	[[nodiscard]] bool Lacks() const { return m_alike < m_images.size() || m_images.empty(); }
+	void               IsNew() { m_has = m_alike = 0; } // what is to be drawn is not in any of them
+	// Which one comes next is the runtime's choice. One that never gives some of them out does not show them either: so there is an end to it.
+	[[nodiscard]] bool Lacks() const { return m_images.empty() || (m_has != (m_images.size() < 64 ? (uint64_t {1} << m_images.size()) - 1 : ~uint64_t {0}) && m_alike < 4 * m_images.size()); }
 
 	[[nodiscard]] bool                  Shown() const { return m_given; } // there is something in it
 	[[nodiscard]] bool                  IsHdr() const { return m_space == XR_COLOR_SPACE_BT2020_PQ_SONY; }
@@ -76,7 +77,8 @@ private:
 	uint32_t                               m_at     = 0;
 	bool                                   m_ours   = false; // that one is, but may still have to be waited for
 	bool                                   m_ready  = false;
-	size_t                                 m_alike  = 0; // so many were given since IsNew
+	uint64_t                               m_has    = 0; // a bit for each of them that was given since IsNew,
+	size_t                                 m_alike  = 0; // and how many times that was
 	bool                                   m_given  = false;
 };
 

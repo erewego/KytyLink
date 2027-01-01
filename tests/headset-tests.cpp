@@ -2181,6 +2181,20 @@ void Menu(MadeUpCoder& coder) {
 	const uint32_t drawn = s.headset.Drawn();
 	s.Steps(5);
 	CHECK(s.headset.Drawn() == drawn);
+	// Also when an image comes twice: the others get it all the same.
+	s.feed.PutOverlay(menu.data(), 1280, 720, true);
+	s.headset.GiveSame(2);
+	s.Steps(6);
+	const auto again = s.headset.See(0, 600, 600);
+	CHECK(again.rgba != seen.rgba);
+	for (const uint32_t older: {1, 2}) {
+		s.headset.ShowOlder(older);
+		CHECK(s.headset.See(0, 600, 600).rgba == again.rgba);
+	}
+	s.headset.ShowOlder(0);
+	const uint32_t then = s.headset.Drawn();
+	s.Steps(5);
+	CHECK(s.headset.Drawn() == then);
 	// A very fine one is made smaller first.
 	const auto fine = MenuPixels(3840, 2160);
 	s.feed.PutOverlay(fine.data(), 3840, 2160, true);

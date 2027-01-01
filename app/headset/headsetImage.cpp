@@ -118,7 +118,7 @@ void HeadsetImage::Release() {
 	m_space.reset();
 	m_told = {};
 	m_ours = m_ready = m_given = false;
-	m_alike                    = 0;
+	m_has = m_alike            = 0;
 }
 
 void HeadsetImage::Tell(float peak, float frame, float least) {
@@ -154,7 +154,10 @@ XrResult HeadsetImage::Give() {
 	m_ours = m_ready = false;
 	const XrResult r = m_calls->ReleaseSwapchainImage(m_chain, nullptr);
 	m_given          = m_given || XR_SUCCEEDED(r);
-	m_alike += XR_SUCCEEDED(r) ? 1 : 0;
+	if (XR_SUCCEEDED(r)) {
+		m_has |= uint64_t {1} << std::min(m_at, 63u);
+		m_alike++;
+	}
 	m_shown          = XR_SUCCEEDED(r) ? m_used : m_shown;
 	return r;
 }
