@@ -180,6 +180,7 @@ struct MadeUpHeadset::Parts {
 	bool                             running  = false;
 	bool                             attached = false;
 	bool                             lost     = false;
+	uint32_t older = 0; // ShowOlder
 	XrSessionState                   state    = XR_SESSION_STATE_UNKNOWN;
 	bool                             waited   = false;
 	bool                             begun    = false;
@@ -1436,6 +1437,10 @@ void MadeUpHeadset::Quit() {
 	m->Become({XR_SESSION_STATE_VISIBLE, XR_SESSION_STATE_SYNCHRONIZED, XR_SESSION_STATE_STOPPING, XR_SESSION_STATE_EXITING});
 }
 
+void MadeUpHeadset::ShowOlder(uint32_t by) {
+	m->older = by;
+}
+
 void MadeUpHeadset::Lose() {
 	m->lost = true;
 }
@@ -1604,7 +1609,9 @@ MadeUpHeadset::Seen MadeUpHeadset::See(size_t eye, uint32_t width, uint32_t heig
 		const auto&  part  = one.is_quad ? one.quad.subImage : one.views[eye].subImage;
 		const auto&  chain = *reinterpret_cast<const Chain*>(part.swapchain);
 		const auto&  space = *reinterpret_cast<const Space*>(one.is_quad ? one.quad.space : one.around.space);
-		layers.push_back({&one, Part(m->Read(chain, static_cast<uint32_t>(chain.given), part.imageArrayIndex), part.imageRect),
+		const auto   count = static_cast<uint32_t>(chain.images.size());
+		const auto   image = (static_cast<uint32_t>(chain.given) + count - (one.is_quad ? m->older % count : 0)) % count;
+		layers.push_back({&one, Part(m->Read(chain, image, part.imageArrayIndex), part.imageRect),
 		                  Joined(*m->InRoom(space), FromXr(one.is_quad ? one.quad.pose : one.views[eye].pose))});
 	}
 	const Pose   from = m->EyeInRoom(eye);

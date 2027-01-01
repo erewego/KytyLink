@@ -2153,6 +2153,16 @@ void Menu(MadeUpCoder& coder) {
 		const auto at = s.headset.Find(0, {(950.0f / 640 - 1) * 1.5f * 0.64f, 1.6f - std::max(down, 60.0f) / 360 * 1.5f * 0.36f, -1.5f});
 		CHECK(seen.At(at[0], at[1])[1] > 190 && seen.At(at[0], at[1])[0] < 10);
 	}
+	// A runtime that goes back to an older image of a menu that stands still shows the same one, and when all of them have it nothing is drawn any more.
+	s.Steps(3);
+	for (const uint32_t older: {1, 2}) {
+		s.headset.ShowOlder(older);
+		CHECK(s.headset.See(0, 600, 600).rgba == seen.rgba);
+	}
+	s.headset.ShowOlder(0);
+	const uint32_t drawn = s.headset.Drawn();
+	s.Steps(5);
+	CHECK(s.headset.Drawn() == drawn);
 	// A very fine one is made smaller first.
 	const auto fine = MenuPixels(3840, 2160);
 	s.feed.PutOverlay(fine.data(), 3840, 2160, true);
