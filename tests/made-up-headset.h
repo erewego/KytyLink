@@ -22,6 +22,7 @@ public:
 		bool        runtime      = true; // false: this machine has no software for headsets
 		bool        plugged      = true;
 		bool        worn         = true;
+		bool        menu_open    = false; // at the start of a session its own menu is, until OwnMenu(false)
 		bool        stops        = false; // when it is taken off its session ends, as a standalone one's does; else it goes on without being seen
 		bool        follows_eyes = true;
 		bool        knows_worn   = true;

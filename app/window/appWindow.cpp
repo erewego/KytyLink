@@ -211,7 +211,8 @@ void AppWindow::GoIntoHeadset(Error& error) {
 		m_headset_screen = MakeHeadsetScreen(Way());
 		m_headset_screen->Use(&m_report, m_folder);
 	}
-	bool there = std::exchange(m_taken_off, false); // it has lain there since
+	const bool lay_there = std::exchange(m_taken_off, false);
+	bool       there     = lay_there;
 	if (there) {
 	} else if (m_way == nullptr && !HeadsetMayBeThere()) {
 		why.Set("its software is not there, or does not run");
@@ -248,6 +249,9 @@ void AppWindow::GoIntoHeadset(Error& error) {
 	FollowPointer(false);
 	m_entered_ns = SDL_GetTicksNS();
 	m_eyes_told  = {};
+	if (!lay_there && (!m_options.hidden || !m_options.steamvr.empty()) && m_steamvr.Find(m_options.steamvr)) {
+		m_steamvr_menu.Entered(NowUs());
+	}
 	Say("into the headset, for the title");
 }
 
@@ -257,6 +261,7 @@ void AppWindow::ComeOutOfHeadset(const char* why, Error& error) {
 	ReportPlaying(NowUs());
 	m_controllers->Leave(m_session->Pads());
 	m_controllers.reset();
+	m_steamvr_menu.Left();
 	bool worn      = false;
 	m_taken_off    = m_taken_off && m_headset_screen->Rest(worn);
 	m_taken_off_in = m_session->Status().connection;
@@ -650,6 +655,8 @@ void AppWindow::Leave() {
 	m_window_screen.reset();
 	m_headset_screen.reset();
 	m_goes_there = m_taken_off      = false;
+	m_steamvr_menu.Left();
+	m_steamvr.End();
 	m_headset_state = m_not_worn_at = m_ask_worn_at = m_entered_ns = 0;
 	m_pad_settings  = {};
 	m_events.reset();
@@ -1065,6 +1072,12 @@ bool AppWindow::LookAround(Error& error) {
 	m_worn_now = look.state.worn;
 	if (!look.lost && look.covered != std::exchange(m_headset_covers, look.covered)) { // (one that is lost says nothing new)
 		Say("%s", !look.covered ? "the player is back in the headset" : look.state.worn ? "the headset's own menu is open: the title is told" : "the headset is off: the title is told that it is covered");
+	}
+	if (m_steamvr_menu.Close(look.state.worn, look.focused, NowUs())) {
+		Say("SteamVR's menu is still open before the title: it is %s", m_steamvr.Ask("--hidedashboard") ? "asked to close it" : "not asked, for it still does something else");
+	}
+	if (const auto news = m_steamvr.News(); !news.empty()) {
+		Say("SteamVR's tool, %s", news.c_str());
 	}
 	if (!m_data->State().settings.eyes) {
 		look.state.gaze.reset();

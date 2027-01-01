@@ -60,6 +60,8 @@ the session is opened, so that there is one connection and the host hears of the
 in the greeting. `AppWindow::FollowTitle` then ends the window's screen, starts the headset's software and gives the feed to its screen, and the other way round. Of the two screens one is begun at a time. A headset
 that is lost is not waited for there: the library comes, and the session stays as it is, with a headset that nobody wears, until the player goes to the title again.
 
+**SteamVR's menu before the title** (Linux, `app/window/steamVrMenu.h`): a flat app is seen in that menu, and it may stay open when the app goes into the headset: the session is then seen, but without focus. `MenuInTheWay` says when that is so (worn, without focus for 0.4 s, in the first 15 s after the app has come in), and `SteamVrTool` runs SteamVR's own `vrcmd --hidedashboard` once. A menu that the player opens afterwards stays open.
+
 **The report** (`ReportFile`) has each line at once, so that a crash loses none. At 384 KB it is written anew, from its first 32 KB, a line that says how much is left out, and its latest 256 KB. The thread that looks for hangs does
 that beside the others, in `report-next.txt`, which is then renamed: one of the two is whole at any time, and a crash in between is found at the next start. Where that fails it is full at 480 KB, and says so. What may come often
 has bounds of its own for each session (`HeadsetFacts`, `FewLines`), so that one session does not push out the others.

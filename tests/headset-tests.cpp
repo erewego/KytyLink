@@ -21,6 +21,7 @@
 #include "app/ui/pages.h"
 #include "app/ui/sizes.h"
 #include "app/window/appWindow.h"
+#include "app/window/steamVrMenu.h"
 #include "session/announcer.h"
 #include "session/hostPairing.h"
 #include "session/hostSession.h"
@@ -3785,6 +3786,70 @@ void ForATitle(MadeUpCoder& coder, const SessionSecret& secret) {
 	CHECK(n.Begin(Face::Window) && n.Until([&] { return n.app.TitleHasPads() && n.app.TheScreen().Figures().pictures > 3; }) && !n.app.InHeadset() && n.headset.Sessions() == 0);
 }
 
+std::string Read(const std::filesystem::path& file) {
+	std::ifstream in(file, std::ios::binary);
+	return {std::istreambuf_iterator<char>(in), {}};
+}
+
+// SteamVR's menu is open when the title comes: it is asked to close it, once. What the player opens then stays.
+void SteamVrsMenu(MadeUpCoder& coder, const SessionSecret& secret) {
+	constexpr uint64_t STAYS = MenuInTheWay::STAYS_US;
+	MenuInTheWay       menu;
+	CHECK(!menu.Close(true, false, SECOND_US) && !menu.Close(true, false, 3 * SECOND_US)); // nobody has come in
+	menu.Entered(SECOND_US);
+	CHECK(!menu.Close(true, false, SECOND_US) && !menu.Close(true, false, SECOND_US + STAYS - 1) && menu.Close(true, false, SECOND_US + STAYS) && !menu.Close(true, false, 3 * SECOND_US));
+	menu.Entered(SECOND_US);
+	CHECK(!menu.Close(true, false, SECOND_US) && !menu.Close(true, true, SECOND_US + 1000) && !menu.Close(true, false, 2 * SECOND_US) && !menu.Close(true, false, 3 * SECOND_US)); // it closed by itself
+	menu.Entered(SECOND_US);
+	CHECK(!menu.Close(false, false, 2 * SECOND_US) && !menu.Close(true, false, 3 * SECOND_US) && menu.Close(true, false, 3 * SECOND_US + STAYS)); // since it is worn
+	menu.Entered(SECOND_US);
+	CHECK(!menu.Close(true, false, SECOND_US + MenuInTheWay::LOOKS_US) && !menu.Close(true, false, SECOND_US + 2 * MenuInTheWay::LOOKS_US));
+	menu.Entered(SECOND_US);
+	menu.Left();
+	CHECK(!menu.Close(true, false, SECOND_US) && !menu.Close(true, false, 3 * SECOND_US));
+#if defined(__linux__)
+	const auto folder = std::filesystem::absolute(OwnName("headset-tests-steamvr"));
+	std::filesystem::remove_all(folder);
+	const auto write = [](const std::filesystem::path& to, const std::string& text) { std::ofstream(to, std::ios::binary) << text; };
+	std::filesystem::create_directories(folder);
+	write(folder / "paths", R"({"runtime": ["/not/there", ")" + folder.string() + R"("], "version": 1})");
+	CHECK(SteamVrFolder(folder / "paths") == folder);
+	for (const char* const wrong: {R"({"runtime": ["here"]})", R"({"runtime": []})", R"({"runtime": "/"})", "{}", "no"}) {
+		write(folder / "paths", wrong);
+		CHECK(SteamVrFolder(folder / "paths").empty());
+	}
+	CHECK(SteamVrFolder(folder / "none").empty());
+	SteamVrTool tool;
+	CHECK(!tool.Find(folder) && !tool.Ask("--hidedashboard") && tool.News().empty());
+	for (const char* const system: {"linux64", "linuxarm64"}) {
+		const auto place = folder / "bin" / system;
+		std::filesystem::create_directories(place);
+		write(place / "vrcmd", "#!/bin/sh\necho \"$*\" >> '" + (folder / "asked").string() + "'\n");
+		std::filesystem::permissions(place / "vrcmd", std::filesystem::perms::owner_all);
+	}
+	{
+		Whole w(coder, secret, {.menu_open = true, .rate = 90});
+		w.sends = true;
+		Options options = Hidden(AddressText(w.host.Door(0)).data(), SECRET_FILE, Face::Automatic);
+		options.steamvr = folder;
+		CHECK(w.app.Begin(options, w.error));
+		const auto in_there = [&] { return w.app.InHeadset() && w.app.TitleHasPads() && w.told.state.worn; };
+		CHECK(w.Until([&] { return Read(folder / "asked") == "--hidedashboard\n"; }, 20 * SECOND_US));
+		w.headset.OwnMenu(false);
+		CHECK(w.Until(in_there));
+		w.headset.OwnMenu(true); // the player's
+		w.For(2 * SECOND_US);
+		CHECK(Read(folder / "asked") == "--hidedashboard\n");
+		w.headset.OwnMenu(false);
+		w.app.Data().ShowPages();
+		CHECK(w.Until([&] { return !w.app.InHeadset(); }, 2 * SECOND_US));
+		w.app.Data().Continue(); // the next time it is in the way again
+		CHECK(w.Until([&] { return Read(folder / "asked") == "--hidedashboard\n--hidedashboard\n"; }, 20 * SECOND_US));
+	}
+	std::filesystem::remove_all(folder);
+#endif
+}
+
 // The headset is taken off in the middle of a title, and the player sits down at the window. Escape or a click there brings the app back, but nothing else does, and not while somebody wears the headset.
 // Put on again, it goes on in there as long as the title plays.
 void AtTheWindow(MadeUpCoder& coder, const SessionSecret& secret, const MadeUpHeadset::Wish& wish) {
@@ -4076,10 +4141,6 @@ void Faces(const SessionSecret& secret) {
 	nobody.End();
 }
 
-std::string Read(const std::filesystem::path& file) {
-	std::ifstream in(file, std::ios::binary);
-	return {std::istreambuf_iterator<char>(in), {}};
-}
 
 // The system puts the app away or brings it back, as Android says it.
 void SystemSays(Uint32 what) {
@@ -4514,6 +4575,7 @@ int main(int argc, char** argv) {
 		InTheHeadset(coder, secret);
 		Standalone(coder, secret);
 	} else if (argc == 2 && std::strcmp(argv[1], "window") == 0) {
+		SteamVrsMenu(coder, secret);
 		ForATitle(coder, secret);
 		AtTheWindow(coder, secret, {.rate = 90});
 		AtTheWindow(coder, secret, {.stops = true, .rate = 90});
@@ -4574,6 +4636,7 @@ int main(int argc, char** argv) {
 		PointerMoves(coder, secret);
 		InTheHeadset(coder, secret);
 		Wands(coder, secret);
+		SteamVrsMenu(coder, secret);
 		ForATitle(coder, secret);
 		AtTheWindow(coder, secret, {.rate = 90});
 		AtTheWindow(coder, secret, {.stops = true, .rate = 90});

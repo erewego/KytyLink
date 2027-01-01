@@ -13,6 +13,7 @@ add_library(kytylink_window STATIC
 	app/window/pictureSign.h
 	app/window/selfCheck.cpp app/window/selfCheck.h
 	app/window/settingsFile.cpp app/window/settingsFile.h
+	app/window/steamVrMenu.cpp app/window/steamVrMenu.h
 	app/window/windowFeed.cpp app/window/windowFeed.h
 	app/window/windowPlace.cpp app/window/windowPlace.h
 	app/window/windowPointer.cpp app/window/windowPointer.h)

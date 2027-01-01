@@ -1075,7 +1075,9 @@ XRAPI_ATTR XrResult XRAPI_CALL BeginSession(XrSession, const XrSessionBeginInfo*
 	g->sessions++;
 	g->next_us = NowUs();
 	g->Become({XR_SESSION_STATE_SYNCHRONIZED});
-	if (g->wish.worn) {
+	if (g->wish.worn && g->wish.menu_open) {
+		g->Become({XR_SESSION_STATE_VISIBLE});
+	} else if (g->wish.worn) {
 		g->Become({XR_SESSION_STATE_VISIBLE, XR_SESSION_STATE_FOCUSED});
 	}
 	return XR_SUCCESS;

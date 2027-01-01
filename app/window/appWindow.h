@@ -14,6 +14,7 @@
 #include "app/window/panelSwitch.h"
 #include "app/window/pictureSign.h"
 #include "app/window/settingsFile.h"
+#include "app/window/steamVrMenu.h"
 #include "app/window/windowFeed.h"
 #include "app/window/windowPointer.h"
 #include "session/appLibrary.h"
@@ -167,6 +168,8 @@ private:
 	bool                           m_goes_there         = false; // into the headset, for a title
 	uint64_t                       m_headset_state      = 0;     // HeadsetState::number, of the last one
 	uint64_t                       m_not_worn_at        = 0;     // when the host is to hear that once more
+	MenuInTheWay                   m_steamvr_menu;
+	SteamVrTool                    m_steamvr;
 	uint64_t                       m_entered_ns         = 0;     // SDL's time: what was pressed before was not meant for a window that is dark
 	bool                           m_taken_off          = false; // the player has come to the window without it: it is asked whether it is worn again,
 	uint32_t                       m_taken_off_in       = 0;     // as long as this connection is there,
