@@ -113,6 +113,8 @@ public:
 	// The next so many images in a colour space cannot be made: an error that may pass.
 	void FailSpaces(uint32_t count);
 	void HoldBackImages(uint32_t count);
+	// See gives of each layer that is a plane the image before the last one, or so many before: as some runtime does.
+	void ShowOlder(uint32_t by);
 
 	// What an eye sees of the last picture, red, green, blue and alpha.
 	struct Seen {

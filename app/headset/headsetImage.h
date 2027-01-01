@@ -39,6 +39,11 @@ public:
 	bool     Take(XrResult& result);
 	XrResult Give(); // after the frame that draws into it went out
 
+	// For a picture that stands still. By OpenXR the runtime shows the image that it was given last. On a Steam Frame older ones of a menu were seen while it was given one only when something changed, and none while it
+	// was given one with each refresh. So what is new is drawn into as many of them as there are, one each refresh: then they are all alike, whichever is shown, and nothing has to be drawn any more.
+	void               IsNew() { m_alike = 0; } // what is to be drawn is not in any of them
+	[[nodiscard]] bool Lacks() const { return m_alike < m_images.size() || m_images.empty(); }
+
 	[[nodiscard]] bool                  Shown() const { return m_given; } // there is something in it
 	[[nodiscard]] bool                  IsHdr() const { return m_space == XR_COLOR_SPACE_BT2020_PQ_SONY; }
 	[[nodiscard]] bool                  IsFine() const { return m_format == VK_FORMAT_R16G16B16A16_SFLOAT; } // finer than any picture that comes: nothing has to be dithered for it
@@ -71,6 +76,7 @@ private:
 	uint32_t                               m_at     = 0;
 	bool                                   m_ours   = false; // that one is, but may still have to be waited for
 	bool                                   m_ready  = false;
+	size_t                                 m_alike  = 0; // so many were given since IsNew
 	bool                                   m_given  = false;
 };
 

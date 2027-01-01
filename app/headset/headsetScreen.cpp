@@ -225,7 +225,7 @@ private:
 	bool                 m_holds       = false;   // it is what the title shows now, and not black
 	bool                 m_draws_title = false;   // in this frame
 	bool                 m_takes_menu  = false;   // something of it is new, and goes to the graphics card in this frame whatever else happens
-	bool                 m_menu_due    = false;   // it is not yet in m_menu_image as it is now
+	bool                 m_menu_due    = false;   // it is not yet in all of m_menu_image as it is now
 	uint32_t             m_menu_step   = 0;
 	bool                 m_shows_title = false; // in the last frame
 	std::array<bool, 2>  m_said_panel  = {}; // that it is not, and that it is
@@ -755,7 +755,8 @@ VkResult HeadsetVulkan::TakeTitle() {
 VkResult HeadsetVulkan::TakeMenu() {
 	VkResult r = VK_SUCCESS;
 	if (m_menu.Take(*m_feed, r)) {
-		m_takes_menu = m_menu_due = true;
+		m_takes_menu = true;
+		m_menu_image.IsNew();
 	}
 	if (r == VK_ERROR_DEVICE_LOST) {
 		return r;
@@ -766,8 +767,10 @@ VkResult HeadsetVulkan::TakeMenu() {
 		return VK_SUCCESS;
 	}
 	const uint32_t step = RoomPipes::StepFor(m_menu.Image().Width(), EyeAcross(VIEW));
-	m_menu_due          = m_menu_due || step != m_menu_step;
-	m_menu_step         = step;
+	if (step != std::exchange(m_menu_step, step)) {
+		m_menu_image.IsNew();
+	}
+	m_menu_due = m_menu_image.Lacks();
 	if (m_menu_due) {
 		m_pipes.SetPicture(RoomPipes::Hanging::Menu, m_menu.Image());
 	}
@@ -890,11 +893,14 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	const uint32_t menu_height = m_menu_due ? (m_menu.Image().Height() + m_menu_step - 1) / m_menu_step : 0;
 	const bool     menu        = m_menu_due && Ready(m_menu_image, menu_width, menu_height);
 	const uint64_t print       = pages != nullptr ? PagesDrawing::Print(*pages) : 0;
-	const bool     same        = print != 0 && print == m_printed && m_pages_image.Shown(); // whoever only looks at a page wants its battery to last
+	const bool     same        = print != 0 && print == m_printed && !m_pages_image.Lacks(); // whoever only looks at a page wants its battery to last
 	const bool     has_pages   = pages != nullptr && !same && MakeRoomForPages(*pages);
+	if (has_pages && (print == 0 || print != m_printed)) {
+		m_pages_image.IsNew();
+	}
 	const bool     hangs       = has_pages && Ready(m_pages_image, m_pages_picture.Width(), m_pages_picture.Height());
-	const bool     ray         = m_ray && pages != nullptr && !m_ray_image.Shown() && Ready(m_ray_image, RAY_WIDTH, RAY_HEIGHT);
-	const bool     dot         = m_ray && pages != nullptr && !m_dot_image.Shown() && Ready(m_dot_image, DOT_SIZE, DOT_SIZE);
+	const bool     ray         = m_ray && pages != nullptr && m_ray_image.Lacks() && Ready(m_ray_image, RAY_WIDTH, RAY_HEIGHT);
+	const bool     dot         = m_ray && pages != nullptr && m_dot_image.Lacks() && Ready(m_dot_image, DOT_SIZE, DOT_SIZE);
 	const bool     test        = m_wish.picture_test && m_test_until == 0 && ReadyTest();
 	const bool     hands       = pages != nullptr && m_with_hands && ReadyHands(r);
 	if (r != VK_SUCCESS || (!m_draws_title && !m_takes_menu && !menu && !has_pages && !ray && !dot && !test && !hands)) {
@@ -966,7 +972,7 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 		}
 	}
 	if (menu && XR_SUCCEEDED(m_menu_image.Give())) {
-		m_menu_due = false;
+		m_menu_due = m_menu_image.Lacks();
 	}
 	if (hangs) {
 		m_printed = XR_SUCCEEDED(m_pages_image.Give()) ? print : 0;
