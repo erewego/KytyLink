@@ -73,6 +73,7 @@ public:
 	bool                        Pixels(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height) override;
 	bool                        HdrPixels(std::vector<uint16_t>& rgb, uint32_t& width, uint32_t& height) override;
 	void                        PretendLost() override { m_gpu.PretendLost(); }
+	void                        DrawAnew() override { m_due = true; }
 	void                        TryFullColourAgain() override { m_decoder.TryFullColourAgain(); }
 	void                        PretendNoRoom() override { m_decoder.PretendNoRoom(); }
 	void                        PretendHdr(bool on) override { m_hdr_screen.Pretend(on); }
@@ -160,6 +161,7 @@ private:
 	bool                 m_due          = true;    // something is to be seen that was not drawn yet
 	bool                 m_had_title    = false;
 	bool                 m_had_pages    = false;
+	uint64_t             m_printed      = 0;       // PagesDrawing::Print of the pages that were drawn last, alone. 0: they are to be drawn whatever they look like
 	uint64_t             m_drawn_at     = 0;
 	uint64_t             m_turn_at      = 0;
 	uint64_t             m_refresh_us   = 0;
@@ -201,6 +203,7 @@ bool ScreenVulkan::Start(Error& error) {
 	m_undecoded = m_picture != nullptr;
 	m_prepared  = false;
 	m_due       = true;
+	m_printed   = 0;
 	return true;
 }
 
@@ -716,14 +719,19 @@ VkResult ScreenVulkan::Once(bool title, ImDrawData* pages) {
 			if (pages != nullptr) {
 				m_pages.KeepUp(*pages);
 			}
-			m_turn_at = m_sleeper.Until(m_turn_at + m_refresh_us);
-			m_due     = true;
+			m_turn_at            = m_sleeper.Until(m_turn_at + m_refresh_us);
+			m_due                = true;
+			m_figures.same_since = 0;
 		}
 		return r;
 	}
 	TellSeen();
 	WaitForTurn(title);
-	bool changed = m_due || pages != nullptr || m_had_pages || title != m_had_title || NowUs() - m_drawn_at >= AGAIN_US;
+	// The pages alone are drawn only when they look otherwise than the last time: whoever only looks at a page wants its battery to last. With a title under them, or while the card is looked at, always.
+	const uint64_t print = pages != nullptr && !title && !m_wish.always && !m_choice.Looks() ? PagesDrawing::Print(*pages) : 0;
+	const bool     same  = print != 0 && print == m_printed && !m_due;
+	m_figures.same_since = !same ? 0 : m_figures.same_since != 0 ? m_figures.same_since : NowUs();
+	bool changed         = m_due || (pages != nullptr ? !same : m_had_pages) || title != m_had_title || NowUs() - m_drawn_at >= AGAIN_US;
 	if ((r = TakeAll(title, changed)) != VK_SUCCESS) {
 		return r;
 	}
@@ -757,6 +765,7 @@ VkResult ScreenVulkan::Once(bool title, ImDrawData* pages) {
 	m_drawn_at  = NowUs();
 	m_due       = false;
 	m_had_pages = pages != nullptr;
+	m_printed   = m_had_pages ? print : 0;
 	m_figures.tells = m_gpu.TellsLight();
 	m_figures.made = m_swapchain.Made();
 	m_figures.width = m_size.width;

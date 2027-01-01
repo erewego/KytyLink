@@ -39,6 +39,7 @@ struct ScreenWish {
 	bool     hdr           = true;  // the player wants it where the headset has it. A window goes by the picture that comes
 	bool     picture_test  = false; // for some seconds a headset shows what it does with fine and with very bright light
 	bool     panel         = false; // a title's SDR pictures are read as on its screen, by gamma 2.2, and a VR title's eyes as on the PS VR2's panel. False: as sRGB. Only a headset does it
+	bool     always        = false; // the pages alone are drawn at each refresh, also when they are the same as before. For a test
 	int      brightness    = 0;     // steps that a VR title's eyes are made brighter here. Only a headset does it, and not for a flat picture
 	float    sdr_white     = 203;   // nits of an HDR picture that become white where a headset shows it in SDR
 };
@@ -71,6 +72,7 @@ struct ScreenFigures {
 	uint32_t    height    = 0;
 	const char* showing   = "";    // how they get to the screen
 	bool        looks     = false; // it is still being found out how this card unpacks best
+	uint64_t    same_since = 0;    // the pages alone are in the window and nothing of them has changed since then, NowUs; 0: that is not so. A headset does not say it
 
 	void Refuse(const PictureFacts& picture, const char* why) {
 		refused++;
@@ -95,6 +97,8 @@ public:
 	virtual void PretendNoRoom() {} // the same: for the planes of the next picture of another size or kind
 	// There was no room for a picture in full colour; there may be now: another connection, or the player wants it anew.
 	virtual void TryFullColourAgain() {}
+	// What the window shows may be gone, or the window is another one: the next Draw draws, whatever it is.
+	virtual void DrawAnew() {}
 	// Before Begin: where it says what it does, and the folder in which it keeps how this graphics card unpacks best (decoderChoice.h). Without: neither.
 	virtual void Use(ReportFile* report, const std::filesystem::path& folder) = 0;
 	virtual void LookAgain()                                                  = 0; // that is found out anew, with the next frames

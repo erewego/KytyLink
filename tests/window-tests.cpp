@@ -4,7 +4,7 @@
 // lower button is held, and then has Steam's menu open for a second. "window_tests pairs ASKS_AT ADDRESS LOG COMMANDS FOLDER" finds that program, is paired by it and connected by the keys, and
 // each unpairs the other: its output goes to LOG, and it is told by lines that are added to COMMANDS.
 // "window_tests library MADE_UP_SERVICE" starts that program and does with it all that a player does with the library, once with the keys, once with a pad and once with a pointer (Linux).
-// "window_tests pointer" is short: the pointer of the window alone.
+// "window_tests pointer" is short: the pointer of the window alone. So is "window_tests still": a page on which nothing moves.
 // "window_tests pictures FOLDER" writes what is on the screen, to be looked at.
 #include "app/window/appWindow.h"
 
@@ -30,6 +30,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <functional>
 #include <mutex>
@@ -1855,6 +1856,124 @@ void PointerInTheApp() {
 	SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_POINTER");
 }
 
+// A page on which nothing moves is not drawn again and again, and whatever changes it is seen at once all the same.
+void StillPage() {
+	for (const bool always: {true, false}) { // as it was before, to compare
+		always ? SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_DRAW", "always", true) : SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "KYTYLINK_DRAW");
+		const OwnFolder folder({});
+		AppWindow       window;
+		Error           error;
+		Options         o = Hidden("", "");
+		o.keys            = folder.path;
+		if (!window.Begin(o, error)) {
+			CHECK(always); // (no graphics card: as in the other tests)
+			return;
+		}
+		window.StillAfter(100000);
+		uint32_t   rounds = 0;
+		const auto frames = [&] { return window.TheScreen().Figures().frames; };
+		const auto until  = [&](const std::function<bool()>& is, uint64_t most_us) { // and how long that took; 0: it was not so
+			const uint64_t began = NowUs();
+			while (NowUs() - began < most_us) {
+				CHECK(window.Step(error));
+				rounds++;
+				if (is()) {
+					return std::max<uint64_t>(NowUs() - began, 1);
+				}
+			}
+			return uint64_t {0};
+		};
+		const auto goes_on = [&](uint64_t us) { until([] { return false; }, us); };
+		const auto rests   = [&] { // until it does
+			goes_on(always ? 50000 : 120000);
+			for (int i = 0; i < 100 && !always; i++) {
+				const uint32_t before = std::exchange(rounds, 0);
+				goes_on(100000);
+				if (rounds <= 3) {
+					rounds = before;
+					return;
+				}
+			}
+		};
+		rests();
+		rounds                 = 0;
+		const uint64_t before  = frames();
+		const uint64_t cpu     = SDL_GetTicksNS();
+		const auto     clock   = std::clock();
+		goes_on(600000);
+		std::printf("a still page%s: %u rounds and %u pictures in 0.6 s, %.1f ms of the processor in a second\n", always ? ", always drawn" : "", rounds, static_cast<uint32_t>(frames() - before),
+		            static_cast<double>(std::clock() - clock) * 1000 / CLOCKS_PER_SEC * 1e9 / static_cast<double>(SDL_GetTicksNS() - cpu));
+		if (always) {
+			CHECK(rounds > 18 && frames() - before >= rounds - 1);
+			continue;
+		}
+		CHECK(rounds >= 6 && rounds <= 15 && frames() - before >= 1 && frames() - before <= 2); // (each half second, should the system have lost it)
+
+		// A press early in a round, from another thread as the system brings it. Who sat the round out would need more than 40 ms, each time. (The machine may be busy with others: the best counts.)
+		std::array<uint64_t, 4> took = {};
+		for (size_t i = 0; i < took.size(); i++) {
+			rests();
+			const uint64_t        drawn = frames();
+			std::atomic<uint64_t> at    = 0;
+			std::thread           presses([&] {
+				SDL_Delay(static_cast<Uint32>(1 + i * 2));
+				at = NowUs();
+				PushKey(i % 2 == 0 ? SDL_SCANCODE_UP : SDL_SCANCODE_DOWN);
+			});
+			const auto focus = window.ThePages().Focus();
+			CHECK(until([&] { return window.ThePages().Focus() != focus; }, SECOND_US) != 0 && frames() > drawn);
+			took[i] = NowUs() - at;
+			presses.join();
+		}
+		std::ranges::sort(took);
+		std::printf("a press is on the page after %.1f to %.1f ms\n", static_cast<double>(took.front()) / 1000, static_cast<double>(took.back()) / 1000);
+		CHECK(took.front() < 30000);
+
+		// The window was covered, and the system wants it once more, though it is the same.
+		rests();
+		uint64_t  drawn = frames();
+		SDL_Event e     = {};
+		e.type          = SDL_EVENT_WINDOW_EXPOSED;
+		SDL_PushEvent(&e);
+		CHECK(window.Step(error) && frames() == drawn + 1);
+
+		// A pad that lies on the table says much and means nothing. One that is pressed does, and held it goes on at each refresh, also where there is nothing more to go to.
+		const VirtualPad pad;
+		rests();
+		const uint64_t began = NowUs();
+		for (int i = 0; i < 10; i++) {
+			SDL_Event a   = {};
+			a.type        = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+			a.gaxis.which = 77;
+			a.gaxis.value = static_cast<Sint16>(300 + i);
+			SDL_PushEvent(&a);
+			CHECK(window.Step(error));
+		}
+		CHECK(NowUs() - began > 400000); // (ten rounds of it)
+		const auto focus = window.ThePages().Focus();
+		pad.Set(SDL_GAMEPAD_BUTTON_DPAD_UP, true);
+		CHECK(window.Step(error) && window.ThePages().Focus() != focus);
+		goes_on(200000);
+		rounds = 0;
+		goes_on(200000);
+		CHECK(rounds > 6);
+		pad.Set(SDL_GAMEPAD_BUTTON_DPAD_UP, false);
+
+		// Something comes that nobody has pressed.
+		rests();
+		drawn = frames();
+		window.Data().HasCrashed("~/somewhere");
+		const uint64_t came = until([&] { return frames() > drawn && window.ThePages().Asked() == Question::Problem; }, SECOND_US);
+		CHECK(came != 0 && came < 150000);
+		goes_on(300000); // (a press right after a question came does not count)
+		rests();
+		CHECK(window.ThePages().Asked() == Question::Problem);
+		PushKey(SDL_SCANCODE_ESCAPE);
+		CHECK(window.Step(error) && window.Data().State().problem == Problem::None);
+		window.End();
+	}
+}
+
 // What is said of full colour at the start counts for that start alone.
 void SaidOfFullColour() {
 	for (const bool set: {false, true}) {
@@ -3279,6 +3398,10 @@ int main(int argc, char** argv) {
 		PointerInTheApp();
 		return Result();
 	}
+	if (argc == 2 && std::strcmp(argv[1], "still") == 0) {
+		StillPage();
+		return Result();
+	}
 	if (argc == 2 && std::strcmp(argv[1], "opens") == 0) { // (only where windows can be made)
 		if (MadeUpCoder coder; !coder.Begin()) {
 			std::printf("no graphics card to test it with\n");
@@ -3290,6 +3413,7 @@ int main(int argc, char** argv) {
 		std::filesystem::remove(SECRET_FILE);
 		FullScreen();
 		InGamingMode();
+		StillPage(); // (here it has a window, and its images)
 		return Result();
 	}
 	TheOptions();
@@ -3317,6 +3441,7 @@ int main(int argc, char** argv) {
 	FullScreen();
 	InGamingMode();
 	SaidOfFullColour();
+	StillPage();
 	PointerInTheApp();
 	OutsideSteam();
 	WeakNetwork(secret);
