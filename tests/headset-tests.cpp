@@ -2357,7 +2357,7 @@ void FiguresAtHand(MadeUpCoder& coder) {
 		s.headset.Hold(hand, std::nullopt);
 		s.Steps(2);
 		const auto without = s.headset.Layers();
-		CHECK(without.size() == 3 && Near(without[2].pose.position[0], without[1].pose.position[0]) && without[2].pose.position[1] > without[1].pose.position[1] && without[2].size[0] < without[1].size[0]);
+		CHECK(without.size() == 3 && Near(without[1].pose.position[0], without[2].pose.position[0]) && without[1].pose.position[1] > without[2].pose.position[1] && without[1].size[0] < without[2].size[0]); // (the menu is over them)
 		s.headset.Hold(hand, reads);
 		s.Steps(2);
 		CHECK(s.headset.Layers().size() == 3 && s.headset.Layers()[2].size[0] < 0.25f);
@@ -2369,6 +2369,41 @@ void FiguresAtHand(MadeUpCoder& coder) {
 		s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .apart = {0, 0, WIDTH, HEIGHT, at}});
 		s.Steps(2);
 		CHECK(s.headset.Layers().size() == 2 && s.headset.Layers()[1].size[0] < 0.25f);
+	}
+}
+
+// At the corners they are far apart, all of them within what both eyes see, and as large everywhere. The menu is over them.
+void FiguresInView(MadeUpCoder& coder) {
+	constexpr uint32_t WIDTH = 1280, HEIGHT = 1000;
+	const std::vector<uint8_t> sheet(size_t {WIDTH} * HEIGHT * 4, 255);
+	const MadeUpVideo          flat {.width = 1280, .height = 720, .marks = false}, eyes {.width = 1280, .height = 640, .eyes = true, .marks = false};
+	for (const bool around: {false, true}) {
+		Stage s(coder);
+		s.headset.Head({{0, 0, 0, 1}, {0, 1.6f, 0}});
+		s.Steps(3);
+		s.feed.Put(s.Coded(around ? eyes : flat, 1));
+		std::array<Vector3, 6> at = {};
+		for (size_t i = 0; i < at.size(); i++) {
+			s.feed.PutOverlayPart(sheet.data(), {.width = WIDTH, .height = HEIGHT, .part_width = WIDTH, .part_height = HEIGHT, .apart = {0, 720, 600, 280, static_cast<OverlayAt>(static_cast<size_t>(OverlayAt::TopLeft) + i), 600}});
+			s.Steps(3);
+			const auto layers = s.headset.Layers();
+			CHECK(layers.size() == 3);
+			if (layers.size() != 3) {
+				return;
+			}
+			const auto &figures = layers[1], &menu = layers[2];
+			const auto& p       = figures.pose.position;
+			at[i]               = {p[0] / -p[2], (p[1] - menu.pose.position[1]) / -p[2], p[2]};
+			CHECK(figures.height == 280 && menu.height == 720 && Near(figures.size[0] / -p[2], 0.4f) && Near(figures.size[1] / figures.size[0], 280.0f / 600));
+		}
+		for (const auto& p: at) {
+			std::printf("%s: middle at %.1f, %.1f degrees\n", around ? "all around" : "flat", std::atan(p[0]) * 57.2958f, std::atan(p[1]) * 57.2958f);
+		}
+		const float side = at[2][0], high = at[0][1] - at[5][1];
+		CHECK(side > (around ? 0.48f : 0.42f) && high > (around ? 0.85f : 0.5f)); // (they were 0.28 and 0.2 apart)
+		CHECK(side + 0.2f < (around ? 0.84f : 0.65f) && at[0][1] + 0.1f < (around ? 0.98f : 0.37f));
+		CHECK(Near(at[0][0], -side) && Near(at[3][0], side) && Near(at[5][0], -side) && std::abs(at[1][0]) < 0.001f && std::abs(at[4][0]) < 0.001f);
+		CHECK(Near(at[1][1], at[0][1]) && Near(at[2][1], at[0][1]) && Near(at[3][1], at[5][1]) && Near(at[4][1], at[5][1]));
 	}
 }
 
@@ -4750,6 +4785,7 @@ int main(int argc, char** argv) {
 	} else if (argc == 2 && std::strcmp(argv[1], "menu") == 0) {
 		Menu(coder);
 		FiguresAtHand(coder);
+		FiguresInView(coder);
 		FiguresMoved(coder);
 	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
 		Colours(coder);
@@ -4774,6 +4810,7 @@ int main(int argc, char** argv) {
 		Panel(coder);
 		Menu(coder);
 		FiguresAtHand(coder);
+		FiguresInView(coder);
 		FiguresMoved(coder);
 		g_folder = FolderForFragment("headset-tests-fragment"); // PyroWave's other way of unpacking
 		FlatPicture(coder);

@@ -207,7 +207,7 @@ then are still as before, and the app takes them.
 | 25 | SoundChannels | from the app: its sound device has so many loudspeakers, 6 or 8, and the title's sound may come for them (Sound, kind 2). More than 8 is 8, 7 is 6, fewer than 6 are 2. Not there, in a later greeting too: 2 |
 | 26 | DueTimes | not 0: the app can use the time at which a picture is due. Not there: the host does not write entry 13 of the facts |
 | 27 | Recentres | not 0: the app has a headset and moves the seat when the host says Recentre. Not there: the host does not say it |
-| 28 | Apart | not 0: the app has a headset and can hang the emulator's performance figures at a hand or a sleeve (Overlay, entry 6). Not there: the host does not write that entry |
+| 28 | Apart | not 0: the app has a headset and can hang the emulator's performance figures at a hand, a sleeve or an edge of the view (Overlay, entry 6). Not there: the host does not write that entry |
 
 **The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
 is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here, and 0 only to one with Watch, in a later greeting too; when its player wants that of another host, it closes with NoneShared.
@@ -305,7 +305,7 @@ nothing to show 1 alone is enough, and the others are 0 if they are there.
 | 3* | 16 | what changed: x, y, width, height |
 | 4* | 4 | how many coded bytes come |
 | 5 | 1 | 1: the pads are for the menu now and not for the title |
-| 6 | 21 | only for an app with Apart: x, y, width, height of the part of the whole in which the performance figures are, and nothing else, all else is above that y; then 1 byte, where they hang: 1 below the left controller, 2 below the right one, 3 on the left wrist, 4 on the right one, 0 or another number in front of the title. There they are seen only while the player looks that way. Then 4 bytes: how many millimetres wide they are at a hand or a wrist, at most 1000, 0: as the app likes. It counts from this change on, whatever part that is of. Not there: there are none, or they are among the rest |
+| 6 | 21 | only for an app with Apart: x, y, width, height of the part of the whole in which the performance figures are, and nothing else, all else is above that y; then 1 byte, where they hang: 1 below the left controller, 2 below the right one, 3 on the left wrist, 4 on the right one, and there they are seen only while the player looks that way; at an edge of what the player sees of the title: 5 top left, 6 top centre, 7 top right, 8 bottom right, 9 bottom centre, 10 bottom left; 0 or another number is top centre. Then 4 bytes: how many millimetres wide they are at a hand or a wrist, or at an edge as seen from 1.5 m, at most 2000, 0: as the app likes. It counts from this change on, whatever part that is of. Not there: there are none, or they are among the rest |
 
 ### OverlayPiece
 

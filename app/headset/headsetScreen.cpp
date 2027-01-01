@@ -49,7 +49,10 @@ constexpr float FLAT_WIDTH_M = 3.2f;
 constexpr float NEAR_AWAY_M  = PAGES_AWAY_M; // of what hangs before a flat picture
 constexpr float ROOM_AWAY_M  = 1.5f; // and in a title that is all around
 constexpr float VIEW         = FLAT_WIDTH_M / FLAT_AWAY_M;
-constexpr float IN_VIEW_AT   = 0.32f; // the upper edge of the performance figures above the middle of the menu's plane, in parts of its height: the plane's own edge is out of sight
+// The edges for the performance figures in a title that is all around, as tangents from straight ahead: 36 degrees to the side, 27 up and 32 down. Farther out the eyes do not go without the head. In a
+// headset that shows less it is this part of what both eyes see.
+constexpr float EDGE_SIDE = 0.72f, EDGE_UP = 0.50f, EDGE_DOWN = 0.62f, EDGE_OF_VIEW = 0.85f;
+constexpr float EDGE_FLAT = 0.98f; // of a flat picture's half
 
 constexpr float    RAY_WIDTH_M = 0.006f;
 constexpr uint32_t RAY_WIDTH   = 16;
@@ -186,6 +189,7 @@ private:
 		float       width = 0, height = 0; // that it is a part of
 	};
 	void                HangMenu(const Plane& plane, bool pages);
+	[[nodiscard]] Vector3 InView(const Plane& plane, OverlayAt at, float width, float height) const;
 	[[nodiscard]] MenuShown MenuNow() const { return {m_menu.Apart(), m_menu.IsOpen(), static_cast<float>(m_menu.Image().Width()), static_cast<float>(m_menu.Image().Height())}; }
 	[[nodiscard]] std::optional<OverlayPlace::Look> HeadLook() const;
 	[[nodiscard]] float EyeAcross(float tangent) const; // the headset's own pixels across a part of the view; 0: not known yet
@@ -1050,6 +1054,34 @@ std::optional<OverlayPlace::Look> HeadsetVulkan::HeadLook() const {
 	return look;
 }
 
+// The middle of the figures at an edge or a corner: of the flat picture, or of what the player sees of a title that is all around.
+Vector3 HeadsetVulkan::InView(const Plane& plane, OverlayAt at, float width, float height) const {
+	float side = plane.width / 2 * EDGE_FLAT, up = plane.height / 2 * EDGE_FLAT, down = up;
+	if (AllAround()) {
+		side = EDGE_SIDE;
+		up   = EDGE_UP;
+		down = EDGE_DOWN;
+		std::array<XrView, 2> eyes = {};
+		if (m_headset.EyesFromSeat(eyes)) {
+			for (const auto& eye: eyes) {
+				const auto& f = eye.fov;
+				side          = std::min({side, -std::tan(f.angleLeft) * EDGE_OF_VIEW, std::tan(f.angleRight) * EDGE_OF_VIEW});
+				up            = std::min(up, std::tan(f.angleUp) * EDGE_OF_VIEW);
+				down          = std::min(down, -std::tan(f.angleDown) * EDGE_OF_VIEW);
+			}
+		}
+		const float away = -plane.centre.position[2];
+		side *= away;
+		up *= away;
+		down *= away;
+	}
+	const bool  left = at == OverlayAt::TopLeft || at == OverlayAt::BottomLeft, right = at == OverlayAt::TopRight || at == OverlayAt::BottomRight;
+	const bool  low  = at == OverlayAt::BottomLeft || at == OverlayAt::BottomCenter || at == OverlayAt::BottomRight;
+	const float x    = std::max(side - width / 2, 0.0f); // (one that is larger than that is in the middle)
+	const auto& c    = plane.centre.position;
+	return {c[0] + (left ? -x : right ? x : 0), c[1] + (low ? height / 2 - down : up - height / 2), c[2]};
+}
+
 // The emulator's menu, and its performance figures where the player wants them. Both are in one image.
 void HeadsetVulkan::HangMenu(const Plane& plane, bool pages) {
 	if (!m_menu_due) { // (where the figures are can change alone)
@@ -1067,27 +1099,35 @@ void HeadsetVulkan::HangMenu(const Plane& plane, bool pages) {
 		return;
 	}
 	const float metres = plane.width / across; // a pixel's
-	if (a.y != 0) {
+	const auto  add_menu = [&] {
 		const float high = static_cast<float>(a.y) * metres;
 		auto        menu = Hang(m_menu_image, plane.centre, plane.width, high, true);
 		menu.subImage    = m_menu_image.Part(0, 0, 1, static_cast<float>(a.y) / down);
 		Add(menu);
-	}
+	};
 	const auto& now   = m_figures_place.Step(a, open && !pages, m_controllers, HeadLook()); // (over the pages the hands are for those)
 	const float shape = static_cast<float>(a.height) / static_cast<float>(a.width);
+	if (a.y != 0 && now.is != OverlayPlace::Is::InView) {
+		add_menu();
+	}
 	if (now.is == OverlayPlace::Is::Hidden) {
 		return;
 	}
 	auto figures = Hang(m_menu_image, now.at, now.width_m, now.width_m * shape, true);
 	if (now.is == OverlayPlace::Is::AtHand) {
 		figures.space = m_headset.Hands().Grip(now.hand); // (the runtime knows where that is when the picture is seen)
-	} else { // at the upper edge of the menu's plane, as large as its letters
-		const float width = static_cast<float>(a.width) * metres, height = width * shape;
-		figures.pose = ToXr({plane.centre.orientation, {plane.centre.position[0], plane.centre.position[1] + plane.height * IN_VIEW_AT - height / 2, plane.centre.position[2]}});
-		figures.size = {width, height};
+	} else { // a hand that is not there: as large as the menu's letters
+		const float away  = -plane.centre.position[2];
+		const float width = !IsOnArm(a.at) && a.width_mm != 0 ? static_cast<float>(a.width_mm) / 1000 * away / FIGURES_AWAY_M : static_cast<float>(a.width) * metres;
+		const auto  at    = InView(plane, IsOnArm(a.at) ? OverlayAt::TopCenter : a.at, width, width * shape);
+		figures.pose      = ToXr({plane.centre.orientation, at});
+		figures.size      = {width, width * shape};
 	}
 	figures.subImage = m_menu_image.Part(static_cast<float>(a.x) / across, static_cast<float>(a.y) / down, static_cast<float>(a.x + a.width) / across, static_cast<float>(a.y + a.height) / down);
 	Add(figures);
+	if (a.y != 0 && now.is == OverlayPlace::Is::InView) {
+		add_menu(); // over them
+	}
 	if (now.ray && m_ray_image.Shown()) {
 		HangRay(*now.ray, now.from_seat.orientation);
 	}

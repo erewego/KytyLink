@@ -161,7 +161,7 @@ const OverlayPlace::Now& OverlayPlace::Step(const OverlayArea& area, bool open, 
 	}
 	m_now  = {};
 	m_open = false;
-	if (m_at == OverlayAt::InView || m_at >= OverlayAt::Count) {
+	if (!IsOnArm(m_at)) {
 		return m_now;
 	}
 	const size_t hand = m_at == OverlayAt::LeftHand || m_at == OverlayAt::LeftSleeve ? LEFT : RIGHT;
