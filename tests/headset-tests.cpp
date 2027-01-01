@@ -2212,9 +2212,9 @@ void Menu(MadeUpCoder& coder) {
 	s.feed.PutOverlay(fine.data(), 3840, 2160, true);
 	s.Step();
 	CHECK(s.headset.Layers().size() == 2 && s.headset.Layers()[1].width == 1776 && s.headset.Layers()[1].height == 999);
-	const auto small = s.headset.See(0, 600, 600);
+	const auto shrunk = s.headset.See(0, 600, 600);
 	const auto red   = s.headset.Find(0, {0.5f * 1.5f * 0.64f, 1.6f - 0.5f * 1.5f * 0.36f, -1.5f});
-	CHECK(std::abs(small.At(red[0], red[1])[0] - 200) <= 2 && small.At(red[0], red[1])[1] <= 2);
+	CHECK(std::abs(shrunk.At(red[0], red[1])[0] - 200) <= 2 && shrunk.At(red[0], red[1])[1] <= 2);
 	// Lines of one pixel, white and black by turns, more than the headset can show: they become an even grey, and no pixel counts twice or not at all.
 	std::vector<uint8_t> lines(size_t {3840} * 2160 * 4, 255);
 	for (size_t i = 0; i < lines.size() / 4; i += 2) {
@@ -2255,12 +2255,12 @@ void FiguresAtHand(MadeUpCoder& coder) {
 	// `over`: the hand is turned so many degrees about that line, away from the eyes. The right one is the mirror image.
 	const auto across = [](size_t hand, float forearm, float over) {
 		const float   a = forearm * 0.0174533f, t = (36 + over) * 0.0174533f;
-		const Vector3 out = {0, std::sin(t), std::cos(t)}, far = {0, std::cos(t), -std::sin(t)}; // out of the back of the hand; to the side of the little finger
+		const Vector3 out = {0, std::sin(t), std::cos(t)}, outer = {0, std::cos(t), -std::sin(t)}; // out of the back of the hand; to the side of the little finger
 		Vector3       x = {0, -out[1], -out[2]}, y {}, z {};
 		for (size_t i = 0; i < 3; i++) {
 			const float way = i == 0 ? -1.0f : 0.0f; // to the elbow
-			y[i]            = std::sin(a) * way - std::cos(a) * far[i];
-			z[i]            = std::cos(a) * way + std::sin(a) * far[i];
+			y[i]            = std::sin(a) * way - std::cos(a) * outer[i];
+			z[i]            = std::cos(a) * way + std::sin(a) * outer[i];
 		}
 		if (hand == 1) {
 			x = {0, -x[1], -x[2]};
@@ -2420,11 +2420,11 @@ void FiguresMoved(MadeUpCoder& coder) {
 	static constexpr Vector3 HAND = {0, 1.3f, -0.35f};
 	const std::vector<uint8_t> sheet(size_t {WIDTH} * HEIGHT * 4, 255);
 	const MadeUpVideo          flat {.width = 1280, .height = 720, .marks = false};
-	const auto far  = [](const Vector3& a, const Vector3& b) { return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
+	const auto span = [](const Vector3& a, const Vector3& b) { return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
 	const auto plus = [](const Vector3& a, const Vector3& b) { return Vector3 {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; };
 	// A hand at `from` that points at `to`.
 	const auto points = [&](const Vector3& from, const Vector3& to) {
-		const float   length = far(from, to);
+		const float   length = span(from, to);
 		const Vector3 z      = {(from[0] - to[0]) / length, (from[1] - to[1]) / length, (from[2] - to[2]) / length};
 		const float   flat_z = std::hypot(z[0], z[2]);
 		const Vector3 x      = {z[2] / flat_z, 0, -z[0] / flat_z};
@@ -2478,7 +2478,7 @@ void FiguresMoved(MadeUpCoder& coder) {
 		CHECK(s.look.controllers.hands[other].squeeze > 0.9f);
 		s.headset.Hold(other, points(from, first));
 		s.Steps(3);
-		CHECK(count() == 5 && far(at_is(), first) < 0.001f && s.look.controllers.hands[other].squeeze > 0.9f);
+		CHECK(count() == 5 && span(at_is(), first) < 0.001f && s.look.controllers.hands[other].squeeze > 0.9f);
 		s.headset.Set(grip, 0);
 		s.Steps(2);
 		s.headset.Set(grip, 0.3f); // on its way: nobody hears of it
@@ -2486,12 +2486,12 @@ void FiguresMoved(MadeUpCoder& coder) {
 		CHECK(s.look.controllers.hands[other].squeeze == 0);
 		s.headset.Set(grip, 1);
 		s.Steps(2);
-		CHECK(s.look.controllers.hands[other].squeeze == 0 && far(at_is(), first) < 0.001f && !s.look.figures);
+		CHECK(s.look.controllers.hands[other].squeeze == 0 && span(at_is(), first) < 0.001f && !s.look.figures);
 		const Vector3 by    = {side * 0.03f, 0.06f, 0.04f};
 		const auto    moved = points(from, first);
 		s.headset.Hold(other, Pose {moved.orientation, plus(from, by)});
 		s.Steps(2);
-		CHECK(far(at_is(), plus(first, by)) < 0.002f && !s.look.figures);
+		CHECK(span(at_is(), plus(first, by)) < 0.002f && !s.look.figures);
 		s.headset.Set(grip, 0);
 		std::optional<FigurePlaces> places;
 		for (int i = 0; i < 4; i++) {
@@ -2509,7 +2509,7 @@ void FiguresMoved(MadeUpCoder& coder) {
 		s.headset.Hold(other, Pose {{0, 0, 0, 1}, {-side * 0.5f, 1, 0}});
 		s.headset.Hold(hand, Pose {held.orientation, plus(HAND, {0, 0.1f, 0})});
 		s.Steps(3);
-		CHECK(count() == 3 && far(at_is(), plus(plus(first, by), {0, 0.1f, 0})) < 0.002f);
+		CHECK(count() == 3 && span(at_is(), plus(plus(first, by), {0, 0.1f, 0})) < 0.002f);
 		s.headset.Hold(hand, held);
 		(hand == LEFT ? left_ones : right_ones).push_back({at, *places, plus(first, by)});
 		// No farther from the hand than they can be reached there. And the stick puts them back.
@@ -2520,10 +2520,10 @@ void FiguresMoved(MadeUpCoder& coder) {
 		const auto away = points(from, plus(first, by));
 		s.headset.Hold(other, Pose {away.orientation, plus(from, {0, 1, 0})});
 		s.Steps(2);
-		CHECK(far(at_is(), HAND) < 0.4f + 0.11f && far(at_is(), HAND) > 0.28f);
+		CHECK(span(at_is(), HAND) < 0.4f + 0.11f && span(at_is(), HAND) > 0.28f);
 		s.headset.Set(stick, 1);
 		s.Steps(2);
-		CHECK(far(at_is(), first) < 0.001f && (s.look.controllers.held & (1u << static_cast<uint32_t>(other == LEFT ? PadButton::LeftStick : PadButton::RightStick))) == 0);
+		CHECK(span(at_is(), first) < 0.001f && (s.look.controllers.held & (1u << static_cast<uint32_t>(other == LEFT ? PadButton::LeftStick : PadButton::RightStick))) == 0);
 		s.headset.Set(stick, 0);
 		s.headset.Set(grip, 0);
 		s.Steps(2);
@@ -2539,7 +2539,7 @@ void FiguresMoved(MadeUpCoder& coder) {
 		s.headset.Hold(other, points(from, first));
 		s.Steps(2);
 		show(true);
-		CHECK(far(at_is(), plus(first, by)) < 0.002f);
+		CHECK(span(at_is(), plus(first, by)) < 0.002f);
 	}
 	// What was put at the left hand is at the right one in the place that is its mirror image, and stays there from one start to the next.
 	CHECK(left_ones.size() == 2 && right_ones.size() == 2);
@@ -2555,7 +2555,7 @@ void FiguresMoved(MadeUpCoder& coder) {
 		CHECK(s.headset.Layers().size() == 3);
 		if (s.headset.Layers().size() == 3) {
 			const auto  layer = s.headset.Layers()[2];
-			CHECK(far({layer.pose.position[0], layer.pose.position[1], layer.pose.position[2]}, right_ones[i].where) < 0.002f);
+			CHECK(span({layer.pose.position[0], layer.pose.position[1], layer.pose.position[2]}, right_ones[i].where) < 0.002f);
 		}
 	}
 	CHECK(std::abs(stand[0][0] + stand[1][0]) < 0.001f && std::abs(stand[2][0] + stand[3][0]) < 0.001f);
