@@ -172,7 +172,7 @@ main() {
 		may=--yes
 	done
 	terminal=
-	[ ! -t 1 ] || terminal=yes
+	[ ! -t 1 ] && [ -n "$DISPLAY$WAYLAND_DISPLAY" ] || terminal=yes # (without a screen no window can come, and a program for them that ends at once says "no": what there is to say is written there too)
 	again="then open the file again."
 	[ -z "$terminal" ] || again="then do it again."
 	[ "$(uname -s) $(uname -m)" = "Linux aarch64" ] || stop "Not installed" "This file is only for a Steam Frame."
