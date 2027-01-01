@@ -116,13 +116,14 @@ private:
 	Sum                            m_sum;
 };
 
-// A long session must not fill the report with this: so many lines a minute, and so many in all.
+// A long session must not fill the report with this: so many lines a minute, and so many in all of it.
 class FewLines {
 public:
 	static constexpr uint32_t IN_A_MINUTE = 5;
 	static constexpr uint32_t IN_ALL      = 120;
 
 	bool May(uint64_t now_us, uint32_t gap_us);
+	void Anew() { m_all = 0; } // another session, of which something is to be told too. (Not the minute's: a connection that comes and goes is none)
 
 	struct LeftOut {
 		uint32_t lines  = 0;

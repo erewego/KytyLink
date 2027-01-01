@@ -143,6 +143,21 @@ bool MakesMouseOfFingers() {
 	return place.gamescope && !WindowPointer::Choose(place, ThisSystem::Switch("KYTYLINK_POINTER")).dot;
 }
 
+// A pad says these all the time, also when it lies on the table. What the pages make of them is seen by that.
+bool IsChatter(const SDL_Event& e) {
+	switch (e.type) {
+		case SDL_EVENT_JOYSTICK_AXIS_MOTION:
+		case SDL_EVENT_JOYSTICK_BATTERY_UPDATED:
+		case SDL_EVENT_JOYSTICK_UPDATE_COMPLETE:
+		case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+		case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+		case SDL_EVENT_GAMEPAD_UPDATE_COMPLETE:
+		case SDL_EVENT_SENSOR_UPDATE: return true;
+		default: return false;
+	}
+}
+
 // The renderer still has something to do for the pages' textures, though nothing of them is to be seen: to give their memory back above all.
 bool IsBusy(const ImDrawData& pages) {
 	return pages.Textures != nullptr && std::any_of(pages.Textures->begin(), pages.Textures->end(), [](const ImTextureData* t) {
@@ -232,6 +247,7 @@ void AppWindow::GoIntoHeadset(Error& error) {
 	}
 	FollowPointer(false);
 	m_entered_ns = SDL_GetTicksNS();
+	m_eyes_told  = {};
 	Say("into the headset, for the title");
 }
 
@@ -519,7 +535,8 @@ bool AppWindow::BeginFace(const Options& options, Error& error) {
 	if (m_report.BrokeBefore()) {
 		m_data->HasCrashed(ThisSystem::Shown(m_folder / "report-before.txt"));
 	}
-	m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty(), .picture_test = options.picture_test};
+	m_screen_wish = {.memory_width = options.width, .memory_height = options.height, .fkat = !options.fkat.empty(), .picture_test = options.picture_test, .always = ThisSystem::Switch("KYTYLINK_DRAW") == "always"};
+	m_screen_wish.always ? Say("KYTYLINK_DRAW=always: a page is drawn at each refresh, also when it stands still") : void();
 	if (options.picture_test && m_headset == nullptr) {
 		constexpr const char* ONLY_THERE = "the picture test is seen in a headset only: with --headset, or when a VR game goes there";
 		std::printf("%s\n", ONLY_THERE);
@@ -685,15 +702,49 @@ void AppWindow::Leave() {
 	m_lost                                  = 0;
 	m_made                                  = 0;
 	m_frames                                = 0;
+	m_touched_at                            = 0;
 	m_uneven_lines                          = {};
+	m_no_picture_lines                      = {};
+	m_eyes_told                             = {};
 	m_network                               = {};
 	m_network_lines                         = {};
 	m_network_told                          = false;
 	m_network_of = m_network_second         = 0;
 }
 
+// The app's own pages in the window, no title and no way to one, and nothing moves. Whatever is not sure of that goes on at each refresh.
+bool AppWindow::IsStill(uint64_t now_us) const {
+	const uint64_t same_since = m_screen->Figures().same_since;
+	return m_headset == nullptr && !m_taken_off && same_since != 0 && now_us >= same_since + m_still_after && now_us >= m_touched_at + m_still_after && !m_pages->Holds() && m_session->Status().link == LinkStep::None;
+}
+
+// Then there is no refresh to keep up with: until something is pressed, or for a little while.
+void AppWindow::WaitWhileStill() {
+	uint64_t now = NowUs();
+	if (!IsStill(now)) {
+		return;
+	}
+	const uint64_t until   = now + ROUND_US;
+	const uint64_t touched = m_touched_at;
+	while (true) {
+		FollowSteamsMenu();
+		TakeEvents();
+		now = NowUs();
+		if (m_touched_at != touched || m_over || now >= until) {
+			break;
+		}
+		if (m_options.hidden || SDL_HasJoystick()) { // (SDL itself would look at a pad each millisecond, and at a hidden window too)
+			SDL_DelayNS(std::min(PADS_US, until - now) * 1000);
+		} else {
+			SDL_WaitEventTimeout(nullptr, static_cast<Sint32>((until - now + 999) / 1000));
+		}
+	}
+	m_pages->Rested(now);
+}
+
 bool AppWindow::Step(Error& error) {
 	m_report.Beat();
+	WaitWhileStill();
 	if (!FollowTitle(error) || (m_headset != nullptr && !LookAround(error))) {
 		m_log.Line("the end: %s", error.Text());
 		m_report.Fault(error.Text());
@@ -886,7 +937,7 @@ void AppWindow::ReportPlaying(uint64_t /*now_us*/) {
 	              ms(screen.draw_us), heat.empty() ? "" : "; ", heat.c_str());
 	if (m_headset != nullptr) {
 		m_report.Line("%llu refreshes of the headset missed, at %.1f Hz, said to be %.1f", n(screen.missed), screen.rate / 1000.0, screen.said_rate / 1000.0);
-		if (screen.eyes_width != 0) {
+		if (const std::pair eyes {screen.eyes_width, screen.eyes_height}; eyes.first != 0 && eyes != std::exchange(m_eyes_told, eyes)) { // (it is the same for hours)
 			m_report.Line("each eye drawn at %ux%u", screen.eyes_width, screen.eyes_height);
 		}
 	}
@@ -915,6 +966,9 @@ void AppWindow::FollowNetwork(const SessionStatus& status, uint64_t now_us) {
 		m_network_of     = status.connection;
 		m_network_second = 0;
 		m_network.Begin();
+		for (auto* const lines: {&m_uneven_lines, &m_network_lines, &m_no_picture_lines}) {
+			lines->Anew();
+		}
 	}
 	if (status.link == LinkStep::Connected) {
 		if (status.figures.second != std::exchange(m_network_second, status.figures.second)) {
@@ -1065,6 +1119,10 @@ void AppWindow::TakeEvents() {
 	}
 	m_events->Swap(m_data->State().settings.swaps_buttons);
 	for (SDL_Event e; SDL_PollEvent(&e);) {
+		m_touched_at = IsChatter(e) ? m_touched_at : NowUs();
+		if (e.type < SDL_EVENT_KEY_DOWN) { // about the app, its window or a screen
+			m_screen->DrawAnew();
+		}
 		if (e.type == SDL_EVENT_QUIT) { // (SDL makes that of SIGTERM as well)
 			m_over = true;
 			m_report.Asked("it was closed");
@@ -1088,6 +1146,7 @@ void AppWindow::TakeEvents() {
 			m_events->NoFinger(); // (one that goes up later, over a page, has pressed nothing there)
 			continue;
 		}
+		m_touched_at = m_page_events.empty() ? m_touched_at : NowUs();
 		for (auto& to: m_page_events) {
 			to.dot = m_headset != nullptr; // the mouse cannot be seen in there
 			m_pages->Take(to);

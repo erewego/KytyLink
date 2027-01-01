@@ -37,6 +37,7 @@ public:
 	std::string Say(std::string line, uint64_t now_us);
 	// The one that waits, when its turn has come, or at once at the `end`.
 	std::string        TakeLate(uint64_t now_us, bool end);
+	void               Anew(uint64_t now_us); // from now on as at first. What waits goes on waiting
 	[[nodiscard]] bool Waits() const { return !m_waits.empty(); }
 
 private:
@@ -54,7 +55,7 @@ private:
 };
 
 // What the headset's runtime really does, for the report: the specification leaves much of it open, and no maker writes it down. It only looks on. Each thing is
-// told when it changes, and all of it together has an end, so that the report has room for the rest.
+// told when it changes, and all of it together has an end in each session, so that the report has room for the rest, and for the sessions after it.
 class HeadsetFacts {
 public:
 	enum class Device : uint8_t { Left, Right, Head };
@@ -87,7 +88,7 @@ public:
 	void RoomMoved(bool by_player, const std::optional<Pose>& head);
 	void Moves(const XrEventDataReferenceSpaceChangePending& change, XrTime now); // a space
 
-	static constexpr size_t MOST_BYTES = size_t {40} << 10u; // of 96 KB that the report has
+	static constexpr size_t MOST_BYTES = size_t {32} << 10u; // in a session, of 256 KB that the report has for the latest ones
 
 private:
 	static constexpr size_t DEVICES = 3;

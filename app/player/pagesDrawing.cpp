@@ -111,6 +111,8 @@ uint64_t PagesDrawing::Print(const ImDrawData& pages) {
 			const ImTextureID texture = command.GetTexID();
 			add(&command.ClipRect, sizeof(command.ClipRect));
 			add(&texture, sizeof(texture));
+			add(&command.VtxOffset, sizeof(command.VtxOffset));
+			add(&command.IdxOffset, sizeof(command.IdxOffset));
 			add(&command.ElemCount, sizeof(command.ElemCount));
 		}
 	}

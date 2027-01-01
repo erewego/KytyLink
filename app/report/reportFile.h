@@ -20,6 +20,10 @@ namespace KytyLink {
 // where it was. One that never came to its end stays as report-before.txt until the next one of these: also when the system or the player has just closed the
 // app, since whoever starts it again before he sends the file would have nothing to send.
 //
+// It may run for days, and the file stays small enough to be sent: when it has grown to TURNS_AT it is written anew with its beginning, which says what device that is and how the start went, and with the
+// latest lines. What lay between is left out, and a line says how much that was. That is done beside all else, in the thread that looks for hangs, in a second file that then takes the place of the first:
+// whenever the program breaks, one of the two is whole. Where it cannot be done the file is full at some time, and only says so.
+//
 // Nothing in it says whose it is: no names, no addresses, no networks, no serial numbers, no titles. Whoever writes into it keeps to that; what comes from
 // elsewhere goes through Fault, which takes addresses and the user's folder out.
 class ReportFile {
@@ -56,27 +60,43 @@ public:
 
 	static constexpr uint64_t HANGS_US = 10000000;
 	void                      HangsAfter(uint64_t us) { m_hangs_after = us; } // for a test
+	static constexpr uint64_t TURNS_AGAIN_US = 60000000; // whoever writes without end does not keep the disk busy
+	void                      TurnsAgainAfter(uint64_t us) { m_turns_again_after = us; } // the same
+
+	static constexpr size_t MOST_BEGINNING = size_t {32} << 10u; // that stays,
+	static constexpr size_t MOST_LATEST    = size_t {256} << 10u; // and of what was written last: some hours
+	static constexpr size_t TURNS_AT       = size_t {384} << 10u;
+	static constexpr size_t MOST_BYTES     = size_t {448} << 10u; // of ordinary lines, should it not turn, and
+	static constexpr size_t MOST_ALL       = size_t {480} << 10u; // of all
 
 private:
 	using Raw                    = intptr_t;
 	static constexpr Raw NO_FILE = -1;
-	static constexpr size_t MOST_BYTES = size_t {96} << 10u; // of ordinary lines, and
-	static constexpr size_t MOST_ALL   = size_t {128} << 10u; // of all
 
 	void        Write(std::string_view text, bool matters);
 	void        Watch();
+	void        Turn();
+	[[nodiscard]] std::string Shorter(std::string_view all);
 	enum class Ended : uint8_t { Well, ByForce, Badly };
 	static Ended HowEnded(const std::filesystem::path& file);
 
-	Raw                     m_file = NO_FILE;
+	std::atomic<Raw>        m_file = NO_FILE;
 	std::filesystem::path   m_path;
 	bool                    m_broke_before = false;
 	bool                    m_asked        = false;
 	uint64_t                m_began        = 0;
 	std::mutex              m_mutex; // for the lines
 	size_t                  m_bytes = 0;
+	uint32_t                m_no_room = 0; // lines that had none, since the last one that had
+	std::atomic<bool>       m_long    = false; // it is to be written anew,
+	uint64_t                m_turned_at = 0; // and was, or was tried
+	size_t                  m_beginning = 0; // so much of it stays; 0: it was never written anew
+	size_t                  m_told      = 0; // behind that, what it says of the rest,
+	uint64_t                m_left_out  = 0; // and so many lines that was
+	std::string             m_left_from;     // the time of the first
 	std::atomic<uint64_t>   m_beat  = 0;
 	std::atomic<uint64_t>   m_hangs_after = HANGS_US;
+	std::atomic<uint64_t>   m_turns_again_after = TURNS_AGAIN_US;
 	std::mutex              m_end_mutex;
 	std::condition_variable m_ends;
 	bool                    m_end = false;

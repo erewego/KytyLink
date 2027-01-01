@@ -91,11 +91,25 @@ std::string SeldomTold::TakeLate(uint64_t now_us, bool end) {
 	return line;
 }
 
+void SeldomTold::Anew(uint64_t now_us) {
+	m_may   = AT_ONCE;
+	m_told  = 0;
+	m_since = now_us;
+}
+
 // ---- All of them
 
 void HeadsetFacts::Tell(std::string line) {
 	if (line.empty() || m_full) {
 		return;
+	}
+	// The same of both hands, as at each coming and going of the headset's own menu, is one line.
+	if (const std::string_view right = "right hand", left = "left hand"; line.starts_with(right)) {
+		const auto same = std::ranges::find_if(m_lines, [&](const std::string& other) { return other.starts_with(left) && std::string_view(other).substr(left.size()) == std::string_view(line).substr(right.size()); });
+		if (same != m_lines.end()) {
+			*same = "both hands" + line.substr(right.size());
+			return;
+		}
 	}
 	m_bytes += line.size();
 	m_full = m_bytes > MOST_BYTES;
@@ -126,6 +140,11 @@ void HeadsetFacts::Finish() {
 void HeadsetFacts::Begin(bool knows_worn) {
 	m_present = knows_worn ? Presence::NotYet : Presence::NotTold;
 	m_speeds  = true;
+	m_bytes   = 0;
+	m_full    = false;
+	for (auto& topic: m_topics) {
+		topic.Anew(m_now);
+	}
 	m_wear.reset();
 	m_known    = {};
 	m_profiles = {};

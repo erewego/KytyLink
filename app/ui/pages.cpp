@@ -17,6 +17,7 @@ namespace KytyLink {
 
 namespace {
 constexpr uint64_t REPEAT_AFTER_US = 400'000;
+constexpr uint64_t ONE_FRAME_US = 16'000;
 constexpr uint64_t HINT_US = 5'000'000; // long enough to find three buttons on the pad
 constexpr uint64_t REPEAT_EVERY_US = 110'000;
 // A second press right after the first must not answer the question that the first one has brought.
@@ -115,6 +116,10 @@ float Pages::NewFrame(int width, int height, uint64_t now_us) {
 	m_height = h / m_scale;
 	m_painter.Begin(ImGui::GetBackgroundDrawList(), m_font, m_scale);
 	return seconds;
+}
+
+void Pages::Rested(uint64_t now_us) {
+	m_now = std::max(m_now, now_us - std::min(now_us, ONE_FRAME_US));
 }
 
 ImDrawData* Pages::Only(Text text, int width, int height, uint64_t now_us) {

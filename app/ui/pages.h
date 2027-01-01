@@ -45,6 +45,11 @@ public:
 
 	void Take(const PageEvent& event);
 
+	// A direction or a stick is held: something of it comes with each frame, though nothing may be seen of it between two.
+	[[nodiscard]] bool Holds() const { return m_held || m_speed != 0; }
+	// Nothing was seen to move until now, and there were few frames: what begins with the next one begins there, and not with a leap.
+	void Rested(uint64_t now_us);
+
 	// Width and height in pixels. What it returns is good until the next call; its background is clear while a title is shown.
 	ImDrawData* Frame(int width, int height, uint64_t now_us);
 	// In place of it: nothing but this, for a window that will show nothing new for a while.

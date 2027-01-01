@@ -512,6 +512,32 @@ void PagesOver(MadeUpCoder& coder) {
 		s.screen->End(); // and once more, with the same pages
 		CHECK(s.screen->Begin(nullptr, s.feed, s.error));
 		CHECK(s.Draw(pages.Frame(640, 360, &picture), false).Is(310, 210, 30, 200, 90));
+
+		// The pages alone, and the same again: nothing is drawn. Whatever else is another one is a reason to.
+		const auto draws = [&](bool title = false, uint32_t width = 640) {
+			const uint64_t before = s.screen->Figures().frames;
+			s.Draw(pages.Frame(width, 360, &picture), title);
+			return s.screen->Figures().frames != before;
+		};
+		const auto same = [&] { return !draws() && !draws() && s.screen->Figures().same_since != 0; };
+		draws(); // (a texture was new in the last one)
+		CHECK(same());
+		CHECK(draws(true) && draws(true) && s.screen->Figures().same_since == 0 && draws() && same()); // over a title always
+		CHECK(draws(false, 639) && s.screen->Figures().same_since == 0 && draws() && same());
+		s.Size(700, 360);
+		CHECK(draws() && same());
+		picture.UpdateRect = {0, 0, 64, 64}; // a picture that is another one now
+		picture.SetStatus(ImTextureStatus_WantUpdates);
+		CHECK(draws() && draws() && same());
+		s.screen->DrawAnew();
+		CHECK(draws() && same());
+		s.screen->PretendLost();
+		CHECK(s.Draw(pages.Frame(640, 360, &picture), false).Is(310, 210, 30, 200, 90));
+		s.Draw(nullptr, false);
+		CHECK(s.screen->Figures().same_since == 0 && draws());
+		s.wish.always = true;
+		s.screen->Set(s.wish);
+		CHECK(draws() && draws() && s.screen->Figures().same_since == 0);
 	}
 	ImGui::UnregisterUserTexture(&picture);
 }

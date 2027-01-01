@@ -91,6 +91,11 @@ public:
 		CheckFocus();
 		return drawn;
 	}
+	// A page that stands still is made seldom. `said`: as the window does it.
+	void Rest(uint64_t us, bool said) {
+		m_now += us;
+		said ? pages->Rested(m_now + 16'000) : void();
+	}
 	std::vector<uint32_t> Drawn() {
 		std::vector<uint32_t> picture;
 		m_now += 16'000;
@@ -862,9 +867,11 @@ void HoldingRepeats() {
 	e.by        = By::Pad;
 	e.direction = Direction::Down;
 	e.down      = true;
+	CHECK(!p.pages->Holds());
 	p.pages->Take(e);
 	const auto first = p.FocusKey();
 	p.Frame();
+	CHECK(p.pages->Holds());
 	const auto second = p.FocusKey();
 	CHECK(second != first);
 	for (int i = 0; i < 20; i++) { // 320 ms: a short press is one step
@@ -880,6 +887,7 @@ void HoldingRepeats() {
 	PageEvent gone; // the pad was pulled out
 	p.pages->Take(gone);
 	p.Frame();
+	CHECK(!p.pages->Holds());
 	const auto stopped = p.FocusKey();
 	for (int i = 0; i < 100; i++) {
 		p.Frame();
@@ -905,10 +913,23 @@ void HoldingRepeats() {
 	p.pages->Take(stick);
 	for (int i = 0; i < 60; i++) {
 		p.Frame();
+		CHECK(p.pages->Holds());
 	}
 	stick.y = 0;
 	p.Send(stick);
-	CHECK(p.FocusKey() != first && p.Focused()->act == Act::PickTitle);
+	CHECK(p.FocusKey() != first && p.Focused()->act == Act::PickTitle && !p.pages->Holds());
+	// After a while in which the page was made seldom it begins as it does at any time, and not with a leap.
+	std::array<std::vector<uint32_t>, 3> drawn;
+	for (size_t i = 0; i < drawn.size(); i++) {
+		Player again(By::Pad, [](MadeUpData& d) { d.Connected(300); });
+		if (i != 0) {
+			again.Rest(50'000, i == 1);
+		}
+		stick.y = 1.5f;
+		again.pages->Take(stick);
+		drawn[i] = again.Drawn();
+	}
+	CHECK(drawn[1] == drawn[0] && drawn[2] != drawn[0]);
 }
 
 void WhatComesInBetween() {

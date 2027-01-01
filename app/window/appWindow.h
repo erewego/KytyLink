@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct ImDrawData;
@@ -76,12 +77,17 @@ public:
 	HeadsetScreen&                   TheHeadset() { return *m_headset; }
 	void                             PretendFront(bool is) { m_front = is; } // the hidden window
 	void                             PretendUpdates(std::unique_ptr<Updater> updater); // after Begin
+	void                             StillAfter(uint64_t us) { m_still_after = us; }
 	void                             PretendGamescope(std::unique_ptr<GamescopeRoot> root) { m_gamescope.Begin(std::move(root), {}); } // that shows it
 
 private:
 	static constexpr uint64_t SECOND_US = 1000000;
 	static constexpr uint64_t HANDS_US  = 50000; // from the pages to the title
 	static constexpr uint64_t ASK_WORN_US = 200000; // (more than SpeedCheck takes for one movement: from so few looks it would say wrong things of the headset)
+
+	static constexpr uint64_t STILL_US = SECOND_US; // so long nothing has moved and nobody has touched anything: longer than the pages wait for anything of their own (Backdrop). Then
+	static constexpr uint64_t ROUND_US = 50000;     // they are made so often, for what the network or the system brings,
+	static constexpr uint64_t PADS_US  = 8000;      // and it is looked so often whether something was pressed: pads, as their own thread does it, tell only whoever asks
 
 	static constexpr uint64_t MINUTE_US = 60 * SECOND_US;
 	static constexpr uint64_t STEAM_US  = 5 * SECOND_US; // it is looked for so often, while that is said on a page
@@ -117,6 +123,8 @@ private:
 	bool      MakeData(Error& error);
 	void      FollowHeadset();
 	bool      LookAround(Error& error);
+	[[nodiscard]] bool IsStill(uint64_t now_us) const;
+	void      WaitWhileStill();
 	void      PaintWindow();
 	void      FollowPointer(bool title);
 	void      ShowPicture();
@@ -229,6 +237,8 @@ private:
 	uint32_t    m_lost              = 0;
 	uint32_t    m_made              = 0;
 	uint64_t    m_frames            = 0;
+	uint64_t    m_touched_at        = 0; // something came that may change a page
+	uint64_t    m_still_after       = STILL_US;
 	uint64_t    m_report_at         = 0;
 	uint64_t    m_minute_at         = 0;
 	bool (*m_steam_runs)()          = nullptr; // null: it does not matter, for it has started this app, or there is none that may be asked about
@@ -247,6 +257,7 @@ private:
 	uint64_t    m_unpack_us         = 0; // and since the last line of the report: all of the time,
 	uint32_t    m_unpack_count      = 0;
 	uint32_t    m_unpack_most       = 0; // and the longest
+	std::pair<uint32_t, uint32_t> m_eyes_told = {}; // ScreenFigures::eyes_width and eyes_height
 };
 
 } // namespace KytyLink
