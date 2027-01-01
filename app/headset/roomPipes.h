@@ -5,6 +5,7 @@
 #include "app/headset/shownLight.h"
 #include "app/player/gpu.h"
 #include "app/player/gpuMemory.h"
+#include "app/ui/data.h"
 #include "protocol/pictureFacts.h"
 
 #include <array>
@@ -39,17 +40,17 @@ public:
 	// Of the picture that was set: so many pixels an even one has that is as fine all over as this one is where it is finest.
 	[[nodiscard]] float FinestWidth() const { return m_finest[0]; }
 	[[nodiscard]] float FinestHeight() const { return m_finest[1]; }
-	// `step`: so many pixels each way of the picture for one there.
-	void DrawPicture(Hanging which, const GpuImage& picture, uint32_t step, const HeadsetImage& to);
+	// Over all of `to`. Of the same size it stays as it is, pixel for pixel; of a smaller one each pixel there is the mean of what it covers.
+	void DrawPicture(Hanging which, const GpuImage& picture, const HeadsetImage& to);
 	void DrawRay(const HeadsetImage& to) { DrawShape(RAY, to); }
 	void DrawDot(const HeadsetImage& to) { DrawShape(DOT, to); }
 	// The picture test (shaders/test.frag), into an image of this kind.
 	VkResult ForTest(VkFormat format);
 	void     DrawTest(const HeadsetImage& to);
 
-	// Where the headset's own pixels are too few for a picture so wide, so many of its pixels are made one before: a runtime mixes the nearest ones and
-	// would skip the others, so that small letters would sparkle with each move of the head. Two for one is still well.
-	static uint32_t StepFor(uint32_t width, float headset_pixels);
+	// How large a picture becomes that hangs in the room, `headset_pixels` wide. Where those are too few for it, it is made smaller before: a runtime mixes the nearest
+	// pixels and would skip the others, so that small letters would sparkle with each move of the head. Never more than that needs, or the letters get blurred.
+	static PictureSize SizeFor(PictureSize picture, float headset_pixels); // (0: not known yet)
 
 private:
 	enum Pipe : size_t { TITLE, TITLE_HDR, PICTURE, RAY, DOT, TEST, PIPES };

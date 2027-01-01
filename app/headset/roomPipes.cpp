@@ -3,6 +3,7 @@
 #include "app/player/layer.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace KytyLink {
 
@@ -29,12 +30,14 @@ constexpr uint32_t TEST_FRAG[] = {
 };
 
 constexpr uint32_t TABLES    = 3; // the binding of the tables, after three pictures
-constexpr uint32_t MOST_STEP = 8;
+// So many pixels of a picture for one that the headset asks for. It asks for fewer than its display has (one with 2160 asked for 1728), and the lenses show the middle
+// finer than the edges: three there are about two in front of the eyes.
+constexpr float FINEST = 3;
 constexpr uint32_t NOISES    = 64; // so many patterns take turns
 
 struct PicturePush {
-	std::array<int32_t, 2> last = {};
-	int32_t                step = 1;
+	std::array<int32_t, 2> last  = {};
+	std::array<float, 2>   ratio = {1, 1};
 };
 
 VkResult MakeShader(VkDevice device, std::span<const uint32_t> code, VkShaderModule& shader) {
@@ -229,8 +232,9 @@ void RoomPipes::DrawTitle(const HeadsetImage& to) {
 	m_drawn++;
 }
 
-void RoomPipes::DrawPicture(Hanging which, const GpuImage& picture, uint32_t step, const HeadsetImage& to) {
-	const PicturePush push {{static_cast<int32_t>(picture.Width()) - 1, static_cast<int32_t>(picture.Height()) - 1}, static_cast<int32_t>(step)};
+void RoomPipes::DrawPicture(Hanging which, const GpuImage& picture, const HeadsetImage& to) {
+	const PicturePush push {{static_cast<int32_t>(picture.Width()) - 1, static_cast<int32_t>(picture.Height()) - 1},
+	                        {static_cast<float>(picture.Width()) / static_cast<float>(to.Width()), static_cast<float>(picture.Height()) / static_cast<float>(to.Height())}};
 	Barrier(m_gpu->Commands(), to.Image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 	Draw(PICTURE, which == Hanging::Menu ? MENU_SET : PAGES_SET, &push, sizeof(push), to, 0);
 }
@@ -251,12 +255,13 @@ void RoomPipes::DrawTest(const HeadsetImage& to) {
 	Draw(TEST, TITLE_SET, &size, sizeof(size), to, 0);
 }
 
-uint32_t RoomPipes::StepFor(uint32_t width, float headset_pixels) {
-	uint32_t step = 1;
-	while (headset_pixels > 0 && static_cast<float>(width) > 2 * headset_pixels * static_cast<float>(step) && step < MOST_STEP) {
-		step *= 2;
+PictureSize RoomPipes::SizeFor(PictureSize picture, float headset_pixels) {
+	const float most = FINEST * headset_pixels;
+	if (most <= 0 || static_cast<float>(picture.width) <= most) {
+		return picture;
 	}
-	return step;
+	const uint32_t width = std::max(static_cast<uint32_t>(most) & ~15u, 16u); // (so that a headset that measures its lenses again does not make it anew for nothing)
+	return {width, std::max(static_cast<uint32_t>(std::lround(static_cast<double>(picture.height) * width / picture.width)), 1u)};
 }
 
 } // namespace KytyLink

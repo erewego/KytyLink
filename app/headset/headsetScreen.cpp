@@ -226,7 +226,7 @@ private:
 	bool                 m_draws_title = false;   // in this frame
 	bool                 m_takes_menu  = false;   // something of it is new, and goes to the graphics card in this frame whatever else happens
 	bool                 m_menu_due    = false;   // it is not yet in all of m_menu_image as it is now
-	uint32_t             m_menu_step   = 0;
+	PictureSize          m_menu_size;
 	bool                 m_shows_title = false; // in the last frame
 	std::array<bool, 2>  m_said_panel  = {}; // that it is not, and that it is
 	bool                 m_said_fine   = false; // that pictures come with more than 8 bits a colour
@@ -446,7 +446,7 @@ void HeadsetVulkan::StopDrawing() {
 	m_choice.End();
 	m_pipes.End();
 	m_holds = m_due = m_decoded = m_shows_title = m_menu_due = false;
-	m_menu_step                                              = 0;
+	m_menu_size                                              = {};
 	m_printed                                                = 0;
 }
 
@@ -766,8 +766,8 @@ VkResult HeadsetVulkan::TakeMenu() {
 		m_menu_image.Release(); // so that nothing of it is seen when the next one comes
 		return VK_SUCCESS;
 	}
-	const uint32_t step = RoomPipes::StepFor(m_menu.Image().Width(), EyeAcross(VIEW));
-	if (step != std::exchange(m_menu_step, step)) {
+	const PictureSize size = RoomPipes::SizeFor({m_menu.Image().Width(), m_menu.Image().Height()}, EyeAcross(VIEW));
+	if (size != std::exchange(m_menu_size, size)) {
 		m_menu_image.IsNew();
 	}
 	m_menu_due = m_menu_image.Lacks();
@@ -889,9 +889,7 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	if (title && ((r = TakeTitle()) != VK_SUCCESS || (r = TakeMenu()) != VK_SUCCESS)) {
 		return r;
 	}
-	const uint32_t menu_width  = m_menu_due ? (m_menu.Image().Width() + m_menu_step - 1) / m_menu_step : 0;
-	const uint32_t menu_height = m_menu_due ? (m_menu.Image().Height() + m_menu_step - 1) / m_menu_step : 0;
-	const bool     menu        = m_menu_due && Ready(m_menu_image, menu_width, menu_height);
+	const bool     menu        = m_menu_due && Ready(m_menu_image, m_menu_size.width, m_menu_size.height);
 	const uint64_t print       = pages != nullptr ? PagesDrawing::Print(*pages) : 0;
 	const bool     same        = print != 0 && print == m_printed && !m_pages_image.Lacks(); // whoever only looks at a page wants its battery to last
 	const bool     has_pages   = pages != nullptr && !same && MakeRoomForPages(*pages);
@@ -929,13 +927,13 @@ VkResult HeadsetVulkan::Fill(bool title, ImDrawData* pages) {
 	}
 	m_menu.Record();
 	if (menu) {
-		m_pipes.DrawPicture(RoomPipes::Hanging::Menu, m_menu.Image(), m_menu_step, m_menu_image);
+		m_pipes.DrawPicture(RoomPipes::Hanging::Menu, m_menu.Image(), m_menu_image);
 	}
 	if (has_pages) { // also when they cannot be seen now: ImGui brings its textures along with them
 		DrawPages(*pages);
 	}
 	if (hangs) {
-		m_pipes.DrawPicture(RoomPipes::Hanging::Pages, m_pages_picture, 1, m_pages_image);
+		m_pipes.DrawPicture(RoomPipes::Hanging::Pages, m_pages_picture, m_pages_image);
 	}
 	if (ray) {
 		m_pipes.DrawRay(m_ray_image);

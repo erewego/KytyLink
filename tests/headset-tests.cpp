@@ -264,7 +264,10 @@ void Software() {
 }
 
 void Small() {
-	CHECK(RoomPipes::StepFor(1920, 0) == 1 && RoomPipes::StepFor(1920, 1000) == 1 && RoomPipes::StepFor(3840, 1500) == 2 && RoomPipes::StepFor(3840, 1) == 8);
+	const PictureSize hd {1920, 1080}, uhd {3840, 2160};
+	CHECK(RoomPipes::SizeFor(hd, 0) == hd && RoomPipes::SizeFor(hd, 1000) == hd && RoomPipes::SizeFor(uhd, 1500) == uhd && RoomPipes::SizeFor(hd, 1) == (PictureSize {16, 9}));
+	// A headset that asks for 1728 and sees far to the sides: 752 of them for what hangs there. It was 960 wide then.
+	CHECK(RoomPipes::SizeFor(hd, 751.6f) == hd && RoomPipes::SizeFor(uhd, 751.6f) == (PictureSize {2240, 1260}));
 	CHECK(IsSteamVr("C:\\Program Files (x86)\\Steam\\steamapps\\common\\SteamVR\\steamxr_win64.json") && IsSteamVr("{\"runtime\": {\"name\": \"SteamVR\"}}"));
 	CHECK(!IsSteamVr("/usr/share/openxr/1/openxr_monado.json") && !IsSteamVr(""));
 }
@@ -2199,7 +2202,25 @@ void Menu(MadeUpCoder& coder) {
 	const auto fine = MenuPixels(3840, 2160);
 	s.feed.PutOverlay(fine.data(), 3840, 2160, true);
 	s.Step();
-	CHECK(s.headset.Layers().size() == 2 && s.headset.Layers()[1].width == 960);
+	CHECK(s.headset.Layers().size() == 2 && s.headset.Layers()[1].width == 1776 && s.headset.Layers()[1].height == 999);
+	const auto small = s.headset.See(0, 600, 600);
+	const auto red   = s.headset.Find(0, {0.5f * 1.5f * 0.64f, 1.6f - 0.5f * 1.5f * 0.36f, -1.5f});
+	CHECK(std::abs(small.At(red[0], red[1])[0] - 200) <= 2 && small.At(red[0], red[1])[1] <= 2);
+	// Lines of one pixel, white and black by turns, more than the headset can show: they become an even grey, and no pixel counts twice or not at all.
+	std::vector<uint8_t> lines(size_t {3840} * 2160 * 4, 255);
+	for (size_t i = 0; i < lines.size() / 4; i += 2) {
+		lines[i * 4] = lines[i * 4 + 1] = lines[i * 4 + 2] = 0;
+	}
+	s.feed.PutOverlay(lines.data(), 3840, 2160, true);
+	s.Step();
+	const auto grey = s.headset.See(0, 600, 600);
+	int        low = 255, high = 0;
+	for (int x = -40; x <= 40; x++) {
+		const int is = grey.At(red[0] + static_cast<float>(x) / 600, red[1])[0];
+		low          = std::min(low, is);
+		high         = std::max(high, is);
+	}
+	CHECK(low >= 115 && high <= 140 && low < high); // (the least and the most white that falls on one is 1 and 1.16 of 2.16)
 	s.feed.PutOverlay(nullptr, 0, 0, false);
 	s.Step();
 	CHECK(s.headset.Layers().size() == 1);
@@ -4372,6 +4393,8 @@ int main(int argc, char** argv) {
 		ForATitle(coder, secret);
 		AtTheWindow(coder, secret, {.rate = 90});
 		AtTheWindow(coder, secret, {.stops = true, .rate = 90});
+	} else if (argc == 2 && std::strcmp(argv[1], "menu") == 0) {
+		Menu(coder);
 	} else if (argc == 2 && std::strcmp(argv[1], "colours") == 0) { // these alone
 		Colours(coder);
 		PictureTest(coder);
