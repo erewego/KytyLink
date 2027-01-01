@@ -184,21 +184,23 @@ What stands between a paired device and this:
 ## A newer version
 
 At most once a day the app looks on GitHub's page of this repository whether there is a newer version, unless **Update check** is off in its settings. Nothing is installed by itself: the settings show **Update**, and that downloads, checks, puts it in place and
-starts it. Not while a title is played or connected. It is about the app alone, never about the machine with Kyty. The code is in `app/update/`, and `tests/update-tests.cpp` and `tests/update-https-tests.py` do what is claimed here.
+starts it. None of it while a title is played or the app is connected, the look neither: one that is due waits until that is over. It is about the app alone, never about the machine with Kyty. The code is in `app/update/`, and `tests/update-tests.cpp`, `tests/update-https-tests.py` and `tests/release-tests.py` do what is claimed here.
+A settings file that is there and cannot be read counts as Off.
 
 **What is believed is the signature, not GitHub.** Each release has a text, `kytylink-release.txt`, with the version and the name, size and SHA-256 of each package, and `kytylink-release.sig`: Ed25519 by a key that is on the maintainer's own machine and nowhere else, over the words
 `KytyLink release text, signed for its updater`, a line's end, and the text. By these words a signature that the key made for something else is none for a release. The app has the public half built in.
 
 1. Text and signature are fetched, 4 KB and 64 bytes at most. The signature is checked before anything in the text is read.
-2. Only a higher version than the app's own counts, number by number. Of two that it has seen the higher one stays, so nobody can take back what was found.
+2. Only a higher version than the app's own counts, number by number. Of two that it has seen the higher one stays, so nobody can take back what was found. If its package is gone from the page it is not offered any more, but nothing lower is either.
 3. The package comes to a new file beside the place where it will be, no more bytes than the text says. Only when its size and its SHA-256 are right is it unpacked.
-4. It takes the old one's place by a rename. What ends the app before that leaves the old one whole, after it the new one; what lies about is cleared at the next start.
+4. The new one is started once, without a window, and has to say its version: on Windows and from an AppImage with `--self-check`, in a Steam Frame as its own installer. One that this system cannot load, for a library that is missing or too old, is thrown away. Whether its window opens and a picture comes is not tried.
+5. It takes the old one's place by a rename. What ends the app before that leaves the old one whole, after it the new one; what lies about is cleared at the next start. If somebody has put another file there by hand since the app was started, it is replaced only when it is known to be older than the new one.
 
 | Who | What he can do | What he cannot do |
 |---|---|---|
 | Somebody in the network, or in between on the internet | see that this address asks GitHub, and by the size perhaps that it loads a package; keep the answers away, so that no newer version is ever shown. That is not said: a look that nobody asked for shows no error | change a byte of it: HTTPS, certificates that the system trusts, and no way on to plain HTTP. Whoever has a certificate that the system trusts is still only as far as the next line |
 | Somebody with the GitHub account | take the releases away, so that there is nothing newer; give out a release that was signed once, higher than what an app has, though a newer one is there; **put a changed file on the page for people who download it by hand**, for these check at most `SHA256SUMS`, which lies beside it; count requests | have an app install anything that was not signed, or anything older than itself |
-| Somebody with an old signed release | the same: an app that is older than it can be given it, as it would have been at that time. One that has seen a newer one keeps to that | bring an app back to an older version with a known fault |
+| Somebody with an old signed release | the same: an app that is older than it can be given it, as it would have been at that time. One that has seen a newer one keeps to that, also when that is gone from the page | bring an app back to an older version with a known fault |
 | Another program of the same user | everything: change the app's files without any update, its settings, or the file that says when the last look was. (Not protected against, as above.) | by that file alone, have something installed that is not signed: the text in it is checked again with its signature at each start |
 | Somebody with the signing key | give every app that looks a version of his. He also needs the page of releases, or the network and a certificate | - |
 
@@ -207,13 +209,13 @@ starts it. Not while a title is played or connected. It is about the app alone, 
 **How the request is made**: with what each system has, so nothing of it is in this repository. Windows: WinHTTP. Linux and the Steam Frame: the system's `curl`, started without a shell, with a fixed list of words, without the user's `.curlrc` and without the variables that could make it trust another
 list of certificates. Android: `HttpsURLConnection`. A proxy that is set for the system is used.
 
-**What is not done**: an app cannot tell that it is kept from newer versions. There is no way back by itself from a new version that starts and is then broken: take the package before it from the page. On Windows the packages themselves have no signature that Windows knows.
+**What is not done**: an app cannot tell that it is kept from newer versions. There is no way back by itself from a new version that can be loaded and is then broken: take the package before it from the page. On Windows the packages themselves have no signature that Windows knows.
 
 ### The keys of the releases
 
 `app/update/releaseKeys.h` has room for two public keys. As long as both places are empty there is none of this in the app: no request, and no row in the settings.
 
-- **The first** signs the releases. Its secret half is a file on the maintainer's machine, readable by him alone, with a copy that is not on any machine that is on.
+- **The first** signs the releases. Its secret half is a file on the maintainer's machine, readable by him alone, with a copy that is not on any machine that is on. `packages/release.sh` takes it from neither the repository nor the folder of what is published.
 - **The second** is for the day when the first is lost or stolen. It is made together with it, and its secret half is kept elsewhere, offline. Each signature by either of them counts, so the apps that are there already know it.
 
 `release_key` is the program for them. It is built from the repository (`cmake --build build --target release_key`) and is in no package:

@@ -11,6 +11,7 @@ add_library(kytylink_window STATIC
 	app/window/pagesData.cpp app/window/pagesData.h
 	app/window/panelSwitch.cpp app/window/panelSwitch.h
 	app/window/pictureSign.h
+	app/window/selfCheck.cpp app/window/selfCheck.h
 	app/window/settingsFile.cpp app/window/settingsFile.h
 	app/window/windowFeed.cpp app/window/windowFeed.h
 	app/window/windowPlace.cpp app/window/windowPlace.h

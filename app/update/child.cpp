@@ -1,5 +1,7 @@
 #include "app/update/child.h"
 
+#include "transport/sleeper.h"
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -57,7 +59,7 @@ std::vector<char*> Pointers(std::vector<std::string>& texts) {
 
 int Child::Run(const std::atomic<bool>& stop) {
 	says.clear();
-	refused = stopped = false;
+	refused = stopped = late = false;
 	File out_from, out_into, says_from, says_into, kept;
 	if (words.empty() || !MakePipe(out_from, out_into) || !MakePipe(says_from, says_into)) {
 		return NOT_STARTED;
@@ -103,11 +105,16 @@ int Child::Run(const std::atomic<bool>& stop) {
 
 	std::vector<uint8_t> room(size_t {64} << 10u);
 	bool                 ends = false;
+	const uint64_t       end  = most_ms == 0 ? ~uint64_t {0} : NowUs() + uint64_t {most_ms} * 1000;
 	while (!ends && (out_from.number >= 0 || says_from.number >= 0)) {
 		std::array<pollfd, 2> from = {{{out_from.number, POLLIN, 0}, {says_from.number, POLLIN, 0}}}; // (one that is closed has the number -1, and is left out)
 		const int             come = poll(from.data(), from.size(), LOOK_MS);
 		if (stop) {
 			ends = stopped = true;
+			break;
+		}
+		if (NowUs() >= end) {
+			ends = late = true;
 			break;
 		}
 		if (come < 0 && errno != EINTR) {
@@ -134,6 +141,9 @@ int Child::Run(const std::atomic<bool>& stop) {
 	for (;;) {
 		if (!ends && stop) {
 			ends = stopped = true;
+		}
+		if (!ends && NowUs() >= end) {
+			ends = late = true;
 		}
 		if (ends && stopped && stays) {
 			return NOT_STARTED; // (it is nobody's child once this program is over)

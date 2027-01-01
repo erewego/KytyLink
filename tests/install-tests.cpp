@@ -378,6 +378,69 @@ void WhileItRuns() {
 	CHECK(h.Version() == "0.6.0" && !fs::exists(h.places.own / "app-before") && !fs::exists(h.places.own / "app-before-2"));
 }
 
+// The same where the home is behind a link, as on systems that have it in /var: a program's own path has none in it.
+void WhileItRunsBehindALink() {
+	MadeUpHome h;
+	const auto link = fs::path(h.home.native() + "-link");
+	fs::create_directory_symlink(h.home, link);
+	h.places.own = link / ".local/share/kytylink";
+	{
+		auto first = Of(h, "0.1.0");
+		Run(first);
+	}
+	const pid_t child  = Runs(h.places.App());
+	auto        second = Of(h, "0.2.0");
+	Run(second);
+	ClearOlders(h.places.own);
+	Error error;
+	CHECK(h.Version() == "0.2.0" && Read(h.places.own / "app-before/lib/kytylink/one") == "0.1.0" && RemoveApp(h.places, false, error) == Removal::Open);
+	kill(child, SIGKILL);
+	waitpid(child, nullptr, 0);
+	ClearOlders(h.places.own);
+	Error none;
+	CHECK(!fs::exists(h.places.own / "app-before") && RemoveApp(h.places, false, none) == Removal::Done);
+	fs::remove(link);
+}
+
+// All below it: names, contents, and when it was changed.
+std::string AllOf(const fs::path& folder) {
+	std::vector<std::string> all;
+	for (const auto& at: fs::recursive_directory_iterator(folder)) {
+		all.push_back(at.path().native() + " " + std::to_string(at.last_write_time().time_since_epoch().count()) + " " + (at.is_regular_file() ? Read(at.path()) : ""));
+	}
+	std::ranges::sort(all);
+	std::string text;
+	for (const auto& one: all) {
+		text += one + "\n";
+	}
+	return text;
+}
+
+// An app that updates itself: the package and the menu, and nothing of Steam's, whether its entry is there, or there is none, or it is an older KytyLink's.
+void OnlyTheFiles() {
+	for (const int kind: {0, 1, 2}) {
+		MadeUpHome h;
+		if (kind == 0) {
+			auto first = Of(h, "0.1.0");
+			Run(first);
+		} else if (kind == 2) {
+			MadeUpHome::Take(h.List(), (h.home / "old/kytylink.sh").string());
+			Write(h.home / "old/kytylink.sh", "old");
+		}
+		g_asked            = 0;
+		const auto before  = AllOf(h.places.steam.folder);
+		const auto run     = AllOf(h.home / "run");
+		auto       places  = h.places;
+		places.version     = "0.2.0";
+		places.files_only  = true;
+		places.package     = h.Package(h.places.own / "down.x1/kytylink-0.2.0-frame", "0.2.0");
+		Install update(places, InstallAnswer::Yes);
+		CHECK(Run(update) <= 2 && !update.Failed() && update.Lines().size() == 1 && Says(update, "Installed", InstallLine::Is::Done) && h.Version() == "0.2.0" && h.KeptAll());
+		CHECK(g_asked == 0 && AllOf(h.places.steam.folder) == before && AllOf(h.home / "run") == run && (kind != 2 || Read(h.home / "old/kytylink.sh") == "old"));
+		CHECK(fs::exists(h.places.menu / "kytylink.desktop") && fs::exists(h.places.menu / "kytylink-remove.desktop"));
+	}
+}
+
 // A disk that cannot exchange two names: the system says so for this test.
 void WithoutExchange() {
 	MadeUpHome h;
@@ -709,6 +772,8 @@ int main(int argc, char** argv) {
 	NotInstalled();
 	Killed();
 	WhileItRuns();
+	WhileItRunsBehindALink();
+	OnlyTheFiles();
 	WithoutExchange();
 	OlderOverNewer();
 	Asked();

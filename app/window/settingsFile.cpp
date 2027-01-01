@@ -105,8 +105,11 @@ void SettingsFile::Open(const std::filesystem::path& file, Settings& settings) {
 	std::array<uint8_t, MOST_BYTES> bytes;
 	size_t                          size = 0;
 	Error                           ignored;
-	if (ReadOwnFile(file, bytes, size, ignored) == FileIs::Read) {
+	const FileIs                    is = ReadOwnFile(file, bytes, size, ignored);
+	if (is == FileIs::Read) {
 		settings = Read(std::string(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(size)));
+	} else if (is == FileIs::Unusable) { // the player may have switched it off in there
+		settings.looks_for_updates = false;
 	}
 	m_written = m_text = Text(settings); // (a file is made only when something is changed)
 }

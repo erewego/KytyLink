@@ -47,6 +47,7 @@ const char USAGE[] = "kytylink [...]\n"
                      "Only from the package for a Steam Frame:\n"
                      "  --install          asks, then puts the package where it stays, ~/.local/share/kytylink/app, in place of an older one, and adds it to the menu and to Steam\n"
                      "  --yes              with --install: it does not ask, but leaves a newer version alone; with --older not that either\n"
+                     "  --files            with --install: the package and the menu, and nothing of Steam's. So the app updates itself\n"
                      "  --remove           asks, and takes all of that away again\n"
                      "\n"
                      "For tests:\n"
@@ -55,6 +56,7 @@ const char USAGE[] = "kytylink [...]\n"
                      "  --asks-at ADDRESS  only there, ADDRESS:PORT, it asks which hosts there are; with --hidden it asks nobody if this is not said\n"
                      "  --steam FOLDER     in place of the player's Steam; with --hidden there is none if this is not said\n"
                      "  --picture-test     in a headset: for 20 seconds a picture that shows what it does with fine steps and with light beyond white\n"
+                     "  --self-check       says its version and ends. A KytyLink asks a newer one so, before that takes its place, whether it starts here\n"
                      "  --hidden           nothing is to be seen or heard, and no real controller is touched\n"
                      "  --seconds N        ends after that\n"
                      "  --trace FILE       writes there when each picture was taken and shown, and when it was seen if the graphics card's driver says it\n"
@@ -75,6 +77,14 @@ bool ReadOptions(int count, const char* const* args, Options& options) {
 		}
 		if (word == "--install" || word == "--remove") {
 			options.task = word == "--install" ? Task::Install : Task::Remove;
+			continue;
+		}
+		if (word == "--self-check") {
+			options.task = Task::SelfCheck;
+			continue;
+		}
+		if (word == "--files") {
+			options.files = true;
 			continue;
 		}
 		if (word == "--yes") {

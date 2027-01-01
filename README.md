@@ -106,10 +106,10 @@ nothing while you play or are connected: then it says "Disconnect first". Pairin
 |---|---|
 | Windows | the files in its folder are replaced, and others there are left as they are. It has to be a folder that you may write to, on a disk with NTFS |
 | Linux, the AppImage | the file is replaced and keeps its name, also when a version is in that name: Steam's entry leads to it. From the `.tar.gz`, or built by yourself: it only says that there is a newer one |
-| Steam Frame | as the install file does it |
+| Steam Frame | as the install file does it, but Steam is not asked again: its entry stays as it is |
 | Meta Quest | it only says so: `adb install -r` with the new `.apk` |
 
-"Not writable": the folder is not yours to change. "Wrong file": what came was not what was signed, and it was thrown away; try again later. "Disk full", "No connection" and "Busy", when another KytyLink is at it, say it themselves, and the button tries again. After each of these the old
+"Not writable": the folder is not yours to change. "Wrong file": what came was not what was signed, and it was thrown away; try again later. "Disk full", "No connection" and "Busy", when another KytyLink is at it, say it themselves, and the button tries again. "Not installed": the new one does not start on this system, or something was in the way. After each of these the old
 version is as it was. To have none of this: [Update check](#settings), Off. **What has been tried of it so far are the tests, with made-up releases: no real one has been updated yet.**
 
 ### In Steam's library

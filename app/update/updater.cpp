@@ -76,18 +76,20 @@ void Updater::Set(bool looks, bool may) {
 	m_may       = may;
 	m_state.may = may;
 	// What is being put in its place is not ended: that takes a moment, and is whole after it. Only the app does not start again then.
-	m_stop  = m_stop || (m_at == At::Look && !looks) || (m_at == At::Download && (!looks || !may));
+	m_stop  = m_stop || ((m_at == At::Look || m_at == At::Download) && (!looks || !may));
 	m_again = m_again && may;
 	m_wake.notify_all();
 }
 
 void Updater::Update() {
 	const std::scoped_lock lock(m_mutex);
-	if (!m_may || !m_looks || !m_state.installs) {
+	if (!m_may || !m_state.installs) {
 		return;
 	}
-	if (m_state.step == UpdateStep::Ready) {
+	if (m_state.step == UpdateStep::Ready) { // (also when the setting is off by now: this needs no internet)
 		m_again = true;
+	} else if (!m_looks) {
+		return;
 	} else if (m_state.step == UpdateStep::Offered || m_state.step == UpdateStep::Failed) {
 		m_again = m_wanted = true;
 		m_state.step       = UpdateStep::Downloading;
@@ -125,7 +127,7 @@ void Updater::Run() {
 	if (FileLock lock; m_place->Installs() && lock.Take(m_settings.folder / LOCK)) { // else another copy is at it, and it is not left over
 		m_place->Clear();
 	}
-	ShowFound(Read().Found(m_settings.keys));
+	ShowFound(Read().Offered(m_settings.keys));
 	uint64_t         next = NowUs() + m_settings.first_us;
 	std::unique_lock lock(m_mutex);
 	while (!m_ends) {
@@ -133,7 +135,7 @@ void Updater::Run() {
 			lock.unlock();
 			Install();
 			lock.lock();
-		} else if (const uint64_t now = NowUs(); now < next || !m_looks) {
+		} else if (const uint64_t now = NowUs(); now < next || !m_looks || !m_may) { // (Set wakes it)
 			now < next ? void(m_wake.wait_for(lock, std::chrono::microseconds(next - now))) : m_wake.wait(lock);
 		} else if (m_state.step == UpdateStep::Ready) { // the next start looks again
 			m_wake.wait(lock);
@@ -148,7 +150,7 @@ void Updater::Run() {
 
 bool Updater::BeginAt(At at) {
 	const std::scoped_lock lock(m_mutex);
-	if (m_ends || !m_looks || (at != At::Look && !m_may)) {
+	if (m_ends || !m_looks || !m_may) {
 		return false;
 	}
 	m_at   = at;
@@ -211,7 +213,7 @@ void Updater::Look() {
 	if (!kept.IsDue(now)) {
 		moved ? Write(kept) : false;
 		if (State().step != UpdateStep::Failed) { // (that is said until the next press or the next look)
-			ShowFound(kept.Found(m_settings.keys));
+			ShowFound(kept.Offered(m_settings.keys));
 		}
 		return;
 	}
@@ -248,13 +250,14 @@ void Updater::Look() {
 	if (!release) {
 		return Tell("looked for a newer version: what it says of itself is for a later KytyLink");
 	}
-	// One that was found stays until there is a newer one: who sends an older text can take nothing back.
-	if (const auto before = kept.Found(m_settings.keys); release->version > m_settings.own && (!before || release->version > before->version)) {
+	// One that was found stays until there is a newer one: who sends an older text can take nothing back. One whose package was gone is offered again when the page has it again, and nothing below it ever is.
+	if (const auto before = kept.Found(m_settings.keys); release->version > m_settings.own && (!before || release->version > before->version || (kept.gone && release->version == before->version))) {
 		kept.text = text;
+		kept.gone = false;
 		std::ranges::copy(bytes, kept.signature.begin());
 		Write(kept);
 	}
-	const auto found = kept.Found(m_settings.keys);
+	const auto found = kept.Offered(m_settings.keys);
 	ShowFound(found);
 	Tell("looked for a newer version: " + (IsNewer(found) ? TextOf(found->version) : "none"));
 }
@@ -265,7 +268,7 @@ void Updater::Install() {
 		return Show(UpdateStep::Failed, UpdateFault::Busy);
 	}
 	auto       kept    = Read();
-	const auto release = kept.Found(m_settings.keys);
+	const auto release = kept.Offered(m_settings.keys);
 	if (!IsNewer(release)) { // somebody has thrown the file away
 		return ShowFound(release);
 	}
@@ -287,7 +290,7 @@ void Updater::Install() {
 		fault = m_place->Swap(release->version, m_stop);
 		EndAt();
 		if (fault == UpdateFault::None) {
-			Tell("KytyLink " + TextOf(release->version) + " is in this one's place");
+			Tell("KytyLink " + TextOf(release->version) + ", or a newer one, is in this one's place");
 			return Show(UpdateStep::Ready);
 		}
 	}
@@ -296,8 +299,8 @@ void Updater::Install() {
 	if (stopped) {
 		return ShowFound(release);
 	}
-	if (fault == UpdateFault::NotThere) { // it was taken back: so it is not offered any more, until the page has another one
-		kept.text.clear();
+	if (fault == UpdateFault::NotThere) { // it was taken back: so it is not offered any more. Its text stays, as the one that nothing older comes after
+		kept.gone = true;
 		Write(kept);
 	}
 	Tell("not updated: " + std::string(NameOf(fault)) + (why.empty() ? "" : ", " + why));

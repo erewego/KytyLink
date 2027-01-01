@@ -22,6 +22,7 @@ struct UpdateFile {
 	uint64_t                             back_s   = 0; // the clock was seen to stand here, which is before that: it was set back since. 0: that is not so
 	std::string                          text;         // empty: none
 	std::array<uint8_t, SIGNATURE_BYTES> signature = {};
+	bool                                 gone = false; // its package was not on the page any more
 
 	// Nothing of it counts that is not as it has to be.
 	static UpdateFile         Read(std::string_view bytes);
@@ -32,7 +33,8 @@ struct UpdateFile {
 	[[nodiscard]] bool IsDue(uint64_t now_s) const;
 	void               Looks(uint64_t now_s);
 
-	[[nodiscard]] std::optional<Release> Found(std::span<const ReleaseKey> keys) const;
+	[[nodiscard]] std::optional<Release> Found(std::span<const ReleaseKey> keys) const; // the highest one that was seen
+	[[nodiscard]] std::optional<Release> Offered(std::span<const ReleaseKey> keys) const { return gone ? std::nullopt : Found(keys); }
 };
 
 } // namespace KytyLink

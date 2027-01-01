@@ -14,6 +14,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -210,6 +211,8 @@ void Days() {
 		const auto read = UpdateFile::Read(odd);
 		CHECK(read.looked_s == 0 && !read.Found(keys));
 	}
+	f.gone = true;
+	CHECK(UpdateFile::Read(f.Bytes()).gone && !UpdateFile::Read(f.Bytes()).Offered(keys) && UpdateFile::Read(f.Bytes()).Found(keys) && !again.gone && again.Offered(keys) && f.Bytes().size() <= MOST_RELEASE_BYTES + 512);
 	CHECK(UpdateFile::Read("looked 5\nlater 7\nback 3\n").looked_s == 5 && UpdateFile::Read("looked 5\nlater 7\nback 3\n").back_s == 3);
 }
 
@@ -331,6 +334,28 @@ void HowOften() {
 		w.now_s += 60;
 		CHECK(Waits([&] { return w.page.Asked() == 7; }));
 	}
+	// While a title is there none, however long that is, and the thread sleeps; after it the look that was due. One that is on its way ends, and was the day's.
+	w.now_s += DAY;
+	{
+		const auto updater = w.Start(true, false);
+		const auto before  = std::clock();
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		CHECK(w.page.Asked() == 7 && !updater->State().may);
+#ifndef _WIN32 // (there it is the time of the clock on the wall)
+		CHECK(std::clock() - before < CLOCKS_PER_SEC / 20);
+#endif
+		static_cast<void>(before);
+		w.page.stands = true;
+		updater->Set(true, true);
+		CHECK(Waits([&] { return w.page.Asked() == 8; }));
+		updater->Set(true, false);
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		w.page.stands = false;
+		updater->Set(true, true);
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		CHECK(w.page.Asked() == 8); // (neither its signature nor the text once more)
+	}
+	w.page.asked.pop_back(); // (so that the numbers below are those of whole looks)
 	// Two copies at once.
 	w.now_s += DAY;
 	{
@@ -450,6 +475,12 @@ void Pressed() {
 	CHECK(!u->TakeStartsAgain());
 	u->Update();
 	CHECK(u->TakeStartsAgain() && w.notes.swapped == 2);
+	// Nor does that need the setting: there is nothing to ask the internet for any more.
+	const auto before = w.page.Asked();
+	u->Set(false, true);
+	CHECK(u->State().step == UpdateStep::Ready && !u->TakeStartsAgain());
+	u->Update();
+	CHECK(u->TakeStartsAgain() && w.page.Asked() == before);
 }
 
 void TakenBack() {
@@ -461,9 +492,17 @@ void TakenBack() {
 	u->Update();
 	CHECK(Waits([&] { return u->State().step == UpdateStep::Failed; }) && u->State().fault == UpdateFault::NotThere);
 	u->End();
-	const auto next = w.Start();
-	std::this_thread::sleep_for(std::chrono::milliseconds(30));
-	CHECK(next->State().step == UpdateStep::None);
+	{
+		const auto next = w.Start();
+		std::this_thread::sleep_for(std::chrono::milliseconds(30));
+		CHECK(next->State().step == UpdateStep::None);
+	}
+	// But nothing older comes after it, though that is newer than the app. The same one does when the page has it again, and so does a newer one.
+	for (const auto& [version, offered]: {std::pair("0.1.9", ""), std::pair("0.2.0", "0.2.0"), std::pair("0.1.9", "0.2.0"), std::pair("0.2.1", "0.2.1")}) {
+		w.now_s += DAY;
+		w.page.Put(w.signer, version, "p");
+		CHECK(w.Looked() == offered);
+	}
 	// Where it cannot install it only says so.
 	World v;
 	v.notes.installs = false;
@@ -569,18 +608,17 @@ void WindowsFolder() {
 		std::printf("  this disk cannot change several files at once: the swap is not tried\n");
 		return;
 	}
-	fs::create_directories(packed / "steam-art");
 	fs::create_directories(packed / "more" / "deep");
-	WriteAll(packed / "kytylink.exe", "new program");
+	const std::string program = ReadAll(g_self) + "and more"; // (it says yes to SELF_CHECK, and is another one)
+	WriteAll(packed / "kytylink.exe", program);
 	WriteAll(packed / "library.dll", "new library");
-	WriteAll(packed / "README.txt", "new");
-	WriteAll(packed / "steam-art" / "a.png", "new picture");
 	WriteAll(packed / "more" / "deep" / "b", "new");
 	const auto zip = all.at / "package.zip";
-	CHECK(std::system(("cd /d \"" + all.at.string() + "\" && C:\\Windows\\System32\\tar.exe -a -cf package.zip kytylink-0.2.0-windows").c_str()) == 0);
+	const auto pack = [&] { CHECK(std::system(("cd /d \"" + all.at.string() + "\" && C:\\Windows\\System32\\tar.exe -a -cf package.zip kytylink-0.2.0-windows").c_str()) == 0); };
+	pack();
 	const auto size   = fs::file_size(g_self);
 	const auto is_old = [&] { return fs::file_size(app / "kytylink.exe") == size && ReadAll(app / "library.dll") == "old library" && ReadAll(app / "README.txt") == "old" && !fs::exists(app / "more" / "deep" / "b"); };
-	const auto is_new = [&] { return ReadAll(app / "kytylink.exe") == "new program" && ReadAll(app / "library.dll") == "new library" && ReadAll(app / "README.txt") == "new" && ReadAll(app / "steam-art" / "a.png") == "new picture" && ReadAll(app / "more" / "deep" / "b") == "new"; };
+	const auto is_new = [&] { return fs::file_size(app / "kytylink.exe") == program.size() && ReadAll(app / "library.dll") == "new library" && ReadAll(app / "README.txt") == "old" && ReadAll(app / "more" / "deep" / "b") == "new"; };
 	int        olds = 0, news = 0;
 	for (int at = 1; at < 100; at++) {
 		old();
@@ -602,15 +640,55 @@ void WindowsFolder() {
 	// Another copy of the old one still runs: it is in the way of nothing, and its files go later.
 	old();
 	const auto holds = CreateFileW((app / "kytylink.exe").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-	const auto place = MakeFolderPlace(app);
-	CHECK(PutThere(*place, "0.2.0", ReadAll(zip)) == UpdateFault::None && is_new());
+	CHECK(PutThere(*MakeFolderPlace(app), "0.2.0", ReadAll(zip)) == UpdateFault::None && is_new());
 	CloseHandle(holds);
 	// What is no package, and one that is held so that it cannot be renamed.
 	old();
+	const auto place = MakeFolderPlace(app);
 	CHECK(PutThere(*place, "0.2.0", "not a zip") == UpdateFault::WrongFile && is_old() && !fs::exists(app / "kytylink-update"));
 	const auto fixed = CreateFileW((app / "library.dll").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
 	CHECK(PutThere(*place, "0.2.0", ReadAll(zip)) == UpdateFault::NotWritable && is_old());
 	CloseHandle(fixed);
+	// Somebody has put another program there since the app was started: a newer one stays, and so does one that does not say what it is.
+	const auto other = [&](const fs::path& from) {
+		fs::remove(app / "kytylink.exe");
+		fs::copy_file(from, app / "kytylink.exe");
+		fs::last_write_time(app / "kytylink.exe", fs::file_time_type::clock::now());
+		const auto size_there = fs::file_size(app / "kytylink.exe");
+		const auto fault      = PutThere(*place, "0.2.0", ReadAll(zip));
+		CHECK(fs::file_size(app / "kytylink.exe") == size_there && ReadAll(app / "library.dll") == "old library" && !fs::exists(app / "kytylink-update"));
+		return fault;
+	};
+	CHECK(other("C:/Windows/System32/tar.exe") == UpdateFault::None); // (its version is 3 and more)
+	WriteAll(all.at / "unknown.exe", ReadAll(g_self) + "x");
+	CHECK(other(all.at / "unknown.exe") == UpdateFault::NotInstalled && !place->Why().empty());
+	// What its own folder would be leads somewhere else: nothing there is touched, neither by clearing nor by an update.
+	old();
+	const auto again = MakeFolderPlace(app);
+	WriteAll(all.at / "packed.zip", ReadAll(zip));
+	fs::create_directories(all.at / "precious" / "deep");
+	WriteAll(all.at / "precious" / "deep" / "file", "precious");
+	const auto leads = [&](const fs::path& from) { CHECK(std::system(("mklink /J \"" + from.string() + "\" \"" + (all.at / "precious").string() + "\" >nul").c_str()) == 0); };
+	const auto whole = [&] { return ReadAll(all.at / "precious" / "deep" / "file") == "precious" && std::distance(fs::directory_iterator(all.at / "precious"), fs::directory_iterator()) == 1; };
+	leads(app / "kytylink-update");
+	again->Clear();
+	CHECK(whole() && PutThere(*again, "0.2.0", ReadAll(zip)) == UpdateFault::NotWritable && whole() && is_old());
+	RemoveDirectoryW((app / "kytylink-update").c_str());
+	fs::create_directory(app / "kytylink-update");
+	leads(app / "kytylink-update" / "1");
+	again->Clear();
+	CHECK(whole() && !fs::exists(app / "kytylink-update"));
+	// One that does not start here changes nothing: one that ends with something else, one of another version, and no program at all.
+	const auto refused = [&](const char* says) { CHECK(PutThere(*again, "0.2.0", ReadAll(zip)) == UpdateFault::NotInstalled && is_old() && again->Why().find(says) != std::string::npos && !fs::exists(app / "kytylink-update")); };
+	_putenv_s("REFUSES", "1");
+	refused("ended with 53");
+	_putenv_s("REFUSES", "");
+	WriteAll(packed / "kytylink.exe", ReadAll("C:/Windows/System32/tar.exe"));
+	pack();
+	refused("says that it is 3.");
+	WriteAll(packed / "kytylink.exe", "no program");
+	pack();
+	refused("error");
 	CHECK(FaultOf(ERROR_DISK_FULL) == UpdateFault::DiskFull && RoomFor(app, uint64_t {1} << 60u) == UpdateFault::DiskFull);
 }
 
@@ -648,6 +726,11 @@ std::string Image(const std::string& text) {
 	return std::string("\x7f" "ELF\x02\x01\x01\0AI\x02", 11) + text;
 }
 
+// One that starts: what its runtime would do, is a script here. It wants to be started as an image of its own.
+std::string Says(const std::string& version, const std::string& more = "") {
+	return "#!/bin/sh\n[ \"$*\" = --self-check ] && [ \"${APPDIR-none} ${APPIMAGE-none} ${APPIMAGE_EXTRACT_AND_RUN-none}\" = \"none none ${WANTS-none}\" ] || { echo \"$*, $APPDIR\" >&2; exit 4; }\n" + more + "echo KytyLink " + version + "\nexit 0\n";
+}
+
 size_t CountIn(const fs::path& folder) {
 	return static_cast<size_t>(std::distance(fs::directory_iterator(folder), fs::directory_iterator()));
 }
@@ -655,7 +738,7 @@ size_t CountIn(const fs::path& folder) {
 void TheImage() {
 	Folder            all("update image");
 	const auto        image = all.at / "My KytyLink.AppImage", zip = all.at / "new";
-	const std::string before = Image("old"), after = Image(std::string(300'000, 'n'));
+	const std::string before = Image("old"), after = Says("0.2.0") + std::string(300'000, 'n');
 	WriteAll(zip, after);
 	const auto old = [&] {
 		std::error_code ignored;
@@ -698,6 +781,43 @@ void TheImage() {
 	WriteAll(all.at / "text", "no AppImage at all");
 	CHECK(ImageOf(mounted / "usr/bin/kytylink", (all.at / "text").c_str(), mounted.c_str()).empty());
 	CHECK(PutThere(*MakeImagePlace(image), "0.2.0", after) == UpdateFault::None && fs::is_symlink(link) && ReadAll(link) == after);
+	// One that does not start here changes nothing: a library is missing, it says another version or nothing of a version, or it is not for this processor at all.
+	old();
+	const auto place = MakeImagePlace(image);
+	for (const auto& [bytes, says]: {std::pair(std::string("#!/bin/sh\necho 'libc.so.6: version GLIBC_9.99 not found' >&2\nexit 1\n"), "GLIBC_9.99"), std::pair(std::string("#!/bin/sh\nexit 127\n"), "127"), std::pair(Says("0.1.9"), "0.1.9"), std::pair(std::string("#!/bin/sh\necho usage\n"), "does not start"), std::pair(Image("new"), "does not start")}) {
+		CHECK(PutThere(*place, "0.2.0", bytes) == UpdateFault::NotInstalled && ReadAll(image) == before && mode() == 0751 && place->Why().find(says) != std::string::npos && CountIn(all.at) == 5);
+	}
+	// Where this one was unpacked because there is no FUSE, the new one has to be too.
+	setenv("APPDIR", mounted.c_str(), 1);
+	setenv("APPIMAGE", image.c_str(), 1);
+	setenv("WANTS", "1", 1);
+	CHECK(PutThere(*place, "0.2.0", after) == UpdateFault::None && ReadAll(image) == after);
+	for (const char* name: {"APPDIR", "APPIMAGE", "WANTS"}) {
+		unsetenv(name);
+	}
+	// It is asked for as long as somebody wants it.
+	old();
+	{
+		const std::atomic<bool> now   = true;
+		const auto              slow  = Says("0.2.0", "sleep 9\n");
+		const auto              tries = MakeImagePlace(image);
+		const uint64_t          from  = NowUs();
+		CHECK(tries->Begin(PackageOf(PackageFor::Linux, "0.2.0", slow)) == UpdateFault::None && tries->Take(MadeUp::BytesOf(slow)) == UpdateFault::None && tries->Unpack(*ReadVersion("0.2.0"), now) != UpdateFault::None && NowUs() - from < 1'000'000);
+		tries->Drop();
+	}
+	// Somebody has put another one there since the app was started: this version and a newer one stay, and so does one that says nothing of itself. An older one does not.
+	const auto other = [&](const std::string& bytes) {
+		old();
+		const auto since = MakeImagePlace(image);
+		WriteAll(image, bytes);
+		const auto fault = PutThere(*since, "0.2.0", after);
+		CHECK(CountIn(all.at) == 5);
+		return fault;
+	};
+	CHECK(other(Says("0.3.0")) == UpdateFault::None && ReadAll(image) == Says("0.3.0"));
+	CHECK(other(Says("0.2.0", "# by hand\n")) == UpdateFault::None && ReadAll(image) == Says("0.2.0", "# by hand\n"));
+	CHECK(other(Image("another")) == UpdateFault::NotInstalled && ReadAll(image) == Image("another"));
+	CHECK(other(Says("0.1.9")) == UpdateFault::None && ReadAll(image) == after);
 	// A file of somebody's under the name of the new one is not written through.
 	old();
 	const auto beside = all.at / ".My KytyLink.AppImage.update";
@@ -718,7 +838,6 @@ void TheImage() {
 	// No right to write.
 	if (geteuid() != 0) {
 		fs::permissions(all.at, fs::perms::owner_read | fs::perms::owner_exec);
-		const auto place = MakeImagePlace(image);
 		CHECK(PutThere(*place, "0.2.0", after) == UpdateFault::NotWritable && !place->Why().empty() && ReadAll(image) == before);
 		fs::permissions(all.at, fs::perms::owner_all);
 	}
@@ -728,7 +847,7 @@ void TheImage() {
 void TwoAtOnce() {
 	World             w;
 	const auto        image = w.folder.at / "k.AppImage";
-	const std::string after = Image(std::string(400'000, 'n'));
+	const std::string after = Says("0.2.0") + std::string(400'000, 'n');
 	WriteAll(image, Image("old"));
 	w.page.Put(w.signer, "0.2.0", after);
 	auto one = w.Make(MakeImagePlace(image)), two = w.Make(MakeImagePlace(image));
@@ -776,7 +895,7 @@ void TheFrame() {
 		chmod((packed / "bin" / "kytylink").c_str(), 0755);
 		CHECK(std::system(("tar -C '" + all.at.string() + "' -czf '" + tar.string() + "' kytylink-0.2.0-frame").c_str()) == 0);
 	};
-	const std::string installs = "#!/bin/sh\n[ \"$*\" = '--install --yes --hidden' ] || exit 7\nhere=$(dirname \"$(dirname \"$0\")\")\nexec '" + g_self + "' install-from \"$here\" '" + own.string() + "'\n";
+	const std::string installs = "#!/bin/sh\n[ \"$*\" = '--install --yes --files --hidden' ] || exit 7\nhere=$(dirname \"$(dirname \"$0\")\")\nexec '" + g_self + "' install-from \"$here\" '" + own.string() + "'\n";
 	const auto        is       = [&] { return ReadAll(own / "app" / "version") + ReadAll(own / "app" / "kytylink.sh"); };
 	pack(installs);
 	int olds = 0, news = 0;
@@ -963,6 +1082,13 @@ void OtherPrograms() {
 	};
 	CHECK(c.Run(none) == 5 && out.starts_with("a b'c\"$HOME\n") && out.find("ONLY=this") != std::string::npos && out.find("PATH=/home") == std::string::npos && c.says == "bad\n");
 	CHECK(Child {.words = {"/nowhere"}}.Run(none) == Child::NOT_STARTED);
+	// Nor does it get more time than it has, whether it goes on saying something or has closed all that it could say something by.
+	for (const char* way: {"while :; do echo x; sleep 0.01; done", "exec > /dev/null 2>&1; sleep 9"}) {
+		Child          slow {.words = {"/bin/sh", "-c", way}, .variables = {"PATH=/usr/bin:/bin"}, .most_ms = 100};
+		const uint64_t from = NowUs();
+		CHECK(slow.Run(none) == Child::NOT_STARTED && slow.late && !slow.stopped && NowUs() - from < 500'000);
+	}
+	CHECK(!c.late);
 	// It gets none of this program's files but the one that is said.
 	const int secret = open("/dev/zero", O_RDONLY); // (without O_CLOEXEC, as some library might have it)
 	out.clear();
@@ -1005,6 +1131,10 @@ void StartsInstead() {
 int main(int argc, char** argv) {
 	NoErrorWindows();
 	const std::string does = argc > 1 ? argv[1] : "";
+	if (does == SELF_CHECK) { // it stands for a new app
+		std::printf("KytyLink 0.2.0\n");
+		return std::getenv("REFUSES") != nullptr ? 53 : 0;
+	}
 #ifdef _WIN32
 	g_self = (fs::path(argv[0]).has_extension() ? fs::absolute(argv[0]) : fs::absolute(std::string(argv[0]) + ".exe")).string();
 	if (does == "swap") {
@@ -1044,6 +1174,23 @@ int main(int argc, char** argv) {
 		}, stop);
 		std::printf("%d %s\n", static_cast<int>(got), came.c_str());
 		return 0;
+	}
+	if (does == "fetch-stop") { // the same: ADDRESS MS, and twenty times in a row it is not wanted any more after that time. The longest that one of them took
+		const auto fetcher = MakeFetcher({.plain = true});
+		uint64_t   most    = 0;
+		for (int i = 0; i < 20; i++) {
+			std::atomic<bool> stop = false;
+			std::thread       ends([&] {
+				std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(argv[3])));
+				stop = true;
+			});
+			const uint64_t    from = NowUs();
+			CHECK(fetcher != nullptr && fetcher->Get(argv[2], 1000, [](std::span<const uint8_t>) { return true; }, stop) == Fetcher::Got::Stopped);
+			most = std::max(most, NowUs() - from);
+			ends.join();
+		}
+		std::printf("%llu\n", static_cast<unsigned long long>(most / 1000));
+		return Result();
 	}
 	if (Error error; !CryptoReady(error)) {
 		return 1;

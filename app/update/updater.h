@@ -45,7 +45,8 @@ public:
 	bool Begin();
 	void End(); // within some tenths of a second, whatever it is at
 
-	// With each refresh. `looks`: the setting; when it is off nothing asks the internet for anything, and a request that is on its way ends. `may`: UpdateState::may.
+	// With each refresh. `looks`: the setting; when it is off nothing asks the internet for anything. `may`: UpdateState::may; while it is off neither, and a look that is due waits. A request that is on its way ends with
+	// either. A look that ended so counts as the day's.
 	void Set(bool looks, bool may);
 	void Update(); // the player has pressed it
 

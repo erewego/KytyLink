@@ -8,7 +8,7 @@ import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
 
 /**
- * One small file from the internet, for app/update/fetchAndroid.cpp, which asks every now and then how far it is. In a thread of its own that nobody waits for: a system's call for a name cannot be ended.
+ * One small file from the internet, for app/update/fetchAndroid.cpp, which asks every now and then how far it is. In a thread of its own that nobody waits for: a system's call for a name cannot be ended. All else is, with the connection.
  * The request says "KytyLink" and nothing else of the app or the headset; by itself Android would name the headset's model and version there. There is no CookieHandler in this app, so no cookies are kept or sent.
  */
 final class Fetch implements Runnable {
@@ -24,6 +24,7 @@ final class Fetch implements Runnable {
 	private final int most;
 	private volatile int state = WORKS;
 	private volatile boolean ended;
+	private volatile HttpURLConnection connection; // the one that it waits for
 	private byte[] bytes = new byte[0]; // written before `state`, read after it
 
 	private Fetch(String address, int most) {
@@ -49,6 +50,14 @@ final class Fetch implements Runnable {
 
 	void end() {
 		ended = true;
+		HttpURLConnection now = connection;
+		if (now != null) {
+			try {
+				now.disconnect();
+			} catch (RuntimeException e) { // it was just ending by itself, in the other thread
+				return;
+			}
+		}
 	}
 
 	@Override
@@ -69,7 +78,11 @@ final class Fetch implements Runnable {
 				return NO_CONNECTION;
 			}
 			HttpURLConnection connection = (HttpsURLConnection) url.openConnection();
+			this.connection = connection;
 			try {
+				if (ended) { // (looked at after the line before, as end() does it the other way around)
+					return NO_CONNECTION;
+				}
 				connection.setInstanceFollowRedirects(false); // by hand: so each address is looked at, and each request says the same
 				connection.setConnectTimeout(20000);
 				connection.setReadTimeout(30000);

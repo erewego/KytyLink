@@ -26,6 +26,7 @@ struct InstallPlaces {
 	std::filesystem::path asked;   // a file that is gone when nobody is signed in any more: Steam was asked to take the app since then. Empty: not remembered
 	SteamHere             steam;
 	std::string           version; // of this package; empty: neither looked at nor written down
+	bool                  files_only = false; // nothing of Steam's is asked or written: an app that updates itself, for the entry there leads to the same place as before
 
 	[[nodiscard]] std::filesystem::path App() const { return own / "app"; }
 };

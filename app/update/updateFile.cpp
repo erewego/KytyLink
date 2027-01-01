@@ -8,6 +8,7 @@ namespace KytyLink {
 namespace {
 constexpr std::string_view LOOKED    = "looked ";
 constexpr std::string_view BACK      = "back ";
+constexpr std::string_view GONE      = "gone 1";
 constexpr std::string_view SIGNATURE = "signature ";
 constexpr std::string_view TEXT      = "release\n"; // and all behind it
 
@@ -37,6 +38,8 @@ UpdateFile UpdateFile::Read(std::string_view bytes) {
 			ReadTime(line.substr(LOOKED.size()), file.looked_s);
 		} else if (line.starts_with(BACK)) {
 			ReadTime(line.substr(BACK.size()), file.back_s);
+		} else if (line == GONE) {
+			file.gone = true;
 		} else if (line.starts_with(SIGNATURE)) {
 			has_signature = ReadHex(line.substr(SIGNATURE.size()), file.signature);
 		}
@@ -50,6 +53,7 @@ std::string UpdateFile::Bytes() const {
 		bytes += std::string(BACK) + std::to_string(back_s) + "\n";
 	}
 	if (!text.empty()) {
+		bytes += gone ? std::string(GONE) + "\n" : "";
 		constexpr char DIGITS[] = "0123456789abcdef";
 		bytes += SIGNATURE;
 		for (const uint8_t byte: signature) {

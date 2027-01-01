@@ -41,6 +41,7 @@ Others in the network can also see that the two talk, and how much. [Who can con
   send it.
 - When the last update check was, and which version it found.
 - Which way of unpacking pictures works on your graphics card.
+- `grips-on`, an empty mark that is there while the vibration in a Steam Controller's grips is in use. On a Steam Frame also `install.txt`, which says how the last install went, and two entries in the desktop's menu.
 
 The machine with Kyty keeps the names and keys of the devices that you have paired with it, and when each was paired and last there. Its log has the name of a device that starts or closes a game, and which one.
 
