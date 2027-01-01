@@ -15,13 +15,8 @@ float Times(const Vector3& a, const Vector3& b) {
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-// From one to the other, as a turn about these axes, in radians.
-Vector3 TurnBetween(const Pose& from, const Pose& to) {
-	const auto  q      = Joined({to.orientation, {}}, Inverse({from.orientation, {}})).orientation;
-	const float sine   = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
-	const float side   = q[3] < 0 ? -1.0f : 1.0f; // the shorter way round
-	const float length = sine > 1e-6f ? 2 * std::atan2(sine, side * q[3]) / sine * side : 0;
-	return {q[0] * length, q[1] * length, q[2] * length};
+bool IsAsMuch(float size) {
+	return size > 0.7f && size < 1.4f;
 }
 
 } // namespace
@@ -47,10 +42,19 @@ float SpeedCheck::Sums::Fits(float sum) const {
 	return sum / std::sqrt(std::max(given * static_cast<float>(count), 1e-12f));
 }
 
+float SpeedCheck::Sums::Size() const {
+	return std::sqrt(given / static_cast<float>(std::max(count, 1u)));
+}
+
+bool SpeedCheck::Sums::IsRight() const {
+	const float as_it_is = Fits(both[0][0] + both[1][1] + both[2][2]);
+	return IsAsMuch(Size()) && as_it_is >= FITS && as_it_is + BETTER >= Fits(own);
+}
+
 std::string SpeedCheck::Sums::Verdict() const {
 	constexpr const char*                    AXES = "xyz";
 	std::array<char, 160>                    text;
-	const float                              size = std::sqrt(given / static_cast<float>(std::max(count, 1u)));
+	const float                              size = Size();
 	const float                              as_it_is = Fits(both[0][0] + both[1][1] + both[2][2]);
 	const float                              in_own   = Fits(own);
 	std::array<size_t, 3>                    order    = {0, 1, 2};
@@ -67,7 +71,7 @@ std::string SpeedCheck::Sums::Verdict() const {
 	if (size < 0.1f) {
 		says = "is valid but zero";
 	} else if (as_it_is >= FITS && as_it_is + BETTER >= std::max(best, in_own)) {
-		std::snprintf(text.data(), text.size(), size > 0.7f && size < 1.4f ? "agrees with the change of place, %.2f of it" : "has the right way, and is %.2f times as much", static_cast<double>(size));
+		std::snprintf(text.data(), text.size(), IsAsMuch(size) ? "agrees with the change of place, %.2f of it" : "has the right way, and is %.2f times as much", static_cast<double>(size));
 		says = text.data();
 		says += std::abs(as_it_is - in_own) <= 2 * BETTER ? "; its own axes were nearly the same all the time" : "";
 	} else if (std::abs(in_own) >= FITS && std::abs(in_own) + BETTER >= best) {

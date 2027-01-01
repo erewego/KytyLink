@@ -111,6 +111,9 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::GyroUpright, "Held upright"},
 	{Text::GyroGravity, "By gravity"},
 	{Text::GyroWheel, "Steering wheel"},
+	{Text::GyroHand, "Gyro hand"}, // of a headset's two controllers
+	{Text::Right, "Right"},
+	{Text::Left, "Left"},
 	{Text::ClickFeedback, "Click feedback"},
 	{Text::CloseGame, "Close game"},
 	{Text::QuitThis, "Quit?"},

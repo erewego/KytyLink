@@ -181,6 +181,10 @@ With **Watch** you only look on: your controllers take no place, and the machine
 pressed opens Kyty's menu, with the right stick pressed it is Share. A game that is not in VR hangs before you as a screen. What stands for what on controllers
 other than the Steam Frame's and Meta's: [below](#controllers-of-other-headsets).
 
+**Gyro in a headset.** For a game that is not in VR the two controllers are one pad, and that has a gyro: the turning of one of them, the right one, or the left one with **Gyro hand** in the settings. Point it up, down, left or right, and the game's aim goes
+that way; tilting it like a steering wheel is that on a pad too. It goes on while the headset does not see where the controller is, as long as it knows how it is turned. The game feels gravity, but not that the controller is shaken: a headset does not tell that.
+"Gyro aim" is for a Steam Deck alone. **Not tried with a real headset yet**: its tests have made-up controllers.
+
 ### Controllers of other headsets
 
 **Not tried with a real one**, none of them: the tables come from OpenXR's specification, and the tests use made-up controllers. If something is wrong, the report has their kind ("controllers:").
@@ -276,6 +280,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Pads in background | Off or On: controllers go on playing the game while another window is in front, and can open and close the panel. Not the keyboard and the mouse, and not on the other pages. A program in front may get the same presses. On Windows the system allows it; what Steam Input gives an app that is not in front is Steam's to decide, and "Direct" does not depend on that. Not in a headset |
 | Trackpads | with a Steam Deck or a Steam Controller: Split, each is half of the touchpad, or Single, the left one is all of it and the right one nothing |
 | Gyro aim | with a Steam Deck's own controls: what turns the game to the left and right. Yaw, turning a Deck that is held upright; Player space, turning it in the room, by gravity; or Roll, tilting it like a steering wheel. [Which one suits how you hold it](#gyro-on-a-steam-deck) |
+| Gyro hand | in a headset, for a game that is not in VR: Right or Left, the controller whose turning is [the pad's gyro](#play) |
 | Click feedback | with a Steam Controller (2026) by cable or by its receiver: how strongly its trackpads click in a title, 100% by itself. Not on a Steam Deck, where Steam makes the click |
 | Picture size | Automatic is the size of the screen. Another one counts from the next connection |
 | Full screen | whether the window is now: Off or On. In Steam's Gaming Mode, as on a Steam Deck, it opens On as long as you have not changed this row; elsewhere Off. A change here counts at once, and at each start from then on; F11, `--fullscreen` and `--window` are for this time only. Not in a headset |

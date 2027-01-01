@@ -1,8 +1,9 @@
 // The controllers beside the pages in a headset that is not there: where each eye sees them, by either way in which a headset gives their models, what is seen when there is none, and when nothing
-// of them may be seen or asked for. The models are made by the test (made-up-model.h).
+// of them may be seen or asked for. The models are made by the test (made-up-model.h). And the gyro that one of them is for a flat title.
 //
 // Without a graphics card that can show it is skipped (77).
 #include "app/headset/controllerPad.h"
+#include "app/headset/handMotion.h"
 #include "app/headset/handModels.h"
 #include "app/headset/headsetScreen.h"
 #include "app/player/player.h"
@@ -71,6 +72,7 @@ struct Room {
 	ImGuiContext*                  context = ImGui::CreateContext();
 	std::unique_ptr<HeadsetScreen> screen  = MakeHeadsetScreen(MadeUpHeadset::Way());
 	ControllerPad                  pad {4};
+	MadeUpPadsLink                 link; // nobody is there until a test connects it
 	HeadsetLook                    look;
 	Error                          error;
 	bool                           begun = false;
@@ -124,6 +126,7 @@ struct Room {
 		}
 		std::vector<PageEvent> events;
 		pad.Take(look.controllers, look.focused, screen->PagesPlane(), NowUs(), events);
+		pad.Serve(link);
 		screen->Show(pages ? pad.Pointing() : std::nullopt, pages && hands);
 		ImGui::SetCurrentContext(context);
 		ImGui::GetIO().DisplaySize = {1280, 720};
@@ -712,6 +715,290 @@ void Still() {
 	CHECK(more(2));
 }
 
+// ---- One of the controllers as a pad's gyro
+
+constexpr float    GRAVITY = 9.80665f;
+constexpr float    RATE    = 1.5f;  // rad/s
+constexpr uint64_t LOOK_US = 11111; // 90 a second
+
+Pose TurnedBy(const Pose& pose, const Vector3& about, float by) { // about one of its own axes, or of several together
+	const float length = std::hypot(about[0], about[1], about[2]);
+	const float s      = length > 0 ? std::sin(by / 2) / length : 0;
+	return Joined(pose, {{about[0] * s, about[1] * s, about[2] * s, std::cos(by / 2)}, {}});
+}
+
+// A hand that is turned look by look, without a headset.
+struct Turner {
+	HandMotion motion;
+	Pose       is;
+	size_t     hand   = RIGHT;
+	int64_t    at_ns  = 5'000'000'000;
+	uint64_t   now_us = 77'000'000;
+	bool       speeds = true;
+	bool       seen   = true;
+	Vector3    angle  = {}; // that a host makes of it, about the pad's own axes: its turning times its clock
+	float      fastest = 0;
+	PadState::Motion last;
+	std::function<Vector3(const Vector3&)> spoils; // what the runtime makes of the turning that is so, along the seat's axes
+
+	// About the controller's own axes, rad/s.
+	const PadState::Motion& Look(const Vector3& own, bool other_seat = false) {
+		const float rate = std::hypot(own[0], own[1], own[2]);
+		is               = TurnedBy(is, own, rate * static_cast<float>(LOOK_US) / 1e6f);
+		at_ns += static_cast<int64_t>(LOOK_US) * 1000;
+		now_us += LOOK_US;
+		ControllersNow now {.at_ns = at_ns, .other_seat = other_seat};
+		auto&          it = now.hands[hand];
+		if (seen) {
+			const Vector3 turning = Turned(is.orientation, own);
+			it                    = {.there = true, .points = is.orientation, .turning = speeds ? std::optional(spoils ? spoils(turning) : turning) : std::nullopt};
+		}
+		motion.Take(now, now_us);
+		const auto before = std::exchange(last, motion.Of(hand, false));
+		for (size_t i = 0; i < 3; i++) {
+			angle[i] += last.gyro[i] * static_cast<float>(last.at_us - before.at_us) / 1e6f;
+		}
+		fastest = std::max(fastest, std::hypot(last.gyro[0], last.gyro[1], last.gyro[2]));
+		return last;
+	}
+};
+
+// Each way in which it can be turned, by what is seen of it: where its front or its upper side goes. Held level, as a pad in the hands.
+void GyroWays() {
+	const Vector3 FRONT = {0, 0, -1}, TOP = {0, 1, 0};
+	const struct {
+		const char* called;
+		Vector3     part;  // of the controller
+		Vector3     goes;  // that way, for the player who sits there
+		Vector3     gyro;  // and that is what a pad says
+	} ALL[] = {
+	    {"front up", FRONT, {0, 1, 0}, {RATE, 0, 0}},     {"front down", FRONT, {0, -1, 0}, {-RATE, 0, 0}}, {"front to the left", FRONT, {-1, 0, 0}, {0, RATE, 0}},
+	    {"front to the right", FRONT, {1, 0, 0}, {0, -RATE, 0}}, {"upper side to the left", TOP, {-1, 0, 0}, {0, 0, RATE}}, {"upper side to the right", TOP, {1, 0, 0}, {0, 0, -RATE}},
+	};
+	for (const float heading: {0.0f, 1.3f, -2.6f}) { // wherever it points in the room
+		for (const auto& way: ALL) {
+			for (const bool speeds: {true, false}) {
+				Turner t;
+				t.speeds = speeds;
+				t.is     = Upright(heading, {});
+				t.Look({});
+				// Around so that the part goes that way: part x goes, in the controller's axes, which at first are the player's but for the heading.
+				const Vector3 about = {way.part[1] * way.goes[2] - way.part[2] * way.goes[1], way.part[2] * way.goes[0] - way.part[0] * way.goes[2], way.part[0] * way.goes[1] - way.part[1] * way.goes[0]};
+				const auto    was   = Turned(Inverse(Upright(heading, {})).orientation, Turned(t.is.orientation, way.part));
+				const auto&   said  = t.Look({about[0] * RATE, about[1] * RATE, about[2] * RATE});
+				const auto    then  = Turned(Inverse(Upright(heading, {})).orientation, Turned(t.is.orientation, way.part));
+				float         along = 0;
+				for (size_t i = 0; i < 3; i++) {
+					along += (then[i] - was[i]) * way.goes[i];
+				}
+				CHECK(along > 0.01f); // it has gone there
+				if (!Near(said.gyro, way.gyro, 0.01f)) {
+					std::printf("%s, heading %.1f, %s: %.2f %.2f %.2f\n", way.called, static_cast<double>(heading), speeds ? "speeds" : "none", static_cast<double>(said.gyro[0]), static_cast<double>(said.gyro[1]), static_cast<double>(said.gyro[2]));
+					CHECK(false);
+				}
+			}
+		}
+	}
+	// Gravity, as a pad has it that lies still: up is where the sky is, seen from the controller.
+	const struct {
+		Vector3 about;
+		float   by;
+		Vector3 up;
+	} HELD[] = {
+	    {{1, 0, 0}, 0, {0, 1, 0}}, {{1, 0, 0}, 1.5707963f, {0, 0, -1}} /* its front up */, {{1, 0, 0}, -1.5707963f, {0, 0, 1}}, {{0, 0, 1}, 1.5707963f, {1, 0, 0}} /* on its left side */,
+	    {{0, 0, 1}, -1.5707963f, {-1, 0, 0}}, {{0, 0, 1}, 3.1415927f, {0, -1, 0}}, {{0, 1, 0}, 1, {0, 1, 0}},
+	};
+	for (const auto& held: HELD) {
+		Turner t;
+		t.is             = TurnedBy(Upright(0.7f, {}), held.about, held.by);
+		const auto& said = t.Look({});
+		CHECK(Near(said.acceleration, {held.up[0] * GRAVITY, held.up[1] * GRAVITY, held.up[2] * GRAVITY}, 0.01f) && said.gyro == Vector3 {});
+	}
+	// Held at a slant and turned about all its axes at once.
+	for (const bool speeds: {true, false}) {
+		Turner t;
+		t.speeds = speeds;
+		t.is     = TurnedBy(Upright(2, {}), {1, 0.3f, -0.5f}, 0.9f);
+		t.Look({});
+		for (int i = 0; i < 50; i++) {
+			CHECK(Near(t.Look({0.7f, -1.1f, 0.4f}).gyro, {0.7f, -1.1f, 0.4f}, 0.01f));
+		}
+	}
+}
+
+// What a host adds up is what the hand did, also while the speeds come and go; and no moment is faster than the hand.
+void GyroAngles() {
+	const Vector3 own = {0.6f, -1.2f, 0.5f};
+	const float   all = std::hypot(own[0], own[1], own[2]);
+	for (const int every: {0, 1, 2, 7}) { // so many looks with the runtime's speeds, and so many without; 0: always with them
+		Turner t;
+		t.Look({});
+		t.angle = {};
+		for (int i = 0; i < 180; i++) {
+			t.speeds = every == 0 || i / every % 2 == 0;
+			t.Look(own);
+		}
+		CHECK(Near(t.angle, {own[0] * 2, own[1] * 2, own[2] * 2}, 0.02f) && t.fastest < all * 1.02f);
+	}
+	// Not seen: it does not turn and gravity stays, and what it did meanwhile does not come afterwards.
+	for (const bool speeds: {true, false}) {
+		Turner t;
+		t.speeds = speeds;
+		t.is     = TurnedBy({}, {1, 0, 0}, 0.5f);
+		t.Look({});
+		const auto before = t.Look(own);
+		t.seen            = false;
+		for (int i = 0; i < 30; i++) {
+			const auto& said = t.Look(own);
+			CHECK(said.gyro == Vector3 {} && said.acceleration == before.acceleration && said.at_us != before.at_us);
+		}
+		t.seen = true;
+		t.Look(own);
+		CHECK(t.fastest < all * 1.02f && Near(t.last.gyro, speeds ? own : Vector3 {}, 0.01f) && Near(t.Look(own).gyro, own, 0.01f));
+	}
+	// The player has recentred: the same hand is turned otherwise as the new seat sees it, and that is no turning. Nor is a place that was found anew.
+	Turner t;
+	t.speeds = false;
+	t.Look(own);
+	t.is = Joined(Upright(0.2f, {}), t.is);
+	CHECK(t.Look(own, true).gyro == Vector3 {} && Near(t.Look(own).gyro, own, 0.01f));
+	t.is = TurnedBy(t.is, {0, 1, 0}, 1);
+	CHECK(t.Look({}).gyro == Vector3 {} && t.Look({}).gyro == Vector3 {});
+	// The headset says no time, or says it after a long while: its clock goes on, and never by more than the app's.
+	const uint32_t at = t.last.at_us;
+	ControllersNow rests;
+	t.motion.Take(rests, t.now_us += 50'000);
+	CHECK(t.motion.Of(RIGHT, false).at_us - at == 50'000);
+	t.at_ns += 3'000'000'000'000;
+	CHECK(t.Look(own).at_us - at == 50'000 + LOOK_US && t.Look(own).at_us - at == 50'000 + 2 * LOOK_US);
+}
+
+// Runtimes that say what is not so. After some seconds of turning it is known, and then the turning is taken from what is seen.
+void GyroWrong() {
+	const float nan = std::strtof("nan", nullptr);
+	const std::pair<const char*, std::function<Vector3(const Vector3&)>> ALL[] = {
+	    {"the other sign", [](const Vector3& v) { return Vector3 {-v[0], -v[1], -v[2]}; }},
+	    {"zero", [](const Vector3&) { return Vector3 {}; }},
+	    {"other axes", [](const Vector3& v) { return Vector3 {v[2], v[0], v[1]}; }},
+	    {"degrees", [](const Vector3& v) { return Vector3 {v[0] * 10, v[1] * 10, v[2] * 10}; }},
+	};
+	const auto moves = [](int i) { // about each axis in turn
+		const float s = i / 15 % 2 == 0 ? 1.5f : -1.5f;
+		return i / 30 % 3 == 0 ? Vector3 {s, 0.2f, 0} : i / 30 % 3 == 1 ? Vector3 {0, s, 0.2f} : Vector3 {0.2f, 0, s};
+	};
+	for (const auto& [called, spoils]: ALL) {
+		Turner t;
+		t.is     = TurnedBy(Upright(1, {}), {1, 0, 0}, 0.6f);
+		t.spoils = spoils;
+		int right = 0;
+		for (int i = 0; i < 700; i++) {
+			const auto own = moves(i);
+			right          = Near(t.Look(own).gyro, own, 0.02f) ? right + 1 : 0;
+		}
+		std::printf("%s: right for the last %d of 700 looks\n", called, right);
+		CHECK(right > 180); // after 5.8 s at the latest
+	}
+	// Right ones are kept: to be seen where the two differ, for the speeds tremble a little.
+	Turner t;
+	t.spoils = [](const Vector3& v) { return Vector3 {v[0] * 1.05f, v[1] * 1.05f, v[2] * 1.05f}; };
+	for (int i = 0; i < 700; i++) {
+		const auto own = moves(i);
+		CHECK(Near(t.Look(own).gyro, {own[0] * 1.05f, own[1] * 1.05f, own[2] * 1.05f}, 0.001f));
+	}
+	// What is no number, or faster than any hand, is none.
+	for (const float bad: {nan, 1e9f}) {
+		Turner b;
+		b.Look({});
+		b.spoils = [bad](const Vector3& v) { return Vector3 {v[0], bad, v[2]}; };
+		CHECK(Near(b.Look({0.5f, 0.5f, 0.5f}).gyro, {0.5f, 0.5f, 0.5f}, 0.01f));
+	}
+}
+
+// All the way from the headset to what the host is told.
+void Gyro() {
+	const Pose aim = {{-0.2955202f, 0, 0, 0.9553365f}, {0, -0.01f, -0.05f}}; // it points lower than the grip's own axis, by 0.6
+	const auto turns = [&aim](const Pose& from, Vector3 own, XrSpaceVelocityFlags gives) { // about the axes of where it points
+		return [=](double s) {
+			const float at      = std::fmod(static_cast<float>(std::fmod(s, 1000.0)), 2.0f);
+			const Pose  points  = TurnedBy(Joined(from, aim), own, std::hypot(own[0], own[1], own[2]) * at);
+			const Pose  is      = Joined(points, Inverse({aim.orientation, {}}));
+			return MadeUpHeadset::Moved {.pose = {is.orientation, from.position}, .turning = Turned(points.orientation, own), .gives = gives};
+		};
+	};
+	constexpr XrSpaceVelocityFlags BOTH = XR_SPACE_VELOCITY_LINEAR_VALID_BIT | XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
+	const Vector3                  OF_LEFT = {0, 0, 0.8f}, OF_RIGHT = {0.3f, 1.2f, 0};
+	for (const int how: {0, 1, 2}) { // the runtime gives speeds, gives the place alone, and refuses to be asked for them
+		Room       room({.rate = 500, .knows_speeds = how != 2, .aim = aim}); // (as fast as it goes there are only microseconds between two looks, and a turn so small is lost in the rounding)
+		const auto said = [&] {
+			const auto of = room.link.Of(4);
+			return of.states.empty() ? PadState {} : of.states.back();
+		};
+		const auto turning = [&](const Vector3& own) { // soon, for where the made-up hand begins anew there is a leap
+			for (int i = 0; i < 20; i++) {
+				room.Step(false, true);
+				if (said().motion && Near(said().motion->gyro, own, 0.03f)) {
+					return true;
+				}
+			}
+			const auto is = said().motion.value_or(PadState::Motion {});
+			std::printf("way %d: %.2f %.2f %.2f, not %.2f %.2f %.2f\n", how, static_cast<double>(is.gyro[0]), static_cast<double>(is.gyro[1]), static_cast<double>(is.gyro[2]), static_cast<double>(own[0]), static_cast<double>(own[1]), static_cast<double>(own[2]));
+			return false;
+		};
+		const auto gives = how == 0 ? BOTH : XrSpaceVelocityFlags {XR_SPACE_VELOCITY_LINEAR_VALID_BIT};
+		room.headset.Moves(LEFT, turns(LEFT_HAND, OF_LEFT, gives));
+		room.headset.Moves(RIGHT, turns(RIGHT_HAND, OF_RIGHT, gives));
+		room.link.Connect();
+		// The pages have them: it lies still, and the host hears of that once.
+		room.Steps(5);
+		CHECK(room.link.Of(4).description && (room.link.Of(4).description->can & PAD_GYRO) != 0);
+		CHECK(said().motion && said().motion->gyro == Vector3 {} && std::abs(std::hypot(said().motion->acceleration[0], said().motion->acceleration[1], said().motion->acceleration[2]) - GRAVITY) < 0.01f);
+		const auto resting = said().motion;
+		room.Steps(5);
+		CHECK(said().motion == resting);
+		room.pad.ToTitle(true);
+		room.Step(false, true);
+		CHECK(said().motion && said().motion->gyro == Vector3 {} && said().motion->at_us != resting->at_us);
+		CHECK(turning(OF_RIGHT)); // by itself it is the right one
+		room.pad.Gyro(LEFT);
+		CHECK(turning(OF_LEFT));
+		room.pad.Gyro(RIGHT);
+		CHECK(turning(OF_RIGHT));
+		// Only its place is lost, as with the hands in the lap: it goes on.
+		room.headset.Flags(RIGHT, XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
+		room.Steps(3, false, true);
+		CHECK(!room.look.controllers.hands[RIGHT].grip && !room.look.controllers.hands[RIGHT].aim && turning(OF_RIGHT));
+		// It is not tracked, then not even guessed, then off, and then the headset's own menu is open.
+		const auto still = [&] {
+			room.Steps(2, false, true);
+			const auto before = said().motion;
+			room.Steps(3, false, true);
+			return said().motion && said().motion->gyro == Vector3 {} && said().motion->acceleration == before->acceleration && std::hypot(before->acceleration[0], before->acceleration[1], before->acceleration[2]) > 9.7f;
+		};
+		room.headset.Flags(RIGHT, PLACED_ONLY);
+		CHECK(still());
+		room.headset.Flags(RIGHT, XrSpaceLocationFlags {0});
+		CHECK(still());
+		room.headset.Flags(RIGHT, std::nullopt);
+		CHECK(turning(OF_RIGHT));
+		room.headset.OwnMenu(true);
+		CHECK(still());
+		room.headset.OwnMenu(false);
+		CHECK(room.Until([&] { return room.look.focused; }) && turning(OF_RIGHT));
+		// A title in VR has the controllers themselves, and the pages come back.
+		room.pad.Gyro(std::nullopt);
+		CHECK(still());
+		const auto at_rest = said().motion;
+		room.Steps(3, false, true);
+		CHECK(said().motion == at_rest); // and nothing more is said of it
+		room.pad.Gyro(RIGHT);
+		CHECK(turning(OF_RIGHT));
+		room.pad.ToTitle(false);
+		CHECK(still());
+		room.headset.Moves(RIGHT, {}); // it is held still from here on
+		room.headset.Moves(LEFT, {});
+	}
+}
+
 // What it costs, to be read: with a model as large as those that are known.
 void Costs() {
 	for (const bool hands: {false, true}) {
@@ -756,7 +1043,8 @@ int main(int argc, char** argv) {
 	}
 	SomeOfThem some(argc, argv);
 	const std::pair<const char*, void (*)()> ALL[] = {{"moving", Moving}, {"whole", Whole}, {"sides", Sides}, {"buttons", Buttons}, {"beams", Beams}, {"dot", Dot}, {"seen", DotSeen}, {"fallback", Fallback}, {"title", OverATitle},
-	                                                  {"depth", Depth}, {"formats", Formats}, {"coming", ComingAndGoing}, {"late", Late}, {"lost", Lost}, {"still", Still}, {"costs", Costs}};
+	                                                  {"depth", Depth}, {"formats", Formats}, {"coming", ComingAndGoing}, {"late", Late}, {"lost", Lost}, {"still", Still}, {"costs", Costs},
+	                                                  {"gyro ways", GyroWays}, {"gyro angles", GyroAngles}, {"gyro wrong", GyroWrong}, {"gyro", Gyro}};
 	for (const auto& [name, test]: ALL) {
 		if (some.Next(name)) {
 			const uint64_t from = NowUs();

@@ -671,7 +671,7 @@ turning multiplied by the clock's step is the whole angle; when the sensor says 
 | 4 | 4 | triggers left, right, 0 to 32767 |
 | 5 | 4 | the same for a headset's grips |
 | 6 | 12 | two fingers on the touchpad, each: 1 down (1), count of touches (1), x (2), y (2), 65535 being right and bottom |
-| 7 | 28 | clock (4), turning x, y, z in radians a second, acceleration x, y, z in m/s2 with gravity |
+| 7 | 28 | clock (4), turning x, y, z in radians a second, acceleration x, y, z in m/s2 with gravity. The axes are SDL's: x to the right, y up out of the pad's face, z towards the player, each turning counter-clockwise for whoever looks from its end. A headset's controllers, as one pad, have that of one of them, whose front is where it points; its acceleration is gravity alone |
 | 8 | 2 | battery: percent (1), 1 charging (1) |
 | 9 | 4 | the app's clock when it heard of the last press or move that is in it, the lowest 32 bits; not 0. For how long that takes to the title |
 | 10 | 8 | parts of a headset's controllers with a finger on them, pressed or not: left (4), right (4), bits as in Pad. Not there: none. It is no press, and none while the app's pages have the controllers |

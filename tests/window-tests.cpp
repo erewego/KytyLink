@@ -1454,18 +1454,20 @@ void TheSettings() {
 	const auto   same = [](const Settings& a, const Settings& b) { return SettingsFile::Text(a) == SettingsFile::Text(b); };
 	kept.Open(file, now);
 	CHECK(same(now, {}) && kept.Keep(now, SECOND_US) && !std::filesystem::exists(file)); // nothing was changed
-	const Settings all {.controllers = Controllers::SteamInput, .swaps_buttons = true, .pads_behind = true, .one_trackpad = true, .gyro = GyroAim::Player, .click = 25, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights, .pacing = FramePacing::Off};
+	const Settings all {.controllers = Controllers::SteamInput, .swaps_buttons = true, .pads_behind = true, .one_trackpad = true, .gyro = GyroAim::Player, .gyro_hand = GyroHand::Left, .click = 25, .picture = {2560, 1440}, .eyes = false, .hdr = false, .full_colour = false, .frame_rate = 40, .most_mbit = 200, .brightness = -4, .vr_brightness = 2, .tone = ToneStyle::Highlights, .pacing = FramePacing::Off};
 	CHECK(kept.Keep(all, 2 * SECOND_US) && !std::filesystem::exists(file) && kept.Keep(all, 4 * SECOND_US) && std::filesystem::exists(file));
 	Settings     again;
 	SettingsFile next;
 	next.Open(file, again);
-	CHECK(same(again, all) && again.swaps_buttons && again.pads_behind && again.one_trackpad && again.gyro == GyroAim::Player && again.click == 25 && !Settings().swaps_buttons && !Settings().pads_behind && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.pacing == FramePacing::Off && again.pacing_chosen && Settings().pacing == FramePacing::Even && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
+	CHECK(same(again, all) && again.swaps_buttons && again.pads_behind && again.one_trackpad && again.gyro == GyroAim::Player && again.gyro_hand == GyroHand::Left && again.click == 25 && !Settings().swaps_buttons && !Settings().pads_behind && again.frame_rate == 40 && again.most_mbit == 200 && again.brightness == -4 && again.vr_brightness == 2 && again.tone == ToneStyle::Highlights && again.pacing == FramePacing::Off && again.pacing_chosen && Settings().pacing == FramePacing::Even && again.picture.height == 1440 && !again.hdr && !again.full_colour && Settings().full_colour);
 	// Gyro aim: a file from before it, or one with a number that this version does not know, has Yaw.
 	const auto gyro = [](const std::string& text) { return SettingsFile::Read(text).gyro; };
 	CHECK(gyro("") == GyroAim::Yaw && gyro("one-trackpad 1\ntrackpad-click 25\n") == GyroAim::Yaw && gyro("gyro-aim 3\n") == GyroAim::Yaw && gyro("gyro-aim -1\n") == GyroAim::Yaw);
 	for (const GyroAim is: {GyroAim::Yaw, GyroAim::Player, GyroAim::Roll}) {
 		CHECK(gyro(SettingsFile::Text({.gyro = is})) == is);
 	}
+	const auto hand = [](const std::string& text) { return SettingsFile::Read(text).gyro_hand; };
+	CHECK(hand("") == GyroHand::Right && hand("gyro-hand 2\n") == GyroHand::Right && hand("gyro-hand 1\n") == GyroHand::Left && hand(SettingsFile::Text({})) == GyroHand::Right);
 	// What nobody chose is not in the file: a later version may begin with another one. What somebody chose is, and stays.
 	CHECK(SettingsFile::Text({.hdr = false}).find("frame-pacing") == std::string::npos && !SettingsFile::Read(SettingsFile::Text({.hdr = false})).pacing_chosen);
 	CHECK(SettingsFile::Text({.pacing_chosen = true}).find("frame-pacing 2\n") != std::string::npos && SettingsFile::Read("frame-pacing 0\n").pacing_chosen && SettingsFile::Read("frame-pacing 0\n").pacing == FramePacing::Off && SettingsFile::Text(SettingsFile::Read("frame-pacing 0\n")).find("frame-pacing 0\n") != std::string::npos);

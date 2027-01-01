@@ -14,6 +14,8 @@ Vector3 Turned(const std::array<float, 4>& orientation, const Vector3& v);
 Pose Joined(const Pose& a, const Pose& b);
 // What `a` is given in, as `a` sees it.
 Pose Inverse(const Pose& a);
+// From one to the other, as a turn about the axes that both are given in, in radians: the shorter way round.
+Vector3 TurnBetween(const Pose& from, const Pose& to);
 // How far it is turned to the left about the upright, in radians. A look almost straight up or down has no such direction: 0.
 float Heading(const std::array<float, 4>& orientation);
 Pose  Upright(float heading, const Vector3& position);
