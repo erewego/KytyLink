@@ -248,7 +248,7 @@ void AppWindow::ComeOutOfHeadset(const char* why, Error& error) {
 	m_data->OutOfHeadset();
 	m_session->HasNoHeadset();
 	m_not_worn_at = 0;
-	m_focused = m_worn = m_worn_now = m_controllers_there = false;
+	m_focused = m_worn = m_worn_now = m_controllers_there = m_headset_covers = false;
 	SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
 	Say("out of the headset: %s", why);
 	m_report.Step("the screen");
@@ -999,6 +999,9 @@ bool AppWindow::LookAround(Error& error) {
 	m_over     = m_over || look.over;
 	m_focused  = look.focused;
 	m_worn_now = look.state.worn;
+	if (!look.lost && look.covered != std::exchange(m_headset_covers, look.covered)) { // (one that is lost says nothing new)
+		Say("%s", !look.covered ? "the player is back in the headset" : look.state.worn ? "the headset's own menu is open: the title is told" : "the headset is off: the title is told that it is covered");
+	}
 	if (!m_data->State().settings.eyes) {
 		look.state.gaze.reset();
 	}
@@ -1117,7 +1120,8 @@ void AppWindow::FollowSteamsMenu() {
 		m_steams_until = NowUs() + HANDS_US; // (from when it is gone: the press that has closed it may come a little after that)
 	}
 	m_input_of = is;
-	m_session->Covered(m_input_of == InputOf::Steam);
+	// (a headset that was taken off and is waited for, while the window shows the pages, is off as well)
+	m_session->Covered(m_input_of == InputOf::Steam || (m_headset != nullptr ? m_headset_covers : m_taken_off));
 }
 
 // Whether SDL gives us the pads while another window has the keyboard.

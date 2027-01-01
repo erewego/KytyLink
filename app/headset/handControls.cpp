@@ -384,6 +384,7 @@ ControllersNow HandControls::Read(bool focused, XrSpace seat, XrSpace head, XrTi
 	if (const auto eyes = Locate(xr, m_gaze, head, time, TURNED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT)) {
 		now.gaze = Turned(eyes->orientation, {0, 0, -1});
 	}
+	now.asked = true;
 	return now;
 }
 

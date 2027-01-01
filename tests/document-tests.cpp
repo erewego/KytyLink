@@ -386,7 +386,7 @@ void Blocks(const Document& d) {
 	effects.mute_light    = MuteLight::On;
 	Block(d, "Pad's effects", all(WritePadEffects(effects, out)), [](auto in) { PadEffects e; return ReadPadEffects(in, e); });
 
-	const HeadsetState headset {.number = 1, .worn = true, .head = POSE, .seat_in_room = POSE, .hands = {POSE, POSE}, .aims = {POSE, POSE}, .gaze = std::array<float, 3> {0, 0, -1}, .lenses = LENSES};
+	const HeadsetState headset {.number = 1, .worn = true, .head = POSE, .seat_in_room = POSE, .hands = {POSE, POSE}, .aims = {POSE, POSE}, .gaze = std::array<float, 3> {0, 0, -1}, .lenses = LENSES, .hands_are = std::array {HandIs::Seen, HandIs::Seen}};
 	Block(d, "Headset's state", all(WriteHeadsetState(headset, out)), [](auto in) { HeadsetState s; return ReadHeadsetState(in, s); });
 
 	// The second piece, which has the first one with it.

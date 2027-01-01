@@ -34,6 +34,7 @@ struct ControllersNow {
 	};
 
 	std::array<Hand, 2>                 hands   = {}; // left, right
+	bool                                asked   = false; // the runtime has said whether they are there: it does not while its own menu has them
 	uint32_t                            held    = 0;  // a bit for each PadButton
 	std::optional<std::array<float, 3>> gaze    = {}; // of the eyes, as the head sees it
 	bool                                no_menu = false; // their menu button does not arrive here, as far as is known: both sticks pressed stand in for it (ControllerPad)

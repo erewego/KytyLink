@@ -2938,13 +2938,13 @@ void RuntimeTold(MadeUpCoder& coder) {
 		// A controller is covered: guessed for a while, then only how it is turned is known, then nothing, and it is there all the time.
 		s.headset.Flags(1, PLACED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
 		s.Steps(2, false);
-		CHECK(s.look.state.hands[1] && s.look.controllers.hands[1].there);
+		CHECK(s.look.state.hands[1] && s.look.controllers.hands[1].there && s.look.state.hands_are == (std::array {HandIs::Seen, HandIs::Guessed}));
 		rest(60000);
 		s.headset.Flags(1, TURNED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
 		s.Steps(2, false);
 		s.headset.Flags(1, 0);
 		s.Steps(2, false);
-		CHECK(!s.look.state.hands[1] && s.look.controllers.hands[1].there); // as it was before there was a log
+		CHECK(!s.look.state.hands[1] && s.look.controllers.hands[1].there && s.look.state.hands_are == (std::array {HandIs::Seen, HandIs::Unseen}));
 		s.headset.Flags(1, std::nullopt);
 		s.Steps(2, false);
 		s.headset.Flags(1, PLACED);
@@ -2953,8 +2953,10 @@ void RuntimeTold(MadeUpCoder& coder) {
 		s.Steps(2, false);
 		s.headset.Hold(1, std::nullopt); // it is switched off
 		s.Steps(2, false);
+		CHECK(s.look.state.hands_are == (std::array {HandIs::Seen, HandIs::Missing}) && !s.look.covered);
 		s.headset.OwnMenu(true);
 		s.Steps(2, false);
+		CHECK(!s.look.state.hands_are && !s.look.covered); // (nobody can say now; and it may be over in a moment)
 		CHECK(s.headset.RoomAsked() == 1);
 		s.headset.OwnMenu(false);
 		s.Steps(20, false);
@@ -3141,6 +3143,8 @@ public:
 	bool          sends   = false;
 	bool          flat    = false;
 	PadEffects    effects;
+	bool          covered   = false; // as the host was told last,
+	uint32_t      coverings = 0;     // and how often it came
 
 	Whole(MadeUpCoder& coder, const SessionSecret& secret, const MadeUpHeadset::Wish& wish = {}, HostPairing* pairing = nullptr): headset(wish) {
 		HostSettings settings;
@@ -3176,6 +3180,9 @@ public:
 		goes_on            = goes_on && app.Step(error);
 		const uint64_t now = NowUs();
 		host.Pads().Look(now, told);
+		const bool is = host.Status().covered;
+		coverings += is && !std::exchange(covered, is) ? 1 : 0;
+		covered = is;
 		const auto wanted = host.NextPicture(now);
 		if (sends && wanted.connection != 0 && wanted.eyes != flat) {
 			const auto&              made = flat ? m_flat : m_eyes;
@@ -3346,6 +3353,22 @@ void InTheHeadset(MadeUpCoder& coder, const SessionSecret& secret) {
 	std::printf("the left eye, by way of the host: %.1f dB\n", likeness);
 	CHECK(likeness > 34);
 	CHECK(w.host.Status().app.head && w.host.Status().app.eyes && w.host.Status().agreed.eyes && w.host.Status().agreed.width == 1024);
+
+	// The headset's own menu, and then nobody wears it: the title hears of both, and its pad stays. For a moment it is not said.
+	CHECK(w.Until([&] { return w.pad.plugged != 0; }, SECOND_US) && !w.host.Status().covered);
+	w.headset.OwnMenu(true);
+	w.For(100000);
+	w.headset.OwnMenu(false);
+	w.For(500000);
+	CHECK(!w.host.Status().covered && w.coverings == 0);
+	w.headset.OwnMenu(true);
+	CHECK(w.Until([&] { return w.host.Status().covered; }, SECOND_US) && w.told.state.worn && !w.told.state.hands_are && w.pad.plugged != 0);
+	w.headset.OwnMenu(false);
+	CHECK(w.Until([&] { return !w.host.Status().covered; }, SECOND_US));
+	w.headset.TakeOff();
+	CHECK(w.Until([&] { return w.host.Status().covered && !w.told.state.worn; }, 3 * SECOND_US));
+	w.headset.PutOn();
+	CHECK(w.Until([&] { return !w.host.Status().covered && w.told.state.worn && w.app.TitleHasPads(); }, 3 * SECOND_US) && w.coverings == 2); // (the controllers are the title's a moment later, by HANDS_US)
 
 	// Its controllers are a pad.
 	CHECK(w.Until([&] { return w.pad.plugged != 0; }, SECOND_US) && w.pad.about.profile.data() == std::string("/interaction_profiles/valve/frame_controller_valve"));
@@ -3621,12 +3644,12 @@ void AtTheWindow(MadeUpCoder& coder, const SessionSecret& secret, const MadeUpHe
 		CHECK(w.Until(in_there, 2 * SECOND_US));
 		CHECK(lies());
 		press(escape);
-		CHECK(w.Until(at_window, 3 * SECOND_US) && draws());
+		CHECK(w.Until(at_window, 3 * SECOND_US) && draws() && w.host.Status().covered); // the title goes on, and nobody sees it
 		const uint32_t sessions = w.headset.Sessions();
 		w.For(SECOND_US);
 		CHECK(at_window() && w.headset.Sessions() == sessions && w.app.Status().connection == connection);
 		w.headset.PutOn();
-		CHECK(w.Until(in_there) && w.app.Status().connection == connection);
+		CHECK(w.Until([&] { return in_there() && !w.host.Status().covered; }) && w.app.Status().connection == connection);
 	}
 	// By hand from the window: that goes in too, and it waits there to be put on.
 	CHECK(lies());

@@ -46,7 +46,7 @@ public:
 	bool TakeWantsRecentre() { return m_pads.TakeWantsRecentre(); }
 	// What this end sends is marked as moving pictures from the next connection on: HostSettings::marked for the other one.
 	void MarksVideo(bool on) { m_marks = on; }
-	// Something of this system lies over the title, a menu of Steam's for one. The host hears of it as long as this app is a player, each connection anew. Any thread, as often as one likes.
+	// Something of this system lies over the title, a menu of Steam's for one, or the headset that it is played in was taken off. The host hears of it as long as this app is a player, each connection anew. Any thread, as often as one likes.
 	void Covered(bool is) { m_covered = is; }
 	// As PadsEnd::Strongest.
 	std::array<float, 2> Strongest(uint8_t pad) { return m_pads.Strongest(pad); }

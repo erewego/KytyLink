@@ -71,6 +71,8 @@ public:
 	// The player wants to look straight ahead from where the head is now, and has said so to the title. It counts with the next Read, or not at all: when that does not know where the head is.
 	void Recentre() { m_to_head = true; }
 	// The player has looked straight ahead anew. Once each time.
+	// The player had the title in hand and has not now: the headset's own menu is open, or nobody wears it any more. After each Read, with what it says of that.
+	bool          Covered(bool worn, uint64_t now_us);
 	bool          TakeRecentred() { return std::exchange(m_recentred, false); }
 	// Other controllers may be there, or look otherwise. Once each time.
 	bool          TakeOtherHands() { return std::exchange(m_other_hands, false); }
@@ -105,6 +107,7 @@ private:
 	void AskRoom();
 
 	static constexpr uint64_t LINGERS_US   = 1000000; // a short moment without pictures is not taking it off
+	static constexpr uint64_t COVERS_US    = 300000;  // a runtime may take the controllers away for a picture or two, and nobody has opened anything
 	static constexpr uint64_t SETTLES_US   = 2000000; // some runtimes say at the start that the player has recentred
 	static constexpr uint64_t AGAIN_US     = 500000;  // and may say each time more than once that he has
 	static constexpr uint64_t STILL_US     = 1500000; // whoever has kept still for so long has arrived
@@ -145,6 +148,8 @@ private:
 	XrTime       m_ask_room_from = 0;     // once more from this time on; 0: no
 	State        m_state       = State::Rests;
 	bool         m_focused     = false;
+	bool         m_had_focus   = false; // once in this session: every one begins without it
+	uint64_t     m_away_at     = 0;     // since then the player cannot play; 0: he can, or nobody has yet
 	bool         m_begun       = false; // a picture was
 	uint32_t     m_refused_now = 0;     // in a row
 	bool         m_present     = true;
