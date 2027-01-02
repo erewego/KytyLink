@@ -1878,6 +1878,11 @@ void Figures() {
 	Message("network, least", NetworkFigures {.share = 0}, 6, WriteNetworkFigures, ReadNetworkFigures);
 	CHECK(WriteNetworkFigures({.share = 101}, buffer) == 0 && WriteNetworkFigures({.left_out = UINT32_MAX}, buffer) == 0);
 	Message("place", uint8_t {2}, 6, WritePlace, ReadPlace);
+	Message("TV picture", TvShows::BothEyes, 6, WriteTvPicture, ReadTvPicture);
+	for (const uint16_t none: {uint16_t {0}, uint16_t {4}, uint16_t {UINT16_MAX}}) {
+		TvShows back = TvShows::Black;
+		CHECK(!ReadTvPicture(std::span<const uint8_t>(buffer).first(WriteTvPicture(static_cast<TvShows>(none), buffer)), back) && back == TvShows::NotSaid);
+	}
 
 	// A pad's state with the moment, and one without it, as an app says it that does not know of it.
 	PadState state, read;

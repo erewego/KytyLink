@@ -30,6 +30,7 @@ inline constexpr int SETTING_CLICK       = 17; // only with one that this app ma
 inline constexpr int SETTING_GYRO        = 18; // only with a Steam Deck's own
 inline constexpr int SETTING_GYRO_HAND   = 19; // only in a headset
 inline constexpr int SETTING_UPDATES     = 20; // only where the app can look for them
+inline constexpr int SETTING_TV          = 21; // only while a title runs that is for the headset
 
 // In parts of a hundred of the controller's own strength, as Kyty has them.
 inline constexpr std::array<uint32_t, 6> CLICKS = {0, 25, 50, 100, 150, 200};

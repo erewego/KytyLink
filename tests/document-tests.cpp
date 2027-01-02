@@ -248,6 +248,7 @@ void Messages(const Document& d) {
 	const AppFigures figures {.period_us = 1, .display = Times {1, 2}, .total = Times {1, 2}, .headset = AppFigures::Headset {.pose = Times {1, 2}}};
 	Message(d, "Figures", ControlKind::Figures, [&](auto out) { return WriteAppFigures(figures, out); }, [](auto in) { AppFigures f; return ReadAppFigures(in, f); });
 	Message(d, "Network", ControlKind::Network, [](auto out) { return WriteNetworkFigures({70, 50, 10}, out); }, [](auto in) { NetworkFigures f; return ReadNetworkFigures(in, f); });
+	Message(d, "TvPicture", ControlKind::TvPicture, [](auto out) { return WriteTvPicture(TvShows::Black, out); }, [](auto in) { TvShows s = TvShows::NotSaid; return ReadTvPicture(in, s); });
 	Message(d, "Place", ControlKind::Place, [](auto out) { return WritePlace(2, out); }, [](auto in) { uint8_t p = 0; return ReadPlace(in, p); });
 	Message(d, "Covered", ControlKind::Covered, [](auto out) { return WriteCovered(true, out); }, [](auto in) { bool is = false; return ReadCovered(in, is); });
 	TitleId id = {};
@@ -444,7 +445,7 @@ void Numbers(const Document& d) {
 	same("messages", d.messages, 1, 0,
 	     {IS(ControlKind, Greeting), IS(ControlKind, Agreement), IS(ControlKind, Pad), IS(ControlKind, PadGone), IS(ControlKind, Recentre), IS(ControlKind, Close),
 	      IS(ControlKind, Ping), IS(ControlKind, Pong), IS(ControlKind, MediaWay), IS(ControlKind, Microphone), IS(ControlKind, Overlay), IS(ControlKind, OverlayPiece), IS(ControlKind, Figures), IS(ControlKind, Network), IS(ControlKind, Place), IS(ControlKind, Covered),
-	      IS(ControlKind, Card), IS(ControlKind, Enter), IS(ControlKind, Library), IS(ControlKind, Title), IS(ControlKind, Now), IS(ControlKind, Start), IS(ControlKind, CloseTitle),
+	      IS(ControlKind, TvPicture), IS(ControlKind, Card), IS(ControlKind, Enter), IS(ControlKind, Library), IS(ControlKind, Title), IS(ControlKind, Now), IS(ControlKind, Start), IS(ControlKind, CloseTitle),
 	      IS(ControlKind, Answer), IS(ControlKind, ArtAsk), IS(ControlKind, Art), IS(ControlKind, ArtPiece)});
 	const auto greeting = d.tables.find("Greeting");
 	Check(greeting != d.tables.end(), "Greeting is in the document");
@@ -453,12 +454,12 @@ void Numbers(const Document& d) {
 		     {IS(Capability, Padding), IS(Capability, Name), IS(Capability, Codecs), IS(Capability, Colours), IS(Capability, PictureWidth), IS(Capability, PictureHeight),
 		      IS(Capability, PictureRate), IS(Capability, PicturePieces), IS(Capability, PictureBytes), IS(Capability, SoundFormats), IS(Capability, Pads), IS(Capability, Head),
 		      IS(Capability, Eyes), IS(Capability, TwoEyes), IS(Capability, Instance), IS(Capability, EyesWidth), IS(Capability, EyesHeight), IS(Capability, Ceiling), IS(Capability, SdrWhite), IS(Capability, Tone), IS(Capability, Light),
-		      IS(Capability, Player), IS(Capability, Fine), IS(Capability, Choice), IS(Capability, Watch), IS(Capability, SoundChannels), IS(Capability, DueTimes), IS(Capability, Recentres), IS(Capability, Apart)});
+		      IS(Capability, Player), IS(Capability, Fine), IS(Capability, Choice), IS(Capability, Watch), IS(Capability, SoundChannels), IS(Capability, DueTimes), IS(Capability, Recentres), IS(Capability, Apart), IS(Capability, TvPicture), IS(Capability, Room)});
 	}
 	same("numbers", d.numbers, 0, 1,
 	     {IS(Side, Host), IS(Side, App), IS(Channel, Control), IS(Channel, Picture), IS(Channel, Sound), IS(Channel, Input), IS(Channel, Effects), IS(PictureKind, First),
 	      IS(PictureKind, Second), IS(PictureKind, Again), IS(PictureKind, Ask), IS(PictureKind, Report), IS(Codec, PyroWave1), IS(Codec, PyroWave1Full), IS(Colour, Sdr709), IS(Colour, Hdr10),
-	      IS(ToneMapping, Natural), IS(ToneMapping, Highlights), IS(ToneMapping, Contrast),
+	      IS(ToneMapping, Natural), IS(ToneMapping, Highlights), IS(ToneMapping, Contrast), IS(TvShows, OneEye), IS(TvShows, BothEyes), IS(TvShows, Black),
 	      IS(SoundCoding, Pcm16), IS(CloseReason, Other), IS(CloseReason, Left), IS(CloseReason, TitleEnded), IS(CloseReason, NoRoom), IS(CloseReason, NoneShared),
 	      IS(CloseReason, Broken), IS(CloseReason, Busy), IS(CloseReason, Unpaired),
 	      IS(RunStep, Nothing), IS(RunStep, Starting), IS(RunStep, Loading), IS(RunStep, Running), IS(RunStep, Closing), IS(RunStep, NoAnswer),
@@ -486,7 +487,7 @@ std::string Dotted(size_t n) { // 1452 as 1,452
 // Both greetings, and without which entries of the app's there is no picture.
 void Greetings(const Document& d) {
 	AppCan can {.width = 1280, .height = 800, .eyes_width = 4000, .eyes_height = 2000, .rate = 60000, .pieces = 2000, .picture_bytes = 100000, .pyrowave = true, .sdr = true, .hdr = true, .two_eyes = true, .sound = true, .sound_channels = 8, .head = true,
-	            .eyes = true, .fine = true, .due_times = true, .recentres = true, .apart = true, .pads = 16, .player = 2, .choice = 1, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
+	            .eyes = true, .fine = true, .due_times = true, .recentres = true, .apart = true, .chooses_tv = true, .tv = TvShows::BothEyes, .room = {3000, 2500}, .pads = 16, .player = 2, .choice = 1, .ceiling_kbit = 100000, .light = LightOfNits(1000, 600, 0.01f)};
 	can.instance.fill(1);
 	SetText(can.name, "App");
 	Buffer       buffer = {};
@@ -672,7 +673,7 @@ int main(int argc, char** argv) {
 	}
 	const Document d = Read(argv[1]);
 	const Text     text(d.text);
-	Check(d.tables.size() == 31, "the document has the tables that are compared here, 30 of them, and those without numbers"); // a new one belongs here too
+	Check(d.tables.size() == 32, "the document has the tables that are compared here, 31 of them, and those without numbers"); // a new one belongs here too
 	Messages(d);
 	Pairing(d);
 	Blocks(d);

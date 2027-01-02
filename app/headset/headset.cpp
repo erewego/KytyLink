@@ -239,6 +239,7 @@ void Headset::End() {
 	m_refused_now                                        = 0;
 	m_lenses                                             = {};
 	m_ask_room                                           = false;
+	m_room                                               = {};
 	m_ask_room_from                                      = 0;
 	m_true.Begin();
 	m_rates.clear();
@@ -505,7 +506,7 @@ void Headset::Sit(uint64_t now_us) {
 	m_still_at = m_unseen_at = 0;
 }
 
-// How large the room is, for the report: it is asked for at the start, when a space has moved and when the player comes back.
+// How large the room is, for the host and the report: it is asked for at the start, when a space has moved and when the player comes back.
 void Headset::AskRoom() {
 	const bool moved = m_ask_room_from != 0 && (m_state != State::Runs || m_time >= m_ask_room_from);
 	if (!m_ask_room && !moved) {
@@ -521,6 +522,9 @@ void Headset::AskRoom() {
 	}
 	const XrResult r = xr.GetReferenceSpaceBoundsRect(m_session, XR_REFERENCE_SPACE_TYPE_STAGE, &size);
 	m_facts.Room(xr.Name(m_runtime->Instance(), r), size);
+	// (Another success says that there are no bounds.)
+	const auto mm = [](float metres) { return metres > 0 && metres * 1000 <= static_cast<float>(MOST_ROOM_MM) ? static_cast<uint32_t>(std::lround(metres * 1000)) : 0; };
+	m_room        = r == XR_SUCCESS ? CheckedRoom({mm(size.width), mm(size.height)}) : RoomSize {};
 }
 
 HeadsetState Headset::Read(ControllersNow& controllers) {

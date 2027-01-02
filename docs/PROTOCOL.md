@@ -153,6 +153,7 @@ Each has 8 bytes in front: `KYLK`, its number (16 bits), how many bytes follow (
 | 14 | Network | host: about once a second while the title draws |
 | 15 | Place | host: which player the app is now; when the app has come, and each time that it has become another |
 | 16 | Covered | app: something of its system lies over the title, or no longer; at each change, and soon after it has come when it is so already |
+| 17 | TvPicture | host, to an app that has said TvPicture: what the TV shows while a title is seen in the headset; when the app has come, each time that it has become another, and as the answer to each choice of the app's player |
 | 32 | Card | both, only in pairing |
 | 48 | Enter | app, first, in place of a Greeting: the connection is one to the library, and so are all below |
 | 49 | Library | host: a list begins |
@@ -173,7 +174,7 @@ counts. In the tables below a star means that it has to be there, and "each" so 
 A number has 1 to 8 bytes, a list 2 for each of its values, the best first. Filled up with entry 0 to 512 bytes with the 8 in front, or twice or three times that,
 so that its size says nothing; any other size is understood too. The stars are for the app's. The host's has only 1, 9, 10, 21 and 24, and nothing in it has to be there.
 
-Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine, Choice, SoundChannels, DueTimes and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
+Of an app's later greeting **only Colours, PictureRate, Ceiling, SdrWhite, Tone, Light, Player, Fine, Choice, SoundChannels, DueTimes, TvPicture, Room and, in Codecs, PyroWave1Full count**, and it has to name Sdr709: so the app says that its window has come to another
 screen or its sound to another output, or what the player has just set. It is whole all the same. A host that does not know this skips it, and an older one keeps to the first PictureRate. Pictures that were on their way
 then are still as before, and the app takes them.
 
@@ -208,6 +209,8 @@ then are still as before, and the app takes them.
 | 26 | DueTimes | not 0: the app can use the time at which a picture is due. Not there: the host does not write entry 13 of the facts |
 | 27 | Recentres | not 0: the app has a headset and moves the seat when the host says Recentre. Not there: the host does not say it |
 | 28 | Apart | not 0: the app has a headset and can hang the emulator's performance figures at a hand, a sleeve or an edge of the view (Overlay, entry 6). Not there: the host does not write that entry |
+| 29 | TvPicture | from the app, only with Head: its player can choose what the TV shows while he sees a title with two eyes, and it takes the message TvPicture. 0; or in a later greeting, when he has just chosen, a TvShows, and in the next one 0 again. Not there: the host does not say that message |
+| 30 | Room | from the app, only with Head, 8 bytes: the width (4) and the depth (4) of the free floor in millimetres, along x and along z around the point that "the seat in the room" counts from, 1 to 100,000 each. Not there, in a later greeting too: not known, or the headset's software has none |
 
 **The player**: the app's first pad has that place as soon as it comes, without a press, and the others join as they do at the host. As 1 it takes the place of whoever has it; as 2 it does not: when somebody
 is player 2 by now, the host says Close, Busy. In a later greeting another number changes the place at once. An app that comes back by itself says the same number as before. An app says 2 only to a host whose own greeting has 2 here, and 0 only to one with Watch, in a later greeting too; when its player wants that of another host, it closes with NoneShared.
@@ -378,6 +381,16 @@ player: after a lost connection the app says it anew. A host that does not know 
 | Id | Size | What |
 |---|---|---|
 | 1* | 1 | 1: something lies over it, or nobody wears the headset |
+
+### TvPicture
+
+What the TV at the host shows while the app's player sees a title with two eyes. The setting is the host's, where it can be changed as well, and it stays when the app has gone. The player at the app changes it
+with entry 29 of a later greeting. The host answers each such choice with what it has then, also when that is what it had said before, so that both show the same in the end, whoever was last. A greeting for another
+reason has 0 there. An app that was told nothing has nothing to offer.
+
+| Id | Size | What |
+|---|---|---|
+| 1* | 2 | a TvShows |
 
 ### Card
 
@@ -629,6 +642,9 @@ inwards, up, down, and the distance from the middle to an eye in metres.
 | Natural | 1 | ToneMapping: as for an SDR TV, brightness gives way from three quarters of white on |
 | Highlights | 2 | ToneMapping: it begins sooner, and bright parts keep more of what is in them |
 | Contrast | 3 | ToneMapping: it begins late, and dark and bright are farther apart |
+| OneEye | 1 | TvShows: what one eye sees, as an ordinary picture |
+| BothEyes | 2 | TvShows: side by side |
+| Black | 3 | TvShows: nothing of it |
 | Pcm16 | 1 | sound: samples of 16 bits, the channels in turn |
 
 ### Sound

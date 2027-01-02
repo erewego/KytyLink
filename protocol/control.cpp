@@ -10,6 +10,7 @@ enum class CloseItem : uint16_t { Reason = 1, Text = 2 };
 enum class PingItem : uint16_t { Number = 1, Clock = 2 };
 enum class PlaceItem : uint16_t { Player = 1 };
 enum class CoveredItem : uint16_t { Is = 1 };
+enum class TvItem : uint16_t { Shows = 1 };
 
 } // namespace
 
@@ -116,6 +117,28 @@ bool ReadPlace(std::span<const uint8_t> message, uint8_t& player) {
 	}) && said;
 	player = ok ? *said : 0;
 	return ok;
+}
+
+size_t WriteTvPicture(TvShows shows, std::span<uint8_t> out) {
+	return WriteControl(ControlKind::TvPicture, out, [&](ByteWriter& w) {
+		EntryWriter<TvItem> e(w);
+		e.Add(TvItem::Shows).U16(static_cast<uint16_t>(shows));
+		e.End();
+	});
+}
+
+bool ReadTvPicture(std::span<const uint8_t> message, TvShows& shows) {
+	std::span<const uint8_t> entries;
+	shows         = TvShows::NotSaid;
+	const bool ok = ReadControl(message, ControlKind::TvPicture, entries) && ReadEntries<TvItem>(entries, [&](TvItem id, ByteReader& v) {
+		if (id != TvItem::Shows) {
+			return false;
+		}
+		shows = CheckedTvShows(v.U16());
+		return true;
+	});
+	shows = ok ? shows : TvShows::NotSaid;
+	return shows != TvShows::NotSaid;
 }
 
 size_t WriteCovered(bool covered, std::span<uint8_t> out) {

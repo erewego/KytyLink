@@ -81,7 +81,9 @@ void AppSession::Connect(const Address& to, const Introduction& by, const Player
 
 void AppSession::Wish(const PlayerCan& can) {
 	const std::lock_guard lock(m_mutex);
-	m_wish = can;
+	const TvShows         tv = can.tv != TvShows::NotSaid ? can.tv : m_wish.tv; // (a choice that is not told yet stays one)
+	m_wish                   = can;
+	m_wish.tv                = tv;
 }
 
 void AppSession::TakeWish(AppCan& can) {
@@ -95,6 +97,9 @@ void AppSession::TakeWish(AppCan& can) {
 	can.fine         = m_wish.fine;
 	can.due_times    = m_wish.due_times;
 	can.choice       = m_wish.choice;
+	can.tv           = std::exchange(m_wish.tv, TvShows::NotSaid);
+	can.tv           = m_head ? can.tv : TvShows::NotSaid;
+	can.room         = m_head ? CheckedRoom(m_wish.room) : RoomSize {};
 	can.sound_channels = CheckedSoundChannels(m_wish.sound_channels);
 	can.light        = m_wish.hdr && m_wish.light && IsRight(*m_wish.light) ? m_wish.light : std::nullopt;
 }
@@ -265,6 +270,10 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 	can.pieces   = m_feed.Prepare(target.can.most_packets);
 	can.pyrowave = true;
 	can.sdr      = true;
+	{
+		const std::lock_guard lock(m_mutex);
+		m_wish.tv = TvShows::NotSaid; // the setting is the host's: nobody has chosen before it has said it
+	}
 	TakeWish(can);
 	can.two_eyes = target.can.two_eyes;
 	can.sound    = target.can.sound;
@@ -274,6 +283,7 @@ AppSession::Outcome AppSession::Meet(const Target& target, const Address& local,
 		can.head      = m_head;
 		can.recentres = m_head;
 		can.apart     = m_head;
+		can.chooses_tv = m_head;
 		can.eyes = m_eyes;
 	}
 	const auto say = [&](size_t size) { return m_line->Say(std::span<const uint8_t>(out).first(size)); };
@@ -401,6 +411,8 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 			} else if (uint8_t player = 0; ReadPlace(message, player)) {
 				place = player;
 				Tell(target.number, [&](SessionStatus& s) { s.player = player; });
+			} else if (TvShows shows = TvShows::NotSaid; ReadTvPicture(message, shows)) {
+				Tell(target.number, [&](SessionStatus& s) { s.tv = shows; s.tv_said++; });
 			} else if (ReadAgreement(message, another) && another.session == agreed.session) {
 				agreed = another;
 				Tell(target.number, [&](SessionStatus& s) { s.agreed = agreed; });
@@ -438,6 +450,7 @@ AppSession::Outcome AppSession::Talk(const Target& target, Agreement& agreed) {
 			m_said = can;
 			m_feed.MayBe(can.hdr, can.full_colour);
 			m_line->Say(std::span<const uint8_t>(out).first(WriteAppGreeting(m_said, out)));
+			m_said.tv = TvShows::NotSaid; // once
 		}
 		if (const bool covered = m_covered && Plays(place, m_said.player); covered != said_covered) {
 			std::array<uint8_t, 64> out;

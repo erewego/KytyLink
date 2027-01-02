@@ -97,6 +97,9 @@ struct FigurePlaces {
 	bool operator==(const FigurePlaces&) const = default;
 };
 
+// What the TV shows while a title is seen with two eyes.
+enum class TvPicture : uint8_t { OneEye, BothEyes, Off, Count };
+
 struct Settings {
 	Controllers controllers = Controllers::Direct;
 	bool        swaps_buttons = false; // A and B, and X and Y, have each other's place: for the title, and on the pages, which press by what is Cross for the title
@@ -113,6 +116,7 @@ struct Settings {
 	bool        mute_behind = false; // the title is silent here while the window is not in front. Not in a headset
 	bool        warns = true; // of a weak network, over the title's picture. Not in a headset
 	bool        eyes  = true; // the title may know where the player looks
+	TvPicture   tv    = TvPicture::OneEye; // the connected system's, and not kept here
 	bool        hdr   = true; // when the title and the screen have it. False: never
 	bool        full_colour = true; // 4:4:4 for a flat title, when the host can and the network carries it. False: 4:2:0
 	uint32_t    frame_rate = 0; // of the title at most, frames a second; 0: as many as the screen shows. In a headset only the headset's own counts
@@ -199,6 +203,8 @@ struct AppState {
 	bool                       pacing_compares = false; // or both ways in turn, to compare them
 	bool                   headset      = false; // the pages are a plane in one
 	bool                   follows_eyes = false; // and it can tell where the player looks
+	bool                   tv_row       = false; // a title for the headset runs, and this app is the one that has it
+	bool                   tv_known     = false; // the system has said what its TV shows (Settings::tv)
 
 	std::vector<SystemInfo> systems; // the page shows the paired ones first, and keeps to this order otherwise
 	bool                    searching = false;

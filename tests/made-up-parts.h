@@ -298,6 +298,8 @@ public:
 		can.look         = wish.look;
 		can.light        = wish.light;
 		can.player       = wish.player;
+		can.room         = wish.room;
+		can.tv           = wish.tv;
 		can.choice       = wish.choice;
 		can.due_times    = wish.due_times;
 		wishes++;

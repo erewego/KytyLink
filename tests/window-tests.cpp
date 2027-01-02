@@ -703,14 +703,51 @@ void TheHeadset() {
 		CHECK(s.Goes() && s.session.again && s.data.WantsHeadset());
 		s.Picture(true);
 		CHECK(s.data.WantsHeadset());
+		// The room: told as often as it is another one. What the TV shows: as the system says it, or as the player here chooses it.
+		const PlayerCan in {.two_eyes = true, .room = {3000, 2500}};
+		auto&           told   = s.session.status;
+		const auto      look   = [&](const PlayerCan& can) { s.data.Follow(told, can, 90 * SECOND_US); return s.session.wishes; };
+		const auto      choose = [&](TvPicture tv) {
+			auto settings = s.data.State().settings;
+			settings.tv   = tv;
+			s.data.Set(settings);
+		};
+		told.headset     = true;
+		told.agreed.eyes = true;
+		int said         = look(in);
+		CHECK(s.session.can.room == in.room && s.session.can.tv == TvShows::NotSaid && s.data.State().tv_row && !s.data.State().tv_known);
+		const auto answer = [&](TvShows tv) { told.tv = tv; told.tv_said++; };
+		const auto shows  = [&](TvPicture tv) { return s.data.State().settings.tv == tv; };
+		answer(TvShows::BothEyes);
+		CHECK(look(in) == said && s.data.State().tv_known && shows(TvPicture::BothEyes));
+		choose(TvPicture::Off);
+		CHECK(look(in) == said + 1 && look(in) == said + 1 && s.session.can.tv == TvShows::Black && s.session.can.room == in.room && shows(TvPicture::Off));
+		answer(TvShows::Black);
+		CHECK(look(in) == said + 1 && shows(TvPicture::Off));
+		answer(TvShows::OneEye); // changed there
+		CHECK(look(in) == said + 1 && shows(TvPicture::OneEye));
+		choose(TvPicture::BothEyes);
+		CHECK(look(in) == said + 2);
+		answer(TvShows::OneEye); // the system does not take it, or somebody there was later: the same value as before counts all the same
+		CHECK(look(in) == said + 2 && shows(TvPicture::OneEye));
+		answer(TvShows::BothEyes); // somebody there, at the same moment as the player here
+		choose(TvPicture::Off);
+		CHECK(look(in) == ++said + 2 && s.session.can.tv == TvShows::Black && shows(TvPicture::Off));
+		answer(TvShows::Black);
+		CHECK(look(in) == said + 2 && shows(TvPicture::Off));
+		CHECK(look({.two_eyes = true, .room = {2000, 1500}}) == said + 3 && s.session.can.tv == TvShows::NotSaid && look(in) == said + 4); // (another wish is no choice)
 		// The player looks at the pages: out, and the host is told nothing new.
 		const int wishes = s.session.wishes;
 		s.data.ShowPages();
-		s.Follow();
+		look(in);
 		CHECK(!s.data.WantsHeadset());
 		s.data.OutOfHeadset();
 		s.data.Follow(s.session.status, {.width = 1280, .height = 720, .rate = 30000}, 100 * SECOND_US);
 		CHECK(!s.data.State().headset && s.data.State().follows_eyes && s.session.wishes == wishes && s.session.status.link == LinkStep::Connected);
+		// (But what he chooses for the TV there goes to the host, and nothing else of the window.)
+		choose(TvPicture::BothEyes);
+		s.data.Follow(s.session.status, {.width = 1280, .height = 720, .rate = 30000}, 100 * SECOND_US);
+		CHECK(s.session.wishes == wishes + 1 && s.session.can.tv == TvShows::BothEyes && s.session.can.room == in.room && s.data.State().tv_row);
 		// And goes back: the same connection.
 		s.data.Continue();
 		s.Follow();

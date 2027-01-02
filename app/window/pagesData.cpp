@@ -122,11 +122,24 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	m_can                        = can;
 	m_state.screen_hdr           = can.hdr;
 	m_state.screen_rate          = can.rate;
+	// What the TV shows is the system's setting: it counts as often as it says it, and in between what the player chooses here. A choice goes first: the system answers it, and may just have said something else.
+	const uint32_t said   = status.link == LinkStep::Connected ? status.tv_said : 0;
+	const TvShows  chosen = m_state.settings.tv == TvPicture::OneEye ? TvShows::OneEye : m_state.settings.tv == TvPicture::BothEyes ? TvShows::BothEyes : TvShows::Black;
+	if (said != 0 && m_tv != TvShows::NotSaid && m_tv != chosen) { // (the TV is none of the headset's: also while the window has the pages)
+		m_tv           = chosen;
+		PlayerCan once = m_said;
+		once.tv        = chosen;
+		m_session.Wish(once);
+	} else if (said != m_tv_said || said == 0) {
+		m_tv                = said != 0 ? status.tv : TvShows::NotSaid;
+		m_state.settings.tv = m_tv == TvShows::BothEyes ? TvPicture::BothEyes : m_tv == TvShows::Black ? TvPicture::Off : TvPicture::OneEye;
+	}
+	m_tv_said = said;
 	// (A headset may say another rate with each refresh, by a hair. That its display is a slower one than it had said turns out later.)
 	const auto other_rate = [this](uint32_t rate) { return m_state.headset ? std::max(rate, m_said.rate) - std::min(rate, m_said.rate) > m_said.rate / 50 : rate != m_said.rate; };
 	// (While the window has the pages, what the host was told of the headset stays: the title goes on in there.)
 	const bool other_screen = m_may_headset && status.link == LinkStep::Connected && status.headset != m_state.headset;
-	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && !other_screen && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player || wish.fine != m_said.fine || wish.due_times != m_said.due_times || wish.choice != m_said.choice)) {
+	if (const PlayerCan wish = Wish(); status.link != LinkStep::None && !other_screen && (wish.hdr != m_said.hdr || wish.full_colour != m_said.full_colour || other_rate(wish.rate) || wish.ceiling_kbit != m_said.ceiling_kbit || wish.look != m_said.look || wish.light != m_said.light || wish.player != m_said.player || wish.fine != m_said.fine || wish.due_times != m_said.due_times || wish.choice != m_said.choice || wish.room != m_said.room)) {
 		m_said = wish; // another screen, or another wish of the player's
 		m_session.Wish(wish);
 	}
@@ -174,6 +187,8 @@ void PagesData::Follow(const SessionStatus& told, const PlayerCan& can, uint64_t
 	const bool vr               = m_state.second == SecondPlace::VrGame || agreed.eyes;
 	m_state.told_player         = status.link != LinkStep::None && !vr ? status.player : std::nullopt;
 	m_state.figures             = status.figures;
+	m_state.tv_row              = seen && status.headset && vr;
+	m_state.tv_known            = m_tv != TvShows::NotSaid;
 	m_state.figures.full_colour = seen && IsFullColour(agreed.codec);
 	m_state.figures.asked       = m_asked; // the session's is the screen's size when it is automatic, and that is nobody's wish
 

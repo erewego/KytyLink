@@ -65,6 +65,9 @@ struct HostSession::Inside {
 	uint32_t   pace        = 0;       // of the title, for Settle
 	std::optional<NetworkFigures> tells; // for the app, from the datagrams' thread to the connection's
 	std::optional<uint8_t>        place; // the same from the emulator: which player it is now (AppIs)
+	TvShows                       tv      = TvShows::NotSaid; // and what the TV shows (TvIs)
+	TvShows                       tv_wish = TvShows::NotSaid; // the app's player's (TakeTvWish)
+	TvShows                       said_tv = TvShows::NotSaid; // what the app was told last. The connection's thread alone
 
 	// One app's. The door's thread fills them in before the connection's thread begins, and looks at them again after it has ended.
 	std::unique_ptr<Line>     line;
@@ -368,7 +371,13 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 		return false;
 	}
 	now.rate         = now.rate != 0 ? now.rate : app.rate; // (once said, it stays)
-	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.fine != app.fine || now.due_times != app.due_times || now.choice != app.choice || now.sound_channels != app.sound_channels;
+	const bool other = now.hdr != app.hdr || now.full_colour != app.full_colour || now.rate != app.rate || now.ceiling_kbit != app.ceiling_kbit || now.look != app.look || now.light != app.light || now.player != app.player || now.fine != app.fine || now.due_times != app.due_times || now.choice != app.choice || now.sound_channels != app.sound_channels || now.room != app.room;
+	const bool chosen = app.chooses_tv && now.tv != TvShows::NotSaid;
+	if (chosen) {
+		const std::lock_guard lock(mutex);
+		tv_wish = now.tv;
+		said_tv = TvShows::NotSaid; // (he gets an answer, also when it is what he was told last)
+	}
 	if (now.full_colour != app.full_colour || now.ceiling_kbit != app.ceiling_kbit) {
 		const std::lock_guard lock(mutex);
 		full_colour.Begin();
@@ -384,7 +393,8 @@ bool HostSession::Inside::WantsOther(std::span<const uint8_t> message) {
 	app.due_times    = now.due_times;
 	app.choice       = now.choice;
 	app.sound_channels = now.sound_channels;
-	return other;
+	app.room         = now.room;
+	return other || chosen;
 }
 
 // It may be taken off the list at any time.
@@ -440,6 +450,7 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 			status.app.due_times    = app.due_times;
 			status.app.choice       = app.choice;
 			status.app.sound_channels = app.sound_channels;
+			status.app.room         = app.room;
 		}
 		if (wants_other) {
 			sound.Takes(app.sound_channels);
@@ -476,11 +487,13 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 		}
 		std::optional<NetworkFigures> network;
 		std::optional<uint8_t>        is;
+		TvShows                       shows     = TvShows::NotSaid;
 		bool                          lies_anew = false; // or no longer
 		{
 			const std::lock_guard lock(mutex);
 			network         = std::exchange(tells, std::nullopt);
 			is              = place;
+			shows           = tv;
 			const bool lies = covered && Plays(is, app.player);
 			lies_anew       = lies != std::exchange(status.covered, lies);
 		}
@@ -489,6 +502,9 @@ bool HostSession::Inside::Talk(Agreement& agreed, Close& last) {
 		}
 		if (is && is != said_place && line->Say(std::span<const uint8_t>(out).first(WritePlace(*is, out)))) {
 			said_place = is;
+		}
+		if (app.chooses_tv && shows != TvShows::NotSaid && shows != said_tv && line->Say(std::span<const uint8_t>(out).first(WriteTvPicture(shows, out)))) {
+			said_tv = shows;
 		}
 		if (network) {
 			line->Say(std::span<const uint8_t>(out).first(WriteNetworkFigures(*network, out)));
@@ -522,6 +538,7 @@ void HostSession::Inside::Connection() {
 			const std::lock_guard lock(mutex);
 			tells.reset(); // of the connection before
 			place.reset();
+			tv = tv_wish = said_tv = TvShows::NotSaid;
 			status.app    = app;
 			status.device = device;
 			status.agreed = agreed;
@@ -816,6 +833,17 @@ OverlayTaken HostSession::SetOverlay(const OverlayPicture& picture) {
 void HostSession::AppIs(uint8_t player) {
 	const std::lock_guard lock(m_inside->mutex);
 	m_inside->place = player;
+}
+
+void HostSession::TvIs(TvShows shows) {
+	const std::lock_guard lock(m_inside->mutex);
+	m_inside->tv = shows;
+}
+
+std::optional<TvShows> HostSession::TakeTvWish() {
+	const std::lock_guard lock(m_inside->mutex);
+	const auto            wish = std::exchange(m_inside->tv_wish, TvShows::NotSaid);
+	return wish == TvShows::NotSaid ? std::nullopt : std::optional(wish);
 }
 
 HostPads& HostSession::Pads() {

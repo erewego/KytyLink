@@ -269,6 +269,7 @@ const std::vector<Scene> SCENES = {
 	{"settings-swapped", [](MadeUpData& d) { d.Connected(15); d.state.settings.swaps_buttons = true; }, [](Player& p) { p.Tab(); p.Move(Direction::Down); }, By::Pad, PadLook::PlayStation},
 	{"settings-picture", [](MadeUpData& d) { d.Connected(15); d.state.settings.brightness = -3; d.state.settings.tone = ToneStyle::Contrast; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 9); }},
 	{"settings-end", [](MadeUpData& d) { d.Connected(15); d.state.steam = SteamEntry::There; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 30); }},
+	{"settings-tv", [](MadeUpData& d) { d.Connected(15); d.state.headset = d.state.follows_eyes = d.state.tv_row = d.state.tv_known = true; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 9); }},
 	{"settings-end-headset", [](MadeUpData& d) { d.Connected(15); d.state.headset = d.state.follows_eyes = true; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 30); }},
 	{"settings-update", [](MadeUpData& d) { d.Connected(15); d.state.update = {.step = UpdateStep::Offered, .version = "0.2.0", .installs = true}; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 30); }},
 	{"settings-update-busy", [](MadeUpData& d) { d.Connected(15); d.state.update = {.step = UpdateStep::Offered, .version = "0.2.0", .installs = true, .may = false}; }, [](Player& p) { p.Tab(); p.Move(Direction::Down, 30); }, By::Keys},

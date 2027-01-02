@@ -84,6 +84,10 @@ constexpr std::array<Entry, COUNT> ENGLISH = {{
 	{Text::SoundTv, "TV"},
 	{Text::SoundBoth, "Both"},
 	{Text::EyeTracking, "Eye tracking"},
+	{Text::TvPicture, "TV picture"}, // while a title is seen in the headset
+	{Text::OneEye, "One eye"},
+	{Text::BothEyes, "Both eyes"},
+	{Text::OlderSystem, "Older system"}, // it does not know that setting
 	{Text::On, "On"},
 	{Text::Off, "Off"},
 	{Text::Report, "Report"},

@@ -3332,7 +3332,7 @@ void RuntimeTold(MadeUpCoder& coder) {
 		s.headset.Hold(0, left);
 		s.headset.Hold(1, right);
 		s.Steps(20, false);
-		CHECK(s.headset.RoomAsked() == 1 && s.look.state.hands[1]);
+		CHECK(s.headset.RoomAsked() == 1 && s.look.state.hands[1] && s.screen->Can().room == (RoomSize {3000, 2500}));
 		// A controller is covered: guessed for a while, then only how it is turned is known, then nothing, and it is there all the time.
 		s.headset.Flags(1, PLACED | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
 		s.Steps(2, false);
@@ -3365,7 +3365,7 @@ void RuntimeTold(MadeUpCoder& coder) {
 		CHECK(s.headset.RoomAsked() == 2);
 		s.headset.PassOver(1000); // it is that time
 		s.Steps(20, false);
-		CHECK(s.headset.RoomAsked() == 3);
+		CHECK(s.headset.RoomAsked() == 3 && s.screen->Can().room == (RoomSize {2000, 1500}));
 		s.headset.RoomIs(0, 0);
 		s.headset.SpaceMoves(XR_REFERENCE_SPACE_TYPE_LOCAL, std::nullopt, 0);
 		s.Steps(2, false);
@@ -3432,7 +3432,7 @@ void RuntimeTold(MadeUpCoder& coder) {
 	said = Told(coder, {.knows_worn = false, .knows_room = false, .knows_bounds = false, .knows_speeds = false}, "runtime: ", [&](Stage& s) {
 		s.headset.Hold(1, right);
 		s.Steps(5, false);
-		CHECK(s.look.state.worn && s.look.state.head && s.look.state.hands[1] && s.look.focused);
+		CHECK(s.look.state.worn && s.look.state.head && s.look.state.hands[1] && s.look.focused && !s.screen->Can().room.Is());
 	});
 	std::printf("%s", said.c_str());
 	CHECK(has("room: this runtime has no call for its size\n") && has("speeds: not to be had, the call fails with -1 when it is asked for them\n") && has("presence: not told by this runtime; pictures: shown; the app takes it for: worn\n"));

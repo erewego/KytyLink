@@ -23,7 +23,7 @@ All of this goes between the app and your own machine with Kyty, encrypted, and 
 - The list of the games on that machine with their pictures, and when each was last played.
 - The picture and sound of the game.
 - What you do on controllers, keyboard, mouse and touch screen, how a controller is turned, and which kinds of controllers they are.
-- In a headset: where your head and hands are, what its lenses show and how far your eyes are apart. Where you look, if the headset has eye tracking; Settings, **Eye tracking** switches that off.
+- In a headset: where your head and hands are, what its lenses show, how far your eyes are apart and the width and depth of the play area that you have set up. Where you look, if the headset has eye tracking; Settings, **Eye tracking** switches that off.
 - The microphone of a DualSense on a cable, only while a game listens to it.
 - What your screen and your loudspeakers can show and play.
 - The name of your device, so that Kyty can show who is connected. On a PC that is the computer's name, in a Quest the headset's model.

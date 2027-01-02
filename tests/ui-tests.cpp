@@ -3996,11 +3996,11 @@ void WholeRows() {
 
 // The pointer rests on the arrow first, as every hand does.
 void ArrowsUnderAPointer() {
-	for (const int which: {SETTING_CONTROLLERS, SETTING_SWAP, SETTING_PADS_BEHIND, SETTING_TRACKPADS, SETTING_GYRO, SETTING_CLICK, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
+	for (const int which: {SETTING_CONTROLLERS, SETTING_SWAP, SETTING_PADS_BEHIND, SETTING_TRACKPADS, SETTING_GYRO, SETTING_CLICK, SETTING_PICTURE, SETTING_FULLSCREEN, SETTING_FRAME_RATE, SETTING_BITRATE, SETTING_HDR, SETTING_FULL_COLOUR, SETTING_BRIGHTNESS, SETTING_TONE, SETTING_TV, SETTING_SOUND, SETTING_MUTE_BEHIND, SETTING_WARNS}) {
 		for (const Act act: {Act::Change, Act::ChangeBack}) {
 			for (const int rests: {1, 3, 30, 300}) {
 				g_where = "setting " + std::to_string(which) + (act == Act::Change ? ", on, " : ", back, ") + std::to_string(rests) + " frames";
-				Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); d.state.screen_hdr = d.state.trackpads = d.state.deck = d.state.clicks = true; });
+				Player p(By::Pointer, [](MadeUpData& d) { d.Connected(5); d.state.screen_hdr = d.state.trackpads = d.state.deck = d.state.clicks = d.state.tv_row = d.state.tv_known = true; });
 				p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
 				const auto place = [&]() {
 					for (const auto& e: p.pages->Elements()) {
@@ -4612,6 +4612,35 @@ void GyroOfAHeadset() {
 		CHECK(is(GyroHand::Left, "Left"));
 		p.Press(p.Find(Act::Change, SETTING_GYRO_HAND));
 		CHECK(is(GyroHand::Right, "Right"));
+	}
+}
+
+// What the TV shows meanwhile: only while a title for the headset runs, in there and in the window.
+void TheTvPicture() {
+	g_where = "TV picture";
+	for (const By way: {By::Pad, By::Keys, By::Pointer}) {
+		for (const bool headset: {false, true}) {
+			Player p(way, [](MadeUpData& d) { d.Connected(5); });
+			p.data.state.headset = headset;
+			p.Press(p.Find(Act::GoTo, static_cast<int>(Page::Settings)));
+			const auto row = [&] { return p.Find(Act::Change, SETTING_TV); };
+			CHECK(row() == nullptr && !p.Says("TV picture"));
+			p.data.state.tv_row = true; // an older system, or one that has not said it yet
+			p.Settle();
+			CHECK(row() != nullptr && !row()->enabled && row()->value.empty() && row()->note == "Older system" && p.Says("TV picture"));
+			p.data.state.tv_known = true;
+			p.Settle();
+			CHECK(row()->value == "One eye" && row()->note.empty() && row()->enabled);
+			for (const char* const next: {"Both eyes", "Off", "One eye"}) {
+				p.Press(row());
+				CHECK(row()->value == next);
+			}
+			p.ChangeBack(row()->key);
+			CHECK(row()->value == "Off" && p.data.state.settings.tv == TvPicture::Off);
+			p.data.state.settings.tv = TvPicture::BothEyes; // changed there
+			p.Settle();
+			CHECK(row()->value == "Both eyes");
+		}
 	}
 }
 
@@ -6309,6 +6338,7 @@ int main(int argc, char** argv) {
 		{"the trackpads", TheTrackpads},
 		{"gyro aim", GyroOfADeck},
 		{"gyro hand", GyroOfAHeadset},
+		{"TV picture", TheTvPicture},
 		{"the page that installs", ThePageThatInstalls},
 		{"how to play", HowToPlay},
 		{"backgrounds follow the focus", BackgroundsFollowTheFocus},

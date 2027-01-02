@@ -35,6 +35,8 @@ struct PlayerCan {
 	SdrLook  look         = {};
 	uint8_t  player       = 1; // that the player wants to be: 1 or 2 (SystemNow::second), or 0: none, he only watches (SystemNow::watch)
 	uint32_t choice       = 0; // counts how often he has chosen that
+	TvShows  tv           = TvShows::NotSaid; // what the player has just chosen for the TV there: it is told once, and only of a headset, as the next
+	RoomSize room         = {};
 	std::optional<ScreenLight> light = {}; // of the screen, with `hdr`: titles keep to it. None: the system does not say it
 };
 

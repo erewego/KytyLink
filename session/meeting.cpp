@@ -17,6 +17,7 @@ constexpr uint32_t LEAST_SIZE = 16;
 // and 1.17 with small datagrams and many coarse parts. What was lost and is sent again comes on top.
 constexpr uint64_t OF_FIVE    = 6;
 constexpr uint32_t MOST_APART = 10; // so many of the title's pictures from one to the next
+constexpr size_t   ROOM_BYTES   = 8;    // RoomSize, as it is sent
 constexpr uint64_t USUAL_PACKET = 1000; // bytes in one of the coder's
 constexpr uint32_t MOST_BYTES = MAX_PACKETS * static_cast<uint32_t>(PIECE_BYTES);
 
@@ -76,6 +77,16 @@ size_t WriteAppGreeting(const AppCan& can, std::span<uint8_t> out) {
 	if (can.apart) {
 		w.Number(Capability::Apart, 1);
 	}
+	if (can.head && can.chooses_tv) {
+		w.Number(Capability::TvPicture, static_cast<uint16_t>(can.tv));
+	}
+	if (can.head && can.room.Is()) {
+		std::array<uint8_t, ROOM_BYTES> bytes = {};
+		ByteWriter                      b(bytes);
+		b.U32(can.room.width_mm);
+		b.U32(can.room.depth_mm);
+		w.Bytes(Capability::Room, bytes);
+	}
 	if (can.choice != 0) {
 		w.Number(Capability::Choice, can.choice);
 	}
@@ -127,6 +138,14 @@ bool ReadAppGreeting(std::span<const uint8_t> message, const HostPlayers& player
 	can.due_times     = Number(r, Capability::DueTimes, 0) != 0;
 	can.recentres     = Number(r, Capability::Recentres, 0) != 0;
 	can.apart         = Number(r, Capability::Apart, 0) != 0;
+	can.chooses_tv    = can.head && r.Has(Capability::TvPicture);
+	can.tv            = can.head ? CheckedTvShows(r.Number(Capability::TvPicture, 0)) : TvShows::NotSaid;
+	if (std::span<const uint8_t> bytes; can.head && r.Find(Capability::Room, bytes) && bytes.size() == ROOM_BYTES) {
+		ByteReader b(bytes);
+		can.room.width_mm = b.U32();
+		can.room.depth_mm = b.U32();
+		can.room          = CheckedRoom(can.room);
+	}
 	can.pads          = static_cast<uint8_t>(std::min<uint32_t>(Number(r, Capability::Pads, 0), MAX_PADS));
 	const uint64_t player = r.Number(Capability::Player, 1);
 	can.player            = player <= 2 && players.Has(static_cast<uint8_t>(player)) ? static_cast<uint8_t>(player) : uint8_t {1};

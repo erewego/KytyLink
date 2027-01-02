@@ -136,6 +136,12 @@ public:
 	// Which player the app is now, 0: none. It is told that once it is said, and each time that it is another. Often said again is cheap. For the app that is there: said anew for the next one.
 	void AppIs(uint8_t player);
 
+	// What the TV shows while the app's player sees a title with two eyes: the setting is the emulator's, and the app shows it and lets him change it. Said as AppIs is, as often as one likes; never said:
+	// the app has nothing to offer.
+	void TvIs(TvShows shows);
+	// What he has chosen there, once, after HostNews::App. The emulator takes it and says TvIs before it returns from that, or the app gets what was before.
+	std::optional<TvShows> TakeTvWish();
+
 	// The app's pads, by their numbers under MAX_PADS, its headset, and what goes back to them.
 	[[nodiscard]] HostPads& Pads();
 

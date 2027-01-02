@@ -575,6 +575,22 @@ void Settling() {
 	for (const HostPlayers& players: {HostPlayers {}, HostPlayers {.last = 2}, HostPlayers {.last = 2, .watch = true}}) {
 		CHECK(ReadHostPlayers(std::span(out).first(WriteHostGreeting(host_name, players, out))) == players);
 	}
+	{ // The TV and the room: only of a headset, and nothing that cannot be.
+		const auto back_of = [&](AppCan c) {
+			AppCan back;
+			CHECK(ReadAppGreeting(std::span<const uint8_t>(out).first(WriteAppGreeting(c, out)), ANY, back));
+			return back;
+		};
+		for (const bool head: {false, true}) {
+			for (const TvShows tv: {TvShows::NotSaid, TvShows::OneEye, TvShows::BothEyes, TvShows::Black}) {
+				const AppCan back = back_of({.head = head, .chooses_tv = true, .tv = tv, .room = {3000, 2500}});
+				CHECK(back.chooses_tv == head && back.tv == (head ? tv : TvShows::NotSaid) && back.room == (head ? RoomSize {3000, 2500} : RoomSize {}));
+			}
+		}
+		CHECK(back_of({.head = true, .chooses_tv = true, .tv = static_cast<TvShows>(4)}).tv == TvShows::NotSaid);
+		CHECK(back_of({.head = true, .room = {3000, 0}}).room == RoomSize {} && back_of({.head = true, .room = {MOST_ROOM_MM + 1, 10}}).room == RoomSize {});
+		CHECK((back_of({.head = true, .room = {1, MOST_ROOM_MM}}).room == RoomSize {1, MOST_ROOM_MM}));
+	}
 	// One that this host has not offered is 1: an app that says it all the same does not get what nobody here has thought of.
 	{ // Which choice it is: an app that has made none says nothing of it, as one that does not know it.
 		GreetingReader r;
@@ -600,6 +616,10 @@ void Settling() {
 	full.pads                                        = 16;
 	full.player                                      = 2;
 	full.ceiling_kbit                                = 200000;
+	full.head                                        = true;
+	full.chooses_tv                                  = true;
+	full.tv                                          = TvShows::Black;
+	full.room                                        = {2000, 1500};
 	full.look                                        = {257, ToneMapping::Contrast};
 	full.light                                       = right;
 	full.rate                                        = 40000;
@@ -2840,6 +2860,110 @@ void FineColours() {
 	CHECK(came(false) == USUAL_BITS && rig.host.Status().connection == connection);
 }
 
+// What the TV shows is the host's setting, and both can change it. The room is told as it is. An app without a headset has neither.
+void TvAndRoom() {
+	struct Emulator { // as one that keeps the setting
+		HostSession          host;
+		std::mutex           mutex;
+		TvShows              tv     = TvShows::OneEye;
+		uint32_t             chosen = 0;
+		bool                 takes  = true;
+		void Is(TvShows shows) {
+			const std::lock_guard lock(mutex);
+			tv = shows;
+			host.TvIs(shows);
+		}
+		TvShows Now() {
+			const std::lock_guard lock(mutex);
+			return tv;
+		}
+	};
+	for (const bool headset: {false, true}) {
+		Relay        relay;
+		Emulator     emulator;
+		AppSession   app {"App"};
+		Error        error;
+		auto&        host     = emulator.host;
+		HostSettings settings = Behind(relay);
+		settings.tell_context = &emulator;
+		settings.tell         = [](void* context, HostNews what) {
+            auto& e = *static_cast<Emulator*>(context);
+            if (const auto wish = what == HostNews::App ? e.host.TakeTvWish() : std::nullopt) {
+                const std::lock_guard lock(e.mutex);
+                e.chosen++;
+                e.tv = e.takes ? *wish : e.tv;
+                e.host.TvIs(e.tv);
+            }
+		};
+		CHECK(relay.Listen(error) && host.Begin(settings, Offer(), error));
+		relay.Begin(host.Door(0));
+		if (headset) {
+			app.HasHeadset(false);
+		}
+		const auto there = [&](TvShows tv) { return Until(SECOND, [&] { return app.Status().tv == tv; }); };
+		const auto room  = [&](RoomSize is) { return Until(SECOND, [&] { return host.Status().app.room == (headset ? is : RoomSize {}); }); };
+		const auto come  = [&] { return Connected(app) && Until(SECOND, [&] { return host.Status().connection != 0; }); };
+		app.Connect(relay.Door(), Secret(), {.tv = TvShows::Black, .room = {3000, 2500}}); // (what it knew of another host is no choice)
+		CHECK(come() && room({3000, 2500}));
+		const uint32_t connection = host.Status().connection;
+		Pause(50000);
+		CHECK(app.Status().tv == TvShows::NotSaid && emulator.chosen == 0);
+		emulator.Is(TvShows::OneEye);
+		if (!headset) {
+			app.Wish({.tv = TvShows::Black, .room = {1000, 1000}});
+			Pause(200000);
+			CHECK(app.Status().tv == TvShows::NotSaid && emulator.chosen == 0 && room({}));
+			continue;
+		}
+		CHECK(there(TvShows::OneEye));
+		app.Wish({.tv = TvShows::Black, .room = {3000, 2500}}); // the player at the app
+		CHECK(Until(SECOND, [&] { return emulator.Now() == TvShows::Black; }) && emulator.chosen == 1);
+		emulator.Is(TvShows::BothEyes); // somebody at the host
+		CHECK(there(TvShows::BothEyes));
+		app.Wish({.room = {2000, 1500}}); // another room: no choice
+		CHECK(room({2000, 1500}) && emulator.Now() == TvShows::BothEyes && emulator.chosen == 1);
+		app.Wish({.tv = TvShows::Black, .room = {2000, 1500}}); // the same as before, and a choice again. Another wish before it is told does not take it away
+		app.Wish({.room = {2000, 1501}});
+		CHECK(Until(SECOND, [&] { return emulator.Now() == TvShows::Black; }) && emulator.chosen == 2 && there(TvShows::Black) && room({2000, 1501}));
+		emulator.Is(TvShows::OneEye);
+		CHECK(there(TvShows::OneEye));
+		// Each choice has an answer, also when it is what was told last: the app may show something else by then.
+		const uint32_t told = app.Status().tv_said;
+		app.Wish({.tv = TvShows::OneEye, .room = {2000, 1501}});
+		CHECK(Until(SECOND, [&] { return app.Status().tv_said == told + 1; }) && emulator.chosen == 3 && app.Status().tv == TvShows::OneEye);
+		// Both at the same moment, again and again: in the end both have the same, and then nothing more is said.
+		for (int i = 0; i < 40; i++) {
+			app.Wish({.tv = i % 2 == 0 ? TvShows::Black : TvShows::BothEyes, .room = {2000, 1501}});
+			Pause(static_cast<uint64_t>(i) * 53 % 1700);
+			emulator.Is(i % 3 == 0 ? TvShows::OneEye : TvShows::Black);
+			Pause(static_cast<uint64_t>(i) * 31 % 2300);
+		}
+		Pause(200000);
+		const uint32_t rests = app.Status().tv_said;
+		CHECK(app.Status().tv == emulator.Now());
+		app.Wish({.room = {2000, 1502}});
+		CHECK(room({2000, 1502}) && app.Status().tv == emulator.Now() && app.Status().tv_said == rests);
+		emulator.Is(TvShows::OneEye);
+		CHECK(there(TvShows::OneEye));
+		{
+			const std::lock_guard lock(emulator.mutex);
+			emulator.takes  = false;
+			emulator.chosen = 0;
+		}
+		const uint32_t before = app.Status().tv_said;
+		app.Wish({.tv = TvShows::BothEyes}); // the room is not known any more, and the host keeps what it has
+		CHECK(room({}) && Until(SECOND, [&] { return emulator.chosen == 1 && app.Status().tv_said == before + 1; }) && there(TvShows::OneEye) && emulator.Now() == TvShows::OneEye && host.Status().connection == connection);
+		app.Disconnect();
+		CHECK(app.Status().tv == TvShows::NotSaid && Until(SECOND, [&] { return host.Status().connection == 0; }));
+		// It comes again with what it knew: no choice either.
+		emulator.takes = true;
+		app.Connect(relay.Door(), Secret(), {.tv = TvShows::Black});
+		CHECK(come());
+		emulator.Is(TvShows::OneEye);
+		CHECK(there(TvShows::OneEye) && emulator.chosen == 1);
+	}
+}
+
 // When a picture is due goes to an app that has said that it can use it, and to no other: not to one of version 0.1. What the title does not know is not said.
 void DueTimes() {
 	Rig rig(Offer());
@@ -3952,6 +4076,7 @@ int main(int argc, char** argv) {
 	run("eyes", Eyes);
 	run("fine-colours", FineColours);
 	run("due-times", DueTimes);
+	run("tv-and-room", TvAndRoom);
 	run("room", LittleRoom);
 	run("vanishing", Vanishing);
 	run("firewall", Firewall);

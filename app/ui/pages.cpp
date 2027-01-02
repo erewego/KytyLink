@@ -771,6 +771,7 @@ void Pages::Change(int setting, int by) {
 		case SETTING_MUTE_BEHIND: settings.mute_behind = !settings.mute_behind; break;
 		case SETTING_WARNS: settings.warns = !settings.warns; break;
 		case SETTING_EYES: settings.eyes = !settings.eyes; break;
+		case SETTING_TV: settings.tv = static_cast<TvPicture>((static_cast<int>(settings.tv) + 3 + by) % 3); break;
 		case SETTING_UPDATES: settings.looks_for_updates = !settings.looks_for_updates; break;
 		case SETTING_HDR: settings.hdr = !settings.hdr; break;
 		case SETTING_FULL_COLOUR: settings.full_colour = !settings.full_colour; break;

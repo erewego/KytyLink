@@ -43,7 +43,9 @@ enum class Capability : uint16_t {
 	SoundChannels  = 25, // the app: its sound device has so many loudspeakers, 6 or 8, and the title's sound may come for them (SoundKind::Surround). Not there: two
 	DueTimes       = 26, // not 0: the app can use the time at which a picture is due (Fact::Due); not there: it gets none
 	Recentres      = 27, // not 0: the app has a headset and moves the seat to the head when the host says Recentre
-	Apart          = 28  // not 0: the app can hang the emulator's performance figures at a hand or a sleeve, when they have a place of their own (OverlayHead::apart)
+	Apart          = 28, // not 0: the app can hang the emulator's performance figures at a hand or a sleeve, when they have a place of their own (OverlayHead::apart)
+	TvPicture      = 29, // the app, with Head: its player can choose what the TV shows while he sees a title with two eyes, and it takes the message TvPicture. 0, or a TvShows in the one greeting that says that he has just chosen it
+	Room           = 30  // the app, with Head: how wide and how deep the free floor around the room's middle is, in millimetres with 4 bytes each. Not there: not known
 };
 
 // Every greeting is as long as this, or twice or three times that: whoever listens would else see by its size how long the device's name is.

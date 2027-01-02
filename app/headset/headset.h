@@ -6,6 +6,7 @@
 #include "app/headset/poses.h"
 #include "app/headset/runtime.h"
 #include "app/headset/trueRate.h"
+#include "protocol/wishes.h"
 #include "protocol/headsetState.h"
 
 #include <array>
@@ -79,6 +80,7 @@ public:
 	bool          TakeOtherHands() { return std::exchange(m_other_hands, false); }
 	HandControls& Hands() { return m_controllers; }
 	HeadsetFacts& Facts() { return m_facts; } // for the report
+	[[nodiscard]] RoomSize Room() const { return m_room; } // as the headset's software has it now
 
 	// While no title counts on the seat it goes after the player who sits down somewhere else, or who cannot see the pages any more. False at the beginning.
 	void MayFollow(bool may) { m_may_follow = may; }
@@ -145,6 +147,7 @@ private:
 
 	HandControls m_controllers;
 	HeadsetFacts m_facts;
+	RoomSize     m_room;
 	bool         m_ask_room      = false; // how large it is, now, and
 	XrTime       m_ask_room_from = 0;     // once more from this time on; 0: no
 	State        m_state       = State::Rests;

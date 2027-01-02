@@ -203,6 +203,8 @@ private:
 	PlayerCan            m_can;
 	PictureSize          m_asked;                // with the last See
 	PlayerCan            m_said;                 // so the session knows it
+	TvShows              m_tv      = TvShows::NotSaid; // what the connected system shows, as far as is known here
+	uint32_t             m_tv_said = 0;                // SessionStatus::tv_said
 	Show                 m_show = Show::Nothing; // what the player wants; the pages come by themselves when something must be said
 	std::optional<TitleId> m_screen;             // the title that is seen was started on this one, the system's own screen: the player goes back there when it has ended
 	bool                 m_back = false;         // it has ended with something to be said: he goes back when he has read that

@@ -30,6 +30,31 @@ constexpr SdrLook Checked(SdrLook look) {
 	return {std::clamp(look.white_nits, LEAST_SDR_WHITE, MOST_SDR_WHITE), known ? look.tone : ToneMapping::Natural};
 }
 
+// What the TV shows while the player sees a title with two eyes.
+enum class TvShows : uint16_t {
+	NotSaid  = 0,
+	OneEye   = 1, // as an ordinary picture
+	BothEyes = 2, // side by side
+	Black    = 3
+};
+constexpr TvShows CheckedTvShows(uint64_t is) {
+	return is <= static_cast<uint64_t>(TvShows::Black) ? static_cast<TvShows>(is) : TvShows::NotSaid;
+}
+
+// The free floor around the room's middle, which is where HeadsetState::seat_in_room counts from: along x and along z.
+struct RoomSize {
+	uint32_t width_mm = 0; // 0: not known, or there is none
+	uint32_t depth_mm = 0;
+
+	[[nodiscard]] bool Is() const { return width_mm != 0; }
+	bool               operator==(const RoomSize&) const = default;
+};
+inline constexpr uint32_t MOST_ROOM_MM = 100000;
+// Both, or none.
+constexpr RoomSize CheckedRoom(RoomSize room) {
+	return room.width_mm != 0 && room.width_mm <= MOST_ROOM_MM && room.depth_mm != 0 && room.depth_mm <= MOST_ROOM_MM ? room : RoomSize {};
+}
+
 // The most that the pictures may take of the network, in kbit/s; 0: as much as they need.
 inline constexpr uint32_t LEAST_CEILING = 5000;
 inline constexpr uint32_t MOST_CEILING  = 10000000;

@@ -25,6 +25,8 @@ struct SessionStatus {
 	Agreement             agreed     = {};            // while connected
 	bool                  headset    = false;         // while connected: the host was told of one that says where the head is
 	std::optional<uint8_t> player    = {};            // that this app is now, as the host says it, 0: none. It stays while a lost connection is looked for. None: it has not said it, and an older one never does
+	TvShows               tv         = TvShows::NotSaid; // what the TV there shows, as the host says it. NotSaid: it has not said it, and an older one never does
+	uint32_t              tv_said    = 0;             // so many times: it answers each choice, also with what was before
 	Figures               figures    = {};            // of the last second
 };
 
@@ -45,7 +47,7 @@ public:
 	// have to wake up as well.
 	virtual void          Connect(const Address& to, const Introduction& by, const PlayerCan& can, bool again = false) = 0;
 	virtual void          Disconnect()                                                                                 = 0;
-	// What Connect said is another now: the window is on another screen, or the player wants it otherwise. Of `can` only `hdr`, `full_colour`, `rate`, `ceiling_kbit`, `look`, `light`, `player`, `fine`, `choice` and `due_times` count:
+	// What Connect said is another now: the window is on another screen, or the player wants it otherwise. Of `can` only `hdr`, `full_colour`, `rate`, `ceiling_kbit`, `look`, `light`, `player`, `fine`, `choice`, `due_times`, `tv` and `room` count:
 	// all else is for the next Connect. The connection stays; what is on its way may still have the former colours.
 	virtual void          Wish(const PlayerCan& can)                                                                   = 0;
 	virtual SessionStatus Status()                                                                                     = 0;

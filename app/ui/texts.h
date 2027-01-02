@@ -18,7 +18,7 @@ enum class Text : uint8_t {
 	// Library
 	NoTitles, WatchOnly, TvOnly, Vr, FilesAway, DesktopMode, Running, Starting, Loading, Closing, Continue, Close,
 	// Settings
-	Controllers, Direct, SteamInput, AsXboxPad, NoAccess, SteamToo, SwapButtons, PadsBehind, PictureSize, Automatic, Now, Hdr, Sdr, SdrHeadset, HdrRefused, FullColour, FrameRate, FramePacing, Even, SlowScreen, NoTimes, Comparing, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, On, Off, Report, Make, Quit,
+	Controllers, Direct, SteamInput, AsXboxPad, NoAccess, SteamToo, SwapButtons, PadsBehind, PictureSize, Automatic, Now, Hdr, Sdr, SdrHeadset, HdrRefused, FullColour, FrameRate, FramePacing, Even, SlowScreen, NoTimes, Comparing, Bitrate, Brightness, ToneMapping, Natural, Highlights, Contrast, Sound, SoundHere, SoundTv, SoundBoth, EyeTracking, TvPicture, OneEye, BothEyes, OlderSystem, On, Off, Report, Make, Quit,
 	AddToSteam, UpdateInSteam, InSteam, NoSteam, CloseSteam, SteamAsked, OutsideSteam, NoControllers, NotWritten,
 	FullScreen, MuteBehind, ConnectionWarning,
 	UpdateCheck, Update, Downloading, Installing, Restart, DisconnectFirst, WrongFile, DiskFull, NotWritable, NotInstalled,

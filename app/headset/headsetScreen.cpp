@@ -615,6 +615,7 @@ float HeadsetVulkan::EyeAcross(float tangent) const {
 PlayerCan HeadsetVulkan::Can() {
 	PlayerCan can;
 	can.two_eyes = true;
+	can.room     = m_headset.Room();
 	can.fine     = WantsFine() && m_unpacks_ten;
 	can.hdr      = m_hdr.Is() && m_unpacks_ten; // a flat title that is HDR then comes so. (How bright the display goes it does not say: can.light stays empty)
 	can.rate     = m_headset.MostRate() != 0 ? m_headset.MostRate() : m_headset.Rate() != 0 ? m_headset.Rate() : ANY_RATE;

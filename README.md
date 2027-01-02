@@ -311,6 +311,7 @@ They are kept on this device. Those marked * are also in the panel, under Pictur
 | Sound | always here in this version. In 5.1 or 7.1 where the device's sound output has that and the machine with Kyty gives it; else, and with `--stereo`, in stereo |
 | Mute in background | Off or On: the game is silent here while another window is in front. Its picture and the controllers' own sound go on. Not in a headset |
 | Connection warning | On or Off: "Weak network" at the edge of the picture, [while it is so](#how-well-it-runs). Not in a headset |
+| TV picture * | while a game in VR runs: what the TV at the machine with Kyty shows. One eye: an ordinary picture that fills the TV; Both eyes: side by side; Off: black. It is Kyty's own setting, and Kyty's menu has the same row. Grey, "Older system": that Kyty does not have it yet |
 | Eye tracking | when a headset that has it was used |
 | Update check | On or Off: whether the app looks on GitHub [for a newer version](#a-newer-version), once a day at most. Off: nothing goes to the internet |
 | Add to Steam, Report, Quit | and under them the version of this app, with **Update** when there is a newer one |

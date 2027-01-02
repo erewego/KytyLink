@@ -16,5 +16,6 @@ int main() {
 		CHECK(again.most_mbit == mbit && again.mbit_chosen && text(again) == text({.most_mbit = mbit, .mbit_chosen = true}));
 	}
 	CHECK(text({.most_mbit = 400, .mbit_chosen = true}).find("mbit 400\n") != std::string::npos);
+	CHECK(text({.tv = TvPicture::Off}) == text({})); // (the system's setting, and not this device's)
 	return Result();
 }
